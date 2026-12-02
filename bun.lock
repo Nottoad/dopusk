@@ -153,6 +153,18 @@
         "typescript": "catalog:",
       },
     },
+    "packages/connector-google-workspace": {
+      "name": "@dopusk/connector-google-workspace",
+      "version": "0.0.0",
+      "dependencies": {
+        "@dopusk/connector-kit": "workspace:*",
+        "zod": "catalog:",
+      },
+      "devDependencies": {
+        "@types/bun": "catalog:",
+        "typescript": "catalog:",
+      },
+    },
     "packages/connector-keycloak": {
       "name": "@dopusk/connector-keycloak",
       "version": "0.0.0",
@@ -488,6 +500,8 @@
     "@dopusk/config": ["@dopusk/config@workspace:packages/config"],
 
     "@dopusk/connector-gitlab": ["@dopusk/connector-gitlab@workspace:packages/connector-gitlab"],
+
+    "@dopusk/connector-google-workspace": ["@dopusk/connector-google-workspace@workspace:packages/connector-google-workspace"],
 
     "@dopusk/connector-keycloak": ["@dopusk/connector-keycloak@workspace:packages/connector-keycloak"],
 
