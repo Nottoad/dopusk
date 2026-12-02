@@ -132,7 +132,13 @@
 
   /* Hero */
   .site-hero-band {
-    padding: 64px 0 80px;
+    padding: 52px 0 48px;
+  }
+
+  .site-hero-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 40px;
   }
 
   .site-hero-grid {
@@ -140,6 +146,49 @@
     grid-template-columns: minmax(0, 1.05fr) minmax(0, 1.08fr);
     gap: 48px;
     align-items: center;
+  }
+
+  .site-hero-steps {
+    list-style: none;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 24px;
+    padding-top: 24px;
+    border-top: 1px solid var(--line);
+  }
+
+  .site-hero-step {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .site-hero-step-head {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+  }
+
+  .site-hero-step-num {
+    font-family: var(--fm);
+    font-size: 12px;
+    line-height: 18px;
+    font-weight: 600;
+    color: var(--acctext);
+  }
+
+  .site-hero-step-title {
+    font-size: 14px;
+    line-height: 20px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+
+  .site-hero-step-text {
+    font-size: 13px;
+    line-height: 20px;
+    color: var(--ink2);
   }
 
   .site-hero-copy {
@@ -582,52 +631,50 @@
       transform-origin: center;
     }
 
-    :is(.site-step, .site-card, .site-conn, .site-art-mark):hover .site-mark-request .site-mark-m {
+    :is(.site-card, .site-conn, .site-art-mark):hover .site-mark-request .site-mark-m {
       transform: rotate(90deg);
     }
 
-    :is(.site-step, .site-card, .site-conn, .site-art-mark):hover .site-mark-approve .site-mark-m,
-    :is(.site-step, .site-card, .site-conn, .site-art-mark):hover
-      .site-mark-approvals
-      .site-mark-m {
+    :is(.site-card, .site-conn, .site-art-mark):hover .site-mark-approve .site-mark-m,
+    :is(.site-card, .site-conn, .site-art-mark):hover .site-mark-approvals .site-mark-m {
       stroke-dasharray: 100;
       animation: site-mark-draw 0.5s cubic-bezier(0.2, 0, 0, 1) both;
     }
 
     /* The key turns: its teeth flip to the other side of the shaft. */
-    :is(.site-step, .site-card, .site-conn, .site-art-mark):hover .site-mark-grant .site-mark-m {
+    :is(.site-card, .site-conn, .site-art-mark):hover .site-mark-grant .site-mark-m {
       transform: scaleY(-1);
     }
 
-    :is(.site-step, .site-card, .site-conn, .site-art-mark):hover .site-mark-revoke .site-mark-m,
-    :is(.site-step, .site-card, .site-conn, .site-art-mark):hover .site-mark-drift .site-mark-m {
+    :is(.site-card, .site-conn, .site-art-mark):hover .site-mark-revoke .site-mark-m,
+    :is(.site-card, .site-conn, .site-art-mark):hover .site-mark-drift .site-mark-m {
       transform: rotate(180deg);
     }
 
     /* The hand runs on and the term fills up to it. */
-    :is(.site-step, .site-card, .site-conn, .site-art-mark):hover .site-mark-expiry .site-mark-m {
+    :is(.site-card, .site-conn, .site-art-mark):hover .site-mark-expiry .site-mark-m {
       transform: rotate(60deg);
     }
 
-    :is(.site-step, .site-card, .site-conn, .site-art-mark):hover .site-mark-expiry .site-mark-arc {
+    :is(.site-card, .site-conn, .site-art-mark):hover .site-mark-expiry .site-mark-arc {
       stroke-dashoffset: 0;
     }
 
-    :is(.site-step, .site-card, .site-conn, .site-art-mark):hover .site-mark-catalog .site-mark-m,
-    :is(.site-step, .site-card, .site-conn, .site-art-mark):hover .site-mark-keycloak .site-mark-m,
-    :is(.site-step, .site-card, .site-conn, .site-art-mark):hover .site-mark-gitlab .site-mark-m {
+    :is(.site-card, .site-conn, .site-art-mark):hover .site-mark-catalog .site-mark-m,
+    :is(.site-card, .site-conn, .site-art-mark):hover .site-mark-keycloak .site-mark-m,
+    :is(.site-card, .site-conn, .site-art-mark):hover .site-mark-gitlab .site-mark-m {
       animation: site-mark-pop 0.45s cubic-bezier(0.2, 0, 0, 1) both;
     }
 
-    :is(.site-step, .site-card, .site-conn, .site-art-mark):hover .site-mark-audit .site-mark-m {
+    :is(.site-card, .site-conn, .site-art-mark):hover .site-mark-audit .site-mark-m {
       animation: site-mark-append 0.45s cubic-bezier(0.2, 0, 0, 1) both;
     }
 
-    :is(.site-step, .site-card, .site-conn, .site-art-mark):hover .site-mark-isolated .site-mark-m {
+    :is(.site-card, .site-conn, .site-art-mark):hover .site-mark-isolated .site-mark-m {
       transform: translateX(2px);
     }
 
-    :is(.site-step, .site-card, .site-conn, .site-art-mark):hover .site-mark-kit .site-mark-m {
+    :is(.site-card, .site-conn, .site-art-mark):hover .site-mark-kit .site-mark-m {
       animation: site-mark-march 1.2s linear infinite;
     }
 
@@ -671,82 +718,6 @@
     }
   }
 
-  /* 4-step connected lifecycle process */
-  .site-steps {
-    width: 100%;
-    list-style: none;
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 20px;
-    align-items: stretch;
-  }
-
-  .site-step {
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 14px;
-  }
-
-  .site-step-track {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-  }
-
-  .site-step-num {
-    flex: none;
-    height: 28px;
-    padding: 0 10px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    border-radius: 6px;
-    background: var(--ink);
-    color: var(--card);
-    font-family: var(--fm);
-    font-size: 12px;
-    line-height: 16px;
-    font-weight: 600;
-  }
-
-  .site-step-rail {
-    position: relative;
-    flex: 1 1 auto;
-    height: 2px;
-    margin-right: -14px;
-    background: var(--line);
-  }
-
-  .site-step-rail::after {
-    content: "";
-    position: absolute;
-    right: 0;
-    top: -4px;
-    width: 8px;
-    height: 8px;
-    border-top: 2px solid var(--field);
-    border-right: 2px solid var(--field);
-    transform: rotate(45deg);
-  }
-
-  .site-step:last-child .site-step-rail {
-    display: none;
-  }
-
-  .site-step-card {
-    flex: 1 1 auto;
-    min-width: 0;
-    padding: 24px;
-    background: var(--bg);
-    border: 1px solid var(--line);
-    border-radius: 12px;
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 12px;
-  }
-
   /* Panel showcase (CSS-only radio tabs) */
   .site-shots {
     position: relative;
@@ -779,7 +750,7 @@
     gap: 8px;
     border: 1px solid var(--line);
     border-radius: 8px;
-    background: var(--card);
+    background: var(--bg);
     color: var(--ink2);
     font-size: 13px;
     line-height: 18px;
@@ -891,7 +862,7 @@
   .site-card {
     min-width: 0;
     padding: 24px;
-    background: var(--bg);
+    background: var(--card);
     border: 1px solid var(--line);
     border-radius: 12px;
     display: flex;
@@ -910,7 +881,7 @@
   .site-conn {
     min-width: 0;
     padding: 24px;
-    background: var(--card);
+    background: var(--bg);
     border: 1px solid var(--line);
     border-radius: 12px;
     display: flex;
@@ -999,7 +970,7 @@
 
   .site-fact {
     padding: 16px 20px;
-    background: var(--bg);
+    background: var(--card);
     border: 1px solid var(--line);
     border-radius: 10px;
     font-size: 14px;
@@ -1032,7 +1003,7 @@
 
   .site-inst-box {
     padding: 40px;
-    background: var(--card);
+    background: var(--bg);
     border: 1px solid var(--line);
     border-radius: 16px;
     display: flex;
@@ -1061,7 +1032,7 @@
     gap: 8px;
     border: 1px solid var(--line);
     border-radius: 8px;
-    background: var(--bg);
+    background: var(--card);
     color: var(--ink2);
     font-size: 14px;
     line-height: 20px;
@@ -1097,7 +1068,7 @@
     align-items: flex-start;
     gap: 16px;
     padding: 24px;
-    background: var(--bg);
+    background: var(--card);
     border: 1px solid var(--line);
     border-radius: 12px;
   }
@@ -1145,8 +1116,7 @@
 
   /* Footer & docs */
   .site-footer {
-    background: var(--card);
-    border-top: 1px solid var(--line);
+    background: var(--bg);
     padding: 48px 0 32px;
   }
 
@@ -1279,12 +1249,9 @@
       gap: 36px;
     }
 
-    .site-steps {
+    .site-hero-steps {
       grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-
-    .site-step-rail {
-      margin-right: 0;
+      gap: 20px;
     }
 
     .site-shot-tabs {
@@ -1370,41 +1337,14 @@
       padding: 12px;
     }
 
-    .site-steps {
+    .site-hero-wrap {
+      gap: 28px;
+    }
+
+    .site-hero-steps {
       grid-template-columns: minmax(0, 1fr);
-      gap: 0;
-    }
-
-    .site-step {
-      display: grid;
-      grid-template-columns: 36px minmax(0, 1fr);
-      gap: 12px;
-      padding-bottom: 16px;
-    }
-
-    .site-step:last-child {
-      padding-bottom: 0;
-    }
-
-    .site-step-track {
-      flex-direction: column;
-      align-items: center;
-      gap: 8px;
-    }
-
-    .site-step-rail {
-      width: 2px;
-      height: auto;
-      flex: 1 1 auto;
-      margin-right: 0;
-      margin-bottom: -16px;
-    }
-
-    .site-step-rail::after {
-      top: auto;
-      bottom: 6px;
-      right: -3px;
-      transform: rotate(135deg);
+      gap: 14px;
+      padding-top: 20px;
     }
 
     .site-cards,

@@ -1,4 +1,4 @@
-import { connectorMark, featureMark, heroArt, stateArt, stepMark } from "@dopusk/ui/art";
+import { connectorMark, featureMark, heroArt, stateArt } from "@dopusk/ui/art";
 import { renderArchDiagram } from "./arch-diagram.ts";
 import { icon } from "./icons.ts";
 import type { Messages, RepoLink } from "./messages/types.ts";
@@ -115,7 +115,6 @@ export function renderHome(m: Messages, all: readonly Messages[], asset: AssetUr
   const year = String(new Date().getFullYear());
   const copyright = m.footer.copyright.replace("{year}", year);
   const nav = [
-    ["how-it-works", m.nav.how],
     ["panel", m.nav.screens],
     ["features", m.nav.features],
     ["connectors", m.nav.connectors],
@@ -133,18 +132,11 @@ export function renderHome(m: Messages, all: readonly Messages[], asset: AssetUr
 
   const heroGraphic = heroArt({ theme: "vars", label: m.hero.artLabel });
 
-  const stepsHtml = m.how.steps
+  const heroStepsHtml = m.hero.steps
     .map(
-      (s, i) => `<li class="site-step">
-<div class="site-step-track" aria-hidden="true">
-<span class="site-step-num">0${i + 1}</span>
-<span class="site-step-rail"></span>
-</div>
-<div class="site-step-card">
-<span class="site-art-mark" data-icon-slot="step-${s.art}" aria-hidden="true">${stepMark(s.art, { size: 48, theme: "vars" })}</span>
-<h3 class="site-h3">${esc(s.title)}</h3>
-<p class="site-tx">${inline(s.text)}</p>
-</div>
+      (s, i) => `<li class="site-hero-step">
+<div class="site-hero-step-head"><span class="site-hero-step-num">0${i + 1}</span><span class="site-hero-step-title">${esc(s.title)}</span></div>
+<p class="site-hero-step-text">${inline(s.text)}</p>
 </li>`,
     )
     .join("");
@@ -246,7 +238,8 @@ ${wordmark(asset, m.path)}
 
 <main id="main" class="site-main">
 <section class="site-band site-hero-band" aria-labelledby="top-h">
-<div class="site-wrap site-hero-grid">
+<div class="site-wrap site-hero-wrap">
+<div class="site-hero-grid">
 <div class="site-hero-copy">
 <span class="site-pill-eyebrow">${esc(m.hero.eyebrow)}</span>
 <h1 id="top-h" class="site-h1">${esc(m.hero.title)}</h1>
@@ -259,16 +252,11 @@ ${wordmark(asset, m.path)}
 </div>
 <div class="site-art-stage">${heroGraphic}</div>
 </div>
-</section>
-
-<section id="how-it-works" class="site-band surface" aria-labelledby="how-it-works-h">
-<div class="site-wrap site-stack">
-${sectionHead("how-it-works", m.how.eyebrow, m.how.title, m.how.lead)}
-<ol class="site-steps">${stepsHtml}</ol>
+<ol class="site-hero-steps" aria-label="${esc(m.hero.stepsLabel)}">${heroStepsHtml}</ol>
 </div>
 </section>
 
-<section id="panel" class="site-band" aria-labelledby="panel-h">
+<section id="panel" class="site-band surface" aria-labelledby="panel-h">
 <div class="site-wrap site-stack">
 ${sectionHead("panel", m.panel.eyebrow, m.panel.title, m.panel.lead)}
 <div class="site-shots">
@@ -279,21 +267,21 @@ ${screenRadios}
 </div>
 </section>
 
-<section id="features" class="site-band surface" aria-labelledby="features-h">
+<section id="features" class="site-band" aria-labelledby="features-h">
 <div class="site-wrap site-stack">
 ${sectionHead("features", m.features.eyebrow, m.features.title, m.features.lead)}
 <div class="site-cards">${featureCards}</div>
 </div>
 </section>
 
-<section id="connectors" class="site-band" aria-labelledby="connectors-h">
+<section id="connectors" class="site-band surface" aria-labelledby="connectors-h">
 <div class="site-wrap site-stack">
 ${sectionHead("connectors", m.connectors.eyebrow, m.connectors.title, m.connectors.lead)}
 <div class="site-conns">${connectorCards}</div>
 </div>
 </section>
 
-<section id="how-it-runs" class="site-band surface" aria-labelledby="how-it-runs-h">
+<section id="how-it-runs" class="site-band" aria-labelledby="how-it-runs-h">
 <div class="site-wrap site-stack">
 ${sectionHead("how-it-runs", m.runs.eyebrow, m.runs.title, m.runs.lead)}
 ${archHtml}
@@ -302,7 +290,7 @@ ${archHtml}
 </div>
 </section>
 
-<section id="install" class="site-band site-cta-band" aria-labelledby="install-h">
+<section id="install" class="site-band surface site-cta-band" aria-labelledby="install-h">
 <div class="site-wrap">
 <div class="site-inst-box">
 ${sectionHead("install", m.install.eyebrow, m.install.title, m.install.lead)}

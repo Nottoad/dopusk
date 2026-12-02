@@ -1,4 +1,4 @@
-import type { ConnectorKind, FeatureArtKind, StepArtKind } from "@dopusk/ui/art";
+import type { ConnectorKind, FeatureArtKind } from "@dopusk/ui/art";
 import type { IconName } from "../icons.ts";
 
 export type Locale = "en" | "ru";
@@ -9,8 +9,7 @@ export interface RepoLink {
   path: string;
 }
 
-export interface StepItem {
-  art: StepArtKind;
+export interface HeroStep {
   title: string;
   text: string;
 }
@@ -79,7 +78,6 @@ export interface Messages {
   skip: string;
   nav: {
     label: string;
-    how: string;
     screens: string;
     features: string;
     connectors: string;
@@ -96,12 +94,8 @@ export interface Messages {
     status: string;
     artLabel: string;
     imageAlt: string;
-  };
-  how: {
-    eyebrow: string;
-    title: string;
-    lead: string;
-    steps: StepItem[];
+    stepsLabel: string;
+    steps: HeroStep[];
   };
   panel: {
     eyebrow: string;

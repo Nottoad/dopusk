@@ -13,7 +13,6 @@ export const en = {
   skip: "Skip to content",
   nav: {
     label: "Sections",
-    how: "How it works",
     screens: "Panel",
     features: "Features",
     connectors: "Connectors",
@@ -32,31 +31,23 @@ export const en = {
       "The dopusk access lifecycle as a dial: request, approval, grant, a term that ends on time, and reconciliation that keeps connected systems in line with the catalog.",
     imageAlt:
       "dopusk web panel showing the access catalog, pending approval requests and drift reconciliation",
-  },
-  how: {
-    eyebrow: "Lifecycle",
-    title: "Four steps from request to revocation",
-    lead: "One catalog records who holds which access, until when and who approved it.",
+    stepsLabel: "Access lifecycle stages",
     steps: [
       {
-        art: "request",
         title: "Request",
-        text: "Pick access in the catalog, set a duration and add a justification. One request carries several items.",
+        text: "Pick access, duration and reason in one catalog.",
       },
       {
-        art: "approve",
         title: "Approve",
-        text: "Owners decide in one or two steps. Nobody can approve their own request.",
+        text: "Owners decide in one or two steps.",
       },
       {
-        art: "grant",
         title: "Grant",
-        text: "The worker applies approved changes in target systems through idempotent connectors.",
+        text: "Applied automatically in connected systems.",
       },
       {
-        art: "revoke",
         title: "Revoke on time",
-        text: "Timed access expires on its date, or revokes all at once during offboarding.",
+        text: "Removed when the term ends or on offboarding.",
       },
     ],
   },
