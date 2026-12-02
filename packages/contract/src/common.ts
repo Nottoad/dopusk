@@ -53,6 +53,7 @@ export const REJECTION_REASONS = [
   "apply_running",
   "already_resolved",
   "missing_not_acceptable",
+  "access_level_mismatch",
   "open_grant_exists",
   "protected_account",
   "no_external_account",
