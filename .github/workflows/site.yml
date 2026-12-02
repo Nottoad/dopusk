@@ -5,6 +5,20 @@ on:
   push:
     branches:
       - main
+    # Everything the site is built from (apps/site/README.md); other pushes to main leave the site alone.
+    paths:
+      - apps/site/**
+      - packages/ui/**
+      - docs/design/logo/**
+      - docs/screens/readme/hero-light.png
+      - .tool-versions
+      - package.json
+      - bun.lock
+      - .github/workflows/site.yml
+  # The release app's token publishes the release, so the event starts this workflow.
+  release:
+    types: [published]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -14,7 +28,24 @@ jobs:
     name: Build and check site
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    outputs:
+      publish: ${{ steps.target.outputs.publish }}
     steps:
+      - name: Publish only a site change on main, the latest release, or a manual run
+        id: target
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          case "$GITHUB_EVENT_NAME" in
+            push|workflow_dispatch) publish=true ;;
+            release) latest=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
+                     publish=$([ "$latest" = "$TAG" ] && echo true || echo false) ;;
+            *) publish=false ;;
+          esac
+          echo "publish=${publish}" >> "$GITHUB_OUTPUT"
+
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -40,7 +71,7 @@ jobs:
         run: bun run site:check
 
       - name: Upload Pages artifact
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: steps.target.outputs.publish == 'true'
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: apps/site/dist
@@ -48,7 +79,7 @@ jobs:
   deploy:
     name: Deploy site to GitHub Pages
     needs: build
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: needs.build.outputs.publish == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # The only job with more than read access: it publishes the artifact and checks out no code.
