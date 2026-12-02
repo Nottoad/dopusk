@@ -12,7 +12,6 @@ import {
   driftListResponseSchema,
   effectiveSettingsResponseSchema,
   entitlementHoldersResponseSchema,
-  errorEnvelopeSchema,
   grantsMineResponseSchema,
   importGroupsPreviewResponseSchema,
   importMembersPreviewResponseSchema,
@@ -35,7 +34,7 @@ import {
   userSessionsResponseSchema,
 } from "@dopusk/contract";
 import { getResponse } from "msw";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { z } from "zod";
 import { chooseDemoPersona, DEMO_PERSONAS, type DemoPersona } from "../../src/features/demo/demo";
 import { browserMockHandlers } from "../../src/mocks/registry";
@@ -84,10 +83,25 @@ const GET_SCHEMAS: Record<GetRouteKey, z.ZodType | null> = {
 
 const TASK_ID = 901;
 
-async function call(path: string): Promise<{ status: number; body: unknown }> {
-  const response = await getResponse(browserMockHandlers, new Request(`http://localhost${path}`));
-  if (!response) throw new Error(`No browser mock answers GET ${path}`);
+async function call(path: string, init?: RequestInit): Promise<{ status: number; body: unknown }> {
+  const response = await getResponse(
+    browserMockHandlers,
+    new Request(`http://localhost${path}`, init),
+  );
+  if (!response) throw new Error(`No browser mock answers ${init?.method ?? "GET"} ${path}`);
   return { status: response.status, body: await response.json() };
+}
+
+/** The demo opens signed out; the persona button stores the persona and signs in. */
+async function signInAs(persona: DemoPersona): Promise<void> {
+  expect((await call("/api/me")).status).toBe(401);
+  chooseDemoPersona(persona, "en");
+  const signIn = await call("/api/auth/sign-in/social", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ provider: "oidc", callbackURL: "/" }),
+  });
+  expect(signIn.status).toBe(200);
 }
 
 async function first<T>(path: string, schema: z.ZodType<{ items: T[] }>): Promise<T> {
@@ -132,32 +146,45 @@ async function routePaths(): Promise<Record<GetRouteKey, string>> {
   return paths;
 }
 
-async function contractViolations(persona: DemoPersona): Promise<string[]> {
-  chooseDemoPersona(persona, "en");
+async function contractViolations(): Promise<string[]> {
   const paths = await routePaths();
   const violations: string[] = [];
   for (const [key, schema] of Object.entries(GET_SCHEMAS) as [GetRouteKey, z.ZodType | null][]) {
     if (!schema) continue;
     const { status, body } = await call(paths[key]);
-    if (status === 200) {
-      const parsed = schema.safeParse(body);
-      if (!parsed.success) violations.push(`${key} ${paths[key]}: ${parsed.error.message}`);
-    } else if (persona === "admin" || !errorEnvelopeSchema.safeParse(body).success) {
+    if (status !== 200) {
       violations.push(`${key} ${paths[key]}: status ${status}`);
+      continue;
     }
+    const parsed = schema.safeParse(body);
+    if (!parsed.success) violations.push(`${key} ${paths[key]}: ${parsed.error.message}`);
   }
   return violations;
 }
 
+const EXPECTED_PROFILE: Record<DemoPersona, { role: "admin" | "user"; owner: boolean }> = {
+  employee: { role: "user", owner: false },
+  owner: { role: "user", owner: true },
+  admin: { role: "admin", owner: true },
+};
+
+beforeEach(() => {
+  vi.stubEnv("MODE", "demo");
+});
+
 afterEach(() => {
+  vi.unstubAllEnvs();
   window.sessionStorage.clear();
 });
 
 describe("browser mocks shipped in the demo", () => {
   it.each(DEMO_PERSONAS)(
-    "answer every GET route with contract data for the %s",
+    "answer every GET route with contract data once signed in as the %s",
     async (persona) => {
-      expect(await contractViolations(persona)).toEqual([]);
+      await signInAs(persona);
+      const me = meResponseSchema.parse((await call("/api/me")).body);
+      expect({ role: me.role, owner: me.owns.length > 0 }).toEqual(EXPECTED_PROFILE[persona]);
+      expect(await contractViolations()).toEqual([]);
     },
   );
 });
