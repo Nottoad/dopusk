@@ -158,7 +158,9 @@ describe("@dopusk/web infinite lists pagination (#61)", () => {
     );
     renderRoute("/admin/users?blocked=true");
     const buttons = await screen.findAllByRole("button", { name: "Retry" });
-    fireEvent.click(buttons[buttons.length - 1]);
+    const retry = buttons.at(-1);
+    if (!retry) throw new Error("Missing retry button");
+    fireEvent.click(retry);
     await screen.findByText("Blocked After Retry");
     expect(attempts).toBe(2);
   });
@@ -260,6 +262,28 @@ describe("@dopusk/web infinite lists pagination (#61)", () => {
     renderRoute("/catalog?hideOwned=true");
     await screen.findByText("Unowned Page Two");
     expect(screen.queryByText("Owned Page One")).toBeNull();
+  });
+
+  it("shows two owner names and identifies additional owners", async () => {
+    const owners = [
+      createPersonSummary({ id: 1, login: "first", fullName: "First Owner" }),
+      createPersonSummary({ id: 2, login: "second", fullName: "Second Owner" }),
+      createPersonSummary({ id: 3, login: "third", fullName: "Third Owner" }),
+    ];
+    mockServer.use(
+      ...mockAdminContext(),
+      http.get("*/api/catalog", () =>
+        HttpResponse.json({
+          items: [createCatalogItem({ name: "Access With Owners", owners })],
+          nextCursor: null,
+        }),
+      ),
+    );
+    renderRoute("/catalog");
+    await screen.findByText("Access With Owners");
+    expect(screen.getByText("First Owner")).toBeDefined();
+    expect(screen.getByText("Second Owner")).toBeDefined();
+    expect(screen.getByText("+1 more").getAttribute("title")).toContain("Third Owner");
   });
 
   it("finds requests for the current person on later pages", async () => {

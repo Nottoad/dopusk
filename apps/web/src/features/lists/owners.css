@@ -1,0 +1,15 @@
+.owner-names {
+  display: grid;
+}
+
+.owner-name {
+  display: flex;
+  align-items: center;
+  overflow-wrap: anywhere;
+}
+
+@container app (min-width: 768px) {
+  .tbl .catalog-owners {
+    width: 25%;
+  }
+}

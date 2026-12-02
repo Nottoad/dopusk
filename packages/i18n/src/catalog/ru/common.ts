@@ -1,4 +1,5 @@
 export const common = {
+  "common.morePeople": "ещё {count}",
   "common.searchingMore": "Загружаем остальные страницы для поиска по\u00a0всем результатам…",
   // Общие контролы
   "common.save": "Сохранить",

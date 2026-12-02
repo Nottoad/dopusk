@@ -1,7 +1,6 @@
 import type { CatalogItem } from "@dopusk/contract";
 import { formatDate, formatUnitDays, selectPlural } from "@dopusk/i18n";
 import {
-  Avatar,
   Button,
   Checkbox,
   EmptyState,
@@ -32,6 +31,7 @@ import {
   personDetailQueryOptions,
   systemsQueryOptions,
 } from "../../services";
+import { OwnerNames } from "../lists/OwnerNames";
 import { formatCountWithMore, ShowMoreButton } from "../lists/ShowMoreButton";
 import "../lists/row-link.css";
 import { useInfiniteList } from "../lists/useInfiniteList";
@@ -70,7 +70,8 @@ const columnHelper = createColumnHelper<typeof catalogTableFeatures, CatalogItem
 
 function getCatalogCellClass(columnId: string): string | undefined {
   if (columnId === "anchor") return "tbl-anchor";
-  if (columnId === "owners" || columnId === "duration") return "col-p-med";
+  if (columnId === "owners") return "col-p-med catalog-owners";
+  if (columnId === "duration") return "col-p-med";
   if (columnId === "holders") return "num col-p-low";
   if (columnId === "actions") return "act";
   return undefined;
@@ -81,6 +82,7 @@ function getCatalogColClass(columnId: string): string | undefined {
     case "anchor":
       return "tbl-anchor";
     case "owners":
+      return "col-p-med catalog-owners";
     case "duration":
       return "col-p-med";
     case "holders":
@@ -415,7 +417,6 @@ export function CatalogView({
                   to={"/catalog/$id" as "/"}
                   params={{ id: String(item.id) } as never}
                   className="b cut row-link"
-                  title={item.name}
                 >
                   {item.name}
                 </Link>
@@ -424,7 +425,7 @@ export function CatalogView({
                   <span className="sm mu">{t("catalog.approvalsCount", { count: 2 })}</span>
                 ) : null}
               </div>
-              <span className="sm mu mono cut" title={`${item.system.name} · ${item.code}`}>
+              <span className="sm mu mono cut">
                 {item.system.name} · {item.code}
               </span>
               {item.description ? (
@@ -466,22 +467,7 @@ export function CatalogView({
         if (owners.length === 0) {
           return <span className="sm mu">{t("catalog.ownersAdmins")}</span>;
         }
-        const visible = owners.slice(0, 3);
-        const overflow = owners.length - visible.length;
-        const allNames = owners.map((o) => o.fullName).join(", ");
-        return (
-          <div className="cell-cut">
-            <div className="row" style={{ gap: 8, minWidth: 0 }} title={allNames}>
-              <span className="avs">
-                {visible.map((owner) => (
-                  <Avatar key={owner.id} seed={owner.login} size={24} />
-                ))}
-                {overflow > 0 ? <span className="av s">+{overflow}</span> : null}
-              </span>
-              <span className="sm cut">{owners[0]?.fullName}</span>
-            </div>
-          </div>
-        );
+        return <OwnerNames owners={owners} href={`/catalog/${row.original.id}`} />;
       },
     }),
     columnHelper.display({

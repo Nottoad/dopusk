@@ -5,7 +5,6 @@ import type {
 } from "@dopusk/contract";
 import { formatDate } from "@dopusk/i18n";
 import {
-  Avatar,
   Button,
   Checkbox,
   ConfirmDialog,
@@ -48,6 +47,7 @@ import {
   systemsQueryOptions,
   updateEntitlementMutationOptions,
 } from "../../services";
+import { OwnerNames } from "../lists/OwnerNames";
 import { formatCountWithMore, ShowMoreButton } from "../lists/ShowMoreButton";
 import { useInfiniteList } from "../lists/useInfiniteList";
 import "../lists/row-link.css";
@@ -99,9 +99,10 @@ function getHeaderClass(columnId: string): string | undefined {
     case "externalObject":
       return "col-p-low catalog-admin-ext";
     case "classDuration":
-    case "owners":
     case "reconciliation":
       return "col-p-med";
+    case "owners":
+      return "col-p-med catalog-owners";
     case "requestable":
       return "col-p-low";
     default:
@@ -507,7 +508,7 @@ export function CatalogAdminListView({ filters, onFiltersChange }: CatalogAdminL
                   >
                     {item.name}
                   </Link>
-                  <span className="sm mu mono cut" title={`${item.system.name} · ${item.code}`}>
+                  <span className="sm mu mono cut">
                     {item.system.name} · {item.code}
                   </span>
                   <span
@@ -556,18 +557,7 @@ export function CatalogAdminListView({ filters, onFiltersChange }: CatalogAdminL
           if (owners.length === 0) {
             return <Tag tone="warn">{t("catalogAdmin.noOwnersBadge")}</Tag>;
           }
-          const visible = owners.slice(0, 3);
-          const extra = owners.length - visible.length;
-          return (
-            <div className="row" style={{ gap: 4 }}>
-              {visible.map((owner) => (
-                <span key={owner.id} title={owner.fullName}>
-                  <Avatar seed={owner.login} size={24} />
-                </span>
-              ))}
-              {extra > 0 ? <span className="sm mu mono">{`+${extra}`}</span> : null}
-            </div>
-          );
+          return <OwnerNames owners={owners} href={`/catalog/${row.original.id}`} />;
         },
       }),
       columnHelper.display({

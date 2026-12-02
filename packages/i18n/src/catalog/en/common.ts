@@ -1,4 +1,5 @@
 export const common = {
+  "common.morePeople": "+{count} more",
   "common.searchingMore": "Loading remaining pages to search all results…",
   // Shared controls
   "common.save": "Save",
