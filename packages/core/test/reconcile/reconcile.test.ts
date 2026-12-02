@@ -214,7 +214,7 @@ describe("core reconcile run", () => {
     return runSystemReconcile(tdb.appDb, systemId, {
       clock: clock,
       ceiling,
-      protectedAccounts: ["Recon.SVC-Bot", "Recon.Jack@example.com"],
+      membershipProtectedAccounts: ["Recon.SVC-Bot", "Recon.Jack@example.com"],
       notify: async (_trx, event) => {
         notifications.push(event);
       },
@@ -545,7 +545,7 @@ describe("core reconcile run", () => {
       const enforceRun = await runSystemReconcile(tdb.appDb, systemId, {
         clock,
         ceiling: "enforce",
-        protectedAccounts: ["Recon.SVC-Bot", "Recon.Jack@example.com"],
+        membershipProtectedAccounts: ["Recon.SVC-Bot", "Recon.Jack@example.com"],
         outbox,
       });
       expect(enforceRun.status).toBe("done");
@@ -573,7 +573,7 @@ describe("core reconcile run", () => {
       const rerunUnchanged = await runSystemReconcile(tdb.appDb, systemId, {
         clock,
         ceiling: "enforce",
-        protectedAccounts: ["Recon.SVC-Bot", "Recon.Jack@example.com"],
+        membershipProtectedAccounts: ["Recon.SVC-Bot", "Recon.Jack@example.com"],
         outbox,
       });
       expect(rerunUnchanged.status).toBe("done");
@@ -600,7 +600,7 @@ describe("core reconcile run", () => {
       const rerunChanged = await runSystemReconcile(tdb.appDb, systemId, {
         clock,
         ceiling: "enforce",
-        protectedAccounts: ["Recon.SVC-Bot", "Recon.Jack@example.com"],
+        membershipProtectedAccounts: ["Recon.SVC-Bot", "Recon.Jack@example.com"],
         outbox,
       });
       expect(rerunChanged.status).toBe("done");
@@ -883,7 +883,7 @@ describe("core reconcile run", () => {
     }
   }, 60_000);
 
-  it("skips active grants for protectedPersonIds even when no external_account exists", async () => {
+  it("reports a missing administrator account and queues its grant", async () => {
     await migratePgBoss(tdb.url);
     await grantAppRolePrivileges(tdb.ownerDb);
     const boss: PgBoss = createApiBoss(tdb.appUrl);
@@ -917,8 +917,7 @@ describe("core reconcile run", () => {
       const res = await runSystemReconcile(tdb.appDb, systemId, {
         clock,
         ceiling: "enforce",
-        protectedAccounts: ["Recon.SVC-Bot", "Recon.Jack@example.com"],
-        protectedPersonIds: [adminPerson.id],
+        membershipProtectedAccounts: ["Recon.SVC-Bot", "Recon.Jack@example.com"],
         outbox,
       });
       expect(res.status).toBe("done");
@@ -928,14 +927,14 @@ describe("core reconcile run", () => {
         .select("id")
         .where("grant_id", "=", adminGrant.id)
         .execute();
-      expect(driftForGrant).toHaveLength(0);
+      expect(driftForGrant).toHaveLength(1);
 
       const syncTasks = await tdb.appDb
         .selectFrom("outbox_task")
         .select("id")
         .where("grant_id", "=", adminGrant.id)
         .execute();
-      expect(syncTasks).toHaveLength(0);
+      expect(syncTasks).toHaveLength(1);
     } finally {
       await tdb.ownerDb.deleteFrom("outbox_task").where("grant_id", "=", adminGrant.id).execute();
       await tdb.ownerDb.deleteFrom("drift_event").where("grant_id", "=", adminGrant.id).execute();

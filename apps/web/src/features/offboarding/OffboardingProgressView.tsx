@@ -13,29 +13,19 @@ import {
   useToast,
 } from "@dopusk/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useRouter } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 import { getErrorDisplay } from "../../lib/errors";
 import { useI18n } from "../../lib/i18n";
+import { SpaHrefLink } from "../../lib/SpaHrefLink";
 import { grantKeys, peopleKeys, retryOffboardMutationOptions } from "../../services";
 import { summarizeOffboarding } from "./offboardingHelpers";
 
 function SidebarRequestLink({ requestId }: { requestId: number }) {
-  const router = useRouter();
-  const href = `/requests/${requestId}`;
   return (
-    <a
-      href={href}
-      className="nom"
-      onClick={(e) => {
-        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
-        e.preventDefault();
-        void router.navigate({ href });
-      }}
-    >
+    <SpaHrefLink href={`/requests/${requestId}`} className="nom">
       {"№\u00a0"}
       <span className="mono">{String(requestId).padStart(4, "0")}</span>
-    </a>
+    </SpaHrefLink>
   );
 }
 

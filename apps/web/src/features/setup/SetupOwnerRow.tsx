@@ -108,13 +108,16 @@ export function SetupOwnerRow({ system }: { system: AdminSystemSummary }) {
       return;
     }
     // Removing the last owner leaves items without their own owner on the system's requests.
-    const catalog = await queryClient
-      .fetchQuery(adminCatalogQueryOptions({ system: system.code }))
-      .catch(() => undefined);
-    const unowned = catalog
-      ? catalog.items.filter((item) => item.owners.every((o) => o.inherited)).length
-      : 0;
-    setPendingLast({ owner, unowned });
+    setError(null);
+    try {
+      const catalog = await queryClient.fetchQuery(
+        adminCatalogQueryOptions({ system: system.code }),
+      );
+      const unowned = catalog.items.filter((item) => item.owners.every((o) => o.inherited)).length;
+      setPendingLast({ owner, unowned });
+    } catch (error) {
+      setError(getErrorDisplay(error, locale).description);
+    }
   };
 
   return (
@@ -152,7 +155,11 @@ export function SetupOwnerRow({ system }: { system: AdminSystemSummary }) {
           excludeIds={ownerIds}
           onSelect={add}
         />
-        {error ? <p className="hint err-tx">{error}</p> : null}
+        {error ? (
+          <p className="hint err-tx" role="alert">
+            {error}
+          </p>
+        ) : null}
       </div>
 
       <ConfirmDialog

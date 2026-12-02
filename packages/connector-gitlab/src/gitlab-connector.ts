@@ -259,7 +259,7 @@ export class GitLabConnector implements Connector<GitLabExternalRef> {
     }
 
     this.connection = parsedConn.data;
-    this.baseUrl = parsedConn.data.baseUrl.replace(/\/+$/, "");
+    this.baseUrl = parsedConn.data.baseUrl;
     this.token = resolveToken(context.secrets);
     this.allowedScope = resolveGitLabAllowedScope(parsedConn.data.scope);
     this.protectedAccounts = resolveGitLabProtectedAccounts(parsedConn.data.protectedAccounts);
@@ -784,7 +784,9 @@ export class GitLabConnector implements Connector<GitLabExternalRef> {
   }
 
   private async assertAccountNotProtected(account: ConnectorAccount): Promise<void> {
-    if (this.isProtectedAccount([account.externalId, account.login])) {
+    const isRoot = (identifiers: readonly (string | undefined)[]) =>
+      identifiers.some((id) => id?.trim().toLowerCase() === "root");
+    if (isRoot([account.externalId, account.login])) {
       this.throwProtectedAccount(account.login ?? account.externalId);
     }
     const tokenUser = await this.getTokenUser();
@@ -800,7 +802,10 @@ export class GitLabConnector implements Connector<GitLabExternalRef> {
         gitlabUserSchema,
         `GET /users/${account.externalId}`,
       );
-      await this.assertResolvedUserNotProtected(user);
+      const identifiers = [String(user.id), user.username, user.email ?? undefined];
+      if (isRoot(identifiers) || this.isTokenUserMatch(tokenUser, identifiers)) {
+        this.throwProtectedAccount(user.username);
+      }
     }
   }
 

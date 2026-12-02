@@ -34,6 +34,16 @@ const REAL_KEYCLOAK_SERVERINFO = {
 };
 
 describe("Keycloak connector schema", () => {
+  it("normalizes the connection base URL while preserving its path prefix", () => {
+    const connection = keycloakConnectionSchema.parse({
+      baseUrl: "https://idp.example.test/keycloak///",
+      realm: "main",
+      clientId: "dopusk-worker",
+    });
+
+    expect(connection.baseUrl).toBe("https://idp.example.test/keycloak");
+  });
+
   it("exports schema subpath without network dependencies and rejects invalid object paths", () => {
     expect(SUBPATH_SCHEMA).toBe(KEYCLOAK_CONNECTOR_SCHEMA);
     expect(KEYCLOAK_CONNECTOR_SCHEMA.type).toBe(KEYCLOAK_CONNECTOR_TYPE);
@@ -591,10 +601,26 @@ describe("Keycloak connector client behavior", () => {
             status: 200,
           });
         }
+        if (url.includes("/clients/c-svc/service-account-user")) {
+          return new Response(
+            JSON.stringify({
+              id: "service-user",
+              username: "service-account-dopusk-service",
+              enabled: true,
+            }),
+            { status: 200 },
+          );
+        }
         if (url.includes("/clients?")) {
-          return new Response(JSON.stringify([{ id: "c-1", clientId: "realm-management" }]), {
-            status: 200,
-          });
+          return new Response(
+            JSON.stringify([
+              { id: "c-1", clientId: "realm-management" },
+              { id: "c-svc", clientId: "dopusk-service" },
+            ]),
+            {
+              status: 200,
+            },
+          );
         }
         if (url.includes("/roles?")) {
           return new Response(
@@ -712,6 +738,17 @@ describe("Keycloak connector client behavior", () => {
             });
           }
           if (tokenSeq === 1) {
+            if (url.includes("/clients?clientId=")) {
+              return new Response(JSON.stringify([{ id: "c-svc", clientId: "dopusk-service" }]), {
+                status: 200,
+              });
+            }
+            if (url.includes("/clients/c-svc/service-account-user")) {
+              return new Response(
+                JSON.stringify({ id: "service-user", username: "service-account-dopusk-service" }),
+                { status: 200 },
+              );
+            }
             return new Response("[]", { status: 200 });
           }
           return new Response(`502 error carrying ${token1} and ${token2}`, { status: 502 });
@@ -731,6 +768,43 @@ describe("Keycloak connector client behavior", () => {
     expect(errAfterRefresh).toBeInstanceOf(ConnectorError);
     expect((errAfterRefresh as Error).message).not.toContain(token2);
     expect((errAfterRefresh as Error).message).toContain(token1);
+  });
+
+  it("fails closed when the service account cannot be identified", async () => {
+    const writes: string[] = [];
+    const connector = createKeycloakConnector(
+      {
+        connection: {
+          baseUrl: "https://idp.example.com",
+          realm: "main",
+          clientId: "dopusk-service",
+        },
+        secrets: { clientSecretEnv: "fixture-client-secret" },
+      },
+      {
+        fetch: async (input, init) => {
+          const url = new URL(String(input));
+          const method = init?.method ?? "GET";
+          if (url.pathname.endsWith("/protocol/openid-connect/token")) {
+            return Response.json({ access_token: "fixture-token", expires_in: 300 });
+          }
+          if (method !== "GET") writes.push(method);
+          if (url.pathname.endsWith("/clients")) {
+            return Response.json([{ id: "client-svc", clientId: "dopusk-service" }]);
+          }
+          if (url.pathname.endsWith("/service-account-user"))
+            return new Response("unavailable", { status: 503 });
+          if (url.pathname.includes("/group-by-path/"))
+            return Response.json({ id: "group", name: "ordinary", path: "/ordinary" });
+          if (url.pathname.endsWith("/groups") && method === "GET") return Response.json([]);
+          return new Response(null, { status: 204 });
+        },
+      },
+    );
+    await expect(
+      connector.grant({ externalId: "user" }, { object: "/ordinary" }),
+    ).rejects.toMatchObject({ kind: "retryable", reason: "system_unavailable" });
+    expect(writes).toEqual([]);
   });
 
   it("parses full_name in default Last First format and optional First Last format", () => {
@@ -824,6 +898,19 @@ describe("Keycloak connector client behavior", () => {
               JSON.stringify(smtpConfigured ? { smtpServer: { host: "mailpit" } } : {}),
               { status: 200 },
             );
+          }
+          if (url.pathname === "/admin/realms/main/clients" && method === "GET") {
+            return new Response(
+              JSON.stringify([{ id: "realm-management-id", clientId: "realm-management" }]),
+              { status: 200 },
+            );
+          }
+          if (
+            /^\/admin\/realms\/main\/users\/[^/]+\/role-mappings\/clients\/realm-management-id\/composite$/.test(
+              url.pathname,
+            )
+          ) {
+            return new Response("[]", { status: 200 });
           }
           if (url.pathname === "/admin/realms/main/users" && method === "GET") {
             const username = url.searchParams.get("username");

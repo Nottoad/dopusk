@@ -1,5 +1,10 @@
-import { importGroupsApplyBodySchema } from "@dopusk/contract";
-import { createMeResponse } from "@dopusk/contract/testing";
+import { type ImportGroupsApplyBody, importGroupsApplyBodySchema } from "@dopusk/contract";
+import {
+  createAdminSystemSummary,
+  createImportGroupPreviewItem,
+  createImportGroupsPreviewResponse,
+  createMeResponse,
+} from "@dopusk/contract/testing";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -69,6 +74,89 @@ describe("@dopusk/web catalog-import groups step", () => {
     await waitFor(() => expect(appliedPaths).toHaveLength(1));
     expect(appliedPaths[0]).toContain("/billing/viewers");
     expect(appliedPaths[0]).not.toContain("/platform/owners");
+  });
+
+  it("uses the suggested level and lets the admin choose a level for each GitLab object", async () => {
+    const group = "group:team";
+    const project = "project:team/app";
+    const submissions: ImportGroupsApplyBody[] = [];
+    mockServer.use(
+      http.get("*/api/me", () => HttpResponse.json(createMeResponse({ role: "admin" }))),
+      http.get("*/api/admin/systems", () =>
+        HttpResponse.json({
+          items: [createAdminSystemSummary({ code: "gitlab", name: "GitLab", type: "gitlab" })],
+        }),
+      ),
+      http.get("*/api/admin/catalog/import/preview", () =>
+        HttpResponse.json(
+          createImportGroupsPreviewResponse({
+            system: "gitlab",
+            groups: [
+              createImportGroupPreviewItem({
+                path: group,
+                name: "Team",
+                roles: [],
+                suggestedAccessLevel: "developer",
+              }),
+              createImportGroupPreviewItem({
+                path: project,
+                name: "App",
+                roles: [],
+                members: 0,
+                suggestedAccessLevel: null,
+              }),
+            ],
+          }),
+        ),
+      ),
+      http.post("*/api/admin/catalog/import/apply", async ({ request }) => {
+        submissions.push(importGroupsApplyBodySchema.parse(await request.json()));
+        return HttpResponse.json({ created: 2, skipped: 0, disappeared: [] });
+      }),
+      ...createCatalogAdminDevHandlers(),
+    );
+
+    const history = createMemoryHistory({ initialEntries: ["/admin/import?system=gitlab"] });
+    const router = createRouter({ routeTree, history, context: { productName: "dopusk" } });
+    render(
+      <QueryClientProvider client={createQueryClient({ retry: false })}>
+        <I18nProvider initialLocale="en">
+          <RouterProvider router={router} />
+        </I18nProvider>
+      </QueryClientProvider>,
+    );
+
+    const groupLevel = await screen.findByRole<HTMLSelectElement>("combobox", {
+      name: "Access level for Team",
+    });
+    const projectLevel = screen.getByRole<HTMLSelectElement>("combobox", {
+      name: "Access level for App",
+    });
+    expect(groupLevel.value).toBe("developer");
+    expect(projectLevel.value).toBe("");
+    const projectSelection = within(
+      screen.getByRole("row", { name: /project:team\/app/ }),
+    ).getByRole<HTMLInputElement>("checkbox");
+    expect(projectSelection.checked).toBe(false);
+    fireEvent.click(projectSelection);
+    fireEvent.click(screen.getByRole("button", { name: "Import" }));
+    await screen.findByText("Choose an access level for every selected GitLab group or project.");
+    expect(submissions).toEqual([]);
+
+    groupLevel.focus();
+    fireEvent.change(groupLevel, { target: { value: "maintainer" } });
+    expect(document.activeElement).toBe(groupLevel);
+    fireEvent.change(projectLevel, { target: { value: "reporter" } });
+    fireEvent.click(screen.getByRole("button", { name: "Import" }));
+    await waitFor(() =>
+      expect(submissions).toEqual([
+        {
+          system: "gitlab",
+          paths: [group, project],
+          accessLevels: { [group]: "maintainer", [project]: "reporter" },
+        },
+      ]),
+    );
   });
 });
 
