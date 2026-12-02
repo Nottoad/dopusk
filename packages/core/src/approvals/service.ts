@@ -382,7 +382,8 @@ export async function listPendingApprovals(
       authorId: row.author_id,
       beneficiaryId: row.beneficiary_id,
       priorApprovals: approvalsByItem.get(row.item_id) ?? [],
-      owners: ownersByEnt.get(row.entitlement_id) ?? [],
+      owners: ownersByEnt.get(row.entitlement_id)?.owners ?? [],
+      systemOwners: ownersByEnt.get(row.entitlement_id)?.systemOwners ?? [],
       admins,
     });
 
@@ -732,7 +733,8 @@ export async function decideRequestItem(
         authorId: request.author_id,
         beneficiaryId: request.beneficiary_id,
         priorApprovals: priorApprovalRows,
-        owners: ownersByEnt.get(entitlement.id) ?? [],
+        owners: ownersByEnt.get(entitlement.id)?.owners ?? [],
+        systemOwners: ownersByEnt.get(entitlement.id)?.systemOwners ?? [],
         admins,
       });
 
@@ -827,6 +829,9 @@ export async function decideRequestItem(
             step,
             stepsTotal: resolution.stepsTotal,
             decision: "rejected",
+            ...(resolution.approvers?.escalationReason
+              ? { escalationReason: resolution.approvers.escalationReason }
+              : {}),
             comment: rejectionComment,
           },
         });
@@ -857,6 +862,9 @@ export async function decideRequestItem(
             step,
             stepsTotal: resolution.stepsTotal,
             decision: "approved",
+            ...(resolution.approvers?.escalationReason
+              ? { escalationReason: resolution.approvers.escalationReason }
+              : {}),
             ...(comment !== undefined ? { comment } : {}),
           },
         });
@@ -864,7 +872,21 @@ export async function decideRequestItem(
         if (!options.onExtensionApproved) {
           throw new AppError("not_implemented", "Extension approval is not implemented");
         }
-        const extensionReceipt = await options.onExtensionApproved(trx, extensionContext(), record);
+        const extensionReceipt = await options.onExtensionApproved(
+          trx,
+          extensionContext(),
+          (entry) =>
+            record({
+              ...entry,
+              details: {
+                ...entry.details,
+                ...(entry.action === AUDIT_ACTION.GRANT_EXTENDED &&
+                resolution.approvers?.escalationReason
+                  ? { escalationReason: resolution.approvers.escalationReason }
+                  : {}),
+              },
+            }),
+        );
         if (!extensionReceipt) {
           throw new AppError("internal", "Extension approval produced no audit receipt");
         }
@@ -969,6 +991,9 @@ export async function decideRequestItem(
               step,
               stepsTotal: resolution.stepsTotal,
               decision: "approved",
+              ...(resolution.approvers?.escalationReason
+                ? { escalationReason: resolution.approvers.escalationReason }
+                : {}),
               ...(comment !== undefined ? { comment } : {}),
             },
           });

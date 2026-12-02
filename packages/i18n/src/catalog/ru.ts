@@ -11,6 +11,7 @@ import { catalogImport } from "./ru/catalogImport";
 import { common } from "./ru/common";
 import { drift } from "./ru/drift";
 import { kit } from "./ru/kit";
+import { metrics } from "./ru/metrics";
 import { myAccess } from "./ru/myAccess";
 import { nav } from "./ru/nav";
 import { notify } from "./ru/notify";
@@ -42,6 +43,7 @@ export const ru = {
   ...common,
   ...drift,
   ...kit,
+  ...metrics,
   ...myAccess,
   ...nav,
   ...notify,

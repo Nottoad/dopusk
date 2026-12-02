@@ -5,6 +5,7 @@ import { createCatalogAdminMock } from "./catalogAdmin";
 import { catalogMockHandlers } from "./catalogHandlers";
 import { getMockController } from "./controller";
 import { createDriftDevHandlers } from "./driftHandlers";
+import { createMetricsMockHandlers } from "./metrics";
 import { createMyAccessMockHandlers } from "./myAccessHandlers";
 import { devPeopleHandlers } from "./people";
 import { requestsDevHandlers } from "./requestsHandlers";
@@ -26,6 +27,7 @@ export const browserMockHandlers = [
   ...requestsDevHandlers,
   ...createResourceCardDevHandlers({ getAdminEntitlement: catalogAdminMock.getEntitlement }),
   ...createAuditMockHandlers(),
+  ...createMetricsMockHandlers(),
   ...createMyAccessMockHandlers(),
   ...sessionDevHandlers,
   ...setupDevHandlers,
