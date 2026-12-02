@@ -4,7 +4,7 @@ import type { DB, DopuskDatabase } from "@dopusk/db";
 import { sql, type Transaction } from "kysely";
 import type { Actor } from "../actor";
 import { AUDIT_ACTION, AUDIT_OBJECT_TYPE, type AuditLogger, auditedTransaction } from "../audit";
-import { isUserBanned } from "../auth";
+import { isUserBanned, requireAdmin } from "../auth";
 import type { Clock } from "../clock";
 import { AppError } from "../errors";
 import { loadAdminUserById, queryAllUsers } from "./users";
@@ -210,28 +210,59 @@ export async function cliReactivatePerson(
     });
   }
 
+  return reactivate(db, CLI_SYSTEM_ACTOR, { login }, params, true);
+}
+
+export async function reactivatePerson(
+  db: DopuskDatabase,
+  actor: Actor | null,
+  personId: number,
+  options: CliRoleOptions = {},
+): Promise<CliReactivatePersonResult> {
+  const admin = requireAdmin(actor);
+  if (admin.personId === personId) {
+    throw new AppError("forbidden", "Cannot reactivate your own account", {
+      reason: "own_account",
+    });
+  }
+  return reactivate(db, admin, { personId }, options, false);
+}
+
+async function reactivate(
+  db: DopuskDatabase,
+  actor: Actor,
+  target: { login: string } | { personId: number },
+  params: CliRoleOptions,
+  cli: boolean,
+): Promise<CliReactivatePersonResult> {
   const clock = params.clock ?? systemClock;
   const now = clock.now();
 
   return auditedTransaction(
     db,
     {
-      actor: CLI_SYSTEM_ACTOR,
+      actor,
       clock,
       correlationId: params.correlationId,
       logger: params.logger,
       secretValues: params.secretValues,
     },
     async ({ trx, audit: record }) => {
-      const person = await trx
+      let personQuery = trx
         .selectFrom("person")
         .select(["id", "login", "full_name", "status", "disabled_at"])
-        .where("login", "=", login)
-        .forUpdate()
-        .executeTakeFirst();
+        .forUpdate();
+      personQuery =
+        "login" in target
+          ? personQuery.where("login", "=", target.login)
+          : personQuery.where("id", "=", String(target.personId));
+      const person = await personQuery.executeTakeFirst();
 
       if (!person) {
-        throw new AppError("not_found", `Person "${login}" not found`);
+        throw new AppError(
+          "not_found",
+          "login" in target ? `Person "${target.login}" not found` : "Person not found",
+        );
       }
 
       const previousStatus = person.status;
@@ -304,17 +335,19 @@ export async function cliReactivatePerson(
         },
       });
 
-      const cliReceipt = await record({
-        action: AUDIT_ACTION.CLI_COMMAND_EXECUTED,
-        objectType: AUDIT_OBJECT_TYPE.CLI,
-        details: {
-          command: "admin reactivate",
-          login: person.login,
-          personId,
-          userUnblocked,
-          accountsReenabled,
-        },
-      });
+      const cliReceipt = cli
+        ? await record({
+            action: AUDIT_ACTION.CLI_COMMAND_EXECUTED,
+            objectType: AUDIT_OBJECT_TYPE.CLI,
+            details: {
+              command: "admin reactivate",
+              login: person.login,
+              personId,
+              userUnblocked,
+              accountsReenabled,
+            },
+          })
+        : undefined;
 
       const changed =
         previousStatus !== "active" ||
@@ -341,7 +374,9 @@ export async function cliReactivatePerson(
           userUnblocked,
           accountsReenabled,
         },
-        audits: [reactivateReceipt, cliReceipt] as const,
+        audits: cliReceipt
+          ? ([reactivateReceipt, cliReceipt] as const)
+          : ([reactivateReceipt] as const),
       };
     },
   );

@@ -528,6 +528,7 @@ export async function getMe(db: DopuskDatabase, actor: UserActor): Promise<MeRes
     .innerJoin("person", "person.id", "auth_user.person_id")
     .select([
       "auth_user.role as role",
+      "auth_user.email as email",
       "auth_user.locale as locale",
       "person.id as person_id",
       "person.login as login",
@@ -580,6 +581,7 @@ export async function getMe(db: DopuskDatabase, actor: UserActor): Promise<MeRes
   }
 
   return {
+    email: userRow.email,
     person: {
       id: Number(userRow.person_id),
       login: userRow.login,

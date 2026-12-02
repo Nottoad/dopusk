@@ -138,6 +138,8 @@ import {
   personCardSchema,
   personDirectoryItemSchema,
   personIdParamsSchema,
+  type ReactivatePersonResponse,
+  reactivatePersonResponseSchema,
   type UpdatePersonBody,
   updatePersonBodySchema,
 } from "./schemas/people";
@@ -200,6 +202,8 @@ import {
   adminUsersListResponseSchema,
   type BanUserBody,
   banUserBodySchema,
+  type MySessionsResponse,
+  mySessionsResponseSchema,
   type RevokeSessionsResponse,
   revokeSessionsResponseSchema,
   type UnbanUserBody,
@@ -224,6 +228,12 @@ export interface ContractHandlers {
   "auth.handler"?: RouteHandler<HandlerBaseContext, Response>;
   "me.get"?: RouteHandler<HandlerBaseContext, MeResponse>;
   "me.update"?: RouteHandler<HandlerBaseContext & { body: UpdateMeBody }, MeResponse>;
+  "me.sessions"?: RouteHandler<HandlerBaseContext, MySessionsResponse>;
+  "me.revokeSession"?: RouteHandler<
+    HandlerBaseContext & { params: { id: string } },
+    RevokeSessionsResponse
+  >;
+  "me.revokeOtherSessions"?: RouteHandler<HandlerBaseContext, RevokeSessionsResponse>;
   "tasks.get"?: RouteHandler<HandlerBaseContext & { params: { id: number } }, TaskResponse>;
 
   "catalog.list"?: RouteHandler<
@@ -326,6 +336,10 @@ export interface ContractHandlers {
     PersonDirectoryItem
   >;
   "people.get"?: RouteHandler<HandlerBaseContext & { params: { id: number } }, PersonCard>;
+  "people.reactivate"?: RouteHandler<
+    HandlerBaseContext & { params: { id: number } },
+    ReactivatePersonResponse
+  >;
   "onboarding.create"?: RouteHandler<
     HandlerBaseContext & { body: OnboardingCreateBody },
     RequestDetail
@@ -512,6 +526,36 @@ export function createApp(handlers?: ContractHandlers) {
         body: updateMeBodySchema,
         response: withErrors(200, meResponseSchema),
       },
+    )
+    .get(
+      "/me/sessions",
+      async ({ request, headers, status }) => {
+        const handler = handlers?.["me.sessions"];
+        return handler
+          ? await handler({ request, headers })
+          : status(501, NOT_IMPLEMENTED_ENVELOPE);
+      },
+      { response: withErrors(200, mySessionsResponseSchema) },
+    )
+    .post(
+      "/me/sessions/revoke-others",
+      async ({ request, headers, status }) => {
+        const handler = handlers?.["me.revokeOtherSessions"];
+        return handler
+          ? await handler({ request, headers })
+          : status(501, NOT_IMPLEMENTED_ENVELOPE);
+      },
+      { response: withErrors(200, revokeSessionsResponseSchema) },
+    )
+    .post(
+      "/me/sessions/:id/revoke",
+      async ({ request, headers, params, status }) => {
+        const handler = handlers?.["me.revokeSession"];
+        return handler
+          ? await handler({ request, headers, params })
+          : status(501, NOT_IMPLEMENTED_ENVELOPE);
+      },
+      { params: adminUserIdParamsSchema, response: withErrors(200, revokeSessionsResponseSchema) },
     )
     .get(
       "/tasks/:id",
@@ -1013,6 +1057,16 @@ export function createApp(handlers?: ContractHandlers) {
         params: onboardingRetryParamsSchema,
         response: withErrors(202, taskAcceptedSchema),
       },
+    )
+    .post(
+      "/people/:id/reactivate",
+      async ({ request, headers, params, status }) => {
+        const handler = handlers?.["people.reactivate"];
+        return handler
+          ? await handler({ request, headers, params })
+          : status(501, NOT_IMPLEMENTED_ENVELOPE);
+      },
+      { params: personIdParamsSchema, response: withErrors(200, reactivatePersonResponseSchema) },
     )
     .post(
       "/people/:id/resend-invite",

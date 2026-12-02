@@ -107,6 +107,10 @@ export {
 } from "./grants";
 export type { ListPage } from "./list";
 export {
+  listMySessions,
+  revokeMySessions,
+} from "./me/sessions";
+export {
   formatMetricsReportCsv,
   getMetricsReport,
   parseBaselineSearchParams,
@@ -201,6 +205,7 @@ export {
   revokeUserSessions,
   unbanUser,
 } from "./roles";
+export { reactivatePerson } from "./roles/cli";
 export {
   DEFAULT_ADMIN_SETTINGS,
   getAdminSettings,

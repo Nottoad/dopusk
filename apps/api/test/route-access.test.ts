@@ -149,6 +149,119 @@ describe("Route access matrix over the contract", () => {
   const ids: Record<string, string> = {};
   let probes: Record<RouteKey, ProbeSet>;
 
+  const callDirect = (method: string, path: string, role: Role): Promise<Response> =>
+    app.handle(
+      new Request(`http://localhost${path}`, { method, headers: { cookie: cookies[role] } }),
+    );
+
+  it("includes the sign-in email in my profile", async () => {
+    const response = await callDirect("GET", "/api/me", "employee");
+    expect(response.status).toBe(200);
+    expect(((await response.json()) as { email?: string }).email).toBe(
+      "routes.employee@example.com",
+    );
+  });
+
+  it("keeps session listing and revocation scoped to the current user", async () => {
+    await db
+      .insertInto("auth_session")
+      .values({
+        id: "owned-extra",
+        user_id: "au-employee",
+        token: "owned-extra-token",
+        expires_at: new Date("2099-01-01T00:00:00.000Z"),
+      })
+      .execute();
+    const list = await callDirect("GET", "/api/me/sessions", "employee");
+    expect(list.status, await list.clone().text()).toBe(200);
+    const body = (await list.json()) as {
+      items: Array<{ id: string; current: boolean; token?: string }>;
+    };
+    expect(body.items.map((item) => item.id).sort()).toEqual(
+      ["routes-session-id-employee", "owned-extra", "matrix-employee"].sort(),
+    );
+    expect(body.items[0]?.id).toBe("routes-session-id-employee");
+    expect(body.items[0]?.current).toBe(true);
+    expect(body.items.every((item) => !("token" in item))).toBe(true);
+    expect(
+      (await callDirect("POST", "/api/me/sessions/routes-session-id-owner/revoke", "employee"))
+        .status,
+    ).toBe(404);
+    const current = await callDirect(
+      "POST",
+      "/api/me/sessions/routes-session-id-employee/revoke",
+      "employee",
+    );
+    expect(current.status).toBe(409);
+    expect(((await current.json()) as { details?: { reason?: string } }).details?.reason).toBe(
+      "current_session",
+    );
+    const revoke = await callDirect("POST", "/api/me/sessions/owned-extra/revoke", "employee");
+    expect(revoke.status).toBe(200);
+    expect(await revoke.json()).toEqual({ revoked: 1 });
+    expect(
+      await db
+        .selectFrom("auth_session")
+        .select("id")
+        .where("id", "=", "routes-session-id-owner")
+        .executeTakeFirst(),
+    ).toBeDefined();
+    const others = await callDirect("POST", "/api/me/sessions/revoke-others", "employee");
+    expect(others.status).toBe(200);
+    expect(await others.json()).toEqual({ revoked: 1 });
+    const remaining = await db
+      .selectFrom("auth_session")
+      .select("id")
+      .where("id", "in", ["routes-session-id-owner", "routes-session-id-employee"])
+      .execute();
+    expect(remaining).toHaveLength(2);
+    const audits = await db
+      .selectFrom("audit_event")
+      .select("details")
+      .where("action", "=", "user.sessions_revoked")
+      .execute();
+    expect(audits).toHaveLength(2);
+    expect(audits.every((entry) => (entry.details as { self?: boolean }).self === true)).toBe(true);
+    await db
+      .insertInto("auth_session")
+      .values({
+        id: "matrix-employee",
+        user_id: "au-employee",
+        token: "matrix-employee-token",
+        expires_at: new Date("2099-01-01T00:00:00.000Z"),
+      })
+      .execute();
+  });
+
+  it("allows only another admin to reactivate a disabled person and records the actor", async () => {
+    await db
+      .updateTable("person")
+      .set({ status: "disabled", disabled_at: clock.now() })
+      .where("id", "=", ids.other ?? "")
+      .execute();
+    expect(
+      (await callDirect("POST", `/api/people/${ids.other}/reactivate`, "employee")).status,
+    ).toBe(403);
+    expect((await callDirect("POST", `/api/people/${ids.admin}/reactivate`, "admin")).status).toBe(
+      403,
+    );
+    expect((await callDirect("POST", `/api/people/${ids.other}/reactivate`, "admin")).status).toBe(
+      200,
+    );
+    const person = await db
+      .selectFrom("person")
+      .select("status")
+      .where("id", "=", ids.other ?? "")
+      .executeTakeFirstOrThrow();
+    expect(person.status).toBe("active");
+    const audit = await db
+      .selectFrom("audit_event")
+      .selectAll()
+      .where("action", "=", "person.reactivated")
+      .executeTakeFirstOrThrow();
+    expect(audit.actor_id).toBe(ids.admin ?? "");
+  });
+
   beforeAll(async () => {
     testDb = await createTestDatabase();
     db = testDb.appDb;
@@ -469,6 +582,15 @@ describe("Route access matrix over the contract", () => {
         await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(token)),
       ).toString("base64");
       cookies[role] = `${authContext.authCookies.sessionToken.name}=${token}.${signature}`;
+      await db
+        .insertInto("auth_session")
+        .values({
+          id: `matrix-${role}`,
+          user_id: `au-${role}`,
+          token: `matrix-${role}-token`,
+          expires_at: new Date("2099-01-01T00:00:00.000Z"),
+        })
+        .execute();
     }
 
     const id = (key: string) => ids[key] ?? "missing";
@@ -494,6 +616,13 @@ describe("Route access matrix over the contract", () => {
       "auth.handler": any("/api/auth/get-session"),
       "me.get": any("/api/me"),
       "me.update": any("/api/me", { locale: "en" }),
+      "me.sessions": any("/api/me/sessions"),
+      "me.revokeSession": {
+        employee: [{ kind: "any", path: "/api/me/sessions/matrix-employee/revoke" }],
+        owner: [{ kind: "any", path: "/api/me/sessions/matrix-owner/revoke" }],
+        admin: [{ kind: "any", path: "/api/me/sessions/matrix-admin/revoke" }],
+      },
+      "me.revokeOtherSessions": any("/api/me/sessions/revoke-others"),
       "tasks.get": {
         employee: [{ kind: "mine", path: `/api/tasks/${id("taskEmp")}` }],
         owner: [{ kind: "foreign", path: `/api/tasks/${id("taskEmp")}` }],
@@ -683,6 +812,7 @@ describe("Route access matrix over the contract", () => {
       "people.list": any("/api/people"),
       "adminPeople.update": any(`/api/admin/people/${id("other")}`, { team: "Platform" }),
       "people.get": any(`/api/people/${id("other")}`),
+      "people.reactivate": any(`/api/people/${id("other")}/reactivate`),
       "onboarding.create": any("/api/onboarding", {
         login: "routes.hire",
         fullName: "Routes Hire",

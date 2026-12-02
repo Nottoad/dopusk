@@ -12,6 +12,7 @@ import {
 } from "../common";
 
 export const meResponseSchema = z.object({
+  email: z.email(),
   person: personSummarySchema,
   role: userRoleSchema,
   locale: localeSchema,

@@ -655,6 +655,7 @@ export function createRevokeSessionsResponse(
 
 export function createMeResponse(overrides: Partial<MeResponse> = {}): MeResponse {
   return {
+    email: "elena.sokolova@example.com",
     person: createPersonSummary(),
     role: "admin",
     locale: "en",

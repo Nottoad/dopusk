@@ -230,6 +230,22 @@ export function createContractMocks(options: ContractMockOptions = {}): Contract
       return HttpResponse.json(createMeResponse({ locale }));
     }),
 
+    "me.sessions": http.get(url("me.sessions"), () => {
+      const err = maybeScenarioError("me.sessions");
+      if (err) return err;
+      return HttpResponse.json({
+        items: getScenario() === "empty" ? [] : [{ ...createUserSession(), current: true }],
+      });
+    }),
+    "me.revokeSession": http.post(url("me.revokeSession"), () => {
+      const err = maybeScenarioError("me.revokeSession");
+      return err ?? HttpResponse.json(createRevokeSessionsResponse());
+    }),
+    "me.revokeOtherSessions": http.post(url("me.revokeOtherSessions"), () => {
+      const err = maybeScenarioError("me.revokeOtherSessions");
+      return err ?? HttpResponse.json(createRevokeSessionsResponse());
+    }),
+
     "tasks.get": http.get(url("tasks.get"), ({ params }) => {
       const err = maybeScenarioError("tasks.get");
       if (err) return err;
@@ -652,6 +668,19 @@ export function createContractMocks(options: ContractMockOptions = {}): Contract
       return HttpResponse.json(createTaskAccepted({ taskId: allocateTaskId() }), { status: 202 });
     }),
 
+    "people.reactivate": http.post(url("people.reactivate"), ({ params }) => {
+      const err = maybeScenarioError("people.reactivate");
+      return (
+        err ??
+        HttpResponse.json({
+          personId: parsePositiveParam(params.id, 1),
+          login: "alex.miller",
+          previousStatus: "disabled",
+          userUnblocked: true,
+          accountsReenabled: 0,
+        })
+      );
+    }),
     "people.resendInvite": http.post(url("people.resendInvite"), () => {
       const err = maybeScenarioError("people.resendInvite");
       if (err) return err;

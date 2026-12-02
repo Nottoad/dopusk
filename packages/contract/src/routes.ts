@@ -51,6 +51,24 @@ export const ROUTES = {
     access: "authenticated",
     caller: "all",
   },
+  "me.sessions": {
+    method: "GET",
+    path: "/api/me/sessions",
+    access: "authenticated",
+    caller: "all",
+  },
+  "me.revokeSession": {
+    method: "POST",
+    path: "/api/me/sessions/:id/revoke",
+    access: "authenticated",
+    caller: "all",
+  },
+  "me.revokeOtherSessions": {
+    method: "POST",
+    path: "/api/me/sessions/revoke-others",
+    access: "authenticated",
+    caller: "all",
+  },
   "tasks.get": {
     method: "GET",
     path: "/api/tasks/:id",
@@ -234,6 +252,12 @@ export const ROUTES = {
     path: "/api/people",
     access: "authenticated",
     caller: "all",
+  },
+  "people.reactivate": {
+    method: "POST",
+    path: "/api/people/:id/reactivate",
+    access: "admin",
+    caller: "admin (not self)",
   },
   "adminPeople.update": {
     method: "PATCH",
