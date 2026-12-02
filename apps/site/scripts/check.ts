@@ -56,9 +56,18 @@ function distFile(path: string): string {
   return clean === "" || clean.endsWith("/") ? `${clean}index.html` : clean;
 }
 
-async function scanPage(page: string, html: string): Promise<{ ids: Set<string>; refs: Ref[] }> {
+async function scanPage(
+  page: string,
+  html: string,
+): Promise<{ ids: Set<string>; refs: Ref[]; jsonLdErrors: string[]; seoErrors: string[] }> {
   const ids = new Set<string>();
   const refs: Ref[] = [];
+  const jsonLdErrors: string[] = [];
+  const seoErrors: string[] = [];
+  let h1Count = 0;
+  let inJsonLd = false;
+  let jsonLdBuffer = "";
+
   const add = (url: string | null, resource: boolean) => {
     if (url) refs.push({ page, url: url.trim(), resource });
   };
@@ -68,7 +77,44 @@ async function scanPage(page: string, html: string): Promise<{ ids: Set<string>;
         const id = el.getAttribute("id");
         if (id) ids.add(id);
         const tag = el.tagName.toLowerCase();
-        if (tag === "script") refs.push({ page, url: "<script>", resource: true });
+        if (tag === "h1") h1Count += 1;
+        if (tag === "script") {
+          const type = el.getAttribute("type")?.trim().toLowerCase() ?? "";
+          const src = el.getAttribute("src");
+          if (type === "application/ld+json" && !src) {
+            inJsonLd = true;
+            jsonLdBuffer = "";
+            el.onEndTag(() => {
+              inJsonLd = false;
+              try {
+                const parsed: unknown = JSON.parse(jsonLdBuffer);
+                if (
+                  typeof parsed !== "object" ||
+                  parsed === null ||
+                  !("@context" in parsed) ||
+                  !("@type" in parsed)
+                ) {
+                  jsonLdErrors.push(`dist/${page}: JSON-LD must define @context and @type`);
+                }
+              } catch (err) {
+                const msg = err instanceof Error ? err.message : String(err);
+                jsonLdErrors.push(`dist/${page}: invalid JSON-LD (${msg})`);
+              }
+            });
+          } else {
+            refs.push({ page, url: "<script>", resource: true });
+          }
+        }
+        if (tag === "img") {
+          if (!el.getAttribute("alt")?.trim()) {
+            seoErrors.push(`dist/${page}: <img> missing non-empty alt`);
+          }
+          const w = Number(el.getAttribute("width"));
+          const h = Number(el.getAttribute("height"));
+          if (!Number.isInteger(w) || w <= 0 || !Number.isInteger(h) || h <= 0) {
+            seoErrors.push(`dist/${page}: <img> missing positive integer width/height`);
+          }
+        }
         if (tag === "a") add(el.getAttribute("href"), false);
         if (tag === "link") {
           const rel = el.getAttribute("rel") ?? "";
@@ -85,10 +131,16 @@ async function scanPage(page: string, html: string): Promise<{ ids: Set<string>;
           }
         }
       },
+      text(chunk) {
+        if (inJsonLd) jsonLdBuffer += chunk.text;
+      },
     })
     .transform(new Response(html))
     .text();
-  return { ids, refs };
+  if (h1Count !== 1) {
+    seoErrors.push(`dist/${page}: expected 1 <h1>, found ${h1Count}`);
+  }
+  return { ids, refs, jsonLdErrors, seoErrors };
 }
 
 async function main(): Promise<string[]> {
@@ -101,9 +153,14 @@ async function main(): Promise<string[]> {
     errors.push(`dist/${file}: the site ships no script`);
   }
 
-  const pages = new Map<string, { ids: Set<string>; refs: Ref[] }>();
+  const pages = new Map<
+    string,
+    { ids: Set<string>; refs: Ref[]; jsonLdErrors: string[]; seoErrors: string[] }
+  >();
   for (const page of files.filter((f) => f.endsWith(".html"))) {
-    pages.set(page, await scanPage(page, readFileSync(join(distDir, page), "utf8")));
+    const scanned = await scanPage(page, readFileSync(join(distDir, page), "utf8"));
+    pages.set(page, scanned);
+    errors.push(...scanned.jsonLdErrors, ...scanned.seoErrors);
   }
 
   const sitemap = readFileSync(join(distDir, "sitemap.xml"), "utf8");
