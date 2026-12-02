@@ -195,12 +195,14 @@ export function ApproveItemsDialog({
   recipientName,
   onOpenChange,
   busy,
+  error,
   onConfirm,
 }: {
   items: readonly RequestItemDetail[];
   recipientName: string;
   onOpenChange: (open: boolean) => void;
   busy: boolean;
+  error?: string;
   onConfirm: (comment: string | undefined) => void;
 }) {
   const { t, locale } = useI18n();
@@ -225,6 +227,7 @@ export function ApproveItemsDialog({
       busyLabel={t("requests.approving")}
       busy={busy}
       intent="default"
+      serverError={error}
       onSubmitComment={onConfirm}
     />
   );

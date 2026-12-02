@@ -54,7 +54,6 @@ export function ItemStageTimeline({
               <span className="request-stage-label">{stage.label}</span>
               {stage.detail ? <span className="request-stage-detail">{stage.detail}</span> : null}
               <StageTime at={stage.at} locale={locale} />
-              {action ? <div className="request-stage-action">{action}</div> : null}
             </div>
             {stage.steps?.length ? (
               <ul className="request-stage-steps">
@@ -69,6 +68,11 @@ export function ItemStageTimeline({
                   </li>
                 ))}
               </ul>
+            ) : null}
+            {action ? (
+              <div className="request-stage-row">
+                <div className="request-stage-action">{action}</div>
+              </div>
             ) : null}
           </li>
         );

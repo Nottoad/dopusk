@@ -200,6 +200,7 @@ export function RequestDetailView({ requestId }: RequestDetailViewProps) {
   const [closeTarget, setCloseTarget] = useState<RequestItemDetail | null>(null);
   const [closeError, setCloseError] = useState<string | undefined>(undefined);
   const [approvalTargets, setApprovalTargets] = useState<RequestItemDetail[]>([]);
+  const [approvalError, setApprovalError] = useState<string | undefined>();
   const [approving, setApproving] = useState(false);
   const [retryingGrantId, setRetryingGrantId] = useState<number | null>(null);
   const [expandedOverrides, setExpandedOverrides] = useState<Record<number, boolean>>({});
@@ -302,6 +303,9 @@ export function RequestDetailView({ requestId }: RequestDetailViewProps) {
   const handleApproveItems = async (comment: string | undefined) => {
     if (!detail || approving || approvalTargets.length === 0) return;
     setApproving(true);
+    setApprovalError(undefined);
+    const single = approvalTargets.length === 1 ? approvalTargets[0] : undefined;
+    let singleConflict = false;
     const errors: Record<number, string> = {};
     for (const item of approvalTargets) {
       clearItemActionError(item.id);
@@ -319,19 +323,21 @@ export function RequestDetailView({ requestId }: RequestDetailViewProps) {
         });
       } catch (error) {
         errors[item.id] = getErrorDisplay(error, locale).description;
+        if (single) {
+          singleConflict = error instanceof ApiError && error.is("conflict");
+        }
       }
     }
     await queryClient.invalidateQueries({ queryKey: requestKeys.all });
-    setApprovalTargets([]);
     setApproving(false);
-    const failed = Object.values(errors);
-    if (failed.length > 0) {
-      setItemActionErrors((prev) => ({ ...prev, ...errors }));
-    }
 
-    const single = approvalTargets.length === 1 ? approvalTargets[0] : undefined;
     if (single) {
       const error = errors[single.id];
+      if (error && !singleConflict) {
+        setApprovalError(error);
+        return;
+      }
+      setApprovalTargets([]);
       if (error) {
         toast.showConflict(error);
       } else {
@@ -343,6 +349,11 @@ export function RequestDetailView({ requestId }: RequestDetailViewProps) {
         );
       }
       return;
+    }
+    setApprovalTargets([]);
+    const failed = Object.values(errors);
+    if (failed.length > 0) {
+      setItemActionErrors((prev) => ({ ...prev, ...errors }));
     }
     const result = t("approvals.bulkResultApproved", {
       ok: approvalTargets.length - failed.length,
@@ -891,7 +902,10 @@ export function RequestDetailView({ requestId }: RequestDetailViewProps) {
                             </span>
                           ) : null}
                         </div>
-                        {renderGrantActions(item, item.id === primaryNowItemId)}
+                        {renderGrantActions(
+                          item,
+                          needsDecisionCount <= 1 && item.id === primaryNowItemId,
+                        )}
                       </div>
                     );
                   }
@@ -1192,7 +1206,7 @@ export function RequestDetailView({ requestId }: RequestDetailViewProps) {
                                   getConnectorReasonDetail(failedReason, locale, true).action
                                 }
                               />
-                              {renderGrantActions(item, true)}
+                              {renderGrantActions(item, false)}
                             </div>
                           ) : (
                             <span className="mu">{t("requests.failureNext")}</span>
@@ -1393,9 +1407,13 @@ export function RequestDetailView({ requestId }: RequestDetailViewProps) {
         items={approvalTargets}
         recipientName={detail.beneficiary.fullName}
         onOpenChange={(open) => {
-          if (!open && !approving) setApprovalTargets([]);
+          if (!open && !approving) {
+            setApprovalTargets([]);
+            setApprovalError(undefined);
+          }
         }}
         busy={approving}
+        error={approvalError}
         onConfirm={(comment) => void handleApproveItems(comment)}
       />
 

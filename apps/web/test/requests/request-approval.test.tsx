@@ -64,6 +64,41 @@ describe("request approval", () => {
     }
   });
 
+  it("keeps the single-item dialog and comment after a non-conflict refusal", async () => {
+    const decisions: ItemDecisionBody[] = [];
+    mockServer.use(
+      http.post("*/api/request-items/:id/decision", async ({ request }) => {
+        decisions.push((await request.json()) as ItemDecisionBody);
+        if (decisions.length === 1) {
+          return HttpResponse.json({ code: "forbidden", message: "Forbidden" }, { status: 403 });
+        }
+        return HttpResponse.json(createItemDecisionResponse());
+      }),
+    );
+    renderRequest(createRequestDetail());
+
+    await screen.findByRole("heading", { name: t("requests.nowTitle") });
+    const approve = screen.getAllByRole("button", { name: t("common.approve") })[0];
+    if (!approve) throw new Error("Missing single-item approval button");
+    fireEvent.click(approve);
+    const dialog = await screen.findByRole("alertdialog");
+    const comment = "Approved for the workshop";
+    const field = within(dialog).getByLabelText(t("requests.dialogApproveComment"));
+    fireEvent.change(field, { target: { value: comment } });
+    fireEvent.click(within(dialog).getByRole("button", { name: t("common.approve") }));
+
+    await within(dialog).findByRole("alert");
+    expect(screen.getByRole("alertdialog")).toBe(dialog);
+    expect(field).toHaveProperty("value", comment);
+
+    fireEvent.click(within(dialog).getByRole("button", { name: t("common.approve") }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(decisions).toEqual([
+      { decision: "approved", comment },
+      { decision: "approved", comment },
+    ]);
+  });
+
   it("sends one commented decision per eligible item and reports a partial outcome", async () => {
     const detail = createRequestDetail({
       items: [

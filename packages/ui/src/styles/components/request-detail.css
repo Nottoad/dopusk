@@ -18,7 +18,7 @@
   .request-item-controls {
     align-self: center;
     justify-content: flex-end;
-    max-inline-size: calc(var(--panel-unit) * 72);
+    max-inline-size: calc(var(--panel-unit) * 80);
   }
 
   .request-item-controls [aria-expanded="true"] > svg {
@@ -188,7 +188,8 @@
       grid-template-columns: var(--stage-node) minmax(0, 1fr);
     }
 
-    .request-stage-row > :not(:first-child) {
+    .request-stage-row > :not(:first-child),
+    .request-stage-row > .request-stage-action {
       grid-column: 2;
     }
   }
