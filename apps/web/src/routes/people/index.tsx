@@ -11,7 +11,6 @@ export interface PeopleSearch {
   status?: "all" | "active" | "pending" | "disabled";
   kind?: "all" | "employee" | "guest" | "legacy" | "service";
   showOffboarded?: boolean;
-  cursor?: string;
 }
 
 const peopleSearchSchema = z.object({
@@ -22,7 +21,6 @@ const peopleSearchSchema = z.object({
     .union([z.boolean(), z.enum(["true", "false"]).transform((v) => v === "true")])
     .optional()
     .catch(undefined),
-  cursor: z.string().optional().catch(undefined),
 });
 
 export const Route = createFileRoute("/people/")({
@@ -45,13 +43,11 @@ function PeopleDirectoryRoute() {
       statusFilter={statusFilter}
       kindFilter={kindFilter}
       showOffboarded={showOffboarded}
-      cursor={search.cursor}
       onQueryChange={(nextQ) =>
         void navigate({
           search: (prev) => ({
             ...prev,
             q: nextQ,
-            cursor: undefined,
           }),
           replace: true,
         })
@@ -61,7 +57,6 @@ function PeopleDirectoryRoute() {
           search: (prev) => ({
             ...prev,
             status: nextStatus === "all" ? undefined : nextStatus,
-            cursor: undefined,
           }),
         })
       }
@@ -70,7 +65,6 @@ function PeopleDirectoryRoute() {
           search: (prev) => ({
             ...prev,
             kind: nextKind === "all" ? undefined : nextKind,
-            cursor: undefined,
           }),
         })
       }
@@ -79,15 +73,6 @@ function PeopleDirectoryRoute() {
           search: (prev) => ({
             ...prev,
             showOffboarded: nextShow ? true : undefined,
-            cursor: undefined,
-          }),
-        })
-      }
-      onCursorChange={(nextCursor) =>
-        void navigate({
-          search: (prev) => ({
-            ...prev,
-            cursor: nextCursor,
           }),
         })
       }

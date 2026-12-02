@@ -2,6 +2,7 @@ import type {
   AdminCatalogItem,
   ApplyState,
   ApprovalClass,
+  CatalogDetail,
   ExternalRef,
   ReconcileMode,
 } from "@dopusk/contract";
@@ -111,6 +112,17 @@ export function renderApplyState(
 
 export function isApplyPending(state: ApplyState | undefined): boolean {
   return state === "pending" || state === "retrying";
+}
+
+export const ENTITLEMENT_APPLY_WAIT_LIMITS = {
+  maxPolls: 30,
+  maxDurationMs: 2 * 60 * 1000,
+};
+
+export function isEntitlementApplyPending(
+  item: Pick<CatalogDetail, "retired" | "applyState"> | undefined,
+): boolean {
+  return item !== undefined && !item.retired && isApplyPending(item.applyState);
 }
 
 export function getApplyStateHint(

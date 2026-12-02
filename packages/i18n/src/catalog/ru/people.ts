@@ -47,8 +47,6 @@ export const people = {
   "people.searchEmptyBody": "По\u00a0текущему поиску и\u00a0фильтрам никого не\u00a0нашлось.",
   "people.footerCount": "Показано людей: {count}",
   "people.footerNote": "Отключённые сотрудники скрыты по\u00a0умолчанию.",
-  "people.nextPage": "Следующая страница",
-  "people.firstPage": "В\u00a0начало",
 
   "people.requestAccessFor": "Запросить доступ для {name}",
   "people.requestAccess": "Запросить доступ",

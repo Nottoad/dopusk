@@ -47,8 +47,6 @@ export const people = {
   "people.searchEmptyBody": "No people match the current search or filters.",
   "people.footerCount": "People shown: {count}",
   "people.footerNote": "Offboarded people are hidden by default.",
-  "people.nextPage": "Next page",
-  "people.firstPage": "First page",
 
   "people.requestAccessFor": "Request access for {name}",
   "people.requestAccess": "Request access",
