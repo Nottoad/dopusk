@@ -7,10 +7,18 @@ export interface ExternalRef {
   readonly object: string;
 }
 
+export interface ObjectDiff {
+  readonly expectedRoles: readonly string[];
+  readonly missing: readonly string[];
+  readonly extra: readonly string[];
+}
+
 export interface ConnectorSchema<TRef extends ExternalRef = ExternalRef> {
   readonly type: string;
   readonly capabilities: readonly ConnectorCapability[];
   readonly externalRef: z.ZodType<TRef>;
+  // Role keys are snapshot external IDs. Missing group attributes are passed as undefined.
+  diffObject?(ref: TRef, attrs: ExternalObject["attrs"] | undefined): ObjectDiff;
   readonly accountDirectory?: "external" | "derived";
   readonly credentialLabel?: string;
   readonly credentialName?: string;

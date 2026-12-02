@@ -10,6 +10,7 @@ export type {
   ExternalRef,
   GrantOptions,
   MutationResult,
+  ObjectDiff,
 } from "./connector";
 export type { ConnectorErrorReason } from "./error";
 export {

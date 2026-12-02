@@ -334,6 +334,7 @@ describe("core reconcile run", () => {
       detectedAt: "2026-10-01T10:00:00.000Z",
       extraCount: 2,
       missingCount: 4,
+      objectCount: 0,
     });
 
     // rerun: same snapshot, same drift, no duplicates, no new notification

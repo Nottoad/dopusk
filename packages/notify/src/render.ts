@@ -255,6 +255,7 @@ function renderByEvent<K extends NotificationEventName>(
           date: formatDate(p.detectedAt, locale, "long"),
           extraCount: formatNumber(p.extraCount, locale),
           missingCount: formatNumber(p.missingCount, locale),
+          objectCount: formatNumber(p.objectCount ?? 0, locale),
         }),
         linkLabel: translate(locale, "notify.link.openReconciliation"),
         link: buildUiLink(baseUrl, "/drift"),

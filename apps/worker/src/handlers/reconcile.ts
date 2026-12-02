@@ -176,7 +176,11 @@ export function withReconcileAfterSnapshot(
     outboxConfig: deps.config.outbox,
   });
 
-  const reconcile = async (ctx: OutboxHandlerContext, systemId: string): Promise<void> => {
+  const reconcile = async (
+    ctx: OutboxHandlerContext,
+    systemId: string,
+    snapshotAt?: Date,
+  ): Promise<void> => {
     const system = await ctx.db
       .selectFrom("target_system")
       .select(["code"])
@@ -188,7 +192,7 @@ export function withReconcileAfterSnapshot(
     }
 
     const defaults = await loadDefaultProtectedAccounts(ctx.db, deps.config, systemId, ctx.clock);
-    const schema = getConnectorSchema(systemConfig.type);
+    const schema = getConnectorSchema(systemConfig.type, systemConfig.connection);
     const membershipProtectedAccounts = [
       ...defaults.tokenAccountExternalIds,
       ...(schema?.membershipProtectedAccounts ?? []),
@@ -201,6 +205,8 @@ export function withReconcileAfterSnapshot(
         deps.config.reconcileCeiling,
       ),
       accountDirectory: schema?.accountDirectory,
+      schema,
+      snapshotAt,
       membershipProtectedAccounts,
       outbox,
       notify: (trx, event) => notifier.notify(trx, event),
@@ -221,7 +227,14 @@ export function withReconcileAfterSnapshot(
             execute: async (row, ctx): Promise<JsonValue | undefined> => {
               const result = await snapshot.execute(row, ctx);
               if (row.system_id !== null) {
-                await reconcile(ctx, row.system_id);
+                const timestamp =
+                  result === undefined ? undefined : readSnapshotStringAttr(result, "snapshotAt");
+                const snapshotAt = timestamp === undefined ? undefined : new Date(timestamp);
+                await reconcile(
+                  ctx,
+                  row.system_id,
+                  snapshotAt && !Number.isNaN(snapshotAt.getTime()) ? snapshotAt : undefined,
+                );
               }
               return result === undefined ? undefined : result;
             },

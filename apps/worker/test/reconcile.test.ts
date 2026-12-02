@@ -289,9 +289,11 @@ describe("worker reconcile run after snapshot refresh", () => {
     );
   }
 
-  async function startWorker(workerConfig: AppConfig): Promise<WorkerRuntime> {
-    const resolveConnector = (systemCode: string) =>
-      systemCode === "fake-off" ? offConnector : mainConnector;
+  async function startWorker(
+    workerConfig: AppConfig,
+    resolveConnector = (systemCode: string) =>
+      systemCode === "fake-off" ? offConnector : mainConnector,
+  ): Promise<WorkerRuntime> {
     const registry = withReconcileAfterSnapshot(
       registerSnapshotHandlers(createOutboxRegistry(), {
         config: workerConfig,
@@ -434,6 +436,7 @@ describe("worker reconcile run after snapshot refresh", () => {
         detectedAt: "2026-11-01T09:00:00.000Z",
         extraCount: 2,
         missingCount: 2,
+        objectCount: 0,
       });
 
       // open drift per system is exported for every system, including the one without drift
@@ -815,6 +818,66 @@ describe("worker reconcile run after snapshot refresh", () => {
       await tdb.ownerDb.deleteFrom("external_account").where("id", "=", roleAccount.id).execute();
       await tdb.ownerDb.deleteFrom("auth_user").where("id", "=", "wr-auth-dynamic-role").execute();
       await tdb.ownerDb.deleteFrom("person").where("id", "=", rolePerson.id).execute();
+    }
+  }, 60_000);
+
+  it("observes a catalog group after a successful empty snapshot", async () => {
+    const source = config.systems.find((system) => system.code === "fake-off");
+    if (!source) {
+      throw new Error("Missing system fixture");
+    }
+    const objectSystem = {
+      ...source,
+      code: "object-sys",
+      name: "Object System",
+      type: "keycloak",
+      reconcileCeiling: "observe" as const,
+    };
+    const workerConfig = { ...config, systems: [...config.systems, objectSystem] };
+    await syncTargetSystems(tdb.appDb, workerConfig.systems);
+    const system = await tdb.appDb
+      .selectFrom("target_system")
+      .select("id")
+      .where("code", "=", objectSystem.code)
+      .executeTakeFirstOrThrow();
+    const entitlement = await tdb.ownerDb
+      .insertInto("entitlement")
+      .values({
+        system_id: system.id,
+        code: "missing-group",
+        name: "Missing Group",
+        external_ref: JSON.stringify({ object: "/missing-group" }),
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+
+    const connector = new SnapshotConnector({});
+    const worker = await startWorker(workerConfig, () => connector);
+    try {
+      expect(await refresh(objectSystem.code)).toMatchObject({
+        status: "done",
+        result: { groups: 0, roles: 0, accounts: 0 },
+      });
+      const runs = await runRows(objectSystem.code);
+      expect(runs).toMatchObject([{ status: "done", object_found: 1, enforced: 0 }]);
+      const row = await tdb.appDb
+        .selectFrom("drift_event")
+        .select(["kind", "details"])
+        .where("entitlement_id", "=", entitlement.id)
+        .executeTakeFirstOrThrow();
+      expect(row).toEqual({ kind: "object", details: { group_missing: true } });
+      const notification = await tdb.appDb
+        .selectFrom("notification")
+        .select("payload")
+        .where("dedupe_key", "=", `drift.detected:${runs[0]?.id}`)
+        .executeTakeFirstOrThrow();
+      expect(notification.payload).toMatchObject({
+        objectCount: 1,
+        extraCount: 0,
+        missingCount: 0,
+      });
+    } finally {
+      await worker.stop();
     }
   }, 60_000);
 });

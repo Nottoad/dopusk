@@ -17,6 +17,7 @@ Goal — finish the MVP quickly rather than chase coverage. Test only what is ex
   - outbox: a job from a rolled-back transaction does not run, handler failure retries, idempotency key;
   - offboarding and its race with granting;
   - reconciler: extra and missing access, in-flight operations excluded, stale snapshot yields no conclusions; enforcement in `enforce` mode (extra and missing) and system ceiling `observe`;
+  - object drift: group existence and direct roles, no duplicate rows or notifications, and closure on a matching snapshot. Observation skips off or retired items and in-flight or newer applies. Observe queues no apply. Missing or forbidden catalog roles record an apply error.
   - roles: cannot elevate self, cannot remove the last admin, closed plugin routes;
   - sign-in registration from admin settings: unknown person rejected by default, exact email-domain match, change applies on the next sign-in, existing users unaffected;
   - initial setup state: open steps computed from data, idempotent completion with one audit event, settings revision unaffected;

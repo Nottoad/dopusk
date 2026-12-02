@@ -4,7 +4,7 @@ import {
   type ReconcileMode,
   redactSecrets,
 } from "@dopusk/config";
-import type { ConnectorSchema } from "@dopusk/connector-kit";
+import type { ConnectorSchema, ExternalRef } from "@dopusk/connector-kit";
 import type { DB, DopuskDatabase, Json } from "@dopusk/db";
 import { sql, type Transaction } from "kysely";
 import type { Actor } from "../actor";
@@ -13,6 +13,7 @@ import type { Clock } from "../clock";
 import { AppError } from "../errors";
 import type { OutboxService, WorkerLogger } from "../outbox";
 import { normalizeReconcileMode, resolveEffectiveReconcileMode } from "./mode";
+import { type ObjectDriftDetails, type ObjectObservations, observeObjectDrift } from "./object";
 
 export interface ReconcileNotifierEvent {
   event: "drift.detected";
@@ -22,21 +23,23 @@ export interface ReconcileNotifierEvent {
     detectedAt: string;
     extraCount: number;
     missingCount: number;
+    objectCount: number;
   };
 }
 
 type ReconcileNotifier = (trx: Transaction<DB>, event: ReconcileNotifierEvent) => Promise<unknown>;
 
-export interface ReconcileDriftDetails {
+export interface ReconcileDriftDetails extends ObjectDriftDetails {
   readonly level?: { readonly actual: string; readonly expected: string };
   readonly account_missing?: true;
-  readonly group_missing?: true;
 }
 
 export interface ReconcileRunOptions {
   readonly clock: Clock;
   readonly ceiling: ReconcileMode;
   readonly accountDirectory?: ConnectorSchema["accountDirectory"];
+  readonly schema?: ConnectorSchema;
+  readonly snapshotAt?: Date;
   readonly membershipProtectedAccounts?: readonly string[];
   readonly outbox?: OutboxService;
   readonly notify?: ReconcileNotifier;
@@ -52,8 +55,10 @@ export type ReconcileRunResult =
       readonly entitlementsChecked: number;
       readonly extraFound: number;
       readonly missingFound: number;
+      readonly objectFound: number;
       readonly newExtraFound: number;
       readonly newMissingFound: number;
+      readonly newObjectFound: number;
       readonly enforced: number;
     };
 
@@ -63,14 +68,17 @@ interface ReconcileCounts {
   entitlementsChecked: number;
   extraFound: number;
   missingFound: number;
+  objectFound: number;
   newExtraFound: number;
   newMissingFound: number;
+  newObjectFound: number;
 }
 
 interface ReconcileTarget {
   readonly id: string;
   readonly reconcileMode: ReconcileMode;
   readonly object: string | null;
+  readonly objectRef?: ExternalRef;
   readonly expectedLevel?: string;
 }
 
@@ -92,7 +100,7 @@ export function parseDriftDetails(raw: Json): ReconcileDriftDetails {
   if (!isPlainRecord(raw)) {
     return {};
   }
-  const level = raw.level;
+  const { level, roles } = raw;
   return {
     ...(isPlainRecord(level) &&
     typeof level.actual === "string" &&
@@ -101,6 +109,14 @@ export function parseDriftDetails(raw: Json): ReconcileDriftDetails {
       : {}),
     ...(raw.account_missing === true ? { account_missing: true as const } : {}),
     ...(raw.group_missing === true ? { group_missing: true as const } : {}),
+    ...(isPlainRecord(roles) && Array.isArray(roles.missing) && Array.isArray(roles.extra)
+      ? {
+          roles: {
+            missing: roles.missing.filter((role): role is string => typeof role === "string"),
+            extra: roles.extra.filter((role): role is string => typeof role === "string"),
+          },
+        }
+      : {}),
   };
 }
 
@@ -114,23 +130,27 @@ function driftDetailsKey(details: ReconcileDriftDetails): string {
   if (details.level !== undefined) {
     return `level:${details.level.actual}:${details.level.expected}`;
   }
+  if (details.roles !== undefined) {
+    return JSON.stringify([details.roles.missing, details.roles.extra]);
+  }
   return "none";
 }
 
-function parseTarget(row: {
-  id: string;
-  reconcile_mode: string;
-  external_ref: Json;
-}): ReconcileTarget {
+function parseTarget(
+  row: { id: string; reconcile_mode: string; external_ref: Json; retired_at: Date | null },
+  schema?: ConnectorSchema,
+): ReconcileTarget {
   const reconcileMode = normalizeReconcileMode(row.reconcile_mode);
   const ref = row.external_ref;
   if (!isPlainRecord(ref) || typeof ref.object !== "string" || ref.object.trim() === "") {
     return { id: row.id, reconcileMode, object: null };
   }
+  const parsed = row.retired_at === null ? schema?.externalRef.safeParse(ref) : undefined;
   return {
     id: row.id,
     reconcileMode,
     object: ref.object,
+    objectRef: parsed?.data,
     ...(typeof ref.accessLevel === "string" ? { expectedLevel: ref.accessLevel } : {}),
   };
 }
@@ -197,11 +217,24 @@ async function observeDrift(
   systemId: string,
   targets: readonly ReconcileTarget[],
   protectedSet: ReadonlySet<string>,
-  accountDirectory: ConnectorSchema["accountDirectory"],
-): Promise<{ extra: Map<string, ExtraObservation>; missing: Map<string, MissingObservation> }> {
-  const objects = [
-    ...new Set(targets.flatMap((target) => (target.object === null ? [] : [target.object]))),
-  ];
+  options: ReconcileRunOptions,
+): Promise<{
+  extra: Map<string, ExtraObservation>;
+  missing: Map<string, MissingObservation>;
+  objects: ObjectObservations;
+}> {
+  const objectTargets = new Map<string, ExternalRef>();
+  const groupIds = new Set<string>();
+  for (const target of targets) {
+    if (target.object !== null) {
+      groupIds.add(target.object);
+    }
+    if (target.objectRef !== undefined) {
+      objectTargets.set(target.id, target.objectRef);
+      groupIds.add(target.objectRef.object);
+    }
+  }
+  const objects = [...groupIds];
   const entitlementIds = targets.map((target) => target.id);
 
   const [snapshotAccountRows, accountRows, grantRows] = await Promise.all([
@@ -227,7 +260,7 @@ async function observeDrift(
     objects.length > 0
       ? await trx
           .selectFrom("external_object")
-          .select("external_id")
+          .select(["external_id", "attrs"])
           .where("system_id", "=", systemId)
           .where("kind", "=", "group")
           .where("external_id", "in", objects)
@@ -244,7 +277,7 @@ async function observeDrift(
           .execute()
       : [];
 
-  const groupsPresent = new Set(groupRows.map((row) => row.external_id));
+  const groups = new Map(groupRows.map((row) => [row.external_id, row.attrs]));
   const snapshotAccounts = new Set(snapshotAccountRows.map((row) => row.external_id));
   const snapshotEmails = new Map(
     snapshotAccountRows.map((row) => [row.external_id, stringAttribute(row.attrs, "email")]),
@@ -285,7 +318,7 @@ async function observeDrift(
 
   for (const target of targets) {
     const members = target.object === null ? undefined : membersByObject.get(target.object);
-    const groupMissing = target.object === null || !groupsPresent.has(target.object);
+    const groupMissing = target.object === null || !groups.has(target.object);
 
     if (members) {
       for (const [externalId] of members) {
@@ -319,7 +352,7 @@ async function observeDrift(
       }
       const details = missingDetails(
         groupMissing,
-        accountDirectory !== "derived" &&
+        options.accountDirectory !== "derived" &&
           (account === undefined || !snapshotAccounts.has(account.external_id)),
         account === undefined ? undefined : members?.get(account.external_id),
         target.expectedLevel,
@@ -331,7 +364,17 @@ async function observeDrift(
     }
   }
 
-  return { extra, missing };
+  const objectDrift: ObjectObservations =
+    options.schema && options.snapshotAt && objectTargets.size > 0
+      ? await observeObjectDrift(trx, {
+          systemId,
+          snapshotAt: options.snapshotAt,
+          schema: options.schema,
+          targets: objectTargets,
+          groups,
+        })
+      : new Map();
+  return { extra, missing, objects: objectDrift };
 }
 
 async function applyObservations(
@@ -342,11 +385,20 @@ async function applyObservations(
     now: Date;
     extra: ReadonlyMap<string, ExtraObservation>;
     missing: ReadonlyMap<string, MissingObservation>;
+    objects: ObjectObservations;
   },
 ): Promise<ReconcileCounts> {
   const openDrifts = await trx
     .selectFrom("drift_event")
-    .select(["id", "kind", "entitlement_id", "external_account_id", "grant_id", "details"])
+    .select([
+      "id",
+      "kind",
+      "entitlement_id",
+      "external_account_id",
+      "grant_id",
+      "details",
+      "last_error",
+    ])
     .where("resolved_at", "is", null)
     .where("entitlement_id", "in", [...input.entitlementIds])
     .execute();
@@ -355,20 +407,24 @@ async function applyObservations(
     entitlementsChecked: input.entitlementIds.length,
     extraFound: input.extra.size,
     missingFound: input.missing.size,
+    objectFound: [...input.objects.values()].filter((observation) => observation !== null).length,
     newExtraFound: 0,
     newMissingFound: 0,
+    newObjectFound: 0,
   };
 
   const stillOpenExtra = new Set<string>();
   const stillOpenMissing = new Set<string>();
+  const stillOpenObjects = new Set<string>();
   const inserted: {
     run_id: string;
     entitlement_id: string;
-    kind: "extra" | "missing";
+    kind: "extra" | "missing" | "object";
     external_account_id: string | null;
     grant_id: string | null;
     detected_at: Date;
     details: string;
+    last_error?: string | null;
   }[] = [];
 
   const closeDisappeared = async (id: string): Promise<void> => {
@@ -387,6 +443,29 @@ async function applyObservations(
         continue;
       }
       await closeDisappeared(drift.id);
+      continue;
+    }
+
+    if (drift.kind === "object") {
+      const observed = input.objects.get(drift.entitlement_id);
+      if (observed === undefined) {
+        continue;
+      }
+      if (observed === null) {
+        await closeDisappeared(drift.id);
+        continue;
+      }
+      stillOpenObjects.add(drift.entitlement_id);
+      const changed =
+        driftDetailsKey(parseDriftDetails(drift.details)) !== driftDetailsKey(observed.details);
+      const lastError = observed.lastError ?? (changed ? null : drift.last_error);
+      if (changed || lastError !== drift.last_error) {
+        await trx
+          .updateTable("drift_event")
+          .set({ details: JSON.stringify(observed.details), last_error: lastError })
+          .where("id", "=", drift.id)
+          .execute();
+      }
       continue;
     }
 
@@ -436,6 +515,23 @@ async function applyObservations(
       details: JSON.stringify(observation.details),
     });
     counts.newMissingFound += 1;
+  }
+
+  for (const [entitlementId, observation] of input.objects) {
+    if (observation === null || stillOpenObjects.has(entitlementId)) {
+      continue;
+    }
+    inserted.push({
+      run_id: input.runId,
+      entitlement_id: entitlementId,
+      kind: "object",
+      external_account_id: null,
+      grant_id: null,
+      detected_at: input.now,
+      details: JSON.stringify(observation.details),
+      last_error: observation.lastError,
+    });
+    counts.newObjectFound += 1;
   }
 
   if (inserted.length > 0) {
@@ -540,35 +636,32 @@ export async function runSystemReconcile(
       const targets = (
         await trx
           .selectFrom("entitlement")
-          .select(["id", "reconcile_mode", "external_ref"])
+          .select(["id", "reconcile_mode", "external_ref", "retired_at"])
           .where("system_id", "=", systemId)
           .where("reconcile_mode", "!=", "off")
           .execute()
-      ).map(parseTarget);
+      ).map((row) => parseTarget(row, options.snapshotAt ? options.schema : undefined));
       const protectedSet = normalizeProtectedAccounts(options.membershipProtectedAccounts ?? []);
 
       let counts: ReconcileCounts = {
         entitlementsChecked: 0,
         extraFound: 0,
         missingFound: 0,
+        objectFound: 0,
         newExtraFound: 0,
         newMissingFound: 0,
+        newObjectFound: 0,
       };
       let enforced = 0;
       if (targets.length > 0) {
-        const observed = await observeDrift(
-          trx,
-          systemId,
-          targets,
-          protectedSet,
-          options.accountDirectory,
-        );
+        const observed = await observeDrift(trx, systemId, targets, protectedSet, options);
         counts = await applyObservations(trx, {
           runId: run.id,
           entitlementIds: targets.map((target) => target.id),
           now,
           extra: observed.extra,
           missing: observed.missing,
+          objects: observed.objects,
         });
         if (options.outbox) {
           const enforceIds = targets
@@ -592,12 +685,16 @@ export async function runSystemReconcile(
           entitlements_checked: counts.entitlementsChecked,
           extra_found: counts.extraFound,
           missing_found: counts.missingFound,
+          object_found: counts.objectFound,
           enforced,
         })
         .where("id", "=", run.id)
         .execute();
 
-      if (options.notify && counts.newExtraFound + counts.newMissingFound > 0) {
+      if (
+        options.notify &&
+        counts.newExtraFound + counts.newMissingFound + counts.newObjectFound > 0
+      ) {
         await options.notify(trx, {
           event: "drift.detected",
           dedupeKey: `drift.detected:${run.id}`,
@@ -606,6 +703,7 @@ export async function runSystemReconcile(
             detectedAt: now.toISOString(),
             extraCount: counts.newExtraFound,
             missingCount: counts.newMissingFound,
+            objectCount: counts.newObjectFound,
           },
         });
       }

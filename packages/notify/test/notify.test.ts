@@ -356,6 +356,33 @@ function makeSampleEvents(): NotifyEventInput[] {
 }
 
 describe("@dopusk/notify templates and adapters", () => {
+  it("renders object drift counts and defaults older queued notifications to zero", () => {
+    const payload = {
+      systemName: "Example System",
+      detectedAt: SAMPLE_DATE,
+      extraCount: 2,
+      missingCount: 1,
+    };
+    for (const locale of ["en", "ru"] as const) {
+      const input = {
+        event: "drift.detected",
+        channel: "access-ops",
+        baseUrl: "https://dopusk.example.com",
+        locale,
+        occurredAt: new Date(SAMPLE_DATE),
+      };
+      const count = 53;
+      const rendered = renderNotification({
+        ...input,
+        payload: { ...payload, objectCount: count },
+      });
+      const legacy = renderNotification({ ...input, payload });
+      const zero = renderNotification({ ...input, payload: { ...payload, objectCount: 0 } });
+      expect(rendered.body).toContain(String(count));
+      expect(legacy.body).toBe(zero.body);
+    }
+  });
+
   it("renders all notification events in RU and EN per WRITING.md with UI links and translated reasons", () => {
     const samples = makeSampleEvents();
     expect(samples.map((s) => s.event).sort()).toEqual([...NOTIFICATION_EVENTS].sort());

@@ -1,4 +1,9 @@
-import type { ConnectorSchema, ExternalRef } from "@dopusk/connector-kit";
+import type {
+  ConnectorSchema,
+  ExternalObject,
+  ExternalRef,
+  ObjectDiff,
+} from "@dopusk/connector-kit";
 import { z } from "zod";
 
 export const KEYCLOAK_CONNECTOR_TYPE = "keycloak";
@@ -122,6 +127,33 @@ export interface KeycloakExternalRef extends ExternalRef {
   readonly clientRoles?: readonly KeycloakClientRoleRef[];
 }
 
+const groupSnapshotRolesSchema = z.object({
+  realmRoles: z.array(roleNameSchema()).catch([]),
+  clientRoles: z.array(keycloakClientRoleRefSchema).catch([]),
+});
+
+function roleKeys(roles: Pick<KeycloakExternalRef, "realmRoles" | "clientRoles">): Set<string> {
+  return new Set([
+    ...(roles.realmRoles ?? []).map((role) => `realm:${canonicalRoleName(role)}`),
+    ...(roles.clientRoles ?? []).map(
+      ({ client, role }) => `client:${canonicalRoleName(client)}:${canonicalRoleName(role)}`,
+    ),
+  ]);
+}
+
+function diffObject(
+  ref: KeycloakExternalRef,
+  attrs: ExternalObject["attrs"] | undefined,
+): ObjectDiff {
+  const expected = roleKeys(ref);
+  const actual = roleKeys(groupSnapshotRolesSchema.parse(attrs ?? {}));
+  return {
+    expectedRoles: [...expected],
+    missing: [...expected].filter((role) => !actual.has(role)).sort(),
+    extra: [...actual].filter((role) => !expected.has(role)).sort(),
+  };
+}
+
 export type KeycloakRoleTarget =
   | { readonly kind: "realm"; readonly name: string }
   | { readonly kind: "client"; readonly client: string; readonly name: string };
@@ -228,6 +260,7 @@ export const KEYCLOAK_CONNECTOR_SCHEMA: ConnectorSchema<KeycloakExternalRef> = {
   type: KEYCLOAK_CONNECTOR_TYPE,
   capabilities: KEYCLOAK_CONNECTOR_CAPABILITIES,
   externalRef: keycloakExternalRefSchema,
+  diffObject,
   accountDirectory: "external",
   credentialLabel: "client_secret",
   credentialName: "Keycloak client secret",
