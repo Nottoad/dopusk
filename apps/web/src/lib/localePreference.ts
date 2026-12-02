@@ -16,7 +16,7 @@ export interface LocalePreference {
   choose: (locale: Locale) => void;
   /** Saves the latest choice again after a failure. */
   retry: () => void;
-  /** Sign-out: queued saves are dropped and responses of running ones are ignored. */
+  /** Sign-out or the shell is gone: queued saves are dropped and responses of running ones are ignored. */
   end: () => void;
 }
 

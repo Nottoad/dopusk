@@ -1,6 +1,6 @@
 import type { Locale } from "@dopusk/contract";
 import { createMeResponse } from "@dopusk/contract/testing";
-import { QueryClientProvider } from "@tanstack/react-query";
+import { onlineManager, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
@@ -587,5 +587,88 @@ describe("language switch without flicker (#56)", () => {
     expect(queryClient.getQueryData(["me"])).toEqual(createMeResponse({ locale: "ru" }));
     expect(getCount).toBe(1);
     expect(transitions).toEqual(["en", "ru"]);
+  });
+
+  it("does not send a queued save of an unmounted shell in the next session", async () => {
+    const oldUser = createMeResponse({ locale: "en" });
+    const newUser = createMeResponse({
+      person: { ...oldUser.person, id: oldUser.person.id + 1 },
+      locale: "ru",
+    });
+    let user = oldUser;
+    let releaseFirst!: () => void;
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    const writes: string[] = [];
+    mockServer.use(
+      http.get("*/api/me", () => HttpResponse.json(user)),
+      http.patch("*/api/me", async ({ request }) => {
+        const body = (await request.json()) as { locale: Locale };
+        writes.push(`${user.person.id}:${body.locale}`);
+        if (writes.length === 1) await firstGate;
+        return HttpResponse.json({ ...user, locale: body.locale });
+      }),
+    );
+    const { router, queryClient } = renderWithLocaleRecording({ initialLocale: "en" });
+    const nav = await screen.findByRole("navigation", { name: "Primary navigation" });
+    await waitFor(() => expect(within(nav).getByText("My access")).toBeDefined());
+    const sidebar = nav.closest("aside");
+    if (!sidebar) throw new Error("Missing sidebar");
+    fireEvent.click(within(sidebar).getByRole("button", { name: "Language: English" }));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    fireEvent.click(within(sidebar).getByRole("button", { name: "Язык: русский" }));
+    await router.navigate({ to: "/login" });
+    await waitFor(() => expect(router.state.location.pathname).toBe("/login"));
+    queryClient.removeQueries({ queryKey: ["me"] });
+    user = newUser;
+    await router.navigate({ to: "/" });
+    await waitFor(() => expect(queryClient.getQueryData(["me"])).toEqual(newUser));
+
+    releaseFirst();
+    await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(writes).toEqual([`${oldUser.person.id}:ru`]);
+  });
+
+  it("does not send a save paused offline once another user's profile has arrived", async () => {
+    const oldUser = createMeResponse({ locale: "en" });
+    const newUser = createMeResponse({
+      person: { ...oldUser.person, id: oldUser.person.id + 1 },
+      locale: "en",
+    });
+    let user = oldUser;
+    const writes: string[] = [];
+    mockServer.use(
+      http.get("*/api/me", () => HttpResponse.json(user)),
+      http.patch("*/api/me", async ({ request }) => {
+        const body = (await request.json()) as { locale: Locale };
+        writes.push(`${user.person.id}:${body.locale}`);
+        return HttpResponse.json({ ...user, locale: body.locale });
+      }),
+    );
+    const { queryClient } = renderWithLocaleRecording({ initialLocale: "en" });
+    const nav = await screen.findByRole("navigation", { name: "Primary navigation" });
+    await waitFor(() => expect(within(nav).getByText("My access")).toBeDefined());
+    const sidebar = nav.closest("aside");
+    if (!sidebar) throw new Error("Missing sidebar");
+    try {
+      onlineManager.setOnline(false);
+      fireEvent.click(within(sidebar).getByRole("button", { name: "Language: English" }));
+      await waitFor(() => expect(document.documentElement.lang).toBe("ru"));
+      await waitFor(() =>
+        expect(queryClient.getMutationCache().getAll()[0]?.state.isPaused).toBe(true),
+      );
+      user = newUser;
+      queryClient.setQueryData(["me"], newUser);
+      await waitFor(() => expect(document.documentElement.lang).toBe("en"));
+
+      onlineManager.setOnline(true);
+      await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(writes).toEqual([]);
+    } finally {
+      onlineManager.setOnline(true);
+    }
   });
 });

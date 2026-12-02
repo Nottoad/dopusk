@@ -37,7 +37,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useRouter, useRouterState } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useI18n } from "../../lib/i18n";
-import { createLocalePreference } from "../../lib/localePreference";
+import { createLocalePreference, type LocalePreference } from "../../lib/localePreference";
 import {
   approvalsListQueryOptions,
   catalogListQueryOptions,
@@ -242,28 +242,34 @@ export function AppShell({ productName, children }: AppShellProps) {
 
   const { mutationFn: patchMe } = updateLocaleMutationOptions();
   const saveLocaleMutation = useMutation({
-    mutationFn: ({ locale: nextLocale }: LocaleSave, context) => {
+    mutationFn: async ({ locale: nextLocale, isCurrent }: LocaleSave, context) => {
+      // A mutation paused offline runs later, possibly after its session has ended.
+      if (!isCurrent()) return undefined;
       if (!patchMe) throw new Error("Missing locale mutation function");
       return patchMe({ locale: nextLocale }, context);
     },
     meta: { isSessionCurrent: ({ isCurrent }: LocaleSave) => isCurrent() },
   });
+  const saveLocale = saveLocaleMutation.mutateAsync;
   const [localeSaveFailed, setLocaleSaveFailed] = useState(false);
-  const [localePreference] = useState(() =>
-    createLocalePreference({
+  const [localePreference, setLocalePreference] = useState<LocalePreference>();
+
+  useEffect(() => {
+    const preference = createLocalePreference({
       apply: setLocale,
       remember: (userId, nextLocale) =>
         queryClient.setQueryData<MeResponse>(meKeys.all, (cached) =>
           cached?.person.id === userId ? { ...cached, locale: nextLocale } : cached,
         ),
-      save: (nextLocale, isCurrent) =>
-        saveLocaleMutation.mutateAsync({ locale: nextLocale, isCurrent }),
+      save: (nextLocale, isCurrent) => saveLocale({ locale: nextLocale, isCurrent }),
       setFailed: setLocaleSaveFailed,
-    }),
-  );
+    });
+    setLocalePreference(preference);
+    return () => preference.end();
+  }, [queryClient, saveLocale, setLocale]);
 
   useEffect(() => {
-    if (me) localePreference.profileLoaded(me.person.id, me.locale);
+    if (me) localePreference?.profileLoaded(me.person.id, me.locale);
   }, [localePreference, me]);
 
   useEffect(() => {
@@ -307,11 +313,11 @@ export function AppShell({ productName, children }: AppShellProps) {
   }, []);
 
   const handleToggleLocale = () => {
-    localePreference.choose(locale === "ru" ? "en" : "ru");
+    localePreference?.choose(locale === "ru" ? "en" : "ru");
   };
 
   const handleSignOut = () => {
-    localePreference.end();
+    localePreference?.end();
     setDrawerOpen(false);
     signOutMutation.mutate(undefined, {
       onSettled: () => {
@@ -380,7 +386,7 @@ export function AppShell({ productName, children }: AppShellProps) {
           style={{ gap: 8, paddingInline: 12, flexWrap: "wrap" }}
         >
           <span>{t("shell.localeSaveFailed")}</span>
-          <Button variant="tertiary" size="sm" onClick={localePreference.retry}>
+          <Button variant="tertiary" size="sm" onClick={() => localePreference?.retry()}>
             {t("shell.localeSaveRetry")}
           </Button>
         </div>
