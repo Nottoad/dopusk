@@ -2,7 +2,6 @@ import type { OwnerPerson } from "@dopusk/contract";
 import { Avatar } from "@dopusk/ui";
 import { Link } from "@tanstack/react-router";
 import { useI18n } from "../../lib/i18n";
-import "./owners.css";
 
 export function OwnerNames({ owners, href }: { owners: readonly OwnerPerson[]; href: string }) {
   const { t } = useI18n();

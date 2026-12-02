@@ -1,0 +1,95 @@
+@layer components {
+  .jr {
+    display: grid;
+    grid-template-columns: 120px 16px minmax(0, 1fr);
+    column-gap: 12px;
+    padding: 0 16px;
+  }
+
+  .jr.n {
+    grid-template-columns: 16px minmax(0, 1fr);
+  }
+
+  .jr .tm {
+    padding: 12px 0;
+    font-family: var(--fm);
+    font-size: 12px;
+    line-height: 20px;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+
+  .jr .mk {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+
+  .jr .mk::before,
+  .jr .mk::after {
+    content: "";
+    width: 1px;
+    background: var(--line);
+  }
+
+  .jr .mk::before {
+    height: 18px;
+  }
+
+  .jr .mk::after {
+    flex: 1 1 auto;
+  }
+
+  .jr:first-child .mk::before,
+  .jr:last-child .mk::after,
+  .jr.end .mk::after {
+    background: transparent;
+  }
+
+  .jr .mk i {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 2px;
+    border: 1px solid var(--field);
+    background: var(--card);
+  }
+
+  .jr .mk i.h {
+    background: var(--ink);
+    border-color: var(--ink);
+  }
+
+  .jr .mk i.e {
+    background: var(--err);
+    border-color: var(--err);
+  }
+
+  .jr .tx {
+    padding: 12px 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .xp {
+    padding: 0 16px 16px 48px;
+  }
+
+  @container app (max-width: 767px) {
+    .jr {
+      grid-template-columns: 16px minmax(0, 1fr);
+    }
+
+    .jr .tm {
+      display: none;
+    }
+
+    .jr .mk::before {
+      height: 20px;
+    }
+
+    .xp {
+      padding: 0 16px 16px;
+    }
+  }
+}

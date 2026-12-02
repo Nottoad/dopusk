@@ -71,7 +71,6 @@
     gap: 6px;
   }
 
-  .site-nav a:hover,
   .site-lang:hover {
     color: var(--ink);
     text-decoration: underline;
@@ -1148,11 +1147,6 @@
     text-decoration: none;
   }
 
-  .site-doc-list a:hover {
-    color: var(--ink);
-    text-decoration: underline;
-  }
-
   .site-foot {
     padding-top: 24px;
     display: flex;
@@ -1165,6 +1159,12 @@
   }
 
   .site-foot a {
+    text-decoration: underline;
+  }
+
+  .site-nav a:hover,
+  .site-doc-list a:hover {
+    color: var(--ink);
     text-decoration: underline;
   }
 

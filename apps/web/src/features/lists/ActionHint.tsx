@@ -1,6 +1,5 @@
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import "./action-hint.css";
 
 export function ActionHint({ text, align = "start" }: { text: string; align?: "start" | "end" }) {
   const id = useId();
