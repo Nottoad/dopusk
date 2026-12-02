@@ -15,6 +15,7 @@ export type { ConnectorErrorReason } from "./error";
 export {
   CONNECTOR_ERROR_REASONS,
   ConnectorError,
+  ConnectorSecretRejectedError,
 } from "./error";
 export type {
   ConnectorContext,

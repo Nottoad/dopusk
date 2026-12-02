@@ -13,7 +13,7 @@ import type {
   GrantOptions,
   MutationResult,
 } from "@dopusk/connector-kit";
-import { ConnectorError } from "@dopusk/connector-kit";
+import { ConnectorError, ConnectorSecretRejectedError } from "@dopusk/connector-kit";
 import { z } from "zod";
 import {
   formatGitLabAccessLevel,
@@ -51,10 +51,9 @@ export class GitLabRetryableError extends ConnectorError {
   }
 }
 
-// Tells the worker a rejected token apart from other `system_denied` errors.
-export class GitLabSecretRejectedError extends ConnectorError {
+export class GitLabSecretRejectedError extends ConnectorSecretRejectedError {
   constructor(technical: string) {
-    super("permanent", "system_denied", technical);
+    super(technical);
     this.name = "GitLabSecretRejectedError";
   }
 }

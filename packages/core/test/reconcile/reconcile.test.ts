@@ -735,6 +735,106 @@ describe("core reconcile run", () => {
     }
   }, 60_000);
 
+  it("records missing memberships and re-grants derived accounts without directory rows", async () => {
+    await migratePgBoss(tdb.url);
+    await grantAppRolePrivileges(tdb.ownerDb);
+    const boss = createApiBoss(tdb.appUrl);
+    boss.on("error", () => {});
+    await boss.start();
+
+    try {
+      const db = tdb.ownerDb;
+      const system = await db
+        .insertInto("target_system")
+        .values({ code: "derived", name: "Derived", connector_type: "fake", mark: 0 })
+        .returning("id")
+        .executeTakeFirstOrThrow();
+      const entitlement = await db
+        .insertInto("entitlement")
+        .values({
+          system_id: system.id,
+          code: "derived-alpha",
+          name: "Alpha",
+          external_ref: JSON.stringify({ object: "/alpha" }),
+          reconcile_mode: "enforce",
+        })
+        .returning("id")
+        .executeTakeFirstOrThrow();
+      const [present, missing] = await db
+        .insertInto("access_grant")
+        .values(
+          [personIds.alice ?? "", personIds.bob ?? ""].map((personId) => ({
+            person_id: personId,
+            entitlement_id: entitlement.id,
+            origin: "import",
+            status: "active",
+            valid_from: clock.now(),
+          })),
+        )
+        .returning(["id", "person_id"])
+        .execute();
+      if (!present || !missing) {
+        throw new Error("Expected both derived grants");
+      }
+      await db
+        .insertInto("external_account")
+        .values([
+          { system_id: system.id, external_id: "alice", person_id: present.person_id },
+          { system_id: system.id, external_id: "bob", person_id: missing.person_id },
+        ])
+        .execute();
+      await db
+        .insertInto("external_object")
+        .values([
+          {
+            system_id: system.id,
+            kind: "group",
+            external_id: "/alpha",
+            name: "Alpha",
+            seen_at: clock.now(),
+          },
+          {
+            system_id: system.id,
+            kind: "membership",
+            external_id: "alice",
+            parent_external_id: "/alpha",
+            name: "Alice",
+            seen_at: clock.now(),
+          },
+        ])
+        .execute();
+
+      const options = {
+        clock,
+        ceiling: "enforce",
+        accountDirectory: "derived",
+        outbox: createOutbox({ boss }),
+      } as const;
+      expect(await runSystemReconcile(tdb.appDb, system.id, options)).toMatchObject({
+        status: "done",
+        missingFound: 1,
+        enforced: 1,
+      });
+      expect(
+        await tdb.appDb
+          .selectFrom("drift_event")
+          .select(["grant_id", "kind", "details"])
+          .where("entitlement_id", "=", entitlement.id)
+          .execute(),
+      ).toEqual([{ grant_id: missing.id, kind: "missing", details: {} }]);
+      expect(
+        await tdb.appDb
+          .selectFrom("outbox_task")
+          .select(["grant_id", "operation"])
+          .where("grant_id", "in", [present.id, missing.id])
+          .execute(),
+      ).toEqual([{ grant_id: missing.id, operation: "sync_grant" }]);
+      await db.deleteFrom("outbox_task").where("grant_id", "=", missing.id).execute();
+    } finally {
+      await boss.stop();
+    }
+  }, 60_000);
+
   it("plans no level changes or enforcement tasks for GitLab levels while the ceiling is observe", async () => {
     const ownerDb = tdb.ownerDb;
     const boss: PgBoss = createApiBoss(tdb.appUrl);

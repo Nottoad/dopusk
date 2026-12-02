@@ -11,6 +11,13 @@ export interface ConnectorSchema<TRef extends ExternalRef = ExternalRef> {
   readonly type: string;
   readonly capabilities: readonly ConnectorCapability[];
   readonly externalRef: z.ZodType<TRef>;
+  readonly accountDirectory?: "external" | "derived";
+  readonly credentialLabel?: string;
+  readonly credentialName?: string;
+  readonly supportsGroupImport?: boolean;
+  readonly groupImportRequiresAccessLevel?: boolean;
+  readonly connectionSchema?: z.ZodType;
+  readonly secretKeys?: readonly string[];
 }
 
 export interface ConnectorAccount {

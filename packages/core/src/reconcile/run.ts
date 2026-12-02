@@ -4,6 +4,7 @@ import {
   type ReconcileMode,
   redactSecrets,
 } from "@dopusk/config";
+import type { ConnectorSchema } from "@dopusk/connector-kit";
 import type { DB, DopuskDatabase, Json } from "@dopusk/db";
 import { sql, type Transaction } from "kysely";
 import type { Actor } from "../actor";
@@ -35,6 +36,7 @@ export interface ReconcileDriftDetails {
 export interface ReconcileRunOptions {
   readonly clock: Clock;
   readonly ceiling: ReconcileMode;
+  readonly accountDirectory?: ConnectorSchema["accountDirectory"];
   readonly membershipProtectedAccounts?: readonly string[];
   readonly outbox?: OutboxService;
   readonly notify?: ReconcileNotifier;
@@ -140,14 +142,14 @@ function stringAttribute(attrs: Json, name: string): string | undefined {
 // `undefined` means the grant matches the snapshot.
 function missingDetails(
   groupMissing: boolean,
-  accountInSnapshot: boolean,
+  accountMissing: boolean,
   membershipAttrs: Json | undefined,
   expectedLevel: string | undefined,
 ): ReconcileDriftDetails | undefined {
   if (groupMissing) {
     return { group_missing: true };
   }
-  if (!accountInSnapshot) {
+  if (accountMissing) {
     return { account_missing: true };
   }
   if (membershipAttrs === undefined) {
@@ -195,6 +197,7 @@ async function observeDrift(
   systemId: string,
   targets: readonly ReconcileTarget[],
   protectedSet: ReadonlySet<string>,
+  accountDirectory: ConnectorSchema["accountDirectory"],
 ): Promise<{ extra: Map<string, ExtraObservation>; missing: Map<string, MissingObservation> }> {
   const objects = [
     ...new Set(targets.flatMap((target) => (target.object === null ? [] : [target.object]))),
@@ -316,7 +319,8 @@ async function observeDrift(
       }
       const details = missingDetails(
         groupMissing,
-        account !== undefined && snapshotAccounts.has(account.external_id),
+        accountDirectory !== "derived" &&
+          (account === undefined || !snapshotAccounts.has(account.external_id)),
         account === undefined ? undefined : members?.get(account.external_id),
         target.expectedLevel,
       );
@@ -552,7 +556,13 @@ export async function runSystemReconcile(
       };
       let enforced = 0;
       if (targets.length > 0) {
-        const observed = await observeDrift(trx, systemId, targets, protectedSet);
+        const observed = await observeDrift(
+          trx,
+          systemId,
+          targets,
+          protectedSet,
+          options.accountDirectory,
+        );
         counts = await applyObservations(trx, {
           runId: run.id,
           entitlementIds: targets.map((target) => target.id),

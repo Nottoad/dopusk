@@ -89,12 +89,6 @@ const GITLAB_CONNECTOR_CAPABILITIES = ["ensureAccount", "disableAccount"] as con
 
 export const DEFAULT_GITLAB_PROTECTED_ACCOUNTS = ["root"] as const;
 
-export const GITLAB_CONNECTOR_SCHEMA: ConnectorSchema<GitLabExternalRef> = {
-  type: GITLAB_CONNECTOR_TYPE,
-  capabilities: GITLAB_CONNECTOR_CAPABILITIES,
-  externalRef: gitlabExternalRefSchema,
-};
-
 function stripKindPrefix(kind: GitLabObjectKind, value: string): string | null {
   const ownPrefix = `${kind}:`;
   const otherPrefix = kind === "group" ? "project:" : "group:";
@@ -163,6 +157,19 @@ export const gitlabConnectionSchema = z
   });
 
 export type GitLabConnectionConfig = z.output<typeof gitlabConnectionSchema>;
+
+export const GITLAB_CONNECTOR_SCHEMA: ConnectorSchema<GitLabExternalRef> = {
+  type: GITLAB_CONNECTOR_TYPE,
+  capabilities: GITLAB_CONNECTOR_CAPABILITIES,
+  externalRef: gitlabExternalRefSchema,
+  accountDirectory: "external",
+  credentialLabel: "admin_token",
+  credentialName: "GitLab admin token",
+  supportsGroupImport: true,
+  groupImportRequiresAccessLevel: true,
+  connectionSchema: gitlabConnectionSchema,
+  secretKeys: ["tokenEnv"],
+};
 
 export interface GitLabAllowedScope {
   readonly restricted: boolean;

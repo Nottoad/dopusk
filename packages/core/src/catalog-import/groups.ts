@@ -1,5 +1,5 @@
 import type { AppConfig } from "@dopusk/config";
-import type { ConnectorSchemaMap } from "@dopusk/connector-kit";
+import type { ConnectorSchema, ConnectorSchemaMap } from "@dopusk/connector-kit";
 import type {
   ExternalRef,
   ImportGroupPreviewItem,
@@ -102,17 +102,14 @@ async function loadSystem(db: ImportDb, code: string, lock = false): Promise<Sys
   return system;
 }
 
-function assertImportSupported(system: SystemRow, options: CatalogImportOptions): void {
-  if (
-    !["keycloak", "gitlab"].includes(system.connector_type) ||
-    !Object.hasOwn(options.schemas, system.code)
-  ) {
+function groupImportSchema(system: SystemRow, schemas: ConnectorSchemaMap): ConnectorSchema {
+  const schema = Object.hasOwn(schemas, system.code) ? schemas[system.code] : undefined;
+  if (!schema?.supportsGroupImport || schema.type !== system.connector_type) {
     throw new AppError("validation", `System "${system.code}" does not support group import`, {
-      issues: [
-        { path: "system", message: "Group import is supported for Keycloak and GitLab only" },
-      ],
+      issues: [{ path: "system", message: "The connector does not support group import" }],
     });
   }
+  return schema;
 }
 
 function gitlabScope(
@@ -334,8 +331,8 @@ export async function previewGroupImport(
 ): Promise<GroupImportPreview> {
   requireAdmin(actor);
   const system = await loadSystem(db, systemCode);
-  assertImportSupported(system, options);
-  const scope = system.connector_type === "gitlab" ? gitlabScope(system, options.config) : null;
+  const schema = groupImportSchema(system, options.schemas);
+  const scope = schema.groupImportRequiresAccessLevel ? gitlabScope(system, options.config) : null;
 
   const meta = await getSystemSnapshotMeta(db, system.id);
   if (meta.snapshotMissing || meta.snapshotAt === null) {
@@ -392,10 +389,12 @@ export async function applyGroupImport(
   const admin = requireAdmin(actor);
   return auditedTransaction(db, auditOptions(admin, options), async ({ trx, audit: record }) => {
     const system = await loadSystem(trx, input.system, true);
-    assertImportSupported(system, options);
+    const schema = groupImportSchema(system, options.schemas);
 
     const groups = await loadSnapshotGroups(trx, system.id);
-    const scope = system.connector_type === "gitlab" ? gitlabScope(system, options.config) : null;
+    const scope = schema.groupImportRequiresAccessLevel
+      ? gitlabScope(system, options.config)
+      : null;
     const [existing, takenCodes, forbiddenInSnapshot, levels] = await Promise.all([
       loadExistingObjects(trx, system.id),
       loadTakenCodes(trx, system.id),

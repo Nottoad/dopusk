@@ -36,3 +36,10 @@ export class ConnectorError extends Error {
     this.retryAfterMs = options?.retryAfterMs;
   }
 }
+
+export class ConnectorSecretRejectedError extends ConnectorError {
+  constructor(technical: string) {
+    super("permanent", "system_denied", technical);
+    this.name = "ConnectorSecretRejectedError";
+  }
+}

@@ -9,6 +9,7 @@ import {
   type ConnectorErrorReason,
   type ConnectorPerson,
   type ConnectorSchema,
+  ConnectorSecretRejectedError,
   type ExternalMember,
   type ExternalObject,
   type GrantOptions,
@@ -46,10 +47,9 @@ export interface KeycloakConnectorOptions {
   readonly protectedAccounts?: readonly string[];
 }
 
-// Tells the worker a rejected client secret apart from other `system_denied` errors.
-export class KeycloakSecretRejectedError extends ConnectorError {
+export class KeycloakSecretRejectedError extends ConnectorSecretRejectedError {
   constructor(technical: string) {
-    super("permanent", "system_denied", technical);
+    super(technical);
     this.name = "KeycloakSecretRejectedError";
   }
 }

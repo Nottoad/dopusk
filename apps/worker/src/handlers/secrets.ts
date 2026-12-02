@@ -1,11 +1,11 @@
 import { type AppConfig, redactSecrets, type SystemConfig } from "@dopusk/config";
+import { GITLAB_CONNECTOR_TYPE, type GitLabConnectionCheck } from "@dopusk/connector-gitlab";
+import { KEYCLOAK_CONNECTOR_TYPE } from "@dopusk/connector-keycloak";
 import {
-  GITLAB_CONNECTOR_TYPE,
-  type GitLabConnectionCheck,
-  GitLabSecretRejectedError,
-} from "@dopusk/connector-gitlab";
-import { KEYCLOAK_CONNECTOR_TYPE, KeycloakSecretRejectedError } from "@dopusk/connector-keycloak";
-import type { ConnectionCheck, Connector } from "@dopusk/connector-kit";
+  type ConnectionCheck,
+  type Connector,
+  ConnectorSecretRejectedError,
+} from "@dopusk/connector-kit";
 import type { Clock, WorkerScheduleRegistration } from "@dopusk/core";
 import type { DopuskDatabase } from "@dopusk/db";
 import type { Notifier, NotifyResult } from "@dopusk/notify";
@@ -55,10 +55,6 @@ function credentialOf(system: SystemConfig): Credential {
   return CREDENTIALS[system.type] ?? { name: system.type, label: "credential" };
 }
 
-function isSecretRejected(error: unknown): boolean {
-  return error instanceof GitLabSecretRejectedError || error instanceof KeycloakSecretRejectedError;
-}
-
 function notifySecretRejected(deps: SecretAlertDeps, system: SystemConfig): Promise<NotifyResult> {
   const occurredAt = deps.clock.now().toISOString();
   return deps.db.transaction().execute((trx) =>
@@ -80,7 +76,7 @@ export async function reportSecretRejected(
   systemCode: string,
   error: unknown,
 ): Promise<void> {
-  if (!isSecretRejected(error)) {
+  if (!(error instanceof ConnectorSecretRejectedError)) {
     return;
   }
   // The failing handler's own transaction rolls back, so the alert is committed separately.
@@ -152,7 +148,7 @@ async function resolveExpiry(
     check = await deps.resolveConnector(system.code).check();
   } catch (error) {
     recordConnectorError(system.code, classifyConnectorFailureKind(error));
-    if (isSecretRejected(error)) {
+    if (error instanceof ConnectorSecretRejectedError) {
       recordConnectorSecretRejected(system.code, credentialOf(system).label);
       if (notify) {
         await notifySecretRejected(deps, system);

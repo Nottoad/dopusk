@@ -126,6 +126,8 @@ async function setup() {
       gitlab: {
         type: "gitlab",
         capabilities: [],
+        supportsGroupImport: true,
+        groupImportRequiresAccessLevel: true,
         externalRef: externalRefSchema
           .pick({ object: true, accessLevel: true })
           .strip()

@@ -228,6 +228,12 @@ export const KEYCLOAK_CONNECTOR_SCHEMA: ConnectorSchema<KeycloakExternalRef> = {
   type: KEYCLOAK_CONNECTOR_TYPE,
   capabilities: KEYCLOAK_CONNECTOR_CAPABILITIES,
   externalRef: keycloakExternalRefSchema,
+  accountDirectory: "external",
+  credentialLabel: "client_secret",
+  credentialName: "Keycloak client secret",
+  supportsGroupImport: true,
+  connectionSchema: keycloakConnectionSchema,
+  secretKeys: ["clientSecretEnv"],
 };
 
 function extractForbiddenRolesFromConnection(connection: unknown): ParsedKeycloakForbiddenRoles {
@@ -245,8 +251,7 @@ export function createKeycloakConnectorSchema(
 ): ConnectorSchema<KeycloakExternalRef> {
   const forbiddenRoles = extractForbiddenRolesFromConnection(connection);
   return {
-    type: KEYCLOAK_CONNECTOR_TYPE,
-    capabilities: KEYCLOAK_CONNECTOR_CAPABILITIES,
+    ...KEYCLOAK_CONNECTOR_SCHEMA,
     externalRef: createKeycloakExternalRefSchema(forbiddenRoles),
   };
 }
