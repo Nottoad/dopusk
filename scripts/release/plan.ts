@@ -1,0 +1,242 @@
+import { writeFileSync } from "node:fs";
+import { parseArgs } from "node:util";
+
+const TAG = /^v(\d{4})\.([1-9]|1[0-2])\.([1-9]\d*)$/;
+const RELEASE_BRANCH = /^release\/(\d{4}\.(?:[1-9]|1[0-2]))$/;
+const MIGRATIONS = "packages/db/src/migrations";
+
+export class ReleaseRefused extends Error {}
+
+export interface ReleaseInput {
+  readonly ref: string;
+  readonly now: Date;
+  /** Every tag of the repository. */
+  readonly tags: readonly string[];
+  /** Tags reachable from the commit. */
+  readonly merged: readonly string[];
+  /** Tags that point at the commit. */
+  readonly onCommit: readonly string[];
+  /** The commit is an ancestor of `origin/<ref>`. */
+  readonly onBranch: boolean;
+  /** Migration files changed between the previous release and the commit. */
+  readonly migrations: readonly string[];
+}
+
+export interface Release {
+  readonly version: string;
+  readonly tag: string;
+  readonly latest: boolean;
+  readonly previous: string | undefined;
+}
+
+interface CalVer {
+  readonly tag: string;
+  readonly series: string;
+  readonly micro: number;
+  readonly order: readonly number[];
+}
+
+function parseTag(tag: string): CalVer | undefined {
+  const m = TAG.exec(tag);
+  if (!m) return undefined;
+  const [year, month, micro] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  return { tag, series: `${year}.${month}`, micro, order: [year, month, micro] };
+}
+
+function newest(tags: readonly string[]): CalVer | undefined {
+  let best: CalVer | undefined;
+  for (const tag of tags) {
+    const v = parseTag(tag);
+    if (!v) continue;
+    if (!best || compare(v.order, best.order) > 0) best = v;
+  }
+  return best;
+}
+
+function compare(a: readonly number[], b: readonly number[]): number {
+  for (let i = 0; i < a.length; i++) {
+    const d = (a[i] ?? 0) - (b[i] ?? 0);
+    if (d !== 0) return d;
+  }
+  return 0;
+}
+
+function previousRelease(merged: readonly string[]): string | undefined {
+  return newest(merged)?.tag;
+}
+
+export function nextRelease(input: ReleaseInput): Release {
+  const branch = RELEASE_BRANCH.exec(input.ref);
+  if (input.ref !== "main" && !branch) {
+    throw new ReleaseRefused(`release from main or release/YYYY.M, not ${input.ref}`);
+  }
+  if (!input.onBranch) {
+    throw new ReleaseRefused(`the commit is not on origin/${input.ref}`);
+  }
+  const released = input.onCommit.find((tag) => TAG.test(tag));
+  if (released) {
+    throw new ReleaseRefused(`the commit is already released as ${released}`);
+  }
+
+  const current = `${input.now.getUTCFullYear()}.${input.now.getUTCMonth() + 1}`;
+  const series = branch?.[1] ?? current;
+  if (branch && series === current) {
+    throw new ReleaseRefused(`${series} is the current series: release it from main`);
+  }
+  const micros = input.tags.flatMap((tag) => {
+    const v = parseTag(tag);
+    return v && v.series === series ? [v.micro] : [];
+  });
+  const previous = previousRelease(input.merged);
+
+  if (branch) {
+    if (micros.length === 0) {
+      throw new ReleaseRefused(`no v${series}.* tag to fix`);
+    }
+    // A fix must contain the last release of its series and nothing released after it,
+    // or upgrading to it would drop changes the installation already runs.
+    const last = `v${series}.${Math.max(...micros)}`;
+    if (previous !== last) {
+      throw new ReleaseRefused(
+        `${input.ref} must contain ${last} and no later release, found ${previous ?? "none"}`,
+      );
+    }
+    // Out-of-order migrations break the upgrade to the next series.
+    if (input.migrations.length > 0) {
+      throw new ReleaseRefused(
+        `migrations changed since ${last}: ${input.migrations.join(", ")}; ship them from main`,
+      );
+    }
+  }
+
+  const version = `${series}.${Math.max(0, ...micros) + 1}`;
+  return { version, tag: `v${version}`, latest: !branch, previous };
+}
+
+interface Commit {
+  readonly subject: string;
+  readonly body: string;
+}
+
+const HEADER = /^(?<type>[a-z]+)(?:\((?<scope>[^)]*)\))?(?<bang>!)?: (?<text>.+)$/;
+const SECTIONS = [
+  ["breaking", "Breaking changes"],
+  ["feat", "Features"],
+  ["fix", "Fixes"],
+  ["perf", "Performance"],
+] as const;
+
+function section(commit: Commit): string {
+  const m = HEADER.exec(commit.subject);
+  if (m?.groups?.bang || /^BREAKING[ -]CHANGE: /m.test(commit.body)) return "breaking";
+  const type = m?.groups?.type ?? "";
+  return SECTIONS.some(([key]) => key === type) ? type : "maintenance";
+}
+
+function renderNotes(
+  release: Release,
+  commits: readonly Commit[],
+  addedMigrations: readonly string[],
+): string {
+  if (!release.previous) return "First public release.\n";
+  const groups = new Map<string, string[]>();
+  for (const commit of commits) {
+    const key = section(commit);
+    groups.set(key, [...(groups.get(key) ?? []), `- ${commit.subject}`]);
+  }
+  const out: string[] = [`Changes since ${release.previous}.`, ""];
+  for (const [key, title] of SECTIONS) {
+    const lines = groups.get(key);
+    if (lines) out.push(`## ${title}`, "", ...lines, "");
+  }
+  const maintenance = groups.get("maintenance");
+  if (maintenance) {
+    out.push(
+      `<details><summary>Maintenance (${maintenance.length})</summary>`,
+      "",
+      ...maintenance,
+      "",
+      "</details>",
+      "",
+    );
+  }
+  if (addedMigrations.length > 0) {
+    const names = addedMigrations.map((file) => `\`${file.split("/").pop()}\``).join(", ");
+    out.push(
+      `Database migrations: ${names}. Rolling back to an earlier version needs a restore from a backup.`,
+      "",
+    );
+  }
+  return out.join("\n");
+}
+
+function git(cwd: string, ...args: string[]): { ok: boolean; out: string } {
+  const res = Bun.spawnSync(["git", ...args], { cwd, stdout: "pipe", stderr: "pipe" });
+  return { ok: res.exitCode === 0, out: res.stdout.toString() };
+}
+
+function gitLines(cwd: string, ...args: string[]): string[] {
+  const res = git(cwd, ...args);
+  if (!res.ok) throw new Error(`git ${args.join(" ")} failed`);
+  return res.out.split("\n").filter(Boolean);
+}
+
+export function planRelease(
+  cwd: string,
+  ref: string,
+  sha: string,
+  now: Date,
+): { release: Release; notes: string } {
+  const merged = gitLines(cwd, "tag", "--merged", sha);
+  const previous = previousRelease(merged);
+  const changed = (filter: string[]) =>
+    previous
+      ? gitLines(cwd, "diff", "--name-only", ...filter, previous, sha, "--", MIGRATIONS)
+      : [];
+  const release = nextRelease({
+    ref,
+    now,
+    tags: gitLines(cwd, "tag", "--list"),
+    merged,
+    onCommit: gitLines(cwd, "tag", "--points-at", sha),
+    onBranch: git(cwd, "merge-base", "--is-ancestor", sha, `refs/remotes/origin/${ref}`).ok,
+    migrations: changed([]),
+  });
+  const commits = previous
+    ? git(cwd, "log", "--no-merges", "--format=%s%x1f%b%x1e", `${previous}..${sha}`)
+        .out.split("\x1e")
+        .map((entry) => entry.replace(/^\n/, ""))
+        .filter(Boolean)
+        .map((entry) => {
+          const [subject = "", body = ""] = entry.split("\x1f");
+          return { subject, body };
+        })
+    : [];
+  return { release, notes: renderNotes(release, commits, changed(["--diff-filter=A"])) };
+}
+
+if (import.meta.main) {
+  const { values } = parseArgs({
+    options: {
+      ref: { type: "string" },
+      sha: { type: "string" },
+      notes: { type: "string" },
+    },
+    strict: true,
+  });
+  if (!values.ref || !values.sha || !values.notes) {
+    console.error("Usage: bun scripts/release/plan.ts --ref <name> --sha <commit> --notes <path>");
+    process.exit(2);
+  }
+  try {
+    const { release, notes } = planRelease(process.cwd(), values.ref, values.sha, new Date());
+    writeFileSync(values.notes, notes);
+    console.log(`version=${release.version}`);
+    console.log(`tag=${release.tag}`);
+    console.log(`latest=${release.latest}`);
+  } catch (error) {
+    if (!(error instanceof ReleaseRefused)) throw error;
+    console.error(`::error::${error.message}`);
+    process.exit(1);
+  }
+}

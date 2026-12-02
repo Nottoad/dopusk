@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - main
+      - "release/**"
 
 permissions:
   contents: read
@@ -17,6 +18,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
@@ -73,6 +76,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Check Signed-off-by on non-merge commits
         env:
@@ -87,7 +91,8 @@ jobs:
           DEPENDABOT_EMAIL="49699333+dependabot[bot]@users.noreply.github.com"
           if [ "$EVENT_NAME" = "pull_request" ]; then
             RANGE="${PR_BASE}..${PR_HEAD}"
-          elif [ "$PUSH_BEFORE" != "0000000000000000000000000000000000000000" ] && [ -n "$PUSH_BEFORE" ]; then
+          # A new branch has an all-zero before: 40 zeros for SHA-1, 64 for SHA-256 repositories.
+          elif [ -n "$PUSH_BEFORE" ] && ! [[ "$PUSH_BEFORE" =~ ^0+$ ]]; then
             RANGE="${PUSH_BEFORE}..${PUSH_SHA}"
           else
             RANGE="${PUSH_SHA}"
@@ -126,6 +131,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
@@ -137,6 +144,7 @@ jobs:
         run: |
           set -euo pipefail
           HELM_VERSION="v4.3.1"
+          HELM_SHA256="0403a88ae20913d11b10a2467b50087721fea7581736da6b9d3992f5357fe54b"
           KUBECONFORM_VERSION="v0.8.0"
           KUBECONFORM_SHA256="9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883"
           BIN_DIR="${RUNNER_TEMP}/bin"
@@ -145,8 +153,7 @@ jobs:
           trap 'rm -rf "$tmpdir"' EXIT
 
           curl -fsSL "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz" -o "${tmpdir}/helm.tgz"
-          curl -fsSL "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz.sha256sum" -o "${tmpdir}/helm.sha256"
-          (cd "$tmpdir" && echo "$(awk '{print $1}' helm.sha256)  helm.tgz" | sha256sum -c -)
+          echo "${HELM_SHA256}  ${tmpdir}/helm.tgz" | sha256sum -c -
           tar -xzf "${tmpdir}/helm.tgz" -C "$tmpdir"
           install -m 0755 -D "${tmpdir}/linux-amd64/helm" "${BIN_DIR}/helm"
 
@@ -177,11 +184,11 @@ jobs:
 
       - name: Check Prometheus alert rules
         run: |
-          docker run --rm --entrypoint promtool -v "$PWD/deploy/rules:/rules:ro" prom/prometheus:v3.16.0 check rules /rules/dopusk.rules.yaml
+          docker run --rm --entrypoint promtool -v "$PWD/deploy/rules:/rules:ro" prom/prometheus:v3.16.0@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06 check rules /rules/dopusk.rules.yaml
 
       - name: Test Prometheus alert rules
         run: |
-          docker run --rm --entrypoint promtool -v "$PWD/deploy/rules:/rules:ro" prom/prometheus:v3.16.0 test rules /rules/dopusk.rules.test.yaml
+          docker run --rm --entrypoint promtool -v "$PWD/deploy/rules:/rules:ro" prom/prometheus:v3.16.0@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06 test rules /rules/dopusk.rules.test.yaml
 
       - name: Validate minimal Compose deployment
         working-directory: deploy/compose/minimal
@@ -463,6 +470,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0

@@ -1,0 +1,122 @@
+# Releasing dopusk
+
+For the maintainer. A release is cut only by the maintainer, with the **Release** workflow (`.github/workflows/release.yml`). Nothing else publishes versions: pushes to `main` publish snapshot images, and tags never trigger a publish.
+
+## Versions
+
+Releases use CalVer `YYYY.M.MICRO`: `2026.12.1`, `2026.12.2`, `2027.1.1`.
+
+- `YYYY.M` is the **series**: the year and the month without a leading zero. A release from `main` belongs to the current month in UTC.
+- `MICRO` starts at 1 in every series and grows with every release, with or without features. It is not a SemVer patch: breaking changes get their own section in the release notes, and a release with new database migrations says so.
+- The month has no leading zero because `2026.01.1` is not valid SemVer, and Helm accepts only SemVer chart versions. Versions compare as SemVer: `2026.11.5 < 2026.12.1`.
+
+| Where | Value | Example |
+|---|---|---|
+| Git tag | `v` + version | `v2026.12.1` |
+| GitHub Release | title = version, tag = git tag | `2026.12.1` / `v2026.12.1` |
+| Image | version, no `v` | `ghcr.io/nottoad/dopusk:2026.12.1` |
+| Chart | `version` = `appVersion` = version, set when packaged | `oci://ghcr.io/nottoad/charts/dopusk --version 2026.12.1` |
+| Compose `DOPUSK_VERSION` | version, no `v` | `2026.12.1` |
+
+Image tags:
+
+- `latest` is the last release from `main`. A fix of a past series does not move it.
+- `main` and `sha-<short>` are snapshots of `main` for development, not for installations.
+- The full commit hash is the tag the Release workflow promotes.
+
+The change log is the list of GitHub Releases: no `CHANGELOG.md`, no release commit in `main`.
+
+## Cutting a release
+
+1. Actions → **Release** → **Run workflow** → "Use workflow from": `main` for a regular release, `release/YYYY.M` for a fix of a past series. There are no inputs.
+2. The **Plan the release** job takes a minute or two. It refuses, with a reason in the log, when:
+   - the commit has no successful push run of **CI** and of **Container Image**. The end-to-end scenarios run only on pushes, so a pull request being green is not enough;
+   - the commit is not on `origin/main` (or on `origin/release/YYYY.M` for a fix);
+   - the commit is already released;
+   - a branch rule from [Fixing a past series](#fixing-a-past-series) is broken;
+   - the image tagged with the full commit hash has no provenance attestation from `image.yml` for this commit.
+
+   Otherwise the run summary shows the tag, the commit, the image digest and the release notes. This is the dry run: nothing is published yet.
+3. The **Tag and publish** job waits for the `release` environment. Review deployments → **Approve** publishes, **Reject** stops: no tag exists yet and the version stays free.
+4. After the approval the job:
+   - creates the annotated tag with the token of the release app;
+   - tags the verified image digest with the version (and `latest` from `main`) without rebuilding it, then checks the digest;
+   - packages the chart from the same commit, pushes it to `oci://ghcr.io/nottoad/charts` and attests its provenance;
+   - publishes the GitHub Release with the notes, the digests and the verification commands. A release from `main` is marked Latest; a fix of a past series is not.
+
+Release runs are serialized; cancelling a run that waits for approval is safe.
+
+## Release notes
+
+The notes are built from the Conventional Commits between the previous release reachable from the commit and the commit itself, merge commits left out:
+
+- **Breaking changes**: `type!:` headers and commits with a `BREAKING CHANGE:` footer;
+- **Features** (`feat`), **Fixes** (`fix`), **Performance** (`perf`);
+- **Maintenance**, collapsed: every other type and headers that are not Conventional Commits;
+- a line naming the added migrations: rolling back over them needs a restore from a backup.
+
+The first release says "First public release." Commit headers become the lines of the notes, so write them for the people who install dopusk.
+
+## Fixing a past series
+
+**By default a fix goes forward through `main`.** It is merged by pull request, and the next release from `main` ships it. This also covers an urgent fix of the current month: `main` is that series. So keep `main` releasable: unfinished work is not merged, or stays behind a setting.
+
+A `release/YYYY.M` branch exists only when an installation needs a fix without the features released after its series:
+
+1. Merge the fix into `main` first if `main` has the bug too.
+2. Create `release/YYYY.M` from the **last tag of the series**, once per series. In the UI, switch to the tag and create the branch. From the command line:
+
+   ```sh
+   gh api repos/Nottoad/dopusk/git/refs -f ref=refs/heads/release/2026.11 \
+     -f sha="$(git rev-parse 'v2026.11.4^{commit}')"
+   ```
+
+3. Backport on a branch from `release/YYYY.M`, for example `fix/<issue>-backport-2026.11`. Run `git cherry-pick -x -s -S <commit>`: `-x` records the original commit, `-s` and `-S` add the sign-off and the signature. Open a pull request into `release/2026.11`.
+4. After the merge, the push to the branch runs **CI** and **Container Image**, which publishes the image of the commit.
+5. Run **Release** from `release/2026.11`. It ships the next `MICRO` of that series, for example `v2026.11.5`, and does not touch `latest`.
+
+The plan job enforces the rules of a release branch:
+
+| Rule | Why |
+|---|---|
+| No `release/YYYY.M` of the current month: release it from `main` | Two lines in one series would make `2026.12.3` without the features of `2026.12.2`, and the "upgrade" would roll an installation back |
+| The version is the next `MICRO` of the branch series; there is no fourth component | `2026.11.4.1` is not SemVer; a `-hotfix.1` pre-release sorts below `2026.11.4`, and Helm hides it without `--devel` |
+| The branch contains the last tag of its series and no later release | Otherwise `2026.11.5` might miss a change of `2026.11.4`, or carry features of a later series |
+| No change under `packages/db/src/migrations` since the last tag of the series | Migrations run in order: an extra migration in `2026.11.5` breaks the upgrade to `2026.12.x`. A fix that needs a schema change ships from `main` only |
+
+Supported series: the latest release. A fix to a past series is the maintainer's decision. A `release/*` branch lives as long as its series is supported and is never deleted.
+
+## When a run fails
+
+- **Plan the release** failed: nothing was published. Fix the cause and run **Release** again.
+- **Tag and publish** failed after the tag was created: use **Re-run failed jobs** within seven days, while the notes artifact is kept. Do not use "Re-run all jobs": the plan job refuses a commit that already carries a tag. On a re-run:
+  - the tag step accepts a tag that already points at the same commit and refuses one that points elsewhere;
+  - the image is tagged again with the same digest;
+  - the chart is packaged and pushed again under the same version.
+- A version taken by a tag without a published release is not reused: the next run takes the next `MICRO`. A gap in the numbers is fine.
+
+## One-time setup
+
+The maintainer configures this in the organization and repository settings:
+
+- **Release app.** An organization GitHub App with one repository permission, Contents: Read and write, and no webhook, installed on this repository only. In the `release` environment, its App ID goes to the variable `RELEASE_APP_ID` and its private key to the secret `RELEASE_APP_PRIVATE_KEY`.
+- **`release` environment.** Required reviewer: the maintainer. Deployment branches: `main` and `release/*`.
+- **Tag rulesets.**
+  - Creation of `v*`: bypass for the release app only, with no administrator bypass, so a release tag has one path.
+  - Update, deletion and non-fast-forward of `v*`: no bypass.
+- **Branch ruleset for `release/*`.** The same as `main` (pull requests, required checks, signatures, no deletion or force-push). Creation is limited to the maintainer.
+- **Immutable releases.** Enabled: a published release and its tag no longer move.
+- **Chart package.** The first release creates `charts/dopusk` as a private package, and GitHub does not change visibility through the API. Once, in Packages → `charts/dopusk` → Package settings: change the visibility to public, link the repository and inherit its access.
+
+## Verifying a release
+
+Anyone can check that an image or a chart was built by this repository from the commit of the release:
+
+```sh
+gh attestation verify oci://ghcr.io/nottoad/dopusk:2026.12.1 --repo Nottoad/dopusk \
+  --signer-workflow Nottoad/dopusk/.github/workflows/image.yml
+gh attestation verify oci://ghcr.io/nottoad/charts/dopusk:2026.12.1 --repo Nottoad/dopusk \
+  --signer-workflow Nottoad/dopusk/.github/workflows/release.yml
+```
+
+After the first release, check the chart anonymously: `HELM_REGISTRY_CONFIG=/dev/null helm show chart oci://ghcr.io/nottoad/charts/dopusk --version 2026.12.1`.
