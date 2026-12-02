@@ -12,6 +12,9 @@ import {
 import { ApiError } from "../../lib/errors";
 import { useI18n } from "../../lib/i18n";
 import { meKeys, signInWithSsoMutationOptions } from "../../services/me";
+import { DemoBanner } from "../demo/DemoBanner";
+import { DemoSignIn } from "../demo/DemoSignIn";
+import { chooseDemoPersona, type DemoPersona } from "../demo/demo";
 
 export type SignInDeniedReason = Extract<
   RejectionReason,
@@ -49,6 +52,7 @@ export function LoginView({ productName, returnTo, reason, expired = false }: Lo
 
   const [sessionExpired] = useState<boolean>(() => expired || consumeSessionExpired());
   const [runtimeDeniedReason, setRuntimeDeniedReason] = useState<SignInDeniedReason | undefined>();
+  const [demoPersona, setDemoPersona] = useState<DemoPersona>();
 
   const safeReturnTo = sanitizeReturnTo(returnTo);
   const deniedReason = runtimeDeniedReason ?? (isSignInDeniedReason(reason) ? reason : undefined);
@@ -75,7 +79,13 @@ export function LoginView({ productName, returnTo, reason, expired = false }: Lo
     });
   };
 
-  return (
+  const handleDemoPersona = (persona: DemoPersona) => {
+    chooseDemoPersona(persona, locale);
+    setDemoPersona(persona);
+    handleSignIn();
+  };
+
+  const page = (
     <div className="auth-shell">
       <div className="auth-box">
         <Panel>
@@ -112,18 +122,34 @@ export function LoginView({ productName, returnTo, reason, expired = false }: Lo
               </div>
             ) : null}
 
-            <Button
-              variant="primary"
-              size="md"
-              busy={signInMutation.isPending}
-              busyLabel={t("common.sending")}
-              onClick={handleSignIn}
-            >
-              {hasSignInError ? t("common.retry") : t("auth.signInSso")}
-            </Button>
+            {import.meta.env.MODE === "demo" ? (
+              <DemoSignIn
+                busyPersona={signInMutation.isPending ? demoPersona : undefined}
+                onChoose={handleDemoPersona}
+              />
+            ) : (
+              <Button
+                variant="primary"
+                size="md"
+                busy={signInMutation.isPending}
+                busyLabel={t("common.sending")}
+                onClick={handleSignIn}
+              >
+                {hasSignInError ? t("common.retry") : t("auth.signInSso")}
+              </Button>
+            )}
           </div>
         </Panel>
       </div>
     </div>
+  );
+
+  return import.meta.env.MODE === "demo" ? (
+    <div className="demo-page">
+      <DemoBanner />
+      {page}
+    </div>
+  ) : (
+    page
   );
 }

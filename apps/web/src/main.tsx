@@ -1,5 +1,5 @@
 import "@dopusk/ui";
-import { RouterProvider } from "@tanstack/react-router";
+import { createHashHistory, RouterProvider } from "@tanstack/react-router";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { DataProvider } from "./lib/DataProvider";
@@ -7,7 +7,11 @@ import { I18nProvider } from "./lib/i18n";
 import { createAppRouter } from "./router";
 
 const productName = import.meta.env.VITE_APP_NAME || "dopusk";
-const router = createAppRouter(productName);
+// GitHub Pages has no fallback to the demo's index.html, so demo routes live in the hash.
+const router = createAppRouter(
+  productName,
+  import.meta.env.MODE === "demo" ? createHashHistory() : undefined,
+);
 
 try {
   const preference = window.localStorage.getItem("dopusk.themePreference");
@@ -24,12 +28,29 @@ try {
 }
 
 async function bootstrap() {
-  if (import.meta.env.DEV && import.meta.env.VITE_USE_MOCKS !== "false") {
+  const rootEl = document.getElementById("root");
+  if (import.meta.env.MODE === "demo") {
+    const { startDemo } = await import("./features/demo/startDemo");
+    const start = await startDemo();
+    if (start === "reloading") return;
+    if (start === "unavailable") {
+      const { DemoUnavailable } = await import("./features/demo/DemoUnavailable");
+      if (rootEl) {
+        createRoot(rootEl).render(
+          <StrictMode>
+            <I18nProvider>
+              <DemoUnavailable />
+            </I18nProvider>
+          </StrictMode>,
+        );
+      }
+      return;
+    }
+  } else if (import.meta.env.DEV && import.meta.env.VITE_USE_MOCKS !== "false") {
     const { startBrowserMocks } = await import("./mocks/browser");
     await startBrowserMocks();
   }
 
-  const rootEl = document.getElementById("root");
   if (rootEl) {
     createRoot(rootEl).render(
       <StrictMode>
