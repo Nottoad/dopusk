@@ -251,12 +251,12 @@ export const ru = {
         icon: "server",
         label: "Docker Compose",
         summary:
-          "Один хост: PostgreSQL, `migrate`, `api` и\u00a0`worker` с\u00a0настройкой через один `.env`.",
+          "Один хост: PostgreSQL, `migrate`, `api` и\u00a0`worker`. Перед проверкой и\u00a0запуском заполните все значения и\u00a0секреты в\u00a0`.env`.",
         commands: [
           "cd deploy/compose/minimal",
-          "cp .env.example .env && chmod 600 .env",
-          "docker compose config -q",
-          "docker compose up -d",
+          "[ -e .env ] || install -m 600 .env.example .env",
+          "# заполните .env: DOPUSK_VERSION, адреса и секреты",
+          "docker compose config -q && docker compose up -d",
         ],
         link: {
           label: "Руководство по\u00a0Docker Compose",

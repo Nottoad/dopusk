@@ -252,12 +252,12 @@ export const en = {
         icon: "server",
         label: "Docker Compose",
         summary:
-          "Single-host deployment with PostgreSQL, `migrate`, `api` and `worker` configured in one `.env` file.",
+          "Single-host deployment with PostgreSQL, `migrate`, `api` and `worker`. Fill every placeholder and secret in `.env` before validating and starting.",
         commands: [
           "cd deploy/compose/minimal",
-          "cp .env.example .env && chmod 600 .env",
-          "docker compose config -q",
-          "docker compose up -d",
+          "[ -e .env ] || install -m 600 .env.example .env",
+          "# edit .env: set DOPUSK_VERSION, URLs and secrets",
+          "docker compose config -q && docker compose up -d",
         ],
         link: { label: "Docker Compose guide", path: "deploy/compose/minimal/README.md" },
       },

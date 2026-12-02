@@ -238,8 +238,7 @@ ${wordmark(asset, m.path)}
 
 <main id="main" class="site-main">
 <section class="site-band site-hero-band" aria-labelledby="top-h">
-<div class="site-wrap site-hero-wrap">
-<div class="site-hero-grid">
+<div class="site-wrap site-hero-grid">
 <div class="site-hero-copy">
 <span class="site-pill-eyebrow">${esc(m.hero.eyebrow)}</span>
 <h1 id="top-h" class="site-h1">${esc(m.hero.title)}</h1>
@@ -250,9 +249,12 @@ ${wordmark(asset, m.path)}
 </div>
 <p class="site-status">${esc(m.hero.status)}</p>
 </div>
-<div class="site-art-stage">${heroGraphic}</div>
-</div>
+<figure class="site-art-stage">
+${heroGraphic}
+<figcaption class="site-dial-legend">
 <ol class="site-hero-steps" aria-label="${esc(m.hero.stepsLabel)}">${heroStepsHtml}</ol>
+</figcaption>
+</figure>
 </div>
 </section>
 
