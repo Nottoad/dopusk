@@ -130,16 +130,11 @@ export function renderHome(m: Messages, all: readonly Messages[], asset: AssetUr
     )
     .join("");
 
-  const heroGraphic = heroArt({ theme: "vars", label: m.hero.artLabel });
-
-  const heroStepsHtml = m.hero.steps
-    .map(
-      (s, i) => `<li class="site-hero-step">
-<div class="site-hero-step-head"><span class="site-hero-step-num">0${i + 1}</span><span class="site-hero-step-title">${esc(s.title)}</span></div>
-<p class="site-hero-step-text">${inline(s.text)}</p>
-</li>`,
-    )
-    .join("");
+  const heroGraphic = heroArt({
+    theme: "vars",
+    label: m.hero.artLabel,
+    stations: m.hero.stations,
+  });
 
   const screenRadios = m.panel.screens
     .map(
@@ -249,12 +244,7 @@ ${wordmark(asset, m.path)}
 </div>
 <p class="site-status">${esc(m.hero.status)}</p>
 </div>
-<figure class="site-art-stage">
-${heroGraphic}
-<figcaption class="site-dial-legend">
-<ol class="site-hero-steps" aria-label="${esc(m.hero.stepsLabel)}">${heroStepsHtml}</ol>
-</figcaption>
-</figure>
+<div class="site-art-stage">${heroGraphic}</div>
 </div>
 </section>
 

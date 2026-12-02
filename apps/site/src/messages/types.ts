@@ -9,11 +9,6 @@ export interface RepoLink {
   path: string;
 }
 
-export interface HeroStep {
-  title: string;
-  text: string;
-}
-
 export interface FeatureCard {
   art: FeatureArtKind;
   title: string;
@@ -94,8 +89,7 @@ export interface Messages {
     status: string;
     artLabel: string;
     imageAlt: string;
-    stepsLabel: string;
-    steps: HeroStep[];
+    stations: readonly [string, string, string, string, string];
   };
   panel: {
     eyebrow: string;

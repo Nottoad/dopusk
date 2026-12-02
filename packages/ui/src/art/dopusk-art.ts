@@ -667,15 +667,28 @@ export function connectorMark(kind: ConnectorKind, o: ConnectorMarkOptions = {})
 export interface HeroArtOptions {
   theme?: Theme;
   label?: string;
+  stations?: readonly [string, string, string, string, string];
 }
 
-const HERO_CX = 170;
-const HERO_CY = 180;
+const HERO_CX = 240;
+const HERO_CY = 194;
 const HERO_R = 124;
 /** Hand angle of the static frame: halfway through the term. */
 const HERO_STILL = 150;
 /** Station angles, clockwise from 12 o'clock. */
 const HERO_STATIONS = [330, 30, 90, 210, 270] as const;
+/** Label offset (dx, dy, text-anchor) relative to each station center. */
+const HERO_LABEL_POS: readonly [number, number, "middle" | "start" | "end"][] = [
+  [0, -28, "middle"],
+  [0, -28, "middle"],
+  [4, -26, "start"],
+  [0, 36, "middle"],
+  [-24, 5, "end"],
+];
+
+function escText(s: string): string {
+  return s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+}
 
 export function heroArt(o: HeroArtOptions = {}): string {
   const c = INK[o.theme ?? "vars"];
@@ -717,6 +730,11 @@ export function heroArt(o: HeroArtOptions = {}): string {
     const done = i < 3;
     const tile = (fill: string, stroke: string, sw: number) =>
       `<rect width="32" height="32" rx="8" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"></rect>`;
+    const name = o.stations?.[i];
+    const [dx, dy, anchor] = HERO_LABEL_POS[i] ?? [0, -28, "middle"];
+    const caption = name
+      ? `<text class="hero-station-label" x="${n(x + dx)}" y="${n(y + dy)}" text-anchor="${anchor}" fill="${c.ink2}">${escText(name)}</text>`
+      : "";
     return (
       `<g transform="translate(${n(x - 16)} ${n(y - 16)})">` +
       tile(c.card, c.line, 2) +
@@ -726,7 +744,7 @@ export function heroArt(o: HeroArtOptions = {}): string {
         tile(c.disc, c.ink, 2.5) + glyph(c.ink),
         done ? "" : ' opacity="0"',
       ) +
-      `</g>`
+      `</g>${caption}`
     );
   };
 
@@ -737,9 +755,9 @@ export function heroArt(o: HeroArtOptions = {}): string {
     ring(16, 13, 6.5, 4, c.ink) + rect(7.5, 23, 17, 4, c.ink),
   ];
 
-  const cardX = HERO_CX + HERO_R + 16 + 52;
-  const busX = HERO_CX + HERO_R + 16 + 26;
-  const cardY = (i: number) => 64 + 88 * i;
+  const cardX = HERO_CX + HERO_R + 16 + 72;
+  const busX = HERO_CX + HERO_R + 16 + 48;
+  const cardY = (i: number) => 78 + 88 * i;
 
   const card = (i: number, live: boolean): string => {
     const y = cardY(i);
@@ -780,7 +798,7 @@ export function heroArt(o: HeroArtOptions = {}): string {
   };
 
   const corners = strokePath(
-    "M16 28V16H28M544 28V16H532M16 332V344H28M544 332V344H532",
+    "M16 28V16H28M632 28V16H620M16 360V372H28M632 360V372H620",
     c.line,
     1.5,
   );
@@ -846,5 +864,5 @@ export function heroArt(o: HeroArtOptions = {}): string {
     card(2, false) +
     HERO_STATIONS.map((_, i) => station(i)).join("");
 
-  return `<svg class="hero-art" ${a11y} width="560" height="360" viewBox="0 0 560 360" fill="none" stroke-linecap="butt" stroke-linejoin="miter">${body}</svg>`;
+  return `<svg class="hero-art" ${a11y} width="648" height="388" viewBox="0 0 648 388" fill="none" stroke-linecap="butt" stroke-linejoin="miter">${body}</svg>`;
 }

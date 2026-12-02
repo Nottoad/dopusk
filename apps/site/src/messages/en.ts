@@ -31,25 +31,7 @@ export const en = {
       "The dopusk access lifecycle as a dial: request, approval, grant, a term that ends on time, and reconciliation that keeps connected systems in line with the catalog.",
     imageAlt:
       "dopusk web panel showing the access catalog, pending approval requests and drift reconciliation",
-    stepsLabel: "Access lifecycle stages",
-    steps: [
-      {
-        title: "Request",
-        text: "Pick access, duration and reason in one catalog.",
-      },
-      {
-        title: "Approve",
-        text: "Owners decide in one or two steps.",
-      },
-      {
-        title: "Grant",
-        text: "Applied automatically in connected systems.",
-      },
-      {
-        title: "Revoke on time",
-        text: "Removed when the term ends or on offboarding.",
-      },
-    ],
+    stations: ["Request", "Approve", "Grant", "Revoke", "Reconcile"],
   },
   panel: {
     eyebrow: "Web panel",
