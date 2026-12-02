@@ -31,6 +31,7 @@ import { TableMeta } from "../lists/TableMeta";
 import { useInfiniteList } from "../lists/useInfiniteList";
 import "../lists/row-link.css";
 import { BlockErrorState, LostConnectionBanner, NoAccessState } from "../shell/StateScreens";
+import { RequestAnchor } from "./RequestAnchor";
 import {
   formatItemsCountLabel,
   formatRequestNumber,
@@ -82,10 +83,9 @@ function RequestListTable({
         header: () => t("requests.colNumber"),
         cell: ({ row }) => {
           const req = row.original;
-          const anchorPerson = tab === "forMe" ? req.author : req.beneficiary;
           return (
             <div className="row" style={{ gap: 12 }}>
-              <Avatar seed={anchorPerson.login} kind={getAvatarKind(anchorPerson)} size={32} />
+              <RequestAnchor request={req} tab={tab} t={t} />
               <div className="col" style={{ minWidth: 0 }}>
                 <Link to="/requests/$id" params={{ id: String(req.id) }} className="nom b row-link">
                   {formatRequestNumberPrefix(locale)}

@@ -14,6 +14,7 @@ export type IconName =
   | "plug"
   | "server"
   | "settings"
+  | "star"
   | "terminal"
   | "users";
 
@@ -45,6 +46,7 @@ const ICON_BODY: Record<IconName, string> = {
     '<rect x="2.5" y="2.5" width="11" height="4.5" stroke="currentColor" stroke-width="1.6"/><rect x="2.5" y="9" width="11" height="4.5" stroke="currentColor" stroke-width="1.6"/><path d="M4.8 4.8H5.5M4.8 11.3H5.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="square"/>',
   settings:
     '<circle cx="8" cy="8" r="2.4" stroke="currentColor" stroke-width="1.6"/><path d="M8 2V3.6M8 12.4V14M2 8H3.6M12.4 8H14M3.8 3.8L4.9 4.9M11.1 11.1L12.2 12.2M12.2 3.8L11.1 4.9M4.9 11.1L3.8 12.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="square"/>',
+  star: '<path d="M8 2.4L9.5 6.3L13.7 6.5L10.5 9.2L11.5 13.3L8 11L4.5 13.3L5.5 9.2L2.3 6.5L6.5 6.3L8 2.4Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="miter"/>',
   terminal:
     '<rect x="2" y="2.5" width="12" height="11" stroke="currentColor" stroke-width="1.6"/><path d="M4.8 6.2L7.2 8.2L4.8 10.2M8.4 10.2H11.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="square" stroke-linejoin="miter"/>',
   users:

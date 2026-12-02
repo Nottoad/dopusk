@@ -249,6 +249,20 @@ describe("core request timeline", () => {
       })
       .execute();
 
+    await db.transaction().execute(async (trx) => {
+      await audit(
+        trx,
+        { kind: "system", login: "sync_grant" },
+        {
+          action: AUDIT_ACTION.GRANT_ACTIVATED,
+          objectType: AUDIT_OBJECT_TYPE.ACCESS_GRANT,
+          objectId: Number(stdGrant.id),
+          details: { requestItemId: Number(stdItem.id), result: "changed" },
+        },
+        { clock: new ManualClock(stdTaskFinishedAt.toISOString()) },
+      );
+    });
+
     await db
       .updateTable("request_item")
       .set({ status: "provisioned" })
@@ -275,8 +289,8 @@ describe("core request timeline", () => {
         at: stdApprovedAt.toISOString(),
         actor: expect.objectContaining({ id: owner1.personId }),
       },
-      { stage: "provisioning", at: stdTaskCreatedAt.toISOString() },
-      { stage: "provisioned", at: stdTaskFinishedAt.toISOString() },
+      { stage: "provisioning", at: stdTaskCreatedAt.toISOString(), attempts: 0 },
+      { stage: "provisioned", at: stdTaskFinishedAt.toISOString(), outcome: "changed" },
     ]);
 
     const privStep2ForAdmin1 = detailAsAdmin1.items.find((i) => i.id === Number(privItem.id));
@@ -408,8 +422,13 @@ describe("core request timeline", () => {
         at: approvedAt.toISOString(),
         actor: expect.objectContaining({ id: admin1.personId }),
       },
-      { stage: "provisioning", at: firstTaskCreatedAt.toISOString() },
-      { stage: "failed", at: firstTaskFailedAt.toISOString(), reason: "group_missing" },
+      { stage: "provisioning", at: firstTaskCreatedAt.toISOString(), attempts: 10 },
+      {
+        stage: "failed",
+        at: firstTaskFailedAt.toISOString(),
+        reason: "group_missing",
+        attempts: 10,
+      },
     ]);
 
     // Simulate admin Retry: grant -> pending, item -> approved, request -> in_progress, new queued sync_grant task
@@ -451,7 +470,7 @@ describe("core request timeline", () => {
         at: approvedAt.toISOString(),
         actor: expect.objectContaining({ id: admin1.personId }),
       },
-      { stage: "provisioning", at: retryAt.toISOString() },
+      { stage: "provisioning", at: retryAt.toISOString(), attempts: 0 },
     ]);
   });
 
@@ -669,10 +688,21 @@ describe("core request timeline", () => {
         await getRequestTimelineDetail(db, owner1, Number(req.id), { clock }),
       );
       expect(ownerDetail.items[0]?.canDecide).toBe(false);
-      expect(ownerDetail.items[0]?.currentApprovers).toMatchObject({
+      const escalatedPool = {
         kind: "admins",
         noApprover: false,
-        people: [{ id: admin1.personId }, { id: admin2.personId }],
+        escalationReason: "no_other_owner",
+        escalation: "no_other_owner",
+      };
+      expect(ownerDetail.items[0]).toMatchObject({
+        currentApprovers: {
+          ...escalatedPool,
+          people: [{ id: admin1.personId }, { id: admin2.personId }],
+        },
+        timeline: [
+          { stage: "submitted" },
+          { stage: "awaiting_approval", approvers: escalatedPool },
+        ],
       });
       const adminDetail = requestDetailSchema.parse(
         await getRequestTimelineDetail(db, admin1, Number(req.id), { clock }),
@@ -934,6 +964,8 @@ describe("core request timeline", () => {
         grant_id: grant.id,
         idempotency_key: `sync_grant:${grant.id}:pending:2026-08-12T00:00:00.000Z`,
         status: "done",
+        attempts: 1,
+        result: { status: "active", result: "already" },
         created_at: grantTaskCreatedAt,
         finished_at: grantTaskFinishedAt,
       })
@@ -952,8 +984,8 @@ describe("core request timeline", () => {
         at: approvedAt.toISOString(),
         actor: expect.objectContaining({ id: admin2.personId }),
       },
-      { stage: "provisioning", at: grantTaskCreatedAt.toISOString() },
-      { stage: "provisioned", at: grantTaskFinishedAt.toISOString() },
+      { stage: "provisioning", at: grantTaskCreatedAt.toISOString(), attempts: 1 },
+      { stage: "provisioned", at: grantTaskFinishedAt.toISOString(), outcome: "already" },
     ];
     expect(firstDetail.items[0]?.timeline).toEqual(grantedSteps);
 
@@ -1149,6 +1181,49 @@ describe("core request timeline", () => {
       approvedStep,
       provisioningStep,
       { stage: "provisioned", at: syncTaskFinishedAt.toISOString() },
+    ]);
+
+    await db.transaction().execute(async (trx) => {
+      await audit(
+        trx,
+        owner1,
+        {
+          action: AUDIT_ACTION.GRANT_EXTENDED,
+          objectType: AUDIT_OBJECT_TYPE.ACCESS_GRANT,
+          objectId: Number(grant.id),
+          details: {
+            requestItemId: Number(item.id),
+            step: 1,
+            taskId: Number(syncTask.id),
+            escalationReason: "no_other_owner",
+          },
+        },
+        { clock: new ManualClock(approvedAt.toISOString()) },
+      );
+    });
+    await db
+      .updateTable("outbox_task")
+      .set({ attempts: 2, result: { status: "active", result: "changed" } })
+      .where("id", "=", syncTask.id)
+      .execute();
+    await db
+      .insertInto("outbox_task")
+      .values({
+        operation: "sync_grant",
+        grant_id: grant.id,
+        idempotency_key: `sync_grant:${grant.id}:active:2026-08-20T00:00:00.000Z`,
+        status: "done",
+        attempts: 1,
+        result: { status: "active", result: "already" },
+        created_at: syncTaskFinishedAt,
+        finished_at: syncTaskFinishedAt,
+      })
+      .execute();
+    expect((await readDetail()).items[0]?.timeline).toEqual([
+      submittedStep,
+      { ...approvedStep, escalation: "no_other_owner" },
+      { ...provisioningStep, attempts: 2 },
+      { stage: "provisioned", at: syncTaskFinishedAt.toISOString(), outcome: "changed" },
     ]);
   });
 });

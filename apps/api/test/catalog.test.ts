@@ -598,6 +598,42 @@ describe("Admin catalog HTTP API (/api/admin/entitlements)", () => {
     }
   }, 60_000);
 
+  it("stores and validates detailed descriptions", async () => {
+    const created = await createEntitlement("details-example", {
+      description: "Short summary",
+      details: "## Rights\nRead only",
+    });
+    expect(created).toMatchObject({
+      description: "Short summary",
+      details: "## Rights\nRead only",
+    });
+    const path = `/api/admin/entitlements/${created.id}`;
+    const edited = await call("PATCH", path, "admin", {
+      revision: created.revision,
+      details: "See [guide](https://example.com)",
+      description: "Updated",
+    });
+    expect(edited.status).toBe(200);
+    expect(detail(edited.body)).toMatchObject({
+      details: "See [guide](https://example.com)",
+      description: "Updated",
+    });
+    expect((await auditEvents(created.id)).at(-1)?.details).toMatchObject({
+      before: { details: "## Rights\nRead only" },
+      after: { details: "See [guide](https://example.com)" },
+    });
+    for (const body of [
+      { description: "x".repeat(201) },
+      { details: "x".repeat(4001) },
+      { details: "bad\u0000text" },
+    ]) {
+      expect((await call("PATCH", path, "admin", { revision: 2, ...body })).status).toBe(422);
+    }
+    const cleared = await call("PATCH", path, "admin", { revision: 2, details: null });
+    expect(cleared.status).toBe(200);
+    expect(detail(cleared.body)).not.toHaveProperty("details");
+  });
+
   it("edits with revision and audit, enqueues apply_entitlement on external object change, and guards object and role removal", async () => {
     const created = await createEntitlement("edit-me");
     const path = `/api/admin/entitlements/${created.id}`;

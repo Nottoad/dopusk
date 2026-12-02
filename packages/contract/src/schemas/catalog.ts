@@ -39,12 +39,29 @@ export const catalogListQuerySchema = createListQuerySchema({
 });
 export type CatalogListQuery = z.infer<typeof catalogListQuerySchema>;
 
+function validText(value: string, multiline: boolean): boolean {
+  return [...value].every((character) => {
+    const code = character.codePointAt(0) ?? 0;
+    if (multiline && (code === 9 || code === 10)) return true;
+    return code >= 32 && (code < 127 || code > 159);
+  });
+}
+const descriptionInputSchema = z
+  .string()
+  .max(200)
+  .refine((value) => validText(value, false));
+const detailsInputSchema = z
+  .string()
+  .max(4000)
+  .refine((value) => validText(value, true));
+
 const catalogItemSchema = z.object({
   id: positiveIdSchema,
   system: systemSummaryRefSchema,
   code: z.string().min(1),
   name: z.string().min(1),
   description: z.string().optional(),
+  details: z.string().optional(),
   owners: z.array(ownerPersonSchema),
   term: catalogTermSchema,
   approvalClass: approvalClassSchema,
@@ -97,6 +114,7 @@ const entitlementHolderSchema = z.object({
   validFrom: isoDatetimeSchema,
   expiresAt: isoDatetimeSchema.optional(),
   status: grantStatusSchema,
+  lastRevokeError: connectorErrorReasonSchema.optional(),
 });
 export type EntitlementHolder = z.infer<typeof entitlementHolderSchema>;
 
@@ -110,6 +128,7 @@ export const adminCatalogListQuerySchema = createListQuerySchema({
     draft: optionalQueryBoolean,
     requestable: optionalQueryBoolean,
     noOwners: optionalQueryBoolean,
+    noDescription: optionalQueryBoolean,
     notApplied: optionalQueryBoolean,
     retired: optionalQueryBoolean,
   },
@@ -122,6 +141,7 @@ const adminCatalogItemSchema = z.object({
   code: z.string().min(1),
   name: z.string().min(1),
   description: z.string().optional(),
+  details: z.string().optional(),
   externalObject: z.string().min(1),
   owners: z.array(ownerPersonSchema),
   term: catalogTermSchema,
@@ -162,7 +182,8 @@ export const createEntitlementBodySchema = z.object({
   system: z.string().min(1),
   code: z.string().min(1),
   name: z.string().min(1),
-  description: z.string().optional(),
+  description: descriptionInputSchema.optional(),
+  details: detailsInputSchema.optional(),
   externalRef: externalRefSchema,
   approvalClass: approvalClassSchema,
   termPolicy: termPolicySchema,
@@ -176,7 +197,8 @@ export type CreateEntitlementBody = z.infer<typeof createEntitlementBodySchema>;
 
 export const updateEntitlementBodySchema = z.object({
   name: z.string().min(1).optional(),
-  description: z.string().nullable().optional(),
+  description: descriptionInputSchema.nullable().optional(),
+  details: detailsInputSchema.nullable().optional(),
   externalRef: externalRefSchema.optional(),
   approvalClass: approvalClassSchema.optional(),
   termPolicy: termPolicySchema.optional(),

@@ -10,6 +10,11 @@ import { defineConfig, type Plugin } from "vite";
 const webDir = dirname(fileURLToPath(import.meta.url));
 const verifyMocksScript = resolve(webDir, "src/mocks/verify.ts");
 
+const DEMO_MODE = "demo";
+// The panel policy from apps/api/src/http/security.ts without frame-ancestors, which a meta tag ignores.
+const DEMO_CSP =
+  "default-src 'self'; base-uri 'self'; form-action 'self'; object-src 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'";
+
 function verifyContractMocksPlugin(): Plugin {
   return {
     name: "dopusk-verify-contract-mocks",
@@ -30,13 +35,36 @@ function verifyContractMocksPlugin(): Plugin {
   };
 }
 
-export default defineConfig({
+// GitHub Pages serves no headers, so the demo carries its policy and indexing rule in the page.
+function demoHtmlPlugin(): Plugin {
+  return {
+    name: "dopusk-demo-html",
+    apply: (_config, env) => env.mode === DEMO_MODE,
+    transformIndexHtml(html) {
+      return {
+        html: html.replace("<title>dopusk</title>", "<title>dopusk demo</title>"),
+        tags: [
+          {
+            tag: "meta",
+            attrs: { "http-equiv": "Content-Security-Policy", content: DEMO_CSP },
+            injectTo: "head-prepend",
+          },
+          { tag: "meta", attrs: { name: "robots", content: "noindex" }, injectTo: "head" },
+        ],
+      };
+    },
+  };
+}
+
+export default defineConfig(({ mode }) => ({
+  ...(mode === DEMO_MODE ? { base: "/demo/" } : {}),
   plugins: [
     verifyContractMocksPlugin(),
     {
       ...msw({ mode: "worker-only" }),
-      apply: "serve",
+      apply: (_config, env) => env.command === "serve" || env.mode === DEMO_MODE,
     },
+    demoHtmlPlugin(),
     tanstackRouter({
       target: "react",
       autoCodeSplitting: true,
@@ -53,4 +81,4 @@ export default defineConfig({
     react(),
     tailwindcss(),
   ],
-});
+}));

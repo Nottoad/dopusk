@@ -5,7 +5,6 @@ import type {
   AdminCatalogListResponse,
   AdminEntitlementDetail,
   AdminSettings,
-  ApplyState,
   CatalogDetail,
   CatalogItem,
   CatalogListQuery,
@@ -22,6 +21,7 @@ import { AppError } from "../errors";
 import type { RequestRow } from "../requests/common";
 import { canReadRequest } from "../requests/read";
 import { getSettings } from "../settings";
+import { applyStateOf } from "./apply-state";
 import { externalObject } from "./external-ref";
 import { isResourceOwner, ownersByEntitlement } from "./owners";
 import {
@@ -31,7 +31,6 @@ import {
   asTermPolicy,
   type CatalogDb,
   capMode,
-  countActiveGrants,
   loadDetail,
   loadSystem,
   resolveApprovalsRequired,
@@ -52,6 +51,7 @@ interface SummaryRow {
   code: string;
   name: string;
   description: string | null;
+  details: string | null;
   approval_class: string;
   approvals_required: number | null;
   term_policy: string;
@@ -74,6 +74,7 @@ const SUMMARY_COLUMNS = [
   "entitlement.code",
   "entitlement.name",
   "entitlement.description",
+  "entitlement.details",
   "entitlement.approval_class",
   "entitlement.approvals_required",
   "entitlement.term_policy",
@@ -100,6 +101,8 @@ const LATEST_APPLY_STATUS = sql<string>`SELECT t.status FROM outbox_task t
 
 const SEARCH_BY_NAME_AND_OBJECT = [
   sql<string>`${sql.ref("entitlement.name")}`,
+  sql<string>`${sql.ref("entitlement.code")}`,
+  sql<string>`${sql.ref("entitlement.description")}`,
   sql<string>`(${sql.ref("entitlement.external_ref")}->>'object')`,
 ] as const;
 
@@ -224,30 +227,23 @@ function isDraft(row: Pick<SummaryRow, "is_requestable" | "reconcile_mode">): bo
   return !row.is_requestable && row.reconcile_mode === "off";
 }
 
-function applyStateOf(status: string | undefined): ApplyState {
-  if (status === "done") {
-    return "applied";
-  }
-  return status === "failed" ? "failed" : "pending";
-}
-
 async function applyStates(
   db: CatalogDb,
   entitlementIds: readonly string[],
-): Promise<Map<string, ApplyState>> {
+): Promise<Map<string, ReturnType<typeof applyStateOf>>> {
   if (entitlementIds.length === 0) {
     return new Map();
   }
   const rows = await db
     .selectFrom("outbox_task")
     .distinctOn(["entitlement_id"])
-    .select(["entitlement_id", "status"])
+    .select(["entitlement_id", "status", "last_error", "result"])
     .where("operation", "=", "apply_entitlement")
     .where("entitlement_id", "in", [...entitlementIds])
     .orderBy("entitlement_id", "asc")
     .orderBy("id", "desc")
     .execute();
-  return new Map(rows.map((row) => [String(row.entitlement_id), applyStateOf(row.status)]));
+  return new Map(rows.map((row) => [String(row.entitlement_id), applyStateOf(row)]));
 }
 
 interface RecipientMarkers {
@@ -377,6 +373,7 @@ function toCatalogItem(
     code: row.code,
     name: row.name,
     ...(row.description !== null ? { description: row.description } : {}),
+    ...(row.details !== null ? { details: row.details } : {}),
     owners: [...owners],
     term: toTerm(row, settings),
     approvalClass,
@@ -392,7 +389,7 @@ function toAdminItem(
   row: AdminRow,
   owners: readonly OwnerPerson[],
   settings: AdminSettings,
-  applyState: ApplyState,
+  applyState: ReturnType<typeof applyStateOf>,
   config: AppConfig,
 ): AdminCatalogItem {
   const reconcileMode = asReconcileMode(row.reconcile_mode);
@@ -406,7 +403,7 @@ function toAdminItem(
     reconcileMode,
     effectiveMode: capMode(reconcileMode, ceiling),
     ceiling,
-    applyState,
+    ...applyState,
     revision: row.revision,
     retired: row.retired_at !== null,
     ...(row.retired_at !== null ? { retiredAt: row.retired_at.toISOString() } : {}),
@@ -497,7 +494,13 @@ export async function getCatalogItem(
     getSettings(db),
     ownersByEntitlement(db, [row]),
     applyStates(db, [row.id]),
-    countActiveGrants(db, row.id),
+    db
+      .selectFrom("access_grant")
+      .select((eb) => eb.fn.countAll<string>().as("cnt"))
+      .where("entitlement_id", "=", row.id)
+      .where("status", "in", ["active", "revoking"])
+      .executeTakeFirst()
+      .then((count) => Number(count?.cnt ?? 0)),
     caller.personId === null ? undefined : loadMarkers(db, caller.personId, [row.id], undefined),
   ]);
   const owners = ownerMap.get(row.id) ?? [];
@@ -520,7 +523,7 @@ export async function getCatalogItem(
           reconcileMode,
           effectiveMode: capMode(reconcileMode, ceiling),
           ceiling,
-          applyState: states.get(row.id) ?? "pending",
+          ...(states.get(row.id) ?? applyStateOf(undefined)),
         }
       : {}),
   };
@@ -554,12 +557,7 @@ export async function listAdminCatalog(
 
   const q = query.q;
   if (q !== undefined) {
-    builder = builder.where(
-      searchExpression(q, [
-        ...SEARCH_BY_NAME_AND_OBJECT,
-        sql<string>`${sql.ref("entitlement.code")}`,
-      ]),
-    );
+    builder = builder.where(searchExpression(q, SEARCH_BY_NAME_AND_OBJECT));
   }
   const system = query.system;
   if (system !== undefined) {
@@ -576,6 +574,13 @@ export async function listAdminCatalog(
   const noOwners = query.noOwners;
   if (noOwners !== undefined) {
     builder = builder.where((eb) => (noOwners ? eb.not(ownersFilter(eb)) : ownersFilter(eb)));
+  }
+  if (query.noDescription !== undefined) {
+    builder = builder.where(
+      query.noDescription
+        ? sql<boolean>`nullif(btrim(${sql.ref("entitlement.description")}), '') is null`
+        : sql<boolean>`nullif(btrim(${sql.ref("entitlement.description")}), '') is not null`,
+    );
   }
   const notApplied = query.notApplied;
   if (notApplied !== undefined) {
@@ -618,7 +623,7 @@ export async function listAdminCatalog(
         row,
         ownerMap.get(row.id) ?? [],
         settings,
-        states.get(row.id) ?? "pending",
+        states.get(row.id) ?? applyStateOf(undefined),
         options.config,
       ),
     ),
