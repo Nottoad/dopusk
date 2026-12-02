@@ -52,12 +52,14 @@ import {
   systemObjectsQueryOptions,
   updateEntitlementMutationOptions,
 } from "../../services";
+import { getConnectorActionHint } from "../drift/driftHelpers";
 import { BlockErrorState, NoAccessState, NotFoundState } from "../shell/StateScreens";
 import { SnapshotData } from "../snapshot/SnapshotData";
 import { useJobPoll } from "../tasks/useJobPoll";
 import {
   countRemovedKeycloakRoles,
   extractKeycloakRoles,
+  getApplyStateHint,
   getModeLabel,
   isApplyPending,
   renderApplyState,
@@ -674,6 +676,19 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
   const pendingItemsCount = detail?.pendingItemsCount ?? 0;
   const canDelete = mode === "edit" && activeGrantsCount === 0 && pendingItemsCount === 0;
   const inheritedOwners = detail ? detail.owners.filter((o) => o.inherited) : [];
+  const effectiveApplyState =
+    applyPoll.isPolling && detail?.applyState !== "retrying"
+      ? "pending"
+      : applyError
+        ? "failed"
+        : detail?.applyState;
+  const effectiveApplyError = applyError ?? detail?.lastApplyError;
+  const applyHint =
+    effectiveApplyState === "failed"
+      ? getConnectorActionHint(locale, effectiveApplyError ?? "unknown")
+      : detail &&
+        effectiveApplyState &&
+        getApplyStateHint(effectiveApplyState, detail.system.name, t);
   const isSubmitting =
     createMutation.isPending || updateMutation.isPending || setOwnersMutation.isPending;
   const isLifecycleBusy =
@@ -1349,15 +1364,11 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
                   <div className="col" style={{ gap: 12 }}>
                     {detail.retired
                       ? renderEntitlementState(detail, locale, t)
-                      : applyPoll.isPolling
-                        ? renderApplyState("pending", undefined, locale, t)
-                        : applyError
-                          ? renderApplyState("failed", applyError, locale, t)
-                          : renderApplyState(detail.applyState, detail.lastApplyError, locale, t)}
+                      : effectiveApplyState &&
+                        renderApplyState(effectiveApplyState, effectiveApplyError, locale, t)}
+                    {applyHint && !detail.retired ? <p className="sm mu">{applyHint}</p> : null}
 
-                    {(detail.applyState === "failed" || applyError) &&
-                    !detail.retired &&
-                    !applyPoll.isPolling ? (
+                    {effectiveApplyState === "failed" && !detail.retired && !applyPoll.isPolling ? (
                       <div>
                         <Button
                           variant="secondary"
