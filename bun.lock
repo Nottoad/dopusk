@@ -61,6 +61,24 @@
         "typescript": "catalog:",
       },
     },
+    "apps/mcp": {
+      "name": "@dopusk/mcp",
+      "version": "0.0.0",
+      "dependencies": {
+        "@dopusk/config": "workspace:*",
+        "@dopusk/contract": "workspace:*",
+        "@dopusk/core": "workspace:*",
+        "@dopusk/db": "workspace:*",
+        "@dopusk/notify": "workspace:*",
+        "pg-boss": "catalog:",
+        "zod": "catalog:",
+      },
+      "devDependencies": {
+        "@dopusk/testing": "workspace:*",
+        "@types/bun": "catalog:",
+        "typescript": "catalog:",
+      },
+    },
     "apps/site": {
       "name": "@dopusk/site",
       "version": "0.0.0",
@@ -498,6 +516,8 @@
     "@dopusk/db": ["@dopusk/db@workspace:packages/db"],
 
     "@dopusk/i18n": ["@dopusk/i18n@workspace:packages/i18n"],
+
+    "@dopusk/mcp": ["@dopusk/mcp@workspace:apps/mcp"],
 
     "@dopusk/notify": ["@dopusk/notify@workspace:packages/notify"],
 

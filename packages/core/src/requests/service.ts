@@ -34,7 +34,9 @@ import {
   lockRequestRow,
   PERSON_COLUMNS,
   type RequestRow,
+  requireRequestPrincipal,
   requireUser,
+  toCaller,
 } from "./common";
 import {
   notifyAutoCancelled,
@@ -160,7 +162,8 @@ export async function createRequest(
   input: CreateRequestBody,
   options: RequestOptions,
 ): Promise<RequestDetail> {
-  const user = requireUser(actor);
+  const principal = requireRequestPrincipal(actor);
+  const caller = toCaller(principal);
   if (input.items.length === 0) {
     throw new AppError("validation", "Request validation failed", {
       issues: [{ path: "items", message: "At least one item is required" }],
@@ -168,21 +171,21 @@ export async function createRequest(
   }
   return auditedTransaction(
     db,
-    { actor: user, ...auditOptions(options) },
+    { actor: principal, ...auditOptions(options) },
     async ({ trx, audit: record, clock }) => {
       const now = clock.now();
       const settings = await getSettings(trx);
-      const beneficiaryId = String(input.beneficiaryId ?? user.personId);
-      if (beneficiaryId !== String(user.personId)) {
+      const beneficiaryId = String(input.beneficiaryId ?? principal.personId);
+      if (beneficiaryId !== String(principal.personId)) {
         // Both refusals precede the recipient lock and every conflict check. While requests are
         // visible only to participants, a refusal would reveal whether the recipient has a pending
         // item; admins read every request in that mode, so they may still request for others.
-        if (settings.requestVisibility === "participants" && user.role !== "admin") {
+        if (settings.requestVisibility === "participants" && !caller.isAdmin) {
           throw new AppError("forbidden", "Requesting for another person is closed", {
             reason: "request_for_others_closed",
           });
         }
-        if (!(await getEffectiveSettings(trx, user)).requestForOthers) {
+        if (!(await getEffectiveSettings(trx, principal)).requestForOthers) {
           throw new AppError("forbidden", "Requesting for another person is not allowed", {
             reason: "request_for_others_off",
           });
@@ -309,7 +312,7 @@ export async function createRequest(
       }
       if (conflicts.length > 0) {
         // One answer for any conflict, so neither its kind, its item nor an identifier leaks.
-        if (!mayKnowRecipientState(settings, callerOf(user), beneficiaryId)) {
+        if (!mayKnowRecipientState(settings, caller, beneficiaryId)) {
           throw new AppError("conflict", "The request cannot be sent for this person", {
             reason: "request_unavailable",
           });
@@ -328,7 +331,7 @@ export async function createRequest(
         .insertInto("request")
         .values({
           kind: "access",
-          author_id: String(user.personId),
+          author_id: String(principal.personId),
           beneficiary_id: beneficiaryId,
           justification,
           created_at: now,
@@ -403,7 +406,7 @@ export async function createRequest(
         },
       });
       return {
-        result: await buildRequestDetail(trx, request, callerOf(user)),
+        result: await buildRequestDetail(trx, request, caller),
         audit: receipt,
       };
     },

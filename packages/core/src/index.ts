@@ -3,6 +3,15 @@ export type {
   UserRole,
 } from "./actor";
 export {
+  AGENT_SCOPES,
+  type AgentIdentity,
+  type AgentScope,
+  type AgentTokenLookup,
+  type AgentTokenRecord,
+  createAgentAuthenticator,
+  digestAgentToken,
+} from "./agent-tokens";
+export {
   type ApprovalDecisionOptions,
   type ApprovalNotifierEvent,
   approversOf,

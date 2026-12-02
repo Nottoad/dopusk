@@ -16,6 +16,7 @@ import type { Clock } from "../clock";
 import { AppError } from "../errors";
 import type { OutboxService } from "../outbox";
 import { isProtectedAccount, normalizeProtectedAccounts } from "../reconcile";
+import { isDelegatedAgent } from "../requests/common";
 import { getSettings } from "../settings";
 import { extractSnapshotEmail, loadDriftItemById, toSystemRef } from "./read";
 
@@ -248,13 +249,17 @@ async function assertNotProtectedAccountForEnforce(
   }
 }
 
+function requireDriftAdmin(actor: Actor | null) {
+  return isDelegatedAgent(actor) && actor.role === "admin" ? actor : requireAdmin(actor);
+}
+
 export async function acceptDrift(
   db: DopuskDatabase,
   actor: Actor | null,
   driftId: number,
   options: DriftAcceptOptions,
 ): Promise<DriftAcceptResponse> {
-  const admin = requireAdmin(actor);
+  const admin = requireDriftAdmin(actor);
   const id = normalizePositiveId(driftId, "id");
   const clock = options.clock ?? systemClock;
 
@@ -442,7 +447,7 @@ export async function enforceDrift(
   driftId: number,
   options: DriftEnforceOptions,
 ): Promise<TaskAccepted> {
-  const admin = requireAdmin(actor);
+  const admin = requireDriftAdmin(actor);
   const id = normalizePositiveId(driftId, "id");
   const clock = options.clock ?? systemClock;
 

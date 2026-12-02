@@ -14,10 +14,10 @@ import { DEFAULT_LIST_LIMIT, isoDatetimeSchema, MAX_LIST_LIMIT } from "@dopusk/c
 import type { DopuskDatabase } from "@dopusk/db";
 import { sql } from "kysely";
 import type { Actor } from "../actor";
-import { requireAuth } from "../auth";
 import { asApprovalClass, toTerm } from "../catalog/service";
 import type { Clock } from "../clock";
 import { AppError } from "../errors";
+import { requireRequestPrincipal } from "../requests/common";
 import { getSettings } from "../settings";
 import { lastRevokeErrors } from "./revoke-errors";
 
@@ -108,10 +108,7 @@ export async function listMyGrants(
   query: GrantsMineQuery = {},
   options: GrantReadOptions = {},
 ): Promise<GrantsMineResponse> {
-  const authed = requireAuth(actor);
-  if (authed.kind !== "user") {
-    throw new AppError("forbidden", "User session required", { reason: "session_required" });
-  }
+  const principal = requireRequestPrincipal(actor);
 
   const now = (options.clock ?? systemClock).now();
   const isHistory = query.history === true;
@@ -144,7 +141,7 @@ export async function listMyGrants(
       eb.ref("target_system.mark").as("system_mark"),
       eb.ref("target_system.icon_at").as("system_icon_at"),
     ])
-    .where("access_grant.person_id", "=", String(authed.personId));
+    .where("access_grant.person_id", "=", String(principal.personId));
 
   if (isHistory) {
     builder = builder.where("access_grant.status", "=", "revoked");

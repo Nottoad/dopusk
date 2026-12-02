@@ -28,6 +28,7 @@ import type { Clock } from "../clock";
 import { AppError } from "../errors";
 import { lastRevokeErrors } from "../grants/revoke-errors";
 import { loadOffboardingProgress } from "../offboarding";
+import { isDelegatedAgent, toCaller } from "../requests/common";
 import { canReadRequest } from "../requests/read";
 import { getSettings } from "../settings";
 
@@ -745,7 +746,7 @@ export async function getPersonCard(
   id: number,
   options: PersonCardOptions = {},
 ): Promise<PersonCard> {
-  const caller = callerOf(actor);
+  const caller = isDelegatedAgent(actor) ? toCaller(actor) : callerOf(actor);
   const person = await db
     .selectFrom("person")
     .selectAll()

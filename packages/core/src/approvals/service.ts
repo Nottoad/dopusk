@@ -33,7 +33,9 @@ import {
   lockRequestRow,
   PERSON_COLUMNS,
   type PersonSummaryRow,
-  requireUser,
+  type RequestPrincipal,
+  requireRequestPrincipal,
+  toCaller,
   toPersonSummary,
 } from "../requests/common";
 import { assertCanReadRequest, buildRequestDetail, stepsTotalOf } from "../requests/read";
@@ -78,7 +80,7 @@ interface ExtensionApprovalHookContext {
   step: 1 | 2;
   stepsTotal: 1 | 2;
   comment?: string;
-  actor: UserActor;
+  actor: RequestPrincipal;
   now: Date;
   clock: Clock;
 }
@@ -630,7 +632,7 @@ export async function decideRequestItem(
   body: ItemDecisionBody,
   options: ApprovalDecisionOptions,
 ): Promise<ItemDecisionResponse> {
-  const user = requireUser(actor);
+  const principal = requireRequestPrincipal(actor);
   if (body.decision !== "approved" && body.decision !== "rejected") {
     throw new AppError("validation", "Invalid decision", {
       issues: [{ path: "decision", message: "Decision must be approved or rejected" }],
@@ -652,7 +654,7 @@ export async function decideRequestItem(
   return auditedTransaction(
     db,
     {
-      actor: user,
+      actor: principal,
       clock: options.clock,
       correlationId: options.correlationId,
       logger: options.logger,
@@ -660,7 +662,7 @@ export async function decideRequestItem(
     },
     async ({ trx, audit: record, clock }) => {
       const now = clock.now();
-      const caller = callerOf(user);
+      const caller = toCaller(principal);
       const pointer = await trx
         .selectFrom("request_item")
         .select(["id", "request_id"])
@@ -697,7 +699,7 @@ export async function decideRequestItem(
         throw new AppError("conflict", "Item is no longer pending", { reason: "item_not_pending" });
       }
 
-      const actorPersonIdStr = String(user.personId);
+      const actorPersonIdStr = String(principal.personId);
       if (request.author_id === actorPersonIdStr || request.beneficiary_id === actorPersonIdStr) {
         throw new AppError("forbidden", "Cannot decide your own request", {
           reason: "own_request",
@@ -715,6 +717,15 @@ export async function decideRequestItem(
         .selectAll()
         .where("id", "=", item.entitlement_id)
         .executeTakeFirstOrThrow();
+      const approvalClass = asApprovalClass(entitlement.approval_class);
+      if (
+        principal.kind === "agent" &&
+        (request.kind !== "access" || approvalClass !== "standard")
+      ) {
+        throw new AppError("forbidden", "Agent decision is outside the approval policy", {
+          reason: "not_eligible",
+        });
+      }
 
       const [settings, admins, ownersByEnt] = await Promise.all([
         getSettings(trx),
@@ -727,7 +738,7 @@ export async function decideRequestItem(
       const resolution = resolveItemStepPool({
         itemId: Number(item.id),
         status: "pending",
-        approvalClass: asApprovalClass(entitlement.approval_class),
+        approvalClass,
         approvalsRequired: asApprovals(entitlement.approvals_required),
         settings,
         authorId: request.author_id,
@@ -743,7 +754,7 @@ export async function decideRequestItem(
           reason: "no_pending_step",
         });
       }
-      if (!resolution.eligiblePersonIds.includes(user.personId)) {
+      if (!resolution.eligiblePersonIds.includes(principal.personId)) {
         throw new AppError("forbidden", "You are not eligible to decide this item", {
           reason: "not_eligible",
         });
@@ -757,7 +768,7 @@ export async function decideRequestItem(
         .execute();
       const nameById = new Map(participants.map((row) => [row.id, row.full_name]));
       const requesterName = nameById.get(request.author_id) ?? "";
-      const approverName = nameById.get(actorPersonIdStr) ?? user.login;
+      const approverName = nameById.get(actorPersonIdStr) ?? principal.login;
 
       const extensionContext = (): ExtensionApprovalHookContext => {
         if (item.grant_id === null) {
@@ -773,7 +784,7 @@ export async function decideRequestItem(
           step,
           stepsTotal: resolution.stepsTotal,
           ...(comment !== undefined ? { comment } : {}),
-          actor: user,
+          actor: principal,
           now,
           clock,
         };
@@ -947,10 +958,14 @@ export async function decideRequestItem(
             grantId: insertedGrant.id,
             grantStatus: "pending",
             expiresAt: insertedGrant.expires_at,
-            requestedBy: user.personId,
+            requestedBy: principal.personId,
           });
 
-          if (request.kind === "onboarding" && options.onOnboardingFirstItemApproved) {
+          if (
+            principal.kind === "user" &&
+            request.kind === "onboarding" &&
+            options.onOnboardingFirstItemApproved
+          ) {
             const approvedRow = await trx
               .selectFrom("request_item")
               .select((eb) => eb.fn.count<string>("id").as("cnt"))
@@ -964,7 +979,7 @@ export async function decideRequestItem(
                 beneficiaryId: Number(request.beneficiary_id),
                 grantId: Number(insertedGrant.id),
                 entitlementId: Number(item.entitlement_id),
-                actor: user,
+                actor: principal,
                 now,
               });
             }
