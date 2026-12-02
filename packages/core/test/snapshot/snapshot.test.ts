@@ -734,23 +734,158 @@ describe("core snapshot storage, reconciliation, and queries", () => {
           idempotency_key: "hist-check-2",
           status: "failed",
           attempts: 1,
+          result: JSON.stringify({ kind: "retryable", code: "system_unavailable" }),
           last_error: "Connection failed with super-secret-kc-value",
           finished_at: new Date("2026-08-01T12:30:00.000Z"),
         },
       ])
       .execute();
 
-    const adminList = await listAdminSystems(tdb.appDb, ADMIN_ACTOR, config, [
-      "super-secret-kc-value",
-    ]);
+    const adminList = await listAdminSystems(tdb.appDb, ADMIN_ACTOR, config);
     expect(adminList.items).toHaveLength(1);
     expect(adminList.items[0]?.code).toBe("keycloak-idp");
     expect(adminList.items[0]?.iconAt).toBe("2026-08-01T13:00:00.000Z");
     expect(adminList.items[0]?.lastCheck).toEqual({
       ok: false,
       checkedAt: "2026-08-01T12:30:00.000Z",
-      message: "Connection failed with ***",
+      error: { code: "system_unavailable" },
+      missingPermissions: [],
+      warnings: [],
     });
     expect(JSON.stringify(adminList)).not.toContain("super-secret-kc-value");
+  });
+
+  it("returns the codes of the last connection check and rejects a stored result without them", async () => {
+    const config = loadConfig(
+      {
+        DOPUSK_ENV: "test",
+        DOPUSK_APP_BASE_URL: "https://dopusk.example.com",
+        DOPUSK_AUTH_ISSUER: "https://idp.example.com/realms/main",
+        DOPUSK_AUTH_CLIENT_ID: "dopusk-web",
+        DOPUSK_AUTH_IDENTITY_SYSTEM: "keycloak-idp",
+        DOPUSK_AUTH_SECRET: "test-session-secret-value",
+        DOPUSK_OIDC_CLIENT_SECRET: "test-oidc-client-secret",
+        DOPUSK_DATABASE_URL: tdb.appUrl,
+      },
+      {
+        profile: "api",
+        yaml: [
+          "app:",
+          "  baseUrl: https://dopusk.example.com",
+          "auth:",
+          "  issuer: https://idp.example.com/realms/main",
+          "  clientId: dopusk-web",
+          "  identitySystem: keycloak-idp",
+          "systems:",
+          "  - code: keycloak-idp",
+          "    name: Keycloak IdP",
+          "    type: keycloak",
+          "    connection:",
+          "      baseUrl: https://idp.example.com",
+          "      realm: main",
+          "  - code: gitlab-main",
+          "    name: GitLab Main",
+          "    type: gitlab",
+          "    connection:",
+          "      baseUrl: https://gitlab.example.com",
+          "",
+        ].join("\n"),
+      },
+    );
+
+    const insertCheck = (values: {
+      idempotency_key: string;
+      status: string;
+      result: string;
+      last_error?: string;
+    }) =>
+      tdb.ownerDb
+        .insertInto("outbox_task")
+        .values({
+          operation: "check_connection",
+          system_id: gitlabSystemId,
+          attempts: 1,
+          finished_at: new Date("2026-08-02T12:00:00.000Z"),
+          ...values,
+        })
+        .execute();
+    const lastCheck = async () =>
+      (await listAdminSystems(tdb.appDb, ADMIN_ACTOR, config)).items.find(
+        (item) => item.code === "gitlab-main",
+      )?.lastCheck;
+
+    await insertCheck({
+      idempotency_key: "code-check-denied",
+      status: "done",
+      result: JSON.stringify({
+        ok: false,
+        reachable: true,
+        missingPermissions: ["api"],
+        warnings: ["token_details_unavailable"],
+        checkedAt: "2026-08-02T12:00:00.000Z",
+        error: { code: "system_denied" },
+      }),
+    });
+    expect(await lastCheck()).toEqual({
+      ok: false,
+      checkedAt: "2026-08-02T12:00:00.000Z",
+      error: { code: "system_denied" },
+      missingPermissions: ["api"],
+      warnings: ["token_details_unavailable"],
+    });
+
+    await insertCheck({
+      idempotency_key: "code-check-retrying",
+      status: "failed",
+      result: JSON.stringify({ kind: "retryable", code: "system_unavailable" }),
+      last_error: "fetch failed: super-secret-kc-value",
+    });
+    expect(await lastCheck()).toEqual({
+      ok: false,
+      checkedAt: "2026-08-02T12:00:00.000Z",
+      error: { code: "system_unavailable" },
+      missingPermissions: [],
+      warnings: [],
+    });
+
+    await insertCheck({
+      idempotency_key: "code-check-passed",
+      status: "done",
+      result: JSON.stringify({
+        ok: true,
+        reachable: true,
+        missingPermissions: [],
+        warnings: ["version_unsupported"],
+        checkedAt: "2026-08-02T12:03:00.000Z",
+      }),
+    });
+    expect(await lastCheck()).toEqual({
+      ok: true,
+      checkedAt: "2026-08-02T12:03:00.000Z",
+      warnings: ["version_unsupported"],
+    });
+
+    for (const [key, status, result] of [
+      ["uncoded", "done", { ok: false, reachable: true, missingPermissions: [], warnings: [] }],
+      [
+        "unknown-permission",
+        "done",
+        {
+          ok: false,
+          error: { code: "system_denied" },
+          missingPermissions: ["groups:view"],
+          warnings: [],
+        },
+      ],
+      ["prose-warning", "done", { ok: true, warnings: ["Keycloak realm main not found"] }],
+      ["failed-uncoded", "failed", { kind: "retryable" }],
+    ] as const) {
+      await insertCheck({
+        idempotency_key: `code-check-${key}`,
+        status,
+        result: JSON.stringify(result),
+      });
+      await expect(lastCheck()).rejects.toMatchObject({ code: "internal" });
+    }
   });
 });

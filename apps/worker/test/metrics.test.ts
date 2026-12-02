@@ -545,8 +545,9 @@ describe("dashboard, alert rules, and worker operational metrics", () => {
     const outbox = createOutbox({ boss: apiBoss, outboxConfig: makeTestConfig(tdb.appUrl).outbox });
     connector.nextCheckResult = {
       reachable: true,
+      error: { code: "system_denied" },
       missingPermissions: ["authentication"],
-      warnings: ["GitLab rejected the token (HTTP 401)"],
+      warnings: [],
     };
 
     const checkTask = await tdb.appDb.transaction().execute((trx) =>

@@ -1,5 +1,4 @@
 import type { AdminSystemSummary, ReconcileMode } from "@dopusk/contract";
-import { formatTime, getReasonText } from "@dopusk/i18n";
 import {
   Button,
   EmptyState,
@@ -26,20 +25,22 @@ import {
   systemKeys,
 } from "../../services";
 import { BlockErrorState } from "../shell/StateScreens";
+import {
+  type ConnectionCheckOutcome,
+  ConnectionCheckStatus,
+  connectionCheckPollFailure,
+  readConnectionCheckResult,
+} from "../snapshot/ConnectionCheckStatus";
 import { SnapshotData } from "../snapshot/SnapshotData";
-import { getConnectionCheckError, getConnectorError } from "../systems/connectionCheck";
-import { type JobFailure, toJobFailure, useJobFailureText } from "../tasks/jobFailure";
+import { getConnectorError } from "../systems/connectionCheck";
+import { toJobFailure } from "../tasks/jobFailure";
 import { useJobPoll } from "../tasks/useJobPoll";
 import { HelpPanel, StepActions, StepFrame } from "./SetupLayout";
 
 // A job nobody picks up within this window is reported as a missing worker.
 const WORKER_WAIT_MS = 60_000;
 
-type RowPhase =
-  | { kind: "idle" }
-  | { kind: "checking" }
-  | { kind: "snapshot" }
-  | { kind: "failed"; failure: JobFailure };
+type RowPhase = { kind: "idle" } | { kind: "checking" } | { kind: "snapshot" };
 
 function useModeLabel() {
   const { t } = useI18n();
@@ -61,23 +62,24 @@ interface SystemRowProps {
 }
 
 function SystemRow({ system, runAllSeq }: SystemRowProps) {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   const toast = useToast();
   const modeLabel = useModeLabel();
-  const failureText = useJobFailureText();
 
   const checkMutation = useMutation(checkSystemConnectionMutationOptions());
   const refreshMutation = useMutation(refreshSystemSnapshotMutationOptions());
   const [phase, setPhase] = useState<RowPhase>({ kind: "idle" });
+  const [checkOutcome, setCheckOutcome] = useState<ConnectionCheckOutcome>();
   const [checkTaskId, setCheckTaskId] = useState<number | null>(null);
   const [refreshTaskId, setRefreshTaskId] = useState<number | null>(null);
   const phaseRef = useRef(phase);
   phaseRef.current = phase;
 
-  const fail = (failure: JobFailure) => {
+  const fail = (outcome: ConnectionCheckOutcome) => {
     setCheckTaskId(null);
     setRefreshTaskId(null);
-    setPhase({ kind: "failed", failure });
+    setCheckOutcome(outcome);
+    setPhase({ kind: "idle" });
   };
 
   const refreshPoll = useJobPoll({
@@ -89,14 +91,15 @@ function SystemRow({ system, runAllSeq }: SystemRowProps) {
       setPhase({ kind: "idle" });
       toast.showSuccess(t("setup.systems.toastReady", { system: system.name }));
     },
-    onError: (task, _error, info) => fail(toJobFailure(task?.error, info)),
+    onError: (task, _error, info) =>
+      fail({ kind: "failed", failure: toJobFailure(task?.error, info) }),
   });
 
   const startRefresh = () => {
     setPhase({ kind: "snapshot" });
     refreshMutation.mutate(system.code, {
       onSuccess: (accepted) => setRefreshTaskId(accepted.taskId),
-      onError: (err) => fail({ code: getConnectorError(err) }),
+      onError: (err) => fail({ kind: "failed", failure: { code: getConnectorError(err) } }),
     });
   };
 
@@ -106,22 +109,24 @@ function SystemRow({ system, runAllSeq }: SystemRowProps) {
     invalidateQueryKeys: [systemKeys.adminList],
     onSuccess: (task) => {
       setCheckTaskId(null);
-      const code = getConnectionCheckError(task);
-      if (code) {
-        fail({ code });
+      const outcome = readConnectionCheckResult(task.result);
+      if (outcome.kind !== "result" || !outcome.result.ok) {
+        fail(outcome);
         return;
       }
+      setCheckOutcome(outcome);
       startRefresh();
     },
-    onError: (task, _error, info) => fail(toJobFailure(task?.error, info)),
+    onError: (task, _error, info) => fail(connectionCheckPollFailure(task, info)),
   });
 
   const run = () => {
     if (phaseRef.current.kind === "checking" || phaseRef.current.kind === "snapshot") return;
+    setCheckOutcome(undefined);
     setPhase({ kind: "checking" });
     checkMutation.mutate(system.code, {
       onSuccess: (accepted) => setCheckTaskId(accepted.taskId),
-      onError: (err) => fail({ code: getConnectorError(err) }),
+      onError: (err) => fail({ kind: "failed", failure: { code: getConnectorError(err) } }),
     });
   };
 
@@ -142,37 +147,14 @@ function SystemRow({ system, runAllSeq }: SystemRowProps) {
     if (phase.kind === "snapshot") {
       return <StatusBadge label={t("setup.systems.gettingSnapshot")} tone="now" shape="progress" />;
     }
-    if (phase.kind === "failed") {
-      return (
-        <>
-          <StatusBadge label={t("systems.notConnected")} tone="err" shape="cross" />
-          <span className="sm mu">{failureText(phase.failure)}</span>
-        </>
-      );
-    }
-    if (lastCheck?.ok) {
-      return (
-        <div className="row" style={{ gap: 8 }}>
-          <StatusBadge label={t("systems.connected")} tone="default" shape="check" />
-          <span className="sm mu mono">{formatTime(lastCheck.checkedAt, locale)}</span>
-        </div>
-      );
-    }
-    if (lastCheck) {
-      return (
-        <>
-          <StatusBadge label={t("systems.notConnected")} tone="err" shape="cross" />
-          <span className="sm mu">
-            {lastCheck.message ?? getReasonText(locale, "connector", "unknown")}
-          </span>
-        </>
-      );
-    }
-    return <StatusBadge label={t("systems.notChecked")} tone="muted" shape="circle" />;
+    return <ConnectionCheckStatus lastCheck={lastCheck} outcome={checkOutcome} />;
   })();
 
   const needsPermissionsHint =
-    system.type === "keycloak" && (phase.kind === "failed" || lastCheck?.ok === false);
+    system.type === "keycloak" &&
+    (checkOutcome
+      ? checkOutcome.kind !== "result" || !checkOutcome.result.ok
+      : lastCheck?.ok === false);
 
   return (
     <div className="li setup-sys">

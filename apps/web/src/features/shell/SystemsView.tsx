@@ -1,5 +1,4 @@
 import type { AdminSystemSummary, ReconcileMode } from "@dopusk/contract";
-import { formatTime, getReasonText } from "@dopusk/i18n";
 import {
   Button,
   EmptyState,
@@ -28,17 +27,17 @@ import {
   systemKeys,
 } from "../../services";
 import { TableMeta } from "../lists/TableMeta";
+import {
+  type ConnectionCheckOutcome,
+  ConnectionCheckStatus,
+  connectionCheckPollFailure,
+  readConnectionCheckResult,
+} from "../snapshot/ConnectionCheckStatus";
 import { SnapshotData } from "../snapshot/SnapshotData";
-import { getConnectionCheckError, getConnectorError } from "../systems/connectionCheck";
+import { getConnectorError } from "../systems/connectionCheck";
 import { type JobFailure, toJobFailure, useJobFailureText } from "../tasks/jobFailure";
 import { useJobPoll } from "../tasks/useJobPoll";
 import { BlockErrorState, LostConnectionBanner, NoAccessState } from "./StateScreens";
-
-interface CheckResultState {
-  ok: boolean;
-  checkedAt?: string;
-  failure?: JobFailure;
-}
 
 const SECRET_KEY_RE = /secret|token|password|credential|private|apikey|api_key/i;
 
@@ -58,29 +57,20 @@ function SystemTaskPollers({
   checkTaskId,
   refreshTaskId,
   onCheckDone,
-  onCheckFailed,
   onRefreshDone,
   onRefreshFailed,
 }: {
   system: AdminSystemSummary;
   checkTaskId?: number;
   refreshTaskId?: number;
-  onCheckDone: (code: string, checkedAt?: string) => void;
-  onCheckFailed: (code: string, failure: JobFailure) => void;
+  onCheckDone: (outcome: ConnectionCheckOutcome) => void;
   onRefreshDone: (code: string) => void;
   onRefreshFailed: (code: string, failure: JobFailure) => void;
 }) {
   useJobPoll({
     taskId: checkTaskId ?? null,
-    onSuccess: (task) => {
-      const code = getConnectionCheckError(task);
-      if (code) {
-        onCheckFailed(system.code, { code });
-      } else {
-        onCheckDone(system.code, task.finishedAt ?? task.createdAt);
-      }
-    },
-    onError: (task, _error, info) => onCheckFailed(system.code, toJobFailure(task?.error, info)),
+    onSuccess: (task) => onCheckDone(readConnectionCheckResult(task.result)),
+    onError: (task, _error, info) => onCheckDone(connectionCheckPollFailure(task, info)),
   });
 
   useJobPoll({
@@ -119,7 +109,7 @@ export function SystemsView({ queryText = "", onQueryChange }: SystemsViewProps)
 
   const [checkTaskIds, setCheckTaskIds] = useState<Record<string, number>>({});
   const [refreshTaskIds, setRefreshTaskIds] = useState<Record<string, number>>({});
-  const [checkResults, setCheckResults] = useState<Record<string, CheckResultState>>({});
+  const [checkResults, setCheckResults] = useState<Record<string, ConnectionCheckOutcome>>({});
   const [refreshErrors, setRefreshErrors] = useState<Record<string, JobFailure | null>>({});
   const failureText = useJobFailureText();
 
@@ -160,7 +150,7 @@ export function SystemsView({ queryText = "", onQueryChange }: SystemsViewProps)
         const code = getConnectorError(err);
         setCheckResults((prev) => ({
           ...prev,
-          [sys.code]: { ok: false, failure: { code } },
+          [sys.code]: { kind: "failed", failure: { code } },
         }));
       },
     });
@@ -176,16 +166,6 @@ export function SystemsView({ queryText = "", onQueryChange }: SystemsViewProps)
         setRefreshErrors((prev) => ({ ...prev, [sys.code]: { code: "unknown" } }));
       },
     });
-  };
-
-  const compactCheck = (sys: AdminSystemSummary) => {
-    if (checkTaskIds[sys.code]) return t("systems.checking");
-    const result = checkResults[sys.code] ?? sys.lastCheck;
-    if (!result) return t("systems.notChecked");
-    const status = t(result.ok ? "systems.connected" : "systems.notConnected");
-    return result.ok && result.checkedAt
-      ? `${status} ${formatTime(result.checkedAt, locale)}`
-      : status;
   };
 
   const columns = [
@@ -269,46 +249,7 @@ export function SystemsView({ queryText = "", onQueryChange }: SystemsViewProps)
           return <StatusBadge label={t("systems.checking")} tone="now" shape="progress" />;
         }
 
-        const live = checkResults[sys.code];
-        if (live) {
-          if (live.ok) {
-            return (
-              <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-                <StatusBadge label={t("systems.connected")} tone="default" shape="check" />
-                {live.checkedAt ? (
-                  <span className="sm mu mono">{formatTime(live.checkedAt, locale)}</span>
-                ) : null}
-              </div>
-            );
-          }
-          return (
-            <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-              <StatusBadge label={t("systems.notConnected")} tone="err" shape="cross" />
-              <span className="sm mu">{failureText(live.failure ?? { code: "unknown" })}</span>
-            </div>
-          );
-        }
-
-        if (sys.lastCheck) {
-          if (sys.lastCheck.ok) {
-            return (
-              <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-                <StatusBadge label={t("systems.connected")} tone="default" shape="check" />
-                <span className="sm mu mono">{formatTime(sys.lastCheck.checkedAt, locale)}</span>
-              </div>
-            );
-          }
-          return (
-            <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-              <StatusBadge label={t("systems.notConnected")} tone="err" shape="cross" />
-              <span className="sm mu">
-                {sys.lastCheck.message ?? getReasonText(locale, "connector", "unknown")}
-              </span>
-            </div>
-          );
-        }
-
-        return <StatusBadge label={t("systems.notChecked")} tone="muted" shape="circle" />;
+        return <ConnectionCheckStatus lastCheck={sys.lastCheck} outcome={checkResults[sys.code]} />;
       },
     }),
     columnHelper.display({
@@ -370,30 +311,20 @@ export function SystemsView({ queryText = "", onQueryChange }: SystemsViewProps)
           system={sys}
           checkTaskId={checkTaskIds[sys.code]}
           refreshTaskId={refreshTaskIds[sys.code]}
-          onCheckDone={(code, checkedAt) => {
+          onCheckDone={(outcome) => {
             setCheckTaskIds((prev) => {
               const next = { ...prev };
-              delete next[code];
+              delete next[sys.code];
               return next;
             });
             setCheckResults((prev) => ({
               ...prev,
-              [code]: { ok: true, checkedAt },
+              [sys.code]: outcome,
             }));
             void queryClient.invalidateQueries({ queryKey: systemKeys.adminList });
-            toast.showSuccess(t("systems.toastConnected", { system: sys.name }));
-          }}
-          onCheckFailed={(code, failure) => {
-            void queryClient.invalidateQueries({ queryKey: systemKeys.adminList });
-            setCheckTaskIds((prev) => {
-              const next = { ...prev };
-              delete next[code];
-              return next;
-            });
-            setCheckResults((prev) => ({
-              ...prev,
-              [code]: { ok: false, failure },
-            }));
+            if (outcome.kind === "result" && outcome.result.ok) {
+              toast.showSuccess(t("systems.toastConnected", { system: sys.name }));
+            }
           }}
           onRefreshDone={(code) => {
             setRefreshTaskIds((prev) => {
@@ -507,7 +438,15 @@ export function SystemsView({ queryText = "", onQueryChange }: SystemsViewProps)
                                   t("common.reconciliationMode", {
                                     mode: modeLabel(row.original.reconcileCeiling),
                                   }),
-                                  compactCheck(row.original),
+                                  checkTaskIds[row.original.code] ? (
+                                    t("systems.checking")
+                                  ) : (
+                                    <ConnectionCheckStatus
+                                      lastCheck={row.original.lastCheck}
+                                      outcome={checkResults[row.original.code]}
+                                      compact
+                                    />
+                                  ),
                                 ]}
                               />
                             ) : null}

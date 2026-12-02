@@ -67,7 +67,7 @@ class StubAccountConnector implements ResendEmailConnector {
   }
 
   async check() {
-    return { reachable: true, missingPermissions: [], warnings: [] };
+    return { reachable: true as const, missingPermissions: [], warnings: [] };
   }
 
   async listObjects() {
