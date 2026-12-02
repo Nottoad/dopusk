@@ -203,6 +203,24 @@ export function dateStrToApiIso(dateStr: string): string {
   return `${dateStr}T23:59:59Z`;
 }
 
+type DraftStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
+
+const demoDraftMemory = new Map<string, string>();
+// The demo promises that a reload resets everything, so its drafts live in page memory.
+const demoDraftStorage: DraftStorage = {
+  getItem: (key) => demoDraftMemory.get(key) ?? null,
+  setItem: (key, value) => {
+    demoDraftMemory.set(key, value);
+  },
+  removeItem: (key) => {
+    demoDraftMemory.delete(key);
+  },
+};
+
+function draftStorage(): DraftStorage {
+  return import.meta.env.MODE === "demo" ? demoDraftStorage : window.localStorage;
+}
+
 function getDraftStorageKey(userId: number): string {
   return `${DRAFT_STORAGE_PREFIX}${userId}`;
 }
@@ -218,18 +236,18 @@ function readRequestDraft(userId: number | undefined, now = Date.now()): Request
   }
   const key = getDraftStorageKey(userId);
   try {
-    const raw = window.localStorage.getItem(key);
+    const raw = draftStorage().getItem(key);
     if (!raw) {
       return createEmptyDraft(now);
     }
     const parsedJson: unknown = JSON.parse(raw);
     const parsed = requestDraftSchema.safeParse(parsedJson);
     if (!parsed.success) {
-      window.localStorage.removeItem(key);
+      draftStorage().removeItem(key);
       return createEmptyDraft(now);
     }
     if (now - parsed.data.updatedAt > THIRTY_DAYS_MS) {
-      window.localStorage.removeItem(key);
+      draftStorage().removeItem(key);
       return createEmptyDraft(now);
     }
     return parsed.data;
@@ -252,9 +270,9 @@ export function writeRequestDraft(userId: number, draft: RequestDraft): void {
       nextDraft.recipientMode === "other" ||
       nextDraft.justification.trim().length > 0;
     if (!hasContent) {
-      window.localStorage.removeItem(key);
+      draftStorage().removeItem(key);
     } else {
-      window.localStorage.setItem(key, JSON.stringify(nextDraft));
+      draftStorage().setItem(key, JSON.stringify(nextDraft));
     }
   } catch {
     // Ignore storage quota or security errors in restricted contexts.
@@ -265,7 +283,7 @@ export function writeRequestDraft(userId: number, draft: RequestDraft): void {
 function clearRequestDraft(userId: number): void {
   if (typeof window === "undefined") return;
   try {
-    window.localStorage.removeItem(getDraftStorageKey(userId));
+    draftStorage().removeItem(getDraftStorageKey(userId));
   } catch {
     // Ignore storage errors in restricted contexts.
   }
