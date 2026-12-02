@@ -3,6 +3,7 @@ import { formatDate, selectPlural } from "@dopusk/i18n";
 import { Avatar, Button, EmptyState, PillGroup, SystemMark, Tag, XIcon } from "@dopusk/ui";
 import { useState } from "react";
 import { useI18n } from "../../lib/i18n";
+import { ActionHint } from "../lists/ActionHint";
 import { CatalogSidePanel } from "./CatalogSidePanel";
 import type { DraftCatalogItem, DraftPerson, RequestDraft } from "./draftStore";
 import { PersonPicker } from "./PersonPicker";
@@ -203,11 +204,11 @@ export function CartPanel({
               ) : null}
             </>
           ) : (
-            <div className="col" style={{ gap: 4 }}>
-              <span className="b" title={restrictedHint}>
+            <div className="row" style={{ gap: 4 }}>
+              <span className="b">
                 {t("cart.requestForMeLine", { person: currentUser.fullName })}
               </span>
-              <span className="hint">{restrictedHint}</span>
+              <ActionHint text={restrictedHint} />
             </div>
           )}
         </div>

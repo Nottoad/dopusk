@@ -27,6 +27,7 @@ import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { ApiError, getErrorDisplay } from "../../lib/errors";
 import { useI18n } from "../../lib/i18n";
 import { adminUsersQueryOptions, meQueryOptions } from "../../services";
+import { ActionHint } from "../lists/ActionHint";
 import { formatCountWithMore, ShowMoreButton } from "../lists/ShowMoreButton";
 import { TableMeta } from "../lists/TableMeta";
 import { useInfiniteList } from "../lists/useInfiniteList";
@@ -227,16 +228,16 @@ export function UsersRolesView({
         const own = isOwnUser(user);
         const lastAdmin = user.role === "admin" && isOnlyOneAdmin;
         return (
-          <div className="col" style={{ gap: 4, alignItems: "flex-start" }}>
+          <div className="row" style={{ gap: 4, alignItems: "center" }}>
             {user.role === "admin" ? (
               <Tag>{t("users.role.admin")}</Tag>
             ) : (
               <span>{t("users.role.user")}</span>
             )}
             {own ? (
-              <span className="sm mu">{t("reason.auth.own_role")}</span>
+              <ActionHint text={t("reason.auth.own_role")} />
             ) : lastAdmin ? (
-              <span className="sm mu">{t("reason.auth.last_admin")}</span>
+              <ActionHint text={t("reason.auth.last_admin")} />
             ) : null}
           </div>
         );
@@ -418,7 +419,16 @@ export function UsersRolesView({
                     : t("users.neverSignedIn"),
                   ...(!row.original.person ? [t("users.notLinked")] : []),
                 ]}
-                med={[t(row.original.role === "admin" ? "users.role.admin" : "users.role.user")]}
+                med={[
+                  <span key="role">
+                    {t(row.original.role === "admin" ? "users.role.admin" : "users.role.user")}{" "}
+                    {isOwnUser(row.original) ? (
+                      <ActionHint text={t("reason.auth.own_role")} />
+                    ) : row.original.role === "admin" && isOnlyOneAdmin ? (
+                      <ActionHint text={t("reason.auth.last_admin")} />
+                    ) : null}
+                  </span>,
+                ]}
               />
             ) : null}
           </td>

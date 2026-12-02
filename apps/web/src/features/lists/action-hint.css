@@ -1,0 +1,47 @@
+.action-hint {
+  display: inline-block;
+  position: relative;
+  color: var(--muted);
+  vertical-align: middle;
+}
+
+.action-hint button {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.tbl-meta:has(.action-hint) {
+  overflow: visible;
+}
+
+.action-hint-popup {
+  display: none;
+  position: absolute;
+  z-index: 3;
+  top: 100%;
+  left: 0;
+  width: max-content;
+  max-width: calc(var(--panel-width) / 3);
+  padding: var(--panel-unit);
+  border: var(--panel-border-width) solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--raise);
+  box-shadow: var(--sh-pop);
+  color: var(--ink);
+  white-space: normal;
+}
+
+.action-hint[data-align="end"] .action-hint-popup {
+  right: 0;
+  left: auto;
+}
+
+.action-hint:hover .action-hint-popup,
+.action-hint:focus-within .action-hint-popup,
+.action-hint[data-open="true"] .action-hint-popup {
+  display: block;
+}
