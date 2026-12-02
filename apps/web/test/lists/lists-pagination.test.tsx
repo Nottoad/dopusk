@@ -257,6 +257,40 @@ describe("@dopusk/web infinite lists pagination (#61)", () => {
     expect(document.querySelector(".summary .sleg")).toBeNull();
   });
 
+  it.each(["catalog", "access"])("hides incomplete %s segment totals", async (view) => {
+    mockServer.use(
+      ...mockAdminContext(),
+      http.get("*/api/admin/systems", () =>
+        HttpResponse.json({ items: [createAdminSystemSummary()] }),
+      ),
+      http.get("*/api/admin/catalog", () =>
+        HttpResponse.json({
+          items: [createAdminCatalogItem({ name: "Catalog Summary Item" })],
+          nextCursor: "next",
+        }),
+      ),
+      http.get("*/api/grants/mine", () =>
+        HttpResponse.json({
+          items: [
+            createMyGrant({
+              entitlement: {
+                id: 8,
+                name: "Access Summary Item",
+                code: "access",
+                approvalClass: "standard",
+                term: { perpetual: true },
+              },
+            }),
+          ],
+          nextCursor: "next",
+        }),
+      ),
+    );
+    renderRoute(view === "catalog" ? "/admin/catalog" : "/");
+    await screen.findByText(view === "catalog" ? "Catalog Summary Item" : "Access Summary Item");
+    expect(document.querySelector(".summary .sleg")).toBeNull();
+  });
+
   it("keeps pagination available when the first user page is empty", async () => {
     mockServer.use(
       ...mockAdminContext(),
