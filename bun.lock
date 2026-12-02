@@ -62,6 +62,18 @@
         "typescript": "catalog:",
       },
     },
+    "apps/site": {
+      "name": "@dopusk/site",
+      "version": "0.0.0",
+      "devDependencies": {
+        "@dopusk/ui": "workspace:*",
+        "@tailwindcss/vite": "catalog:",
+        "@types/bun": "catalog:",
+        "tailwindcss": "catalog:",
+        "typescript": "catalog:",
+        "vite": "catalog:",
+      },
+    },
     "apps/web": {
       "name": "@dopusk/web",
       "version": "0.0.0",
@@ -495,6 +507,8 @@
     "@dopusk/notify": ["@dopusk/notify@workspace:packages/notify"],
 
     "@dopusk/observability": ["@dopusk/observability@workspace:packages/observability"],
+
+    "@dopusk/site": ["@dopusk/site@workspace:apps/site"],
 
     "@dopusk/testing": ["@dopusk/testing@workspace:packages/testing"],
 
