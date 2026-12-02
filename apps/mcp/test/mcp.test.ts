@@ -71,17 +71,22 @@ describe("MCP Streamable HTTP", () => {
   let adminToken: string;
   let nextId = 0;
 
-  async function seedPerson(login: string, role: "admin" | "user" = "user") {
-    const identity = await testDb.appDb
+  async function insertPerson(login: string): Promise<string> {
+    const { id } = await testDb.appDb
       .insertInto("person")
       .values({ login, full_name: login, kind: "employee", status: "active" })
       .returning("id")
       .executeTakeFirstOrThrow();
+    return id;
+  }
+
+  async function seedPerson(login: string, role: "admin" | "user" = "user") {
+    const personId = await insertPerson(login);
     const { id: userId } = await testDb.appDb
       .insertInto("auth_user")
       .values({
         id: crypto.randomUUID(),
-        person_id: identity.id,
+        person_id: personId,
         name: login,
         email: `${login}@example.com`,
         locale: "en",
@@ -89,7 +94,7 @@ describe("MCP Streamable HTTP", () => {
       })
       .returning("id")
       .executeTakeFirstOrThrow();
-    return { kind: "user" as const, personId: Number(identity.id), userId, role, login };
+    return { kind: "user" as const, personId: Number(personId), userId, role, login };
   }
 
   function newCredential(): string {
@@ -333,9 +338,20 @@ describe("MCP Streamable HTTP", () => {
     return { exitCode, stdout };
   }
 
+  async function readStoredCredential(token: string) {
+    const digest = await digestAgentToken(token);
+    if (!digest) {
+      throw new Error("Missing test credential digest");
+    }
+    return testDb.ownerDb
+      .selectFrom("agent_token")
+      .select(["id", "expires_at", "revoked_at"])
+      .where("token_hash", "=", digest)
+      .executeTakeFirstOrThrow();
+  }
+
   async function expectAudit(action: string, objectId: number, personId: number, token: string) {
-    const credential = await store.lookup((await digestAgentToken(token)) ?? "");
-    expect(credential).not.toBeNull();
+    const { id } = await readStoredCredential(token);
     const event = await testDb.appDb
       .selectFrom("audit_event")
       .select(["actor_kind", "actor_id", "details"])
@@ -345,7 +361,7 @@ describe("MCP Streamable HTTP", () => {
     expect(event).toMatchObject({
       actor_kind: "agent",
       actor_id: String(personId),
-      details: { credentialId: credential?.id },
+      details: { credentialId: id },
     });
   }
 
@@ -625,22 +641,78 @@ describe("MCP Streamable HTTP", () => {
 
   it("expires a PostgreSQL credential at the exact deadline", async () => {
     const credential = await issueToken(requester, ["mcp:read"]);
-    const record = await store.lookup((await digestAgentToken(credential)) ?? "");
-    if (!(record?.expiresAt instanceof Date)) {
-      throw new Error("Missing test credential");
-    }
+    const { expires_at: expiresAt } = await readStoredCredential(credential);
     const ping = { jsonrpc: "2.0", id: 1, method: "ping" };
     const before = clock.now();
     try {
-      clock.set(record.expiresAt.getTime() - 1);
+      clock.set(expiresAt.getTime() - 1);
       expect((await post(credential, ping)).status).toBe(200);
-      clock.set(record.expiresAt);
+      clock.set(expiresAt);
       expect((await post(credential, ping)).status).toBe(401);
       expect(await stdio(credential, [ping])).toMatchObject([{ id: 1, error: { code: -32001 } }]);
     } finally {
       clock.set(before);
     }
   });
+
+  it.each(["disabled", "banned", "reassigned"] as const)(
+    "rejects a restored, unrevoked credential with a %s identity",
+    async (state) => {
+      const delegate = await seedPerson(`restored-${state}`);
+      const createdAt = clock.now();
+      const banExpires = new Date(createdAt.getTime() + 60_000);
+      if (state === "disabled") {
+        await testDb.appDb
+          .updateTable("person")
+          .set({ status: "disabled", disabled_at: createdAt })
+          .where("id", "=", String(delegate.personId))
+          .execute();
+      } else if (state === "banned") {
+        await testDb.appDb
+          .updateTable("auth_user")
+          .set({ banned: true, ban_expires: banExpires })
+          .where("id", "=", delegate.userId)
+          .execute();
+      } else {
+        await testDb.appDb
+          .updateTable("auth_user")
+          .set({ person_id: await insertPerson("replacement-person") })
+          .where("id", "=", delegate.userId)
+          .execute();
+      }
+
+      const token = newCredential();
+      const digest = await digestAgentToken(token);
+      if (!digest) {
+        throw new Error("Missing test credential digest");
+      }
+      await testDb.ownerDb
+        .insertInto("agent_token")
+        .values({
+          id: crypto.randomUUID(),
+          person_id: String(delegate.personId),
+          auth_user_id: delegate.userId,
+          token_hash: digest,
+          scopes: ["mcp:read"],
+          created_at: createdAt,
+          expires_at: new Date(createdAt.getTime() + 3_600_000),
+        })
+        .execute();
+      expect((await readStoredCredential(token)).revoked_at).toBeNull();
+      const ping = { jsonrpc: "2.0", id: 1, method: "ping" };
+      expect((await post(token, ping)).status).toBe(401);
+      expect(await stdio(token, [ping])).toMatchObject([{ id: 1, error: { code: -32001 } }]);
+
+      if (state === "banned") {
+        try {
+          clock.set(banExpires);
+          expect((await post(token, ping)).status).toBe(200);
+        } finally {
+          clock.set(createdAt);
+        }
+      }
+    },
+  );
 
   it("permanently invalidates PostgreSQL credentials after a ban or deactivation", async () => {
     const delegate = await seedPerson("credential-lifecycle");
@@ -676,6 +748,26 @@ describe("MCP Streamable HTTP", () => {
       .execute();
     expect((await post(current, ping)).status).toBe(401);
     expect(await stdio(current, [ping])).toMatchObject([{ id: 1, error: { code: -32001 } }]);
+  });
+
+  it("permanently revokes a credential when the authentication user is reassigned", async () => {
+    const delegate = await seedPerson("reassigned-user");
+    const token = await issueToken(delegate, ["mcp:read"]);
+    const ping = { jsonrpc: "2.0", id: 1, method: "ping" };
+    expect((await post(token, ping)).status).toBe(200);
+    await testDb.appDb
+      .updateTable("auth_user")
+      .set({ person_id: await insertPerson("reassigned-person") })
+      .where("id", "=", delegate.userId)
+      .execute();
+    expect((await readStoredCredential(token)).revoked_at).toBeInstanceOf(Date);
+    await testDb.appDb
+      .updateTable("auth_user")
+      .set({ person_id: String(delegate.personId) })
+      .where("id", "=", delegate.userId)
+      .execute();
+    expect((await post(token, ping)).status).toBe(401);
+    expect(await stdio(token, [ping])).toMatchObject([{ id: 1, error: { code: -32001 } }]);
   });
 
   it("logs an authentication failure without credentials and continues stdio", async () => {

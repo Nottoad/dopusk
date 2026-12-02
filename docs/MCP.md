@@ -19,7 +19,7 @@ Server logs go to stderr. Stdout carries JSON-RPC messages in stdio mode.
 
 ## Register and revoke credentials
 
-For management commands, inject the opaque token of an active dopusk user session as `DOPUSK_MCP_SESSION_TOKEN` through the process secret environment. A signed-in person, including an administrator, can register a credential only for themselves. Only a signed-in administrator can revoke a credential.
+For management commands, obtain `session.token` from `GET /api/auth/get-session` using your signed-in dopusk client. Pass that field directly to the CLI through the process secret environment as `DOPUSK_MCP_SESSION_TOKEN`. A signed-in person, including an administrator, can register a credential only for themselves. Only a signed-in administrator can revoke a credential.
 
 For registration, generate 32 cryptographically random bytes, encode them as unpadded base64url and prepend `dpsk_ag_`. Keep the credential in a secret store and inject it as `DOPUSK_MCP_TOKEN`. Use the stored MCP credential in the client.
 
