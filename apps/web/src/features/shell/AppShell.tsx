@@ -30,6 +30,7 @@ import {
   UserPlusIcon,
   UsersIcon,
   useTheme,
+  Wordmark,
   XIcon,
 } from "@dopusk/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -92,12 +93,17 @@ function renderNavIcon(name: NavIconName) {
 function BrandWordmark({ productName }: { productName: string }) {
   const { t } = useI18n();
   const isDefault = productName.toLowerCase() === "dopusk";
-  const trailingText = isDefault ? productName.slice(1) : productName;
 
   return (
     <Link to="/" className={isDefault ? "brand" : "brand custom"} aria-label={t("app.nav.home")}>
-      <SignMark size={20} />
-      <span>{trailingText}</span>
+      {isDefault ? (
+        <Wordmark height={24} decorative />
+      ) : (
+        <>
+          <SignMark size={20} />
+          <span>{productName}</span>
+        </>
+      )}
     </Link>
   );
 }
