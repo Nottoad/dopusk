@@ -17,6 +17,12 @@ export const setup = {
   "setup.discard": "Discard changes",
   "setup.moreActions": "More actions",
   "setup.notDoneHint": "Step not done — you can return to it from the summary",
+  "setup.hint.signIn": "save or confirm settings",
+  "setup.hint.systemsNone": "no systems configured",
+  "setup.hint.systemsNotReady": "ready: {ready} of {total}",
+  "setup.hint.importEmpty": "catalog is empty",
+  "setup.hint.needSecondAdmin": "need a second admin",
+  "setup.hint.withoutOwners": "access items without an owner: {count}",
   "setup.signIn.helpTitle": "How it works",
   "setup.signIn.helpFirstSignIn":
     "The rule applies to the first sign-in only. People who have already signed in keep signing in.",

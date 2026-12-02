@@ -24,7 +24,12 @@ import {
 import { useSignInLabels } from "../settings/SignInGroup";
 import { BlockErrorState } from "../shell/StateScreens";
 import { HelpPanel, StepActions, StepFrame } from "./SetupLayout";
-import { getCheckedStepStatuses, type SetupStepStatus, type SummaryStepId } from "./setupModel";
+import {
+  getSetupStepStatuses,
+  isSignInStepConfirmed,
+  type SetupStepStatus,
+  type SummaryStepId,
+} from "./setupModel";
 
 export interface StepLink {
   to: string;
@@ -100,7 +105,10 @@ export function SetupSummaryStep({
     );
   }
 
-  const statuses = getCheckedStepStatuses(state);
+  const statuses = getSetupStepStatuses(state, {
+    settingsRevision: settingsQuery.data?.revision,
+    confirmed: isSignInStepConfirmed(),
+  });
   const settings = settingsQuery.data?.settings;
   const signInFacts = settings
     ? t("setup.summary.signInFacts", {
@@ -117,7 +125,7 @@ export function SetupSummaryStep({
       id: "sign-in",
       label: t("setup.step.signIn"),
       facts: signInFacts,
-      status: "done",
+      status: statuses["sign-in"],
       href: stepHref("sign-in"),
     },
     {

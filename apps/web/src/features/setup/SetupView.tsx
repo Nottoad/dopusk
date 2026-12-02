@@ -1,27 +1,27 @@
-import {
-  PageHead,
-  Panel,
-  PanelBody,
-  ProgressSteps,
-  SkeletonRows,
-  type StepState,
-} from "@dopusk/ui";
+import { formatNumber } from "@dopusk/i18n";
+import { PageHead, Panel, PanelBody, SkeletonRows } from "@dopusk/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ApiError, getErrorDisplay } from "../../lib/errors";
 import { useI18n } from "../../lib/i18n";
-import { meQueryOptions, setupStateQueryOptions } from "../../services";
+import { adminSettingsQueryOptions, meQueryOptions, setupStateQueryOptions } from "../../services";
 import { NoAccessState } from "../shell/StateScreens";
 import { SetupImportStep } from "./SetupImportStep";
 import { SetupPeopleStep } from "./SetupPeopleStep";
 import { SetupSignInStep } from "./SetupSignInStep";
+import { SetupSteps } from "./SetupSteps";
 import { SetupSummaryStep, type StepLink } from "./SetupSummaryStep";
 import { SetupSystemsStep } from "./SetupSystemsStep";
 import {
-  getCheckedStepStatuses,
+  getIncompleteStepHints,
+  getSetupStepStatuses,
+  isSignInStepConfirmed,
+  isSignInStepDone,
   markSetupDeferred,
+  SETUP_CONFIG_STEPS,
   SETUP_STEPS,
   type SetupStep,
+  type SetupStepHint,
   type SummaryStepId,
 } from "./setupModel";
 
@@ -39,8 +39,16 @@ export function SetupView({ step, onStepChange }: SetupViewProps) {
   const meQuery = useQuery(meQueryOptions());
   const isAdmin = meQuery.data?.role === "admin";
   const setupQuery = useQuery({ ...setupStateQueryOptions(), enabled: isAdmin });
+  const settingsQuery = useQuery({ ...adminSettingsQueryOptions(), enabled: isAdmin });
   const state = setupQuery.data;
-  const statuses = state ? getCheckedStepStatuses(state) : undefined;
+  const signInInput = {
+    settingsRevision: settingsQuery.data?.revision,
+    confirmed: isSignInStepConfirmed(),
+  };
+  const statuses = state ? getSetupStepStatuses(state, signInInput) : undefined;
+  const signInDone = isSignInStepDone(signInInput);
+  const signInOpen = (settingsQuery.data !== undefined || signInInput.confirmed) && !signInDone;
+  const rawHints = getIncompleteStepHints(state, signInInput);
 
   const stepLabel = (id: SetupStep): string => {
     switch (id) {
@@ -57,11 +65,29 @@ export function SetupView({ step, onStepChange }: SetupViewProps) {
     }
   };
 
-  const stepState = (id: SetupStep): StepState => {
-    if (id === step) return "current";
-    if (id === "sign-in") return "done";
-    if (id === "summary") return state?.completedAt ? "done" : "upcoming";
-    return statuses?.[id] === "done" ? "done" : "upcoming";
+  const formatHint = (hint: SetupStepHint): string => {
+    switch (hint.kind) {
+      case "sign-in-unconfirmed":
+        return t("setup.hint.signIn");
+      case "no-systems":
+        return t("setup.hint.systemsNone");
+      case "systems-not-ready":
+        return t("setup.hint.systemsNotReady", {
+          ready: formatNumber(hint.ready, locale),
+          total: formatNumber(hint.total, locale),
+        });
+      case "empty-catalog":
+        return t("setup.hint.importEmpty");
+      case "need-second-admin":
+        return t("setup.hint.needSecondAdmin");
+      case "without-owners":
+        return t("setup.hint.withoutOwners", { count: formatNumber(hint.count, locale) });
+    }
+  };
+
+  const stepDone = (id: SummaryStepId): boolean => {
+    if (id === "sign-in") return signInDone;
+    return statuses?.[id] === "done";
   };
 
   const index = SETUP_STEPS.indexOf(step);
@@ -85,16 +111,24 @@ export function SetupView({ step, onStepChange }: SetupViewProps) {
   }
 
   const currentLabel = stepLabel(step);
-  const progressSteps = SETUP_STEPS.map((id) => ({
-    id,
-    label: stepLabel(id),
-    state: stepState(id),
-  }));
+  const configIndex = step === "summary" ? -1 : SETUP_CONFIG_STEPS.indexOf(step);
+  const progressSteps = SETUP_CONFIG_STEPS.map((id) => {
+    const hints = rawHints[id].map(formatHint);
+    return {
+      id,
+      label: stepLabel(id),
+      done: stepDone(id),
+      current: id === step,
+      hint: hints.length > 0 ? hints.join(" · ") : undefined,
+    };
+  });
 
   return (
     <>
       <div className="sr-only" aria-live="polite">
-        {t("setup.stepAnnounce", { step: index + 1, label: currentLabel })}
+        {configIndex >= 0
+          ? t("setup.stepAnnounce", { step: configIndex + 1, label: currentLabel })
+          : currentLabel}
       </div>
       <div className="stack">
         <PageHead
@@ -110,14 +144,24 @@ export function SetupView({ step, onStepChange }: SetupViewProps) {
           who={
             <div style={{ flex: "1 1 100%", color: "var(--ink)" }}>
               <div className="setup-steps d-only">
-                <ProgressSteps steps={progressSteps} ariaLabel={t("setup.stepsAria")} />
+                <SetupSteps
+                  steps={progressSteps}
+                  summary={{
+                    label: t("setup.step.summary"),
+                    done: Boolean(state?.completedAt),
+                    current: step === "summary",
+                  }}
+                  ariaLabel={t("setup.stepsAria")}
+                />
               </div>
               <span className="m-inline b">
-                {t("setup.stepOf", {
-                  step: index + 1,
-                  total: SETUP_STEPS.length,
-                  label: currentLabel,
-                })}
+                {configIndex >= 0
+                  ? t("setup.stepOf", {
+                      step: configIndex + 1,
+                      total: SETUP_CONFIG_STEPS.length,
+                      label: currentLabel,
+                    })
+                  : currentLabel}
               </span>
             </div>
           }
@@ -135,7 +179,7 @@ export function SetupView({ step, onStepChange }: SetupViewProps) {
             </PanelBody>
           </Panel>
         ) : step === "sign-in" ? (
-          <SetupSignInStep onNext={onNext} />
+          <SetupSignInStep onNext={onNext} open={signInOpen} />
         ) : step === "systems" ? (
           <SetupSystemsStep
             onNext={onNext}
