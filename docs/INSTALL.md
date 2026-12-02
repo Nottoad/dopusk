@@ -263,6 +263,7 @@ The NetworkPolicy needs to know the database and the IdP: `networkPolicy.api.dat
 ### 6. Image
 
 - The chart runs `ghcr.io/nottoad/dopusk` at the tag equal to the `appVersion` of the chart (`image.tag` is empty): one release ships the chart and the image of the same version.
+- Versions are CalVer `YYYY.M.MICRO` without `v`, for example `2026.12.1`, listed in GitHub Releases. Check that the image and the chart were built by this repository: `gh attestation verify oci://ghcr.io/nottoad/dopusk:<version> --repo Nottoad/dopusk --signer-workflow Nottoad/dopusk/.github/workflows/image.yml` and `gh attestation verify oci://ghcr.io/nottoad/charts/dopusk:<version> --repo Nottoad/dopusk --signer-workflow Nottoad/dopusk/.github/workflows/release.yml`.
 - Through a registry pull-through cache: set `image.repository` to the path of the image in the cache.
 - When the cache or another private mirror needs a login to pull, create a Secret of type `kubernetes.io/dockerconfigjson` in the release namespace and name it in `imagePullSecrets`.
 
