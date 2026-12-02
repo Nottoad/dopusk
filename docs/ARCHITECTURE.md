@@ -75,6 +75,8 @@ The canonical PostgreSQL 18 schema is defined by the TypeScript migrations in [`
 | **Snapshot, Drift & Outbox** | `external_object`, `reconcile_run`, `drift_event`, `notification`, `outbox_task` | `external_object` caches `group`, `role`, `account`, and `membership` snapshots. `reconcile_run` records effective system `ceiling` and counts. `drift_event` enforces at most one open `extra` per `(entitlement_id, external_account_id)` and one open `missing` per `grant_id`, storing `details` and `last_error`. `notification` enforces unique `dedupe_key`. `outbox_task` logs 8 operation types (`sync_grant`, `ensure_account`, `disable_account`, `apply_entitlement`, `refresh_snapshot`, `check_connection`, `notify`, `resolve_drift`) with partial uniqueness on `idempotency_key` where `status = 'queued'`. |
 | **Audit** | `audit_event` | Append-only log (`actor_kind`: `user`, `system`, `agent`, `action`, `object_type`, `object_id`, `correlation_id`, `details`). No foreign keys so history outlives deleted rows. |
 
+For standard access, owner-or-admin pools include eligible owners and admins. In owner-only and owner-then-admin modes, the first step falls back to eligible system owners and then admins when no access-specific owner is eligible. In owner-only mode, the second step falls back to eligible admins when no owner remains eligible. The author, beneficiary and previous approvers are excluded from every pool. Privileged access remains admin-only, and a two-step item requires different approvers. The decision audit records the escalation reason.
+
 ---
 
 ## 3. State Machines
