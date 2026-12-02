@@ -47,6 +47,11 @@ export const DISABLED_ADMIN_PATHS = [
   "/admin/stop-impersonating",
   "/admin/revoke-user-session",
   "/admin/revoke-user-sessions",
+  "/admin/list-user-sessions",
+  "/list-sessions",
+  "/revoke-session",
+  "/revoke-sessions",
+  "/revoke-other-sessions",
 ];
 
 interface PendingSignInContext {
@@ -522,7 +527,8 @@ export function createAuthSessionResolver(
     if (!session?.user?.id) {
       return null;
     }
-    return getActorForSession(db, session.user.id, clock);
+    const actor = await getActorForSession(db, session.user.id, clock);
+    return actor ? { ...actor, sessionId: session.session.id } : null;
   };
 }
 

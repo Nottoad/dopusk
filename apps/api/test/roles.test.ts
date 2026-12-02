@@ -776,7 +776,7 @@ describe("dopusk roles, bootstrap admin, plugin restrictions, and metrics", () =
         expect(res.status).toBe(404);
       }
 
-      // Admin plugin list endpoints remain available to admins (and forbidden to users)
+      // The admin user list remains available to admins (and forbidden to users).
       const pluginListUsers = await fetch(`${srv.baseUrl}/api/auth/admin/list-users`, {
         headers: { cookie: adminSignIn.cookieHeader },
       });
@@ -787,16 +787,26 @@ describe("dopusk roles, bootstrap admin, plugin restrictions, and metrics", () =
       });
       expect(pluginListUsersAsUser.status).toBe(403);
 
-      const pluginListSessions = await fetch(`${srv.baseUrl}/api/auth/admin/list-user-sessions`, {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          cookie: adminSignIn.cookieHeader,
-          origin: srv.baseUrl,
-        },
-        body: JSON.stringify({ userId: adminUser.id }),
-      });
-      expect(pluginListSessions.status).toBe(200);
+      for (const [method, path] of [
+        ["GET", "/list-sessions"],
+        ["POST", "/revoke-session"],
+        ["POST", "/revoke-sessions"],
+        ["POST", "/revoke-other-sessions"],
+        ["POST", "/admin/list-user-sessions"],
+      ]) {
+        const res = await fetch(`${srv.baseUrl}/api/auth${path}`, {
+          method,
+          headers: {
+            "content-type": "application/json",
+            cookie: adminSignIn.cookieHeader,
+            origin: srv.baseUrl,
+          },
+          ...(method === "POST"
+            ? { body: JSON.stringify({ userId: adminUser.id, token: "unused" }) }
+            : {}),
+        });
+        expect(res.status).toBe(404);
+      }
 
       // Admin plugin role permissions are list-reading only: get-user is 403 and mutating/impersonate permissions are false
       const pluginGetUser = await fetch(

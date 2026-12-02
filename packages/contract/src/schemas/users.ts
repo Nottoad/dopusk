@@ -45,6 +45,11 @@ const userSessionSchema = z.object({
 });
 export type UserSession = z.infer<typeof userSessionSchema>;
 
+export const mySessionsResponseSchema = z.object({
+  items: z.array(userSessionSchema.extend({ current: z.boolean() })),
+});
+export type MySessionsResponse = z.infer<typeof mySessionsResponseSchema>;
+
 export const userSessionsResponseSchema = z.object({
   items: z.array(userSessionSchema),
 });

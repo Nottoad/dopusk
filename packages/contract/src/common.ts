@@ -31,6 +31,7 @@ export const REJECTION_REASONS = [
   "owner_required",
   "owner_or_admin_required",
   "session_required",
+  "current_session",
   "previous_step_approver",
   "not_eligible",
   "holder_only",
