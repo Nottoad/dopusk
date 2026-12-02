@@ -8,6 +8,7 @@
 @import "./components/setup.css";
 @import "./components/table.css";
 @import "./components/catalog-admin-table.css";
+@import "./components/catalog-groups.css";
 @import "./components/people-card-table.css";
 @import "./components/request-detail.css";
 @import "./components/site.css";
