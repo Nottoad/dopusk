@@ -637,7 +637,7 @@ describe("worker snapshot, check_connection, and favicon handlers", () => {
 
   it("ignores out-of-range numeric HTML entities and aborts oversized streamed favicon responses", async () => {
     const entityLinks = await extractFaviconLinksFromHtml(
-      '<link rel="icon" title="&#99999999;&#x110000;" href="/a.png"><link rel="icon" href="/b.png">',
+      '<link rel="icon" href="/a.png?x=&#x110000;&#9999999;"><link rel="icon" href="/b.png">',
       new URL("https://portal.example.com/"),
       "https://portal.example.com",
     );

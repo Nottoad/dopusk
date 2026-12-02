@@ -53,12 +53,22 @@ function parseStyle(raw: string): Record<string, string> {
   return style;
 }
 
-function parseSvgAttributes(rawAttrs: string): Record<string, unknown> {
+const ENTITIES: Record<string, string> = {
+  "&amp;": "&",
+  "&quot;": '"',
+  "&lt;": "<",
+  "&gt;": ">",
+};
+
+const decodeEntities = (value: string) =>
+  value.replace(/&(?:amp|quot|lt|gt);/g, (match) => ENTITIES[match] ?? match);
+
+export function parseSvgAttributes(rawAttrs: string): Record<string, unknown> {
   const props: Record<string, unknown> = {};
   const attrRe = /(?:^|\s)([a-zA-Z0-9_-]+)="([^"]*)"/g;
   for (const match of rawAttrs.matchAll(attrRe)) {
     const name = match[1];
-    const value = match[2];
+    const value = match[2] === undefined ? undefined : decodeEntities(match[2]);
     if (!name || value === undefined) continue;
     if (name === "style") {
       props.style = parseStyle(value);

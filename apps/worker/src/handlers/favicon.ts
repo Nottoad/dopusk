@@ -47,7 +47,7 @@ function decodeHtmlEntities(value: string): string {
     "&lt;": "<",
     "&gt;": ">",
   };
-  return value.replace(/&(?:amp|quot|apos|lt|gt|#\d{1,7}|#[xX][0-9a-fA-F]{1,6});/g, (match) => {
+  return value.replace(/&(?:amp|quot|apos|lt|gt|#0*\d{1,7}|#[xX]0*[0-9a-fA-F]{1,6});/g, (match) => {
     if (match in named) return named[match] ?? match;
     const hex = match[2]?.toLowerCase() === "x";
     const cp = Number.parseInt(match.slice(hex ? 3 : 2, -1), hex ? 16 : 10);
