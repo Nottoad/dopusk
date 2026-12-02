@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { loadConfig } from "@dopusk/config";
 import { createGitLabConnector } from "@dopusk/connector-gitlab";
+import { createKeycloakConnector } from "@dopusk/connector-keycloak";
 import { type ConnectionCheck, ConnectorError } from "@dopusk/connector-kit";
 import { FakeConnector } from "@dopusk/connector-kit/testing";
 import {
@@ -14,6 +15,7 @@ import {
 } from "@dopusk/core";
 import { createApiBoss, createWorkerBoss, grantAppRolePrivileges, migratePgBoss } from "@dopusk/db";
 import { createTestDatabase, ManualClock, type TestDatabase } from "@dopusk/testing";
+import { reportSecretRejected } from "../src/handlers/secrets";
 import { registerSnapshotHandlers } from "../src/handlers/snapshot";
 import {
   createSnapshotRefreshSchedule,
@@ -362,6 +364,89 @@ describe("worker snapshot, check_connection, and favicon handlers", () => {
         expect(systems.items[0]?.lastCheck).toMatchObject({
           ok: false,
           error: { code: "system_unavailable" },
+        });
+      } finally {
+        await runner.stop();
+      }
+    },
+  );
+
+  it.each([
+    { tokenStatus: 200, warning: "response_forbidden", events: [] },
+    { tokenStatus: 404, warning: "response_forbidden", events: [] },
+    { tokenStatus: 401, warning: "credentials_rejected", events: ["secret.rejected"] },
+  ])(
+    "alerts only on rejected Keycloak credentials with token HTTP $tokenStatus",
+    async (scenario) => {
+      const config = buildConfig();
+      const events: string[] = [];
+      const connector = createKeycloakConnector(
+        {
+          connection: { baseUrl: "https://idp.example.com", realm: "main", clientId: "dopusk" },
+          secrets: { clientSecretEnv: "fixture-client-secret" },
+        },
+        {
+          clock,
+          fetch: async (input) => {
+            if (!String(input).endsWith("/protocol/openid-connect/token")) {
+              return new Response(null, { status: 401 });
+            }
+            if (scenario.tokenStatus === 200) {
+              return Response.json({ access_token: "fixture-token", expires_in: 300 });
+            }
+            return new Response(null, { status: scenario.tokenStatus });
+          },
+        },
+      );
+      const registry = registerSnapshotHandlers(createOutboxRegistry(), {
+        config,
+        resolveConnector: () => connector,
+        onSecretRejected: (systemCode, error) =>
+          reportSecretRejected(
+            {
+              config,
+              db: tdb.appDb,
+              clock,
+              notifier: {
+                notify: async (_trx, input) => {
+                  events.push(input.event);
+                  return { status: "unrouted", dedupeKey: input.dedupeKey, emails: 0 };
+                },
+              },
+            },
+            systemCode,
+            error,
+          ),
+      });
+      const runner = createWorkerRunner({
+        db: tdb.appDb,
+        boss: createWorkerBoss(tdb.appUrl),
+        clock,
+        registry,
+        pollingIntervalSeconds: 0.5,
+      });
+      try {
+        await runner.start();
+        const { taskId } = await requestSystemCheck(
+          tdb.appDb,
+          apiBoss,
+          {
+            kind: "user",
+            userId: "u-admin",
+            personId: adminPersonId,
+            login: "snap-admin",
+            role: "admin",
+            locale: "en",
+          },
+          "fake-sys",
+        );
+        const row = await waitForTask(tdb, taskId);
+        expect(row.status).toBe("done");
+        expect(events).toEqual([...scenario.events]);
+        expect(row.result).toMatchObject({
+          ok: false,
+          error: { code: "system_denied" },
+          warnings: expect.arrayContaining([scenario.warning]),
         });
       } finally {
         await runner.stop();

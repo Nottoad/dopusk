@@ -58,7 +58,7 @@ export function registerSnapshotHandlers(
         checkResult.version !== undefined
           ? redactSecrets(checkResult.version, secretValues)
           : undefined;
-      if (checkResult.warnings.includes("credentials_rejected")) {
+      if (checkResult.error && checkResult.credentialsRejected) {
         await deps.onSecretRejected?.(
           systemCode,
           new KeycloakSecretRejectedError("Connector rejected credentials during connection check"),

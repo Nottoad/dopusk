@@ -345,20 +345,16 @@ export class KeycloakConnector implements Connector<KeycloakExternalRef> {
           warnings: [...warnings, "server_error"],
         };
       }
-      if (res.status === 403) {
-        if (permission) {
-          missingPermissions.push(permission);
-        } else {
+      if (res.status === 401 || res.status === 403) {
+        if (res.status === 401) {
+          reachable = false;
           warnings.push("response_forbidden");
         }
-        return null;
-      }
-      if (res.status === 401) {
-        reachable = false;
         if (permission) {
           missingPermissions.push(permission);
+        } else if (res.status === 403) {
+          warnings.push("response_forbidden");
         }
-        warnings.push("credentials_rejected");
         return null;
       }
       warnings.push("unexpected_response");
@@ -462,13 +458,22 @@ export class KeycloakConnector implements Connector<KeycloakExternalRef> {
         }
       }
     } catch (error) {
+      const credentialsRejected = error instanceof KeycloakSecretRejectedError;
       const denied = error instanceof ConnectorError && error.reason === "system_denied";
       return {
         reachable: false,
         error: { code: denied ? "system_denied" : "system_unavailable" },
+        ...(credentialsRejected ? { credentialsRejected: true } : {}),
         ...(version !== undefined ? { version } : {}),
         missingPermissions,
-        warnings: [...warnings, denied ? "credentials_rejected" : "no_response"],
+        warnings: [
+          ...warnings,
+          credentialsRejected
+            ? "credentials_rejected"
+            : denied
+              ? "response_forbidden"
+              : "no_response",
+        ],
       };
     }
 
@@ -1519,10 +1524,8 @@ export class KeycloakConnector implements Connector<KeycloakExternalRef> {
   ): never {
     const safeBody = this.scrub(rawBody);
     const technical = `Keycloak ${method} ${path} denied with HTTP ${status}: ${safeBody}`;
-    if (status === 401) {
-      throw new KeycloakSecretRejectedError(technical);
-    }
-    if (status === 403) {
+    // The Admin API can reject a token issued without the required audience.
+    if (status === 401 || status === 403) {
       throw new ConnectorError("permanent", "system_denied", technical);
     }
     if (status === 404) {

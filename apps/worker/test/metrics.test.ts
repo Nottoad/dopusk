@@ -547,7 +547,7 @@ describe("dashboard, alert rules, and worker operational metrics", () => {
       reachable: true,
       error: { code: "system_denied" },
       missingPermissions: ["authentication"],
-      warnings: ["credentials_rejected"],
+      warnings: [],
     };
 
     const checkTask = await tdb.appDb.transaction().execute((trx) =>

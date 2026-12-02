@@ -69,6 +69,7 @@ export type ConnectionCheck = {
       readonly reachable: boolean;
       readonly missingPermissions: readonly ConnectionCheckPermission[];
       readonly error: { readonly code: "system_denied" | "system_unavailable" };
+      readonly credentialsRejected?: true;
     }
 );
 

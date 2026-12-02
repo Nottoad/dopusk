@@ -361,9 +361,15 @@ describe("Keycloak connector client behavior", () => {
     );
 
     const check401 = await missingScopeConnector.check();
-    expect(check401.reachable).toBe(false);
+    expect(check401).toMatchObject({ reachable: false, error: { code: "system_denied" } });
     expect(check401.missingPermissions.length).toBeGreaterThan(0);
-    expect(check401.warnings).toContain("credentials_rejected");
+    expect(check401.warnings).toContain("response_forbidden");
+    expect(check401.warnings).not.toContain("credentials_rejected");
+    await expect(missingScopeConnector.listObjects()).rejects.toMatchObject({
+      name: "ConnectorError",
+      kind: "permanent",
+      reason: "system_denied",
+    });
 
     const unexpectedProbeConnector = createKeycloakConnector(
       {
@@ -563,6 +569,7 @@ describe("Keycloak connector client behavior", () => {
     expect(failedCheck).toMatchObject({
       reachable: false,
       error: { code: "system_denied" },
+      credentialsRejected: true,
       warnings: ["credentials_rejected"],
     });
     expect(JSON.stringify(failedCheck)).not.toContain(secret);
