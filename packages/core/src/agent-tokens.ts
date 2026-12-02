@@ -1,6 +1,11 @@
 import { systemClock } from "@dopusk/config";
-import { isUserBanned } from "./auth";
+import type { DB, DopuskDatabase } from "@dopusk/db";
+import type { Transaction } from "kysely";
+import type { Actor } from "./actor";
+import { AUDIT_ACTION, AUDIT_OBJECT_TYPE, auditedTransaction } from "./audit";
+import { isUserBanned, requireAdmin } from "./auth";
 import type { Clock } from "./clock";
+import { AppError } from "./errors";
 import type { RequestPrincipal } from "./requests/common";
 
 export const AGENT_SCOPES = ["mcp:read", "mcp:request", "mcp:approve", "mcp:drift"] as const;
@@ -25,6 +30,33 @@ export interface AgentTokenRecord {
 }
 
 export type AgentTokenLookup = (digest: string) => Promise<AgentTokenRecord | null>;
+
+interface AgentCredential {
+  id: string;
+  personId: number;
+  scopes: readonly AgentScope[];
+  expiresAt: Date;
+}
+
+export interface AgentCredentialStore {
+  insert: (
+    trx: Transaction<DB>,
+    credential: AgentCredential & { authUserId: string; digest: string; createdAt: Date },
+  ) => Promise<void>;
+  revoke: (
+    trx: Transaction<DB>,
+    credentialId: string,
+    now: Date,
+  ) => Promise<AgentCredential | null>;
+}
+
+interface CredentialOptions {
+  store: AgentCredentialStore;
+  clock?: Clock;
+}
+
+const DAY_MS = 86_400_000;
+const MAX_TTL_DAYS = 90;
 
 const TOKEN_PATTERN = "dpsk_ag_[A-Za-z0-9_-]{43}";
 const TOKEN = new RegExp(`^${TOKEN_PATTERN}$`);
@@ -54,7 +86,7 @@ export function createAgentAuthenticator(lookup: AgentTokenLookup, clock: Clock 
     if (
       !record ||
       record.revokedAt !== null ||
-      record.expiresAt <= now ||
+      !(record.expiresAt instanceof Date && record.expiresAt.getTime() > now.getTime()) ||
       record.personStatus !== "active" ||
       !Number.isSafeInteger(record.personId) ||
       record.personId <= 0 ||
@@ -75,4 +107,108 @@ export function createAgentAuthenticator(lookup: AgentTokenLookup, clock: Clock 
       scopes: AGENT_SCOPES.filter((scope) => record.scopes.includes(scope)),
     };
   };
+}
+
+function requireCredentialOperator(actor: Actor | null): Actor {
+  return actor?.kind === "system" && actor.login === "cli" ? actor : requireAdmin(actor);
+}
+
+export async function registerAgentCredential(
+  db: DopuskDatabase,
+  actor: Actor | null,
+  input: { personId: number; token: string; scopes: readonly AgentScope[]; ttlDays: number },
+  options: CredentialOptions,
+): Promise<{ id: string; expiresAt: Date }> {
+  const operator = requireCredentialOperator(actor);
+  const digest = await digestAgentToken(input.token);
+  const scopes = [...new Set(input.scopes)];
+  if (
+    !digest ||
+    !Number.isSafeInteger(input.personId) ||
+    input.personId <= 0 ||
+    !Number.isInteger(input.ttlDays) ||
+    input.ttlDays < 1 ||
+    input.ttlDays > MAX_TTL_DAYS ||
+    scopes.length === 0 ||
+    scopes.some((scope) => !AGENT_SCOPES.includes(scope))
+  ) {
+    throw new AppError("validation", "Invalid agent credential");
+  }
+
+  return auditedTransaction(db, { actor: operator, clock: options.clock }, async (ctx) => {
+    const personId = String(input.personId);
+    const person = await ctx.trx
+      .selectFrom("person")
+      .select(["kind", "status"])
+      .where("id", "=", personId)
+      .forUpdate()
+      .executeTakeFirst();
+    const user = await ctx.trx
+      .selectFrom("auth_user")
+      .select(["id", "role", "banned", "ban_expires"])
+      .where("person_id", "=", personId)
+      .forUpdate()
+      .executeTakeFirst();
+    const now = ctx.clock.now();
+    if (
+      person?.status !== "active" ||
+      person.kind === "service" ||
+      !user ||
+      (user.role !== "user" && user.role !== "admin") ||
+      isUserBanned(user.banned, user.ban_expires, now)
+    ) {
+      throw new AppError("forbidden", "The person must have an active user identity");
+    }
+
+    const id = crypto.randomUUID();
+    const expiresAt = new Date(now.getTime() + input.ttlDays * DAY_MS);
+    await options.store.insert(ctx.trx, {
+      id,
+      personId: input.personId,
+      authUserId: user.id,
+      digest,
+      scopes,
+      createdAt: now,
+      expiresAt,
+    });
+    const audit = await ctx.audit({
+      action: AUDIT_ACTION.CLI_COMMAND_EXECUTED,
+      objectType: AUDIT_OBJECT_TYPE.CLI,
+      details: {
+        command: "mcp register-token",
+        credentialId: id,
+        personId: input.personId,
+        scopes,
+        expiresAt: expiresAt.toISOString(),
+      },
+    });
+    return { result: { id, expiresAt }, audit };
+  });
+}
+
+export async function revokeAgentCredential(
+  db: DopuskDatabase,
+  actor: Actor | null,
+  id: string,
+  options: CredentialOptions,
+): Promise<void> {
+  const operator = requireCredentialOperator(actor);
+  await auditedTransaction(db, { actor: operator, clock: options.clock }, async (ctx) => {
+    const credential = await options.store.revoke(ctx.trx, id, ctx.clock.now());
+    if (!credential) {
+      throw new AppError("not_found", "Credential not found");
+    }
+    const audit = await ctx.audit({
+      action: AUDIT_ACTION.CLI_COMMAND_EXECUTED,
+      objectType: AUDIT_OBJECT_TYPE.CLI,
+      details: {
+        command: "mcp revoke-token",
+        credentialId: credential.id,
+        personId: credential.personId,
+        scopes: credential.scopes,
+        expiresAt: credential.expiresAt.toISOString(),
+      },
+    });
+    return { result: undefined, audit };
+  });
 }

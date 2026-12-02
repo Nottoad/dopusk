@@ -1,5 +1,6 @@
 import { type AgentIdentity, AppError, redactAgentTokens } from "@dopusk/core";
 import { z } from "zod";
+import { logMcpFailure } from "./logging";
 import { createTools, type McpToolsOptions } from "./tools";
 
 const VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26"] as const;
@@ -53,7 +54,7 @@ export function createDispatcher(options: McpToolsOptions) {
   const usage = new Map<string, { read: number; write: number }>();
   let minute = -1;
 
-  return async (text: string, agent: AgentIdentity | null): Promise<Result | null> => {
+  return async (text: string, agent: AgentIdentity | null | undefined): Promise<Result | null> => {
     let raw: unknown;
     try {
       raw = JSON.parse(text);
@@ -72,7 +73,10 @@ export function createDispatcher(options: McpToolsOptions) {
     if (typeof id === "string" && id !== redactAgentTokens(id)) {
       return rpcError(null, -32600, "Invalid Request");
     }
-    if (!agent) {
+    if (agent === undefined) {
+      return rpcError(id, -32603, "Internal error");
+    }
+    if (agent === null) {
       return rpcError(id, -32001, "Authentication required");
     }
 
@@ -139,6 +143,7 @@ export function createDispatcher(options: McpToolsOptions) {
               ),
             );
           }
+          logMcpFailure("tool execution", error);
           return rpcError(id, -32603, "Internal error");
         }
       }

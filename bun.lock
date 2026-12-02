@@ -71,7 +71,6 @@
         "@dopusk/db": "workspace:*",
         "@dopusk/notify": "workspace:*",
         "@dopusk/observability": "workspace:*",
-        "kysely": "catalog:",
         "pg-boss": "catalog:",
         "zod": "catalog:",
       },

@@ -1,5 +1,6 @@
 import { createInterface } from "node:readline";
 import type { Readable } from "node:stream";
+import { logMcpFailure } from "./logging";
 import { type AuthenticateAgent, createDispatcher, MAX_MESSAGE_BYTES } from "./protocol";
 import type { McpToolsOptions } from "./tools";
 
@@ -25,7 +26,12 @@ export async function runMcpStdio(options: StdioOptions): Promise<void> {
         );
         continue;
       }
-      const agent = await options.authenticate(options.token);
+      let agent: Awaited<ReturnType<AuthenticateAgent>> | undefined;
+      try {
+        agent = await options.authenticate(options.token);
+      } catch (error) {
+        logMcpFailure("authentication", error);
+      }
       const result = await dispatch(line, agent);
       if (result !== null) {
         await options.writeLine(`${JSON.stringify(result)}\n`);

@@ -19,6 +19,7 @@ import {
   digestAgentToken,
 } from "@dopusk/core";
 import { createApiBoss, grantAppRolePrivileges, migratePgBoss } from "@dopusk/db";
+import { configureLogging } from "@dopusk/observability";
 import { createTestDatabase, ManualClock, type TestDatabase } from "@dopusk/testing";
 import type { PgBoss } from "pg-boss";
 import { z } from "zod";
@@ -89,6 +90,7 @@ describe("MCP Streamable HTTP", () => {
   async function issueToken(
     person: typeof requester,
     scopes: readonly AgentScope[],
+    overrides: Partial<AgentTokenRecord> = {},
   ): Promise<string> {
     const token = `dpsk_ag_${Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url")}`;
     const digest = await digestAgentToken(token);
@@ -106,6 +108,7 @@ describe("MCP Streamable HTTP", () => {
       expiresAt: new Date(clock.now().getTime() + 60_000),
       revokedAt: null,
       scopes,
+      ...overrides,
     });
     return token;
   }
@@ -225,6 +228,27 @@ describe("MCP Streamable HTTP", () => {
     return rpc(token, "tools/call", { name, arguments: args });
   }
 
+  async function stdio(
+    token: string,
+    messages: readonly object[],
+    resolveAgent = authenticate,
+  ): Promise<unknown[]> {
+    const output: unknown[] = [];
+    await runMcpStdio({
+      db: testDb.appDb,
+      config,
+      clock,
+      boss,
+      authenticate: resolveAgent,
+      token,
+      input: Readable.from(messages.map((message) => `${JSON.stringify(message)}\n`)),
+      writeLine: async (line) => {
+        output.push(JSON.parse(line));
+      },
+    });
+    return output;
+  }
+
   async function expectAudit(action: string, objectId: number, personId: number) {
     const event = await testDb.appDb
       .selectFrom("audit_event")
@@ -259,7 +283,7 @@ describe("MCP Streamable HTTP", () => {
     ]);
     readToken = await issueToken(requester, ["mcp:read"]);
     ownerToken = await issueToken(owner, ["mcp:approve", "mcp:request"]);
-    adminToken = await issueToken(admin, ["mcp:read", "mcp:drift", "mcp:request"]);
+    adminToken = await issueToken(admin, ["mcp:read", "mcp:drift", "mcp:request", "mcp:approve"]);
     ownGrantId = await seedGrant(requester.personId, await seedEntitlement("own-resource"));
     otherGrantId = await seedGrant(owner.personId, await seedEntitlement("other-resource"));
     server = Bun.serve({
@@ -329,26 +353,71 @@ describe("MCP Streamable HTTP", () => {
         params: { name: "list_my_grants" },
       },
     ];
-    const output: string[] = [];
-    await runMcpStdio({
-      db: testDb.appDb,
-      config,
-      clock,
-      boss,
-      authenticate,
-      token: readToken,
-      input: Readable.from(messages.map((message) => `${JSON.stringify(message)}\n`)),
-      writeLine: async (line) => {
-        output.push(line);
-      },
-    });
+    const output = await stdio(readToken, messages);
     expect(output).toHaveLength(2);
-    const [init, grants] = output.map((line) => JSON.parse(line));
+    const [init, grants] = output;
     expect(init).toMatchObject({ id: "init", result: { protocolVersion: "2025-11-25" } });
     expect(grants).toMatchObject({
       id: "grants",
       result: { structuredContent: { items: [{ id: ownGrantId }] } },
     });
+  });
+
+  it.each([
+    ["revoked", (): Partial<AgentTokenRecord> => ({ revokedAt: clock.now() })],
+    ["expired", (): Partial<AgentTokenRecord> => ({ expiresAt: clock.now() })],
+    ["invalid expiration", (): Partial<AgentTokenRecord> => ({ expiresAt: new Date(Number.NaN) })],
+    ["disabled person", (): Partial<AgentTokenRecord> => ({ personStatus: "disabled" })],
+    ["blocked sign-in", (): Partial<AgentTokenRecord> => ({ banned: true })],
+  ] as const)("rejects an otherwise valid credential with %s", async (_label, overrides) => {
+    const token = await issueToken(requester, ["mcp:read"], overrides());
+    const ping = { jsonrpc: "2.0", id: 1, method: "ping" };
+    expect((await post(token, ping)).status).toBe(401);
+    expect(await stdio(token, [ping])).toMatchObject([{ id: 1, error: { code: -32001 } }]);
+  });
+
+  it("uses the current role on every call", async () => {
+    const token = await issueToken(admin, ["mcp:drift"]);
+    expect((await rpc(token, "tools/list")).result?.tools?.map(({ name }) => name)).toContain(
+      "enforce_drift",
+    );
+    const digest = await digestAgentToken(token);
+    const record = tokens.get(digest ?? "");
+    if (!record) {
+      throw new Error("Missing token record");
+    }
+    record.role = "user";
+    expect((await call(token, "enforce_drift", { id: 1 })).error?.code).toBe(-32001);
+  });
+
+  it("logs an authentication failure without credentials and continues stdio", async () => {
+    const logs: string[] = [];
+    const dispose = await configureLogging({
+      component: "mcp-test",
+      writeLine: (line) => logs.push(line),
+    });
+    let failed = false;
+    try {
+      const output = await stdio(
+        readToken,
+        [1, 2].map((id) => ({ jsonrpc: "2.0", id, method: "ping" })),
+        async (value) => {
+          if (!failed) {
+            failed = true;
+            throw new Error(value);
+          }
+          return authenticate(value);
+        },
+      ).catch(() => []);
+      expect(output).toMatchObject([
+        { id: 1, error: { code: -32603 } },
+        { id: 2, result: {} },
+      ]);
+      expect(logs.some((log) => log.includes("authentication"))).toBe(true);
+      expect(logs.some((log) => log.includes(readToken))).toBe(false);
+    } finally {
+      await dispose();
+    }
   });
 
   it("creates a request under the delegated person's identity and records the agent", async () => {
@@ -470,18 +539,41 @@ describe("MCP Streamable HTTP", () => {
     await expectAudit(AUDIT_ACTION.DECISION_RECORDED, item.id, owner.personId);
   });
 
-  it("does not allow agents to approve privileged access", async () => {
-    const itemId = await seedRequest("privileged-resource", "privileged");
-    const reply = await call(ownerToken, "decide_request_item", { itemId, decision: "approved" });
-    expect(reply.result?.structuredContent).toEqual({ code: "forbidden", reason: "not_eligible" });
-    expect(
-      await testDb.appDb
-        .selectFrom("approval")
-        .select("id")
-        .where("request_item_id", "=", String(itemId))
-        .executeTakeFirst(),
-    ).toBeUndefined();
-  });
+  it.each(["privileged", "onboarding"] as const)(
+    "denies an otherwise eligible administrator's agent a decision for %s",
+    async (kind) => {
+      const itemId = await seedRequest(
+        `${kind}-resource`,
+        kind === "privileged" ? kind : undefined,
+      );
+      if (kind === "onboarding") {
+        await testDb.appDb
+          .updateTable("request")
+          .set({ kind })
+          .where(
+            "id",
+            "=",
+            testDb.appDb
+              .selectFrom("request_item")
+              .select("request_id")
+              .where("id", "=", String(itemId)),
+          )
+          .execute();
+      }
+      const reply = await call(adminToken, "decide_request_item", { itemId, decision: "approved" });
+      expect(reply.result?.structuredContent).toEqual({
+        code: "forbidden",
+        reason: "not_eligible",
+      });
+      expect(
+        await testDb.appDb
+          .selectFrom("approval")
+          .select("id")
+          .where("request_item_id", "=", String(itemId))
+          .executeTakeFirst(),
+      ).toBeUndefined();
+    },
+  );
 
   it("accepts extra drift with an agent audit event", async () => {
     const id = await seedDrift("accepted-drift", requester);

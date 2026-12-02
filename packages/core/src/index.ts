@@ -4,6 +4,7 @@ export type {
 } from "./actor";
 export {
   AGENT_SCOPES,
+  type AgentCredentialStore,
   type AgentIdentity,
   type AgentScope,
   type AgentTokenLookup,
@@ -11,6 +12,8 @@ export {
   createAgentAuthenticator,
   digestAgentToken,
   redactAgentTokens,
+  registerAgentCredential,
+  revokeAgentCredential,
 } from "./agent-tokens";
 export {
   type ApprovalDecisionOptions,

@@ -320,6 +320,21 @@ describe("core drift read, accept, and account linking", () => {
     );
     await expect(getReconcileSummary(tdb.appDb, userActor(), { config })).rejects.toThrow(AppError);
     await expect(acceptDrift(tdb.appDb, userActor(), 1, { config })).rejects.toThrow(AppError);
+    const user = userActor();
+    await expect(
+      acceptDrift(
+        tdb.appDb,
+        {
+          kind: "agent",
+          agentId: "test-agent",
+          login: user.login,
+          personId: user.personId,
+          role: "user",
+        },
+        1,
+        { config },
+      ),
+    ).rejects.toMatchObject({ code: "forbidden", details: { reason: "admin_required" } });
     await expect(
       linkExternalAccount(tdb.appDb, userActor(), Number(unlinkedGlAccountId), {
         personId: Number(carolPersonId),

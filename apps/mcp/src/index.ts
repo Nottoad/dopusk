@@ -110,8 +110,11 @@ export function createMcpHttpHandler(
       return result
         ? Response.json(result, { headers: { "Cache-Control": "no-store" } })
         : emptyResponse(202);
-    } catch {
+    } catch (error) {
+      logMcpFailure("HTTP request", error);
       return emptyResponse(500);
     }
   };
 }
+
+import { logMcpFailure } from "./logging";

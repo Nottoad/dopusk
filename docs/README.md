@@ -21,7 +21,7 @@ English · [Русский](ru/README.md)
 | [ADMIN.md](ADMIN.md) | Roles and access control, initial setup wizard, registration modes, admin settings, catalog management, import, onboarding, offboarding, reconciliation and drift, rotating connector secrets, and backups |
 | [ADOPTION.md](ADOPTION.md) | Infrastructure-as-code boundary (Terraform `removed` blocks) and `import` → `observe` → `enforce` rollout |
 | [INSTALL.md](INSTALL.md) | Kubernetes installation, Helm chart values, PostgreSQL, Keycloak and GitLab prerequisites, secrets, email and channel notifications, connector verification (`verify:connectors`), and emergency CLI |
-| [MCP.md](MCP.md) | MCP transports, scoped credential registration and revocation, available tools, and audit attribution |
+| [MCP.md](MCP.md) | MCP transports, delegated credentials, available tools, and audit attribution |
 | [runbooks/](runbooks/README.md) | Operational incident, recovery, and security runbooks (outages, database restore, realm change, mistaken offboarding, admin role change, credential compromise, queue backlog, `enforce` catalog mistake, no admins left, missing emails) |
 | [Local stand](../deploy/compose/README.md) | Docker Compose stand for local testing, test accounts, Mailpit, and clock shifts; single-host [minimal compose](../deploy/compose/minimal/README.md) and [full demo stack](../deploy/compose/full/README.md) |
 
