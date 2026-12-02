@@ -330,11 +330,6 @@ export class KeycloakConnector implements Connector<KeycloakExternalRef> {
     const missingPermissions: ConnectionCheckPermission[] = [];
     let version: string | undefined;
     let reachable = true;
-    // A refused token is rejected credentials, anything else is a system that did not answer.
-    const unreachableWarning = (error: unknown): ConnectionCheckWarning =>
-      error instanceof ConnectorError && error.kind === "permanent"
-        ? "credentials_rejected"
-        : "no_response";
 
     const handleProbeFailure = async (
       res: Response,
@@ -344,6 +339,7 @@ export class KeycloakConnector implements Connector<KeycloakExternalRef> {
       if (res.status >= 500 || res.status === 429) {
         return {
           reachable: false,
+          error: { code: "system_unavailable" },
           version,
           missingPermissions,
           warnings: [...warnings, "server_error"],
@@ -371,15 +367,6 @@ export class KeycloakConnector implements Connector<KeycloakExternalRef> {
 
     try {
       await this.getAccessToken();
-    } catch (error) {
-      return {
-        reachable: false,
-        missingPermissions,
-        warnings: [unreachableWarning(error)],
-      };
-    }
-
-    try {
       const serverInfoRes = await this.rawFetch(`${this.baseUrl}/admin/serverinfo`, {
         method: "GET",
       });
@@ -409,6 +396,7 @@ export class KeycloakConnector implements Connector<KeycloakExternalRef> {
         await realmRes.body?.cancel().catch(() => {});
         return {
           reachable: false,
+          error: { code: "system_unavailable" },
           version,
           missingPermissions,
           warnings: [...warnings, "realm_not_found"],
@@ -474,20 +462,21 @@ export class KeycloakConnector implements Connector<KeycloakExternalRef> {
         }
       }
     } catch (error) {
+      const denied = error instanceof ConnectorError && error.reason === "system_denied";
       return {
         reachable: false,
-        version,
+        error: { code: denied ? "system_denied" : "system_unavailable" },
+        ...(version !== undefined ? { version } : {}),
         missingPermissions,
-        warnings: [...warnings, unreachableWarning(error)],
+        warnings: [...warnings, denied ? "credentials_rejected" : "no_response"],
       };
     }
 
-    return {
-      reachable,
-      ...(version !== undefined ? { version } : {}),
-      missingPermissions,
-      warnings,
-    };
+    const details = { ...(version !== undefined ? { version } : {}), warnings };
+    if (!reachable || missingPermissions.length > 0) {
+      return { ...details, reachable, missingPermissions, error: { code: "system_denied" } };
+    }
+    return { ...details, reachable: true, missingPermissions: [] };
   }
 
   async listObjects(): Promise<readonly ExternalObject[]> {

@@ -56,12 +56,21 @@ export const CONNECTION_CHECK_WARNINGS = [
 ] as const;
 export type ConnectionCheckWarning = (typeof CONNECTION_CHECK_WARNINGS)[number];
 
-export interface ConnectionCheck {
-  readonly reachable: boolean;
+export type ConnectionCheck = {
   readonly version?: string;
-  readonly missingPermissions: readonly ConnectionCheckPermission[];
   readonly warnings: readonly ConnectionCheckWarning[];
-}
+} & (
+  | {
+      readonly reachable: true;
+      readonly missingPermissions: readonly never[];
+      readonly error?: never;
+    }
+  | {
+      readonly reachable: boolean;
+      readonly missingPermissions: readonly ConnectionCheckPermission[];
+      readonly error: { readonly code: "system_denied" | "system_unavailable" };
+    }
+);
 
 type ExternalObjectKind = "group" | "role" | "account";
 

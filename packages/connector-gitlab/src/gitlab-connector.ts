@@ -37,9 +37,9 @@ import {
 const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
 const DEFAULT_PER_PAGE = 100;
 
-export interface GitLabConnectionCheck extends ConnectionCheck {
+export type GitLabConnectionCheck = ConnectionCheck & {
   readonly tokenExpiresAt?: Date;
-}
+};
 
 export class GitLabRetryableError extends ConnectorError {
   constructor(reason: ConnectorErrorReason, technical: string, retryAfterMs?: number) {
@@ -285,6 +285,7 @@ export class GitLabConnector implements Connector<GitLabExternalRef> {
       if (versionResp.status === 401) {
         return {
           reachable: true,
+          error: { code: "system_denied" },
           missingPermissions: ["authentication"],
           warnings: [],
         };
@@ -299,6 +300,7 @@ export class GitLabConnector implements Connector<GitLabExternalRef> {
       if (error instanceof ConnectorError && error.kind === "retryable") {
         return {
           reachable: false,
+          error: { code: "system_unavailable" },
           missingPermissions: [],
           warnings: ["no_response"],
         };
@@ -337,6 +339,7 @@ export class GitLabConnector implements Connector<GitLabExternalRef> {
       if (error instanceof ConnectorError && error.kind === "retryable") {
         return {
           reachable: false,
+          error: { code: "system_unavailable" },
           version,
           missingPermissions,
           warnings: [...warnings, "no_response"],
@@ -364,6 +367,7 @@ export class GitLabConnector implements Connector<GitLabExternalRef> {
       if (error instanceof ConnectorError && error.kind === "retryable") {
         return {
           reachable: false,
+          error: { code: "system_unavailable" },
           version,
           missingPermissions,
           warnings: [...warnings, "no_response"],
@@ -373,13 +377,15 @@ export class GitLabConnector implements Connector<GitLabExternalRef> {
       throw error;
     }
 
-    return {
-      reachable: true,
+    const details = {
       ...(version !== undefined ? { version } : {}),
-      missingPermissions,
       warnings,
       ...(tokenExpiresAt ? { tokenExpiresAt } : {}),
     };
+    if (missingPermissions.length > 0) {
+      return { ...details, reachable: true, missingPermissions, error: { code: "system_denied" } };
+    }
+    return { ...details, reachable: true, missingPermissions: [] };
   }
 
   async getTokenAccount(): Promise<ConnectorAccount & { readonly email?: string }> {

@@ -1,8 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { loadConfig } from "@dopusk/config";
-import { ConnectorError } from "@dopusk/connector-kit";
+import { createGitLabConnector } from "@dopusk/connector-gitlab";
+import { type ConnectionCheck, ConnectorError } from "@dopusk/connector-kit";
 import { FakeConnector } from "@dopusk/connector-kit/testing";
 import {
+  createOutboxRegistry,
+  createWorkerRunner,
   getTaskStatus,
   listAdminSystems,
   listSnapshotObjects,
@@ -11,6 +14,7 @@ import {
 } from "@dopusk/core";
 import { createApiBoss, createWorkerBoss, grantAppRolePrivileges, migratePgBoss } from "@dopusk/db";
 import { createTestDatabase, ManualClock, type TestDatabase } from "@dopusk/testing";
+import { registerSnapshotHandlers } from "../src/handlers/snapshot";
 import {
   createSnapshotRefreshSchedule,
   createWorker,
@@ -289,6 +293,82 @@ describe("worker snapshot, check_connection, and favicon handlers", () => {
     );
   }
 
+  it.each(["timeout", "secret-alert-error", "mixed-probes"] as const)(
+    "stores a readable reason for a check with %s",
+    async (scenario) => {
+      const config = buildConfig();
+      const connector = createGitLabConnector(
+        { connection: { baseUrl: "https://gitlab.example.com" }, secrets: { token: "test-token" } },
+        {
+          fetch: Object.assign(
+            async (input: string | URL | Request) => {
+              if (scenario === "timeout") await Bun.sleep(1_500);
+              if (scenario === "mixed-probes" && !String(input).endsWith("/version")) {
+                throw new Error("connection reset");
+              }
+              return new Response(null, { status: scenario === "mixed-probes" ? 403 : 401 });
+            },
+            { preconnect: () => {} },
+          ),
+        },
+      );
+      const registry = registerSnapshotHandlers(createOutboxRegistry(), {
+        config,
+        resolveConnector: () => connector,
+        onSecretRejected: async () => {
+          if (scenario === "secret-alert-error") throw new Error("alert unavailable");
+        },
+      });
+      const runner = createWorkerRunner({
+        db: tdb.appDb,
+        boss: createWorkerBoss(tdb.appUrl, { superviseIntervalSeconds: 1 }),
+        clock,
+        registry,
+        pollingIntervalSeconds: 0.5,
+      });
+      const actor = {
+        kind: "user" as const,
+        userId: "u-admin",
+        personId: adminPersonId,
+        login: "snap-admin",
+        role: "admin" as const,
+        locale: "en" as const,
+      };
+
+      await runner.start();
+      try {
+        const { taskId } = await requestSystemCheck(tdb.appDb, apiBoss, actor, "fake-sys", {
+          retryLimit: 0,
+          expireInSeconds: scenario === "timeout" ? 1 : 10,
+        });
+        const row = await waitForTask(tdb, taskId);
+        if (scenario === "mixed-probes") {
+          expect(row.status).toBe("done");
+          expect(row.result).toMatchObject({
+            ok: false,
+            reachable: false,
+            error: { code: "system_unavailable" },
+            missingPermissions: ["api"],
+            warnings: ["no_response"],
+          });
+        } else {
+          expect(row.status).toBe("failed");
+          expect(row.attempts).toBe(1);
+          expect(row.result).toEqual({ kind: "retryable", code: "system_unavailable" });
+          const task = await getTaskStatus(tdb.appDb, actor, taskId);
+          expect(task.error).toBe("system_unavailable");
+        }
+        const systems = await listAdminSystems(tdb.appDb, actor, config);
+        expect(systems.items[0]?.lastCheck).toMatchObject({
+          ok: false,
+          error: { code: "system_unavailable" },
+        });
+      } finally {
+        await runner.stop();
+      }
+    },
+  );
+
   it("refreshes snapshot with fake connector, handles check_connection without secrets, preserves previous snapshot on error, and tests all favicon rules", async () => {
     const config = buildConfig();
     const fake = new FakeConnector({
@@ -307,15 +387,21 @@ describe("worker snapshot, check_connection, and favicon handlers", () => {
     let unreachable = false;
     const connectorProxy: FakeConnector = Object.assign(Object.create(fake), {
       describe: () => fake.describe(),
-      check: async () => {
+      check: async (): Promise<ConnectionCheck> => {
         if (checkError) {
           throw checkError;
         }
         if (unreachable) {
-          return { reachable: false, missingPermissions: [], warnings: ["no_response"] };
+          return {
+            reachable: false,
+            error: { code: "system_unavailable" },
+            missingPermissions: [],
+            warnings: ["no_response"],
+          };
         }
         return {
           reachable: true,
+          error: { code: "system_denied" },
           version: "1.2.3 fake-connector-secret-999",
           missingPermissions: ["groups_view"],
           warnings: [],

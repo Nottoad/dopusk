@@ -1,5 +1,6 @@
 import { type AppConfig, redactSecrets, scheduleIntervalToCron } from "@dopusk/config";
 import { GitLabSecretRejectedError } from "@dopusk/connector-gitlab";
+import { KeycloakSecretRejectedError } from "@dopusk/connector-keycloak";
 import type {
   ConnectionCheck,
   Connector,
@@ -11,7 +12,6 @@ import {
   enqueueOutboxTask,
   type OutboxRegistry,
   saveSystemFavicon,
-  TaskError,
   type WorkerLogger,
   type WorkerScheduleRegistration,
 } from "@dopusk/core";
@@ -37,26 +37,6 @@ export function intervalMsToCron(intervalMs: number): string {
   return cron;
 }
 
-// A failed check always stores a reason code: an error the connector did not classify
-// means the system is unavailable.
-function toCheckTaskError(
-  error: unknown,
-  secretValues: readonly string[],
-  systemCode: string,
-): never {
-  try {
-    toTaskError(error, secretValues, systemCode);
-  } catch (taskError) {
-    if (taskError instanceof TaskError && taskError.code === undefined) {
-      throw new TaskError(taskError.kind, taskError.message, {
-        code: "system_unavailable",
-        cause: taskError.cause,
-      });
-    }
-    throw taskError;
-  }
-}
-
 export function registerSnapshotHandlers(
   registry: OutboxRegistry,
   deps: SnapshotHandlerDeps,
@@ -71,38 +51,36 @@ export function registerSnapshotHandlers(
         checkResult = await connector.check();
       } catch (error) {
         await deps.onSecretRejected?.(systemCode, error);
-        toCheckTaskError(error, secretValues, systemCode);
+        toTaskError(error, secretValues, systemCode);
       }
 
       const version =
         checkResult.version !== undefined
           ? redactSecrets(checkResult.version, secretValues)
           : undefined;
-      if (checkResult.missingPermissions.includes("authentication")) {
+      if (checkResult.warnings.includes("credentials_rejected")) {
+        await deps.onSecretRejected?.(
+          systemCode,
+          new KeycloakSecretRejectedError("Connector rejected credentials during connection check"),
+        );
+      } else if (
+        checkResult.missingPermissions.some((permission) => permission === "authentication")
+      ) {
         await deps.onSecretRejected?.(
           systemCode,
           new GitLabSecretRejectedError("Connector rejected credentials during connection check"),
         );
       }
 
-      const { reachable } = checkResult;
-      const missingPermissions = [...checkResult.missingPermissions];
-      const warnings = [...checkResult.warnings];
-      const ok = reachable && missingPermissions.length === 0;
+      const { reachable, error, missingPermissions, warnings } = checkResult;
       return {
-        ok,
+        ok: error === undefined,
         reachable,
         ...(version !== undefined ? { version } : {}),
-        missingPermissions,
-        warnings,
+        missingPermissions: [...missingPermissions],
+        warnings: [...warnings],
         checkedAt: ctx.clock.now().toISOString(),
-        ...(ok
-          ? {}
-          : {
-              error: {
-                code: missingPermissions.length > 0 ? "system_denied" : "system_unavailable",
-              },
-            }),
+        ...(error !== undefined ? { error } : {}),
       };
     },
   });

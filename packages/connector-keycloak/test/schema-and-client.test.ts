@@ -560,8 +560,11 @@ describe("Keycloak connector client behavior", () => {
       fetch: async () => new Response(`invalid client secret ${secret}`, { status: 401 }),
     });
     const failedCheck = await authFailConnector.check();
-    expect(failedCheck.reachable).toBe(false);
-    expect(failedCheck.warnings).toEqual(["credentials_rejected"]);
+    expect(failedCheck).toMatchObject({
+      reachable: false,
+      error: { code: "system_denied" },
+      warnings: ["credentials_rejected"],
+    });
     expect(JSON.stringify(failedCheck)).not.toContain(secret);
 
     const forbiddenAndAttrsConnector = makeConnector({
