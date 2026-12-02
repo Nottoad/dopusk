@@ -71,7 +71,7 @@ Every element on a page must belong to a region (`PageHead`, `Panel`, `Banner`, 
 5. **Single panel footer.** Combine pagination/row counts and the section footnote in one `PanelFooter` (`count` + `note` stacked in `.pf-txt`, pagination controls on the right). Never stack two footers.
 6. **Form action buttons.** Never sit on `--bg`. Multi-panel forms place `44px` buttons in a dedicated action `Panel` (`24px` below the last field group, left-aligned with fields, primary button first); single-panel forms place buttons in `.panel-f.frm`.
 7. **Summary (`Summary` / `.summary`).** One large figure (`32/40` `.sum-n`) + unit (`13/20` `.sum-u`), followed by a proportional bar (`.sbar`, `6px` high) and legend (`.sleg`), system marks, or a short waiting line. Color the figure only when action is required (`now`, `warn`, `err`). Never repeat a number already shown in `"Now"` or duplicate `lead` when `Summary` states the same numbers. Omit `Summary` when counts are zero or uninformative (settings, forms, simple cards, error pages).
-8. **Sidebars and columns.** Equal-rank sidebar sections use `Panel` inside a `320px` right column (`.cols` / `.fcols`, `32px` gap; stacks below `< 1264px`).
+8. **Sidebars and columns.** Equal-rank sidebar sections use `Panel` inside a `320px` right column (`.cols` / `.fcols`, `32px` gap; stacks below `1360px` of the `app` container).
 
 ---
 
@@ -113,7 +113,7 @@ Use the exported components from [`packages/ui/src/index.ts`](../packages/ui/src
 
 ### Responsive tables and navigation
 
-Container queries use the `app` width. Below `1360px`, `.cols` and `.fcols` stack; below `1280px`, low-priority table columns are hidden and their values move into `.tbl-meta-inline` in the primary cell. Below `1024px`, medium-priority columns move there too, the sidebar is hidden, and the top bar exposes the navigation drawer. At `767px` and below, table rows become cards: `td[data-label]` supplies the label, empty cells are hidden, and actions follow the content. Primary, status, and actions remain visible at table widths. Wrap long values in `.cell-cut` and use `.tbl-scroll` as a containment fallback. Row actions are `36px` high on desktop and `44px` on mobile. Tabs scroll with a fade when overflowing.
+Container queries use the `app` width. Below `1360px`, `.cols` and `.fcols` stack; below `1280px`, low-priority table columns are hidden and their values move into `.tbl-meta-inline[data-priority="low"]` in the primary cell. Below `1024px`, medium-priority columns move into `.tbl-meta-inline[data-priority="med"]` too, the sidebar is hidden when a navigation drawer is available, and the top bar exposes the drawer. At `767px` and below, table rows become cards: `td[data-label]` supplies the label, empty cells are hidden, and actions follow the content. Primary, status, and actions remain visible at table widths. Wrap long values in `.cell-cut` and use `.tbl-scroll` as a containment fallback. Row actions are `36px` high on desktop and `44px` on mobile. Tabs scroll with a fade when overflowing.
 
 ## 5. Page Templates and Frontend Conventions
 

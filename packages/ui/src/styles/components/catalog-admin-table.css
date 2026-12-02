@@ -7,14 +7,14 @@
 
   /* A readable part of the name stays when the table is at its narrowest. */
   .catalog-admin-name {
-    min-width: 180px;
+    min-width: 48px;
   }
 
   .catalog-admin-ext-line {
     display: none;
   }
 
-  @container app (max-width: 1279px) {
+  @container app (max-width: 1399px) {
     .tbl.tbl-catalog-admin .catalog-admin-ext {
       display: none;
     }

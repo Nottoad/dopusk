@@ -20,7 +20,7 @@
     .tbl td.col-p-low {
       display: none;
     }
-    .tbl-meta-inline {
+    .tbl-meta-inline[data-priority="low"] {
       display: block;
     }
     .tbl th,
@@ -34,6 +34,9 @@
     .tbl td.col-p-med {
       display: none;
     }
+    .tbl-meta-inline[data-priority="med"] {
+      display: block;
+    }
   }
 
   @container app (max-width: 767px) {
@@ -41,19 +44,13 @@
     .tbl td.col-p-med {
       display: block;
     }
-    .tbl td.col-p-low[data-label],
-    .tbl td.col-p-med[data-label] {
+    .tbl td.col-p-low[data-label]:not(:empty),
+    .tbl td.col-p-med[data-label]:not(:empty) {
       display: flex;
     }
-    .tbl-meta-inline,
+    .tbl-meta-inline[data-priority],
     .tbl td:empty {
       display: none;
     }
-  }
-}
-
-@layer utilities {
-  .btn.t.inline {
-    display: inline-flex;
   }
 }

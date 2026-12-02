@@ -57,7 +57,7 @@ export function Button({
     VARIANT_CLASS[variant],
     SIZE_CLASS[size],
     iconOnly ? "i" : "",
-    inline ? "inline" : "",
+    inline ? "btn-inline" : "",
     disabled && !busy ? "off" : "",
     className ?? "",
   ]
@@ -70,7 +70,7 @@ export function Button({
       disabled={disabled || busy}
       aria-busy={busy ? true : undefined}
       className={classes}
-      title={busy && busyLabel ? busyLabel : textLabel(children) || rest["aria-label"]}
+      title={busy && busyLabel ? busyLabel : rest["aria-label"] || textLabel(children)}
       {...rest}
     >
       {busy && busyLabel ? busyLabel : children}

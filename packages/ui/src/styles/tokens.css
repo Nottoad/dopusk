@@ -349,7 +349,7 @@
     color: var(--ink2);
   }
 
-  .btn.t.inline {
+  .btn.t.btn-inline {
     height: 24px;
     padding: 0;
     font-weight: 500;
@@ -484,7 +484,6 @@
     opacity: 1;
   }
 
-  .dk .fld:focus-visible,
   .fld:focus-within {
     outline: 1px solid var(--accent);
     outline-offset: 0;
@@ -1058,6 +1057,10 @@
   }
 
   .app-side {
+    position: sticky;
+    top: 0;
+    height: 100vh;
+    overflow-y: auto;
     flex: none;
     width: 240px;
     display: flex;
@@ -2698,7 +2701,7 @@
   }
 
   @container app (max-width: 1023px) {
-    .app-side {
+    .app:has(.app-menu-btn) .app-side {
       display: none;
     }
     .app-menu-btn {
