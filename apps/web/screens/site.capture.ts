@@ -5,7 +5,7 @@ import {
   captureScreen,
   LOCALES,
   newStandContext,
-  openCatalogCart,
+  openCatalog,
   openRequestTimeline,
   openResourceCard,
   prepareStand,
@@ -26,7 +26,7 @@ async function captureLanding(
   const outDir = resolve(screenshotRoot(), "apps/site/public/screens", view.locale, view.theme);
   const capture = (page: Page, filename: string) => captureScreen(page, view, outDir, filename);
 
-  await openCatalogCart(employeePage, view, stand.opsTeam);
+  await openCatalog(employeePage, view);
   await capture(employeePage, "catalog.png");
 
   await openResourceCard(employeePage, stand.devTeam);
@@ -35,7 +35,7 @@ async function captureLanding(
   await openRequestTimeline(adminPage, view, stand);
   await capture(adminPage, "request.png");
 
-  await adminPage.goto(`/people/${stand.aliceMe.person.id}`);
+  await adminPage.goto(`/people/${stand.bobPerson.id}`);
   await expect(
     adminPage.getByRole("button", { name: t("offboarding.action.start") }),
   ).toBeVisible();

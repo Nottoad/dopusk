@@ -6,6 +6,7 @@ import {
   docsScreensDir,
   LOCALES,
   newStandContext,
+  openCatalog,
   openCatalogCart,
   openRequestTimeline,
   openResourceCard,
@@ -16,6 +17,14 @@ import {
   signInInBrowser,
   THEMES,
 } from "./support";
+
+const METRICS_BASELINE = new URLSearchParams({
+  "baseline.requestToGrantDuration.medianMs": "180000",
+  "baseline.approvalToGrantDuration.medianMs": "120000",
+  "baseline.revocationDuration.expiryMedianMs": "120000",
+  "baseline.revocationDuration.offboardingMedianMs": "240000",
+  "baseline.manualStepsPerRequest": "3",
+});
 
 async function captureStand(
   browser: Browser,
@@ -36,9 +45,10 @@ async function captureStand(
 
   await visit(employeePage, "/", t("myAccess.title"), "02-my-access.png");
 
-  await openCatalogCart(employeePage, view, stand.opsTeam);
+  await openCatalog(employeePage, view);
   await capture(employeePage, "03-catalog.png");
 
+  await openCatalogCart(employeePage, view, stand.opsTeam);
   await employeePage.getByRole("button", { name: t("cart.nextStep") }).click();
   await expect(employeePage).toHaveURL(/\/requests\/new$/);
   await employeePage
@@ -85,7 +95,7 @@ async function captureStand(
 
   await adminPage.goto(`/admin/catalog/${stand.devTeam.id}`);
   await expect(adminPage.locator("main h1")).toBeVisible();
-  await capture(adminPage, "17-catalog-admin-form.png");
+  await captureScreen(adminPage, view, outDir, "17-catalog-admin-form.png", { fullPage: false });
 
   await visit(adminPage, "/admin/import", t("catalogImport.title"), "18-catalog-import.png");
   await visit(adminPage, "/admin/users", t("users.title"), "19-users-roles.png");
@@ -97,8 +107,9 @@ async function captureStand(
 
   await visit(adminPage, "/admin/settings", t("settings.title"), "22-settings.png");
 
-  await adminPage.goto("/admin/metrics");
+  await adminPage.goto(`/admin/metrics?${METRICS_BASELINE}`);
   await expect(adminPage.getByRole("button", { name: t("metrics.downloadCsv") })).toBeVisible();
+  await expect(adminPage.getByRole("spinbutton").first()).toHaveValue("180000");
   await capture(adminPage, "23-metrics.png");
 
   // Keep the session list stable when the capture is rerun on the same stand.

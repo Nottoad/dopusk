@@ -2,14 +2,12 @@ import { mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type {
-  AdminEntitlementDetail,
   AdminUsersListResponse,
   CatalogDetail,
   CatalogItem,
   CatalogListResponse,
   DriftListResponse,
   MeResponse,
-  UpdateEntitlementBody,
 } from "@dopusk/contract";
 import { createTranslator, type Locale } from "@dopusk/i18n";
 import { type Browser, expect, type Page, test } from "@playwright/test";
@@ -180,12 +178,16 @@ export async function captureScreen(
   view: StandView,
   directory: string,
   filename: string,
+  options: { fullPage?: boolean } = {},
 ): Promise<void> {
   await expectScreenshotView(page, view);
   await waitForPageSettled(page);
   await page.mouse.move(0, 0);
   mkdirSync(directory, { recursive: true });
-  await page.screenshot({ path: resolve(directory, filename), fullPage: true });
+  await page.screenshot({
+    path: resolve(directory, filename),
+    fullPage: options.fullPage ?? true,
+  });
 }
 
 export function docsScreensDir(view: StandView): string {
@@ -196,9 +198,15 @@ export function docsScreensDir(view: StandView): string {
     : resolve(root, view.locale, view.theme);
 }
 
-export async function openCatalogCart(page: Page, view: StandView, opsTeam: CatalogItem) {
+export async function openCatalog(page: Page, view: StandView) {
   const t = createTranslator(view.locale);
   await page.goto("/catalog");
+  await expect(page.getByRole("heading", { name: t("catalog.title"), exact: true })).toBeVisible();
+  await expect(page.locator("tbody .catalog-grp-row").first()).toBeVisible();
+}
+
+export async function openCatalogCart(page: Page, view: StandView, opsTeam: CatalogItem) {
+  const t = createTranslator(view.locale);
   const opsRow = page.getByRole("row").filter({
     has: page.getByText(`${opsTeam.system.name} · ${opsTeam.code}`, { exact: true }),
   });
@@ -276,17 +284,6 @@ export async function prepareStand(
   const qaTeam = catalog.items.find((item) => item.code === "qa-team");
   if (!devTeam || !devTeamBackend || !opsTeam || !qaTeam) {
     throw new Error("Missing sample catalog entries. Run bun run stand:seed before capture.");
-  }
-
-  const devTeamPath = `/api/admin/entitlements/${devTeam.id}`;
-  const resource = await apiJson<AdminEntitlementDetail>(adminPage, "GET", devTeamPath);
-  if (!resource.details) {
-    const update: UpdateEntitlementBody = {
-      revision: resource.revision,
-      details:
-        "Read-only access to the sample application dashboard. Use it to review deployments and check service health.\n\n- View deployments and logs\n- Read service dashboards",
-    };
-    await apiJson(adminPage, "PATCH", devTeamPath, update);
   }
 
   // Ensure alice has active dev-team (perpetual) and dev-team-backend (timed) grants.

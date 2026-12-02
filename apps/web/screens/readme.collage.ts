@@ -4,7 +4,7 @@ import { type Browser, expect, type Page, test } from "@playwright/test";
 import {
   LOCALES,
   newStandContext,
-  openCatalogCart,
+  openCatalog,
   openRequestTimeline,
   prepareStand,
   REPO_ROOT,
@@ -22,13 +22,14 @@ const MAX_PNG_BYTES = 512_000;
 
 const SHOT_WIDTH = 1440;
 const WINDOWS = {
-  catalog: { left: 40, top: 115, width: 860, shotHeight: 780 },
-  drift: { left: 930, top: 145, width: 830, shotHeight: 780 },
-  request: { left: 310, top: 318, width: 1180, shotHeight: 900 },
+  request: { left: 40, top: 180, width: 1000, shotHeight: 1040 },
+  catalog: { left: 1080, top: 96, width: 680, shotHeight: 1120 },
+  drift: { left: 1080, top: 668, width: 680, shotHeight: 720 },
 } as const;
 type WindowName = keyof typeof WINDOWS;
 
-async function shoot(page: Page): Promise<Buffer> {
+async function shoot(page: Page, name: WindowName): Promise<Buffer> {
+  await page.setViewportSize({ width: SHOT_WIDTH, height: WINDOWS[name].shotHeight });
   await waitForPageSettled(page);
   await page.mouse.move(0, 0);
   return page.screenshot();
@@ -100,17 +101,13 @@ test("build the README collage in English and Russian, light and dark", async ({
 
           stand ??= await prepareStand(browser, { employeePage, adminPage }, view);
 
-          await openCatalogCart(employeePage, view, stand.opsTeam);
-          const catalog = await shoot(employeePage);
+          await openCatalog(employeePage, view);
+          const catalog = await shoot(employeePage, "catalog");
           await adminPage.goto("/drift");
           await expect(adminPage.locator("main h1")).toBeVisible();
-          const drift = await shoot(adminPage);
-          await adminPage.setViewportSize({
-            width: SHOT_WIDTH,
-            height: WINDOWS.request.shotHeight,
-          });
+          const drift = await shoot(adminPage, "drift");
           await openRequestTimeline(adminPage, view, stand);
-          const request = await shoot(adminPage);
+          const request = await shoot(adminPage, "request");
 
           const png = await renderCollage(browser, theme, { request, catalog, drift });
           const file = resolve(
