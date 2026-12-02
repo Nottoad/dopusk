@@ -1,18 +1,13 @@
 import { createSetupState } from "@dopusk/contract/testing";
 import { describe, expect, it } from "vitest";
 import {
+  getCheckedStepStatuses,
   getIncompleteStepHints,
-  getSetupStepStatuses,
   isSignInStepDone,
 } from "../../src/features/setup/setupModel";
 
 describe("setupModel: sign-in status and incomplete hints", () => {
-  it("marks sign-in done only after settings were saved or confirmed", () => {
-    expect(isSignInStepDone({ settingsRevision: undefined, confirmed: false })).toBe(false);
-    expect(isSignInStepDone({ settingsRevision: 1, confirmed: false })).toBe(false);
-    expect(isSignInStepDone({ settingsRevision: 2, confirmed: false })).toBe(true);
-    expect(isSignInStepDone({ settingsRevision: 1, confirmed: true })).toBe(true);
-
+  it("includes sign-in status from settings revision and confirmation", () => {
     const state = createSetupState({
       openSteps: 0,
       systems: { total: 1, ready: 1 },
@@ -20,19 +15,26 @@ describe("setupModel: sign-in status and incomplete hints", () => {
       admins: 2,
     });
 
-    expect(getSetupStepStatuses(state, { settingsRevision: 1, confirmed: false })).toEqual({
+    expect(getCheckedStepStatuses(state, { settingsRevision: 1, confirmed: false })).toEqual({
       "sign-in": "open",
       systems: "done",
       import: "done",
       people: "done",
     });
 
-    expect(getSetupStepStatuses(state, { settingsRevision: 2, confirmed: false })).toEqual({
+    expect(getCheckedStepStatuses(state, { settingsRevision: 2, confirmed: false })).toEqual({
       "sign-in": "done",
       systems: "done",
       import: "done",
       people: "done",
     });
+  });
+
+  it("marks sign-in done only after settings were saved or confirmed", () => {
+    expect(isSignInStepDone({ settingsRevision: undefined, confirmed: false })).toBe(false);
+    expect(isSignInStepDone({ settingsRevision: 1, confirmed: false })).toBe(false);
+    expect(isSignInStepDone({ settingsRevision: 2, confirmed: false })).toBe(true);
+    expect(isSignInStepDone({ settingsRevision: 1, confirmed: true })).toBe(true);
   });
 
   it("collects short hints only for incomplete steps", () => {

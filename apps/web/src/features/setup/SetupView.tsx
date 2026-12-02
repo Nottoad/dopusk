@@ -2,6 +2,7 @@ import { formatNumber } from "@dopusk/i18n";
 import { PageHead, Panel, PanelBody, SkeletonRows } from "@dopusk/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import { useState } from "react";
 import { ApiError, getErrorDisplay } from "../../lib/errors";
 import { useI18n } from "../../lib/i18n";
 import { adminSettingsQueryOptions, meQueryOptions, setupStateQueryOptions } from "../../services";
@@ -13,11 +14,12 @@ import { SetupSteps } from "./SetupSteps";
 import { SetupSummaryStep, type StepLink } from "./SetupSummaryStep";
 import { SetupSystemsStep } from "./SetupSystemsStep";
 import {
+  getCheckedStepStatuses,
   getIncompleteStepHints,
-  getSetupStepStatuses,
   isSignInStepConfirmed,
   isSignInStepDone,
   markSetupDeferred,
+  markSignInStepConfirmed,
   SETUP_CONFIG_STEPS,
   SETUP_STEPS,
   type SetupStep,
@@ -41,11 +43,12 @@ export function SetupView({ step, onStepChange }: SetupViewProps) {
   const setupQuery = useQuery({ ...setupStateQueryOptions(), enabled: isAdmin });
   const settingsQuery = useQuery({ ...adminSettingsQueryOptions(), enabled: isAdmin });
   const state = setupQuery.data;
+  const [signInConfirmed, setSignInConfirmed] = useState(isSignInStepConfirmed);
   const signInInput = {
     settingsRevision: settingsQuery.data?.revision,
-    confirmed: isSignInStepConfirmed(),
+    confirmed: signInConfirmed,
   };
-  const statuses = state ? getSetupStepStatuses(state, signInInput) : undefined;
+  const statuses = state ? getCheckedStepStatuses(state, signInInput) : undefined;
   const signInDone = isSignInStepDone(signInInput);
   const signInOpen = (settingsQuery.data !== undefined || signInInput.confirmed) && !signInDone;
   const rawHints = getIncompleteStepHints(state, signInInput);
@@ -163,6 +166,18 @@ export function SetupView({ step, onStepChange }: SetupViewProps) {
                     })
                   : currentLabel}
               </span>
+              <div className="m-inline">
+                <ul>
+                  {progressSteps
+                    .filter((item) => item.hint)
+                    .map((item) => (
+                      <li key={item.id}>
+                        <span className="b">{item.label}: </span>
+                        <span className="sm mu">{item.hint}</span>
+                      </li>
+                    ))}
+                </ul>
+              </div>
             </div>
           }
           actions={
@@ -179,7 +194,14 @@ export function SetupView({ step, onStepChange }: SetupViewProps) {
             </PanelBody>
           </Panel>
         ) : step === "sign-in" ? (
-          <SetupSignInStep onNext={onNext} open={signInOpen} />
+          <SetupSignInStep
+            onNext={onNext}
+            onConfirm={() => {
+              markSignInStepConfirmed();
+              setSignInConfirmed(true);
+            }}
+            open={signInOpen}
+          />
         ) : step === "systems" ? (
           <SetupSystemsStep
             onNext={onNext}
@@ -201,6 +223,7 @@ export function SetupView({ step, onStepChange }: SetupViewProps) {
         ) : (
           <SetupSummaryStep
             state={state}
+            signInConfirmed={signInConfirmed}
             loading={setupQuery.isLoading}
             error={setupQuery.error}
             onRetry={() => void setupQuery.refetch()}

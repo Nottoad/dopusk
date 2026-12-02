@@ -6,7 +6,6 @@ export type SetupStep = (typeof SETUP_STEPS)[number];
 export const SETUP_CONFIG_STEPS = ["sign-in", "systems", "import", "people"] as const;
 export type SummaryStepId = (typeof SETUP_CONFIG_STEPS)[number];
 
-// Steps whose state is computed on the server from live data; sign-in and language track settings revision or confirmation.
 export type SetupCheckedStep = "systems" | "import" | "people";
 export type SetupStepStatus = "done" | "open";
 
@@ -15,15 +14,21 @@ const MIN_ADMINS = 2;
 
 export function getCheckedStepStatuses(
   state: SetupStateResponse,
-): Record<SetupCheckedStep, SetupStepStatus> {
+): Record<SetupCheckedStep, SetupStepStatus>;
+export function getCheckedStepStatuses(
+  state: SetupStateResponse,
+  signIn: SignInStepInput,
+): Record<SummaryStepId, SetupStepStatus>;
+export function getCheckedStepStatuses(state: SetupStateResponse, signIn?: SignInStepInput) {
   const systemsReady = state.systems.total > 0 && state.systems.ready === state.systems.total;
   const importDone = state.catalog.entitlements > 0;
   const peopleDone = state.admins >= MIN_ADMINS && state.catalog.withoutOwners === 0;
-  return {
+  const checked: Record<SetupCheckedStep, SetupStepStatus> = {
     systems: systemsReady ? "done" : "open",
     import: importDone ? "done" : "open",
     people: peopleDone ? "done" : "open",
   };
+  return signIn ? { "sign-in": isSignInStepDone(signIn) ? "done" : "open", ...checked } : checked;
 }
 
 export const SETUP_SIGN_IN_CONFIRMED_STORAGE_KEY = "dopusk.setup.signInConfirmed";
@@ -51,16 +56,6 @@ export interface SignInStepInput {
 
 export function isSignInStepDone({ settingsRevision, confirmed }: SignInStepInput): boolean {
   return (settingsRevision !== undefined && settingsRevision > 1) || confirmed === true;
-}
-
-export function getSetupStepStatuses(
-  state: SetupStateResponse,
-  signIn: SignInStepInput,
-): Record<SummaryStepId, SetupStepStatus> {
-  return {
-    "sign-in": isSignInStepDone(signIn) ? "done" : "open",
-    ...getCheckedStepStatuses(state),
-  };
 }
 
 export type SetupStepHint =

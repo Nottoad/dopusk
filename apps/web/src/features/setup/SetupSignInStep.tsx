@@ -41,7 +41,6 @@ import {
 } from "../settings/settingsModel";
 import { BlockErrorState } from "../shell/StateScreens";
 import { HelpPanel, StepActions, StepFrame } from "./SetupLayout";
-import { markSignInStepConfirmed } from "./setupModel";
 
 interface SignInStepValues {
   registrationMode: SettingsFormValues["registrationMode"];
@@ -65,10 +64,11 @@ function toStepValues(settings: AdminSettings): SignInStepValues {
 
 export interface SetupSignInStepProps {
   onNext: () => void;
+  onConfirm: () => void;
   open?: boolean;
 }
 
-export function SetupSignInStep({ onNext, open = false }: SetupSignInStepProps) {
+export function SetupSignInStep({ onNext, onConfirm, open = false }: SetupSignInStepProps) {
   const { t, locale } = useI18n();
   const toast = useToast();
   const queryClient = useQueryClient();
@@ -185,7 +185,7 @@ export function SetupSignInStep({ onNext, open = false }: SetupSignInStepProps) 
   };
 
   const confirmAndNext = () => {
-    markSignInStepConfirmed();
+    onConfirm();
     onNext();
   };
 
@@ -222,7 +222,7 @@ export function SetupSignInStep({ onNext, open = false }: SetupSignInStepProps) 
         void queryClient.invalidateQueries({ queryKey: settingsKeys.effective });
         form.reset(toStepValues(updated.settings));
         toast.showSuccess(t("settings.toastSaved", { count: dirtyCount }));
-        markSignInStepConfirmed();
+        onConfirm();
         allowNextNavigationRef.current = true;
         onNext();
       },

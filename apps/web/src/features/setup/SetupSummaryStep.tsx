@@ -24,12 +24,7 @@ import {
 import { useSignInLabels } from "../settings/SignInGroup";
 import { BlockErrorState } from "../shell/StateScreens";
 import { HelpPanel, StepActions, StepFrame } from "./SetupLayout";
-import {
-  getSetupStepStatuses,
-  isSignInStepConfirmed,
-  type SetupStepStatus,
-  type SummaryStepId,
-} from "./setupModel";
+import { getCheckedStepStatuses, type SetupStepStatus, type SummaryStepId } from "./setupModel";
 
 export interface StepLink {
   to: string;
@@ -46,6 +41,7 @@ interface SummaryRow {
 
 export interface SetupSummaryStepProps {
   state: SetupStateResponse | undefined;
+  signInConfirmed: boolean;
   loading: boolean;
   error: unknown;
   onRetry: () => void;
@@ -55,6 +51,7 @@ export interface SetupSummaryStepProps {
 
 export function SetupSummaryStep({
   state,
+  signInConfirmed,
   loading,
   error,
   onRetry,
@@ -105,9 +102,9 @@ export function SetupSummaryStep({
     );
   }
 
-  const statuses = getSetupStepStatuses(state, {
+  const statuses = getCheckedStepStatuses(state, {
     settingsRevision: settingsQuery.data?.revision,
-    confirmed: isSignInStepConfirmed(),
+    confirmed: signInConfirmed,
   });
   const settings = settingsQuery.data?.settings;
   const signInFacts = settings
@@ -165,6 +162,7 @@ export function SetupSummaryStep({
     },
   ];
 
+  const openSteps = rows.filter((row) => row.status === "open").length;
   const completed = state.completedAt !== undefined;
   const observing = (driftQuery.data?.systems ?? []).filter((item) => item.ceiling === "observe");
   const observedDrift = observing.reduce((sum, item) => sum + item.openDriftCount, 0);
@@ -182,7 +180,7 @@ export function SetupSummaryStep({
   };
 
   const requestFinish = () => {
-    if (state.openSteps > 0) {
+    if (openSteps > 0) {
       setConfirmOpen(true);
       return;
     }
@@ -290,7 +288,7 @@ export function SetupSummaryStep({
           setConfirmOpen(next);
           if (!next) setDialogError(undefined);
         }}
-        title={t("setup.summary.finishTitle", { count: state.openSteps })}
+        title={t("setup.summary.finishTitle", { count: openSteps })}
         description={t("setup.summary.finishBody")}
         confirmLabel={t("setup.summary.finish")}
         cancelLabel={t("setup.back")}
