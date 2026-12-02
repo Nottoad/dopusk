@@ -191,6 +191,7 @@ export const metricsReportResponseSchema = z.object({
       weekStart: z.string().min(1),
       extra: z.number().int().nonnegative(),
       missing: z.number().int().nonnegative(),
+      object: z.number().int().nonnegative(),
     }),
   ),
   catalogChangesCount: z.number().int().nonnegative(),

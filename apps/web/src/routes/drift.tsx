@@ -1,3 +1,4 @@
+import { driftKindSchema } from "@dopusk/contract";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { z } from "zod";
 import { DriftView } from "../features/drift/DriftView";
@@ -6,7 +7,7 @@ import type { DriftFilters } from "../features/drift/driftHelpers";
 const driftSearchSchema = z.object({
   tab: z.enum(["drift", "closed", "runs"]).optional().catch(undefined),
   system: z.string().optional().catch(undefined),
-  kind: z.enum(["extra", "missing"]).optional().catch(undefined),
+  kind: driftKindSchema.optional().catch(undefined),
   entitlement: z.coerce.number().int().positive().optional().catch(undefined),
   q: z.string().optional().catch(undefined),
 });
