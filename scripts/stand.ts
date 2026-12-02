@@ -86,15 +86,17 @@ function onLoopback(ctx: StandContext, url: string): string {
   return port === undefined ? url : `http://localhost:${port}${parsed.pathname}${parsed.search}`;
 }
 
-// The realm fixture only knows http://localhost:3000; the browser may reach the panel on another
-// port or at the Codespaces address. Unlike loopback, the forwarded address leaves the machine,
-// so it may redirect to the sign-in callback only, and whatever an earlier run left on the
-// forwarding domain is replaced rather than merged.
+// The stand owns the loopback entries of the sign-in client and, inside Codespaces, those on the
+// forwarding domain: each run replaces them with the realm fixture's http://localhost:3000, the
+// current panel port and the forwarded address, so entries of an earlier port do not pile up.
+// The forwarded address leaves the machine, so it may redirect to the sign-in callback only.
 export function withStandBrowserOrigins(
   client: { redirectUris?: readonly string[]; webOrigins?: readonly string[] },
   ctx: StandContext,
 ): { redirectUris: string[]; webOrigins: string[] } {
-  const loopback = STAND_BROWSER_HOSTS.map((host) => `http://${host}:${ctx.apiPort}`);
+  const loopback = [...new Set([STAND_DEFAULT_API_PORT, ctx.apiPort])].flatMap((port) =>
+    STAND_BROWSER_HOSTS.map((host) => `http://${host}:${port}`),
+  );
   const redirectUris = loopback.map((origin) => `${origin}/*`);
   const origins = [...loopback];
   const domain = ctx.codespace?.domain;
@@ -103,17 +105,22 @@ export function withStandBrowserOrigins(
     redirectUris.push(`${forwarded}${STAND_SIGNIN_CALLBACK_PATH}`);
     origins.push(forwarded);
   }
-  const notForwarded = (values: readonly string[] = []) =>
-    values.filter(
-      (value) =>
-        domain === undefined ||
-        !URL.canParse(value) ||
-        !new URL(value).hostname.endsWith(`.${domain}`),
+  const ownedByStand = (value: string) => {
+    if (!URL.canParse(value)) {
+      return false;
+    }
+    const { hostname } = new URL(value);
+    return (
+      STAND_BROWSER_HOSTS.some((host) => host === hostname) ||
+      (domain !== undefined && hostname.endsWith(`.${domain}`))
     );
+  };
+  const unrelated = (values: readonly string[] = []) =>
+    values.filter((value) => !ownedByStand(value));
   const unique = (values: readonly string[]) => [...new Set(values)];
   return {
-    redirectUris: unique([...notForwarded(client.redirectUris), ...redirectUris]),
-    webOrigins: unique([...notForwarded(client.webOrigins), ...origins]),
+    redirectUris: unique([...unrelated(client.redirectUris), ...redirectUris]),
+    webOrigins: unique([...unrelated(client.webOrigins), ...origins]),
   };
 }
 
@@ -251,9 +258,6 @@ function setupKeycloakPermissions(ctx: StandContext, run: typeof runCommand): vo
 }
 
 async function allowStandBrowserOrigins(ctx: StandContext): Promise<void> {
-  if (ctx.apiPort === STAND_DEFAULT_API_PORT && !ctx.codespace) {
-    return;
-  }
   const kcBase = `http://127.0.0.1:${ctx.kcPort}`;
   const tokenRes = await fetch(`${kcBase}/realms/master/protocol/openid-connect/token`, {
     method: "POST",
