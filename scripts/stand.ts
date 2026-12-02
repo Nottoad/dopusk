@@ -20,6 +20,7 @@ const STAND_TEST_DOMAIN = "example.com";
 const STAND_TEST_USER_PASS = "test-user-password";
 const STAND_ADMIN_USER = "dopusk-admin";
 const STAND_SIGNIN_PROVIDER = "keycloak";
+const STAND_SIGNIN_CALLBACK_PATH = `/api/auth/callback/${STAND_SIGNIN_PROVIDER}`;
 const STAND_DEFAULT_API_PORT = "3000";
 const STAND_BROWSER_HOSTS = ["localhost", "127.0.0.1"] as const;
 
@@ -86,18 +87,23 @@ function onLoopback(ctx: StandContext, url: string): string {
 }
 
 // The realm fixture only knows http://localhost:3000; the browser may reach the panel on another
-// port or at the Codespaces address.
+// port or at the Codespaces address. Unlike loopback, the forwarded address leaves the machine,
+// so it may redirect to the sign-in callback only.
 export function withStandBrowserOrigins(
   client: { redirectUris?: readonly string[]; webOrigins?: readonly string[] },
   ctx: StandContext,
 ): { redirectUris: string[]; webOrigins: string[] } {
-  const origins = STAND_BROWSER_HOSTS.map((host) => `http://${host}:${ctx.apiPort}`);
+  const loopback = STAND_BROWSER_HOSTS.map((host) => `http://${host}:${ctx.apiPort}`);
+  const redirectUris = loopback.map((origin) => `${origin}/*`);
+  const origins = [...loopback];
   if (ctx.codespace) {
-    origins.push(browserUrl(ctx, ctx.apiPort));
+    const forwarded = browserUrl(ctx, ctx.apiPort);
+    redirectUris.push(`${forwarded}${STAND_SIGNIN_CALLBACK_PATH}`);
+    origins.push(forwarded);
   }
   const unique = (values: readonly string[]) => [...new Set(values)];
   return {
-    redirectUris: unique([...(client.redirectUris ?? []), ...origins.map((o) => `${o}/*`)]),
+    redirectUris: unique([...(client.redirectUris ?? []), ...redirectUris]),
     webOrigins: unique([...(client.webOrigins ?? []), ...origins]),
   };
 }
@@ -775,7 +781,7 @@ async function signInToStand(ctx: StandContext, username: string): Promise<strin
     throw new Error(`Expected Keycloak login redirect 302, got ${loginRes.status}`);
   }
   const callbackUrl = loginRes.headers.get("location");
-  if (!callbackUrl?.startsWith(`${browserUrl(ctx, ctx.apiPort)}/api/auth/callback/keycloak`)) {
+  if (!callbackUrl?.startsWith(`${browserUrl(ctx, ctx.apiPort)}${STAND_SIGNIN_CALLBACK_PATH}`)) {
     throw new Error(`Unexpected callback redirect after Keycloak login: ${callbackUrl}`);
   }
   const callbackRes = await fetch(onLoopback(ctx, callbackUrl), {

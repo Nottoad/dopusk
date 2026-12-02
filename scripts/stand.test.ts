@@ -182,7 +182,10 @@ describe("stand up inside GitHub Codespaces", () => {
     expect(compose?.services.api?.ports?.map((port) => port.published)).toContain("3000");
 
     expect(updates).toHaveLength(1);
-    expect(updates[0]?.redirectUris).toContain(`${panel}/*`);
+    // The forwarded address gets the sign-in callback only, never a wildcard path.
+    expect(updates[0]?.redirectUris.filter((uri) => uri.startsWith(panel))).toEqual([
+      `${panel}/api/auth/callback/keycloak`,
+    ]);
     expect(updates[0]?.webOrigins).toContain(panel);
     expect(updates[0]?.redirectUris).toContain("http://localhost:3000/*");
 
