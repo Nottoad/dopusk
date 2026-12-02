@@ -7,7 +7,7 @@ import type {
   PersonDirectoryItem,
   ReconcileMode,
 } from "@dopusk/contract";
-import { formatTime, getReasonText } from "@dopusk/i18n";
+import { formatTime, getReasonText, type TranslationKey } from "@dopusk/i18n";
 import {
   Avatar,
   Button,
@@ -58,16 +58,73 @@ interface CheckResultState {
 }
 
 const SECRET_KEY_RE = /secret|token|password|credential|private|apikey|api_key/i;
+const HTTP_URL_RE = /^https?:\/\/\S+$/i;
+const WRAP_STYLE = { whiteSpace: "normal", overflowWrap: "anywhere" } as const;
 
-function formatSafeConnection(connection: Record<string, unknown>): string {
-  const parts: string[] = [];
-  for (const [key, value] of Object.entries(connection)) {
+interface ConnectionParam {
+  key: string;
+  labelKey: TranslationKey | null;
+  value: string;
+}
+
+const CONNECTOR_LABEL_KEYS: ReadonlyMap<string, TranslationKey> = new Map([
+  ["keycloak", "systemDetail.connection.connectorKeycloak"],
+  ["gitlab", "systemDetail.connection.connectorGitlab"],
+]);
+
+const PARAM_LABEL_KEYS: ReadonlyMap<string, TranslationKey> = new Map([
+  ["baseUrl", "systemDetail.connection.param.baseUrl"],
+  ["realm", "systemDetail.connection.param.realm"],
+  ["clientId", "systemDetail.connection.param.clientId"],
+  ["oidcProvider", "systemDetail.connection.param.oidcProvider"],
+  ["createAccounts", "systemDetail.connection.param.createAccounts"],
+  ["scope.groups", "systemDetail.connection.param.scopeGroups"],
+  ["scope.projects", "systemDetail.connection.param.scopeProjects"],
+  ["scope.usernamePrefix", "systemDetail.connection.param.scopeUsernamePrefix"],
+  ["protectedAccounts", "systemDetail.connection.param.protectedAccounts"],
+  ["nameFormat", "systemDetail.connection.param.nameFormat"],
+  ["actionLifespanSeconds", "systemDetail.connection.param.actionLifespanSeconds"],
+  ["personAttributes.title", "systemDetail.connection.param.personTitle"],
+  ["personAttributes.team", "systemDetail.connection.param.personTeam"],
+  ["forbiddenRoles.realm", "systemDetail.connection.param.forbiddenRealmRoles"],
+  ["import.excludeGroups", "systemDetail.connection.param.importExcludeGroups"],
+  ["import.excludeAccounts", "systemDetail.connection.param.importExcludeAccounts"],
+  ["import.serviceAccounts", "systemDetail.connection.param.importServiceAccounts"],
+  ["import.legacyAccounts", "systemDetail.connection.param.importLegacyAccounts"],
+  ["import.externalAccounts", "systemDetail.connection.param.importExternalAccounts"],
+]);
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function stringifyParam(raw: unknown): string | null {
+  if (typeof raw === "string") {
+    return raw.trim() || null;
+  }
+  if (typeof raw === "number" || typeof raw === "boolean") {
+    return String(raw);
+  }
+  if (Array.isArray(raw)) {
+    const items = raw.filter((item) => typeof item === "string" || typeof item === "number");
+    return items.length > 0 ? items.join(", ") : null;
+  }
+  return null;
+}
+
+function listConnectionParams(connection: Record<string, unknown>, path = ""): ConnectionParam[] {
+  const params: ConnectionParam[] = [];
+  for (const [key, raw] of Object.entries(connection)) {
     if (SECRET_KEY_RE.test(key)) continue;
-    if (typeof value === "string" && value.trim().length > 0) {
-      parts.push(`${key}: ${value.trim()}`);
+    const fullKey = path ? `${path}.${key}` : key;
+    const value = stringifyParam(raw);
+    if (value !== null) {
+      params.push({ key: fullKey, labelKey: PARAM_LABEL_KEYS.get(fullKey) ?? null, value });
+    } else if (isRecord(raw)) {
+      params.push(...listConnectionParams(raw, fullKey));
     }
   }
-  return parts.join(" · ");
+  return params;
 }
 
 export interface SystemDetailViewProps {
@@ -424,7 +481,14 @@ export function SystemDetailView({ code }: SystemDetailViewProps) {
 
   const isChecking = Boolean(checkTaskId) || checkMutation.isPending || checkPoll.isPolling;
   const isRefreshing = Boolean(refreshTaskId) || refreshMutation.isPending || refreshPoll.isPolling;
-  const safeConn = formatSafeConnection(system.connection);
+  const connectorLabelKey = CONNECTOR_LABEL_KEYS.get(system.type) ?? null;
+  const connectionParams = listConnectionParams(system.connection);
+
+  const copyValue = (value: string) => {
+    void navigator.clipboard
+      ?.writeText(value)
+      .then(() => toast.showSuccess(t("systemDetail.connection.copied")));
+  };
 
   const renderCheckStatus = () => {
     if (isChecking) {
@@ -709,24 +773,64 @@ export function SystemDetailView({ code }: SystemDetailViewProps) {
             <dl className="panel-b pad col" style={{ gap: 16, margin: 0 }}>
               <div className="col" style={{ gap: 4 }}>
                 <dt className="sm mu">{t("systemDetail.connection.type")}</dt>
-                <dd
-                  className="mono13"
-                  style={{ margin: 0, whiteSpace: "normal", overflowWrap: "anywhere" }}
-                >
-                  {system.type}
+                <dd style={{ margin: 0 }}>
+                  <span className="row" style={{ gap: 8 }}>
+                    <SystemMark
+                      name={system.name}
+                      code={system.code}
+                      mark={system.mark}
+                      iconAt={system.iconAt}
+                      size={24}
+                    />
+                    {connectorLabelKey ? (
+                      <span>{t(connectorLabelKey)}</span>
+                    ) : (
+                      <span className="mono13" style={WRAP_STYLE}>
+                        {system.type}
+                      </span>
+                    )}
+                  </span>
                 </dd>
               </div>
-              {safeConn ? (
-                <div className="col" style={{ gap: 4 }}>
-                  <dt className="sm mu">{t("systemDetail.connection.address")}</dt>
-                  <dd
-                    className="mono"
-                    style={{ margin: 0, whiteSpace: "normal", overflowWrap: "anywhere" }}
-                  >
-                    {safeConn}
-                  </dd>
-                </div>
-              ) : null}
+              {connectionParams.map((param) => {
+                const label = param.labelKey ? t(param.labelKey) : param.key;
+                return (
+                  <div key={param.key} className="col" style={{ gap: 4 }}>
+                    <dt
+                      className={param.labelKey ? "sm mu" : "mono mu"}
+                      style={param.labelKey ? undefined : WRAP_STYLE}
+                    >
+                      {label}
+                    </dt>
+                    <dd style={{ margin: 0 }}>
+                      <span className="row" style={{ gap: 8 }}>
+                        <span className="mono13 min-w-0 flex-1" style={WRAP_STYLE}>
+                          {HTTP_URL_RE.test(param.value) ? (
+                            <a
+                              className="underline"
+                              href={param.value}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                            >
+                              {param.value}
+                            </a>
+                          ) : (
+                            param.value
+                          )}
+                        </span>
+                        <Button
+                          variant="tertiary"
+                          size="sm"
+                          aria-label={t("systemDetail.connection.copyAria", { label })}
+                          onClick={() => copyValue(param.value)}
+                        >
+                          {t("systemDetail.connection.copy")}
+                        </Button>
+                      </span>
+                    </dd>
+                  </div>
+                );
+              })}
               <div className="col" style={{ gap: 4 }}>
                 <dt className="sm mu">{t("systemDetail.connection.ceiling")}</dt>
                 <dd style={{ margin: 0 }}>
