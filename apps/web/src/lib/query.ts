@@ -41,7 +41,11 @@ export function createQueryClient(options: CreateQueryClientOptions = {}): Query
       onError: handleError,
     }),
     mutationCache: new MutationCache({
-      onError: handleError,
+      onError: (error, variables, _context, mutation) => {
+        const isSessionCurrent = mutation.meta?.isSessionCurrent;
+        if (typeof isSessionCurrent === "function" && !isSessionCurrent(variables)) return;
+        handleError(error);
+      },
     }),
     defaultOptions: {
       queries: {

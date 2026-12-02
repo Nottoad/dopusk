@@ -72,10 +72,132 @@ function renderWithLocaleRecording(
     </QueryClientProvider>,
   );
 
-  return { ...result, queryClient, committedLocales, transitions };
+  return { ...result, queryClient, router, committedLocales, transitions };
 }
 
 describe("language switch without flicker (#56)", () => {
+  it.each([
+    "logout",
+    "logout with queued save",
+    "new user",
+    "new user with an expired old request",
+  ])("does not let an old language save affect %s", async (scenario) => {
+    const oldUser = createMeResponse({ locale: "en", role: "admin" });
+    const newUser = createMeResponse({
+      person: { ...oldUser.person, id: oldUser.person.id + 1 },
+      locale: "en",
+      role: "user",
+      owns: [],
+    });
+    let signedOut = false;
+    let signedInAgain = false;
+    let patchCount = 0;
+    let releasePatch!: () => void;
+    const patchGate = new Promise<void>((resolve) => {
+      releasePatch = resolve;
+    });
+    mockServer.use(
+      http.get("*/api/me", () => {
+        if (signedOut && !signedInAgain) {
+          return HttpResponse.json(
+            { code: "unauthenticated", message: "Signed out" },
+            { status: 401 },
+          );
+        }
+        return HttpResponse.json(signedInAgain ? newUser : oldUser);
+      }),
+      http.post("*/api/auth/sign-out", () => {
+        signedOut = true;
+        return HttpResponse.json({});
+      }),
+      http.patch("*/api/me", async () => {
+        patchCount += 1;
+        await patchGate;
+        if (scenario === "new user with an expired old request") {
+          return HttpResponse.json(
+            { code: "unauthenticated", message: "Expired" },
+            { status: 401 },
+          );
+        }
+        return HttpResponse.json({ ...oldUser, locale: "ru" });
+      }),
+    );
+
+    const { queryClient, router } = renderWithLocaleRecording({ initialLocale: "en" });
+    const nav = await screen.findByRole("navigation", { name: "Primary navigation" });
+    await waitFor(() => expect(within(nav).getByText("My access")).toBeDefined());
+    const sidebar = nav.closest("aside");
+    if (!sidebar) throw new Error("Missing sidebar");
+    fireEvent.click(within(sidebar).getByRole("button", { name: "Language: English" }));
+    await waitFor(() => expect(patchCount).toBe(1));
+    if (scenario === "logout with queued save") {
+      fireEvent.click(within(sidebar).getByRole("button", { name: "Язык: русский" }));
+    }
+    fireEvent.click(screen.getByRole("button", { name: /Account menu|Меню профиля/ }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: /Sign out|Выйти/ }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/login"));
+
+    const loggedOut = scenario.startsWith("logout");
+    if (!loggedOut) {
+      signedInAgain = true;
+      await router.navigate({ to: "/" });
+      await waitFor(() => expect(queryClient.getQueryData(["me"])).toEqual(newUser));
+      await waitFor(() => expect(document.documentElement.lang).toBe("en"));
+    }
+
+    releasePatch();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(patchCount).toBe(1);
+    expect(queryClient.getQueryData(["me"])).toEqual(loggedOut ? undefined : newUser);
+    expect(document.documentElement.lang).toBe(scenario === "logout" ? "ru" : "en");
+    expect(router.state.location.pathname).toBe(loggedOut ? "/login" : "/");
+  });
+  it("keeps a new user's save independent when the profile changes in the mounted shell", async () => {
+    const oldUser = createMeResponse({ locale: "en" });
+    const newUser = createMeResponse({
+      person: { ...oldUser.person, id: oldUser.person.id + 1 },
+      locale: "en",
+      role: "user",
+      owns: [],
+    });
+    let releaseOld!: () => void;
+    const oldGate = new Promise<void>((resolve) => {
+      releaseOld = resolve;
+    });
+    let patchCount = 0;
+    mockServer.use(
+      http.get("*/api/me", () => HttpResponse.json(oldUser)),
+      http.patch("*/api/me", async () => {
+        patchCount += 1;
+        if (patchCount === 1) {
+          await oldGate;
+          return HttpResponse.json(
+            { code: "unauthenticated", message: "Expired" },
+            { status: 401 },
+          );
+        }
+        return HttpResponse.json({ ...newUser, locale: "ru" });
+      }),
+    );
+    const { queryClient } = renderWithLocaleRecording({ initialLocale: "en" });
+    const nav = await screen.findByRole("navigation", { name: "Primary navigation" });
+    await waitFor(() => expect(within(nav).getByText("My access")).toBeDefined());
+    const sidebar = nav.closest("aside");
+    if (!sidebar) throw new Error("Missing sidebar");
+    fireEvent.click(within(sidebar).getByRole("button", { name: "Language: English" }));
+    await waitFor(() => expect(patchCount).toBe(1));
+    queryClient.setQueryData(["me"], newUser);
+    await waitFor(() => expect(document.documentElement.lang).toBe("en"));
+    fireEvent.click(within(sidebar).getByRole("button", { name: "Language: English" }));
+    await waitFor(() => expect(patchCount).toBe(2));
+    await waitFor(() =>
+      expect(queryClient.getQueryData(["me"])).toEqual({ ...newUser, locale: "ru" }),
+    );
+    releaseOld();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(queryClient.getQueryData(["me"])).toEqual({ ...newUser, locale: "ru" });
+    expect(document.documentElement.lang).toBe("ru");
+  });
   it("keeps selection if a refetch starts during PATCH and resolves afterwards", async () => {
     let savedLocale: Locale = "en";
     let releasePatch!: () => void;

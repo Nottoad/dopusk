@@ -33,7 +33,7 @@ Caller: **all** — any signed-in user; **visibility** — per the "other people
 | GET | `/healthz`, `/readyz` | public | `200` / `503` |
 | * | `/api/auth/*` | public | better-auth routes: OIDC sign-in, callback, sign-out, session; admin plugin routes other than list endpoints are closed |
 | GET | `/api/me` | all | `{ person, role, locale: ru|en, owns: entitlementId[], adminCount? }` (`adminCount` for admin only); `locale` is the UI language from the profile (on first sign-in from `Accept-Language`, or `defaultLanguage` if unsupported) |
-| PATCH | `/api/me` | all | `{ locale: ru|en }` → profile; header language switcher |
+| PATCH | `/api/me` | all | `{ locale: ru|en }` → profile; sidebar language switcher |
 | GET | `/api/tasks/:id` | requester, admin | `{ id, operation, status, attempts, result?, error?, createdAt, finishedAt? }` |
 
 ## Catalog

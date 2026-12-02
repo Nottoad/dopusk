@@ -226,7 +226,6 @@ export function AppShell({ productName, children }: AppShellProps) {
   }, [approvalsQuery.data]);
   const cartCount = useRequestDraftCount(me?.person.id);
 
-  const updateLocaleMutation = useMutation(updateLocaleMutationOptions());
   const signOutMutation = useMutation(signOutMutationOptions());
 
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -238,6 +237,26 @@ export function AppShell({ productName, children }: AppShellProps) {
   const localeRequestSeqRef = useRef(0);
   const selectedLocaleRef = useRef(locale);
   const localeSavingRef = useRef(false);
+  const activeShellRef = useRef(true);
+  const isLocaleSessionCurrentRef = useRef<() => boolean>(() => false);
+  const localeMutationOptions = updateLocaleMutationOptions();
+  const updateLocaleMutation = useMutation({
+    mutationFn: ({ locale }: { locale: Locale; isSessionCurrent: () => boolean }, context) => {
+      if (!localeMutationOptions.mutationFn) throw new Error("Missing locale mutation function");
+      return localeMutationOptions.mutationFn({ locale }, context);
+    },
+    meta: {
+      isSessionCurrent: (variables: { isSessionCurrent: () => boolean }) =>
+        variables.isSessionCurrent(),
+    },
+  });
+
+  useEffect(() => {
+    activeShellRef.current = true;
+    return () => {
+      activeShellRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
@@ -256,6 +275,10 @@ export function AppShell({ productName, children }: AppShellProps) {
   }, []);
 
   useEffect(() => {
+    if (localeSavingRef.current && !isLocaleSessionCurrentRef.current()) {
+      localeSavingRef.current = false;
+      syncedMeLocaleRef.current = undefined;
+    }
     if (!me?.locale || localeSavingRef.current) {
       return;
     }
@@ -265,7 +288,7 @@ export function AppShell({ productName, children }: AppShellProps) {
     syncedMeLocaleRef.current = me.locale;
     selectedLocaleRef.current = me.locale;
     setLocale(me.locale);
-  }, [me?.locale, setLocale]);
+  }, [me?.locale, me?.person.id, setLocale]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -292,6 +315,7 @@ export function AppShell({ productName, children }: AppShellProps) {
   }, []);
 
   const handleToggleLocale = () => {
+    if (!activeShellRef.current) return;
     const nextLocale = selectedLocaleRef.current === "ru" ? "en" : "ru";
     const previousMe = queryClient.getQueryData<MeResponse>(meKeys.all);
     const previousLocale = selectedLocaleRef.current;
@@ -306,6 +330,14 @@ export function AppShell({ productName, children }: AppShellProps) {
     }
 
     if (localeSavingRef.current) return;
+    if (!previousMe) return;
+    const sessionQuery = queryClient.getQueryCache().find({ queryKey: meKeys.all, exact: true });
+    const isSessionCurrent = () =>
+      activeShellRef.current &&
+      sessionQuery !== undefined &&
+      queryClient.getQueryCache().find({ queryKey: meKeys.all, exact: true }) === sessionQuery &&
+      queryClient.getQueryData<MeResponse>(meKeys.all)?.person.id === previousMe.person.id;
+    isLocaleSessionCurrentRef.current = isSessionCurrent;
     localeSavingRef.current = true;
 
     const saveLocale = async () => {
@@ -316,12 +348,17 @@ export function AppShell({ productName, children }: AppShellProps) {
         const requestedLocale = selectedLocaleRef.current;
         let failed = false;
         try {
-          confirmedMe = await updateLocaleMutation.mutateAsync({ locale: requestedLocale });
+          confirmedMe = await updateLocaleMutation.mutateAsync({
+            locale: requestedLocale,
+            isSessionCurrent,
+          });
           confirmedLocale = confirmedMe.locale;
         } catch {
           failed = true;
         }
+        if (!isSessionCurrent()) return;
         await queryClient.cancelQueries({ queryKey: meKeys.all });
+        if (!isSessionCurrent()) return;
         if (seq !== localeRequestSeqRef.current) continue;
 
         const resultLocale = failed ? confirmedLocale : (confirmedMe?.locale ?? requestedLocale);
@@ -337,6 +374,7 @@ export function AppShell({ productName, children }: AppShellProps) {
   };
 
   const handleSignOut = () => {
+    activeShellRef.current = false;
     setDrawerOpen(false);
     signOutMutation.mutate(undefined, {
       onSettled: () => {
