@@ -52,7 +52,7 @@ export function Table<T>({
   const renderDataRow = (row: T) => (
     <tr key={getRowKey(row)}>
       {renderAnchor ? <td className="tbl-anchor">{renderAnchor(row)}</td> : null}
-      {columns.map((col) => {
+      {columns.map((col, index) => {
         const cls = [col.align === "right" ? "num" : "", col.isActions ? "act" : ""]
           .filter(Boolean)
           .join(" ");
@@ -60,7 +60,7 @@ export function Table<T>({
           <td
             key={col.key}
             className={cls || undefined}
-            data-label={col.isActions ? undefined : col.header}
+            data-label={col.isActions || index === 0 ? undefined : col.header}
           >
             {col.isActions ? <span>{col.render(row)}</span> : col.render(row)}
           </td>

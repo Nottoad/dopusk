@@ -1059,6 +1059,39 @@
     border-right: 1px solid var(--line);
   }
 
+  .side-foot {
+    flex: none;
+    margin-top: auto;
+    padding: 8px 10px;
+    display: flex;
+    gap: 4px;
+    border-top: 1px solid var(--line);
+  }
+
+  .side-foot-btn {
+    flex: 1 1 0;
+    min-width: 0;
+    height: 36px;
+    padding: 0 10px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--ink2);
+    white-space: nowrap;
+  }
+
+  .side-foot-btn:hover {
+    background: var(--sunken);
+  }
+
+  .app-menu-btn {
+    display: none;
+  }
+
   .side-head {
     flex: none;
     height: 52px;
@@ -2658,13 +2691,11 @@
   }
 
   @container app (max-width: 1023px) {
-    .app-side,
-    .tb-d,
-    .tb-search-wrap {
+    .app-side {
       display: none;
     }
-    .tb-m {
-      display: flex;
+    .app-menu-btn {
+      display: inline-flex;
     }
     .app-top {
       padding-inline: 24px;
@@ -3013,5 +3044,11 @@
     .picker-m-search {
       display: block;
     }
+  }
+}
+
+@media (max-width: 767px) {
+  .side-foot-btn {
+    height: 44px;
   }
 }

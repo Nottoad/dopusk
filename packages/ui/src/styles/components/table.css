@@ -51,3 +51,9 @@
     }
   }
 }
+
+@layer utilities {
+  .btn.t.inline {
+    display: inline-flex;
+  }
+}
