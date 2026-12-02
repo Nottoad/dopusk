@@ -1,0 +1,73 @@
+@layer components {
+  .tbl.people-card-table {
+    table-layout: fixed;
+  }
+
+  .people-card-table .cell-cut {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .people-card-table .people-card-external-id {
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+
+  .people-card-table .tbl-meta {
+    display: none;
+  }
+
+  .people-card-grants th:nth-child(2) {
+    width: 22%;
+  }
+
+  .people-card-grants th:nth-child(3),
+  .people-card-grants th:nth-child(4),
+  .people-card-accounts th:nth-child(4),
+  .people-card-accounts th:nth-child(5) {
+    width: 16%;
+  }
+
+  .people-card-grants th.act {
+    width: calc(18 * var(--panel-unit));
+  }
+
+  .people-card-accounts th:nth-child(1) {
+    width: 30%;
+  }
+
+  .people-card-accounts th:nth-child(2) {
+    width: 22%;
+  }
+
+  .people-card-owns th:nth-child(2) {
+    width: 25%;
+  }
+
+  @container app (max-width: 1263px) {
+    .people-card-grants .col-p-low,
+    .people-card-accounts .col-p-low.col-fit {
+      display: none;
+    }
+
+    .people-card-table .tbl-meta-low {
+      display: block;
+    }
+  }
+
+  @container app (max-width: 760px) {
+    .people-card-grants td.col-p-low,
+    .people-card-accounts td.col-p-low.col-fit {
+      display: block;
+    }
+
+    .people-card-table .tbl-meta-low {
+      display: none;
+    }
+
+    .people-card-table td[data-label]::before {
+      content: attr(data-label) ": ";
+      color: var(--muted);
+    }
+  }
+}

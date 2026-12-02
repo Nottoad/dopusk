@@ -18,25 +18,7 @@ import { type ReactNode, useState } from "react";
 import { getErrorDisplay } from "../../lib/errors";
 import { useI18n } from "../../lib/i18n";
 import { grantKeys, peopleKeys, retryOffboardMutationOptions } from "../../services";
-import { REACTIVATE_CLI_COMMAND, summarizeOffboarding } from "./offboardingHelpers";
-
-const COMMAND_SLOT_SENTINEL = "\u0000command\u0000";
-
-function OffboardingReactivationFooter() {
-  const { t } = useI18n();
-  const [before, after = ""] = t("offboarding.reactivateNote", {
-    command: COMMAND_SLOT_SENTINEL,
-  }).split(COMMAND_SLOT_SENTINEL);
-  return (
-    <PanelFooter>
-      <p className="m-0">
-        {before}
-        <code className="mono">{REACTIVATE_CLI_COMMAND}</code>
-        {after}
-      </p>
-    </PanelFooter>
-  );
-}
+import { summarizeOffboarding } from "./offboardingHelpers";
 
 function SidebarRequestLink({ requestId }: { requestId: number }) {
   const router = useRouter();
@@ -125,14 +107,6 @@ export function OffboardingSidebarPanel({
               <SidebarRequestLink requestId={offboarding.requestId} />
             </dd>
           </div>
-          {card.person.status === "disabled" ? (
-            <div>
-              <dt>{t("offboarding.sidebar.recovery")}</dt>
-              <dd>
-                <code className="mono">{REACTIVATE_CLI_COMMAND}</code>
-              </dd>
-            </div>
-          ) : null}
         </dl>
       </PanelBody>
     </Panel>
@@ -209,12 +183,16 @@ export interface OffboardingProgressViewProps {
   card: PersonCard;
   canStartOffboard: boolean;
   onOpenOffboardDialog: () => void;
+  canReactivate?: boolean;
+  onOpenReactivateDialog?: () => void;
 }
 
 export function OffboardingProgressView({
   card,
   canStartOffboard,
   onOpenOffboardDialog,
+  canReactivate = false,
+  onOpenReactivateDialog,
 }: OffboardingProgressViewProps) {
   const { t, locale } = useI18n();
   const toast = useToast();
@@ -258,7 +236,16 @@ export function OffboardingProgressView({
               <p className="mu">{t("offboarding.now.completedBody")}</p>
             </div>
           </PanelBody>
-          <OffboardingReactivationFooter />
+          {canReactivate && onOpenReactivateDialog ? (
+            <PanelFooter
+              note={t("offboarding.reactivateHint")}
+              actions={
+                <Button variant="secondary" size="sm" onClick={onOpenReactivateDialog}>
+                  {t("people.admin.reactivate.action")}
+                </Button>
+              }
+            />
+          ) : null}
         </Panel>
       );
     }
@@ -365,7 +352,16 @@ export function OffboardingProgressView({
           }
         />
         <PanelBody>{nowContent}</PanelBody>
-        {person.status === "disabled" ? <OffboardingReactivationFooter /> : null}
+        {person.status === "disabled" && canReactivate && onOpenReactivateDialog ? (
+          <PanelFooter
+            note={t("offboarding.reactivateHint")}
+            actions={
+              <Button variant="secondary" size="sm" onClick={onOpenReactivateDialog}>
+                {t("people.admin.reactivate.action")}
+              </Button>
+            }
+          />
+        ) : null}
       </Panel>
 
       <Panel>
