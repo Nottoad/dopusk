@@ -52,6 +52,7 @@ interface SummaryRow {
   code: string;
   name: string;
   description: string | null;
+  details: string | null;
   approval_class: string;
   approvals_required: number | null;
   term_policy: string;
@@ -74,6 +75,7 @@ const SUMMARY_COLUMNS = [
   "entitlement.code",
   "entitlement.name",
   "entitlement.description",
+  "entitlement.details",
   "entitlement.approval_class",
   "entitlement.approvals_required",
   "entitlement.term_policy",
@@ -100,6 +102,8 @@ const LATEST_APPLY_STATUS = sql<string>`SELECT t.status FROM outbox_task t
 
 const SEARCH_BY_NAME_AND_OBJECT = [
   sql<string>`${sql.ref("entitlement.name")}`,
+  sql<string>`${sql.ref("entitlement.code")}`,
+  sql<string>`${sql.ref("entitlement.description")}`,
   sql<string>`(${sql.ref("entitlement.external_ref")}->>'object')`,
 ] as const;
 
@@ -370,6 +374,7 @@ function toCatalogItem(
     code: row.code,
     name: row.name,
     ...(row.description !== null ? { description: row.description } : {}),
+    ...(row.details !== null ? { details: row.details } : {}),
     owners: [...owners],
     term: toTerm(row, settings),
     approvalClass,
@@ -547,12 +552,7 @@ export async function listAdminCatalog(
 
   const q = query.q;
   if (q !== undefined) {
-    builder = builder.where(
-      searchExpression(q, [
-        ...SEARCH_BY_NAME_AND_OBJECT,
-        sql<string>`${sql.ref("entitlement.code")}`,
-      ]),
-    );
+    builder = builder.where(searchExpression(q, SEARCH_BY_NAME_AND_OBJECT));
   }
   const system = query.system;
   if (system !== undefined) {
@@ -569,6 +569,13 @@ export async function listAdminCatalog(
   const noOwners = query.noOwners;
   if (noOwners !== undefined) {
     builder = builder.where((eb) => (noOwners ? eb.not(ownersFilter(eb)) : ownersFilter(eb)));
+  }
+  if (query.noDescription !== undefined) {
+    builder = builder.where(
+      query.noDescription
+        ? sql<boolean>`nullif(btrim(${sql.ref("entitlement.description")}), '') is null`
+        : sql<boolean>`nullif(btrim(${sql.ref("entitlement.description")}), '') is not null`,
+    );
   }
   const notApplied = query.notApplied;
   if (notApplied !== undefined) {

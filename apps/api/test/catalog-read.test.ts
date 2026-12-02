@@ -440,6 +440,23 @@ describe("Catalog reading, access cards and owners", () => {
     expect(mine.items[2]).not.toHaveProperty("pendingRequestId");
 
     expect((await list("?q=OPS")).items.map((item) => item.name)).toEqual(["Alpha Ops"]);
+    expect((await list("?q=repository")).items.map((item) => item.name)).toEqual(["Beta Repo"]);
+    await db
+      .updateTable("entitlement")
+      .set({ code: "unique-search-code" })
+      .where("id", "=", String(ids.epsilon))
+      .execute();
+    try {
+      expect((await list("?q=unique-search-code")).items.map((item) => item.name)).toEqual([
+        "Epsilon Enforce",
+      ]);
+    } finally {
+      await db
+        .updateTable("entitlement")
+        .set({ code: "epsilon" })
+        .where("id", "=", String(ids.epsilon))
+        .execute();
+    }
     expect((await list("?q=team%2Fbeta")).items.map((item) => item.name)).toEqual(["Beta Repo"]);
     expect((await list("?q=%25")).items).toEqual([]);
     expect((await list("?system=gitlab")).items.map((item) => item.name)).toEqual([
@@ -762,6 +779,16 @@ describe("Catalog reading, access cards and owners", () => {
     expect((await adminList("?draft=false")).items).toHaveLength(5);
     expect((await adminList("?noOwners=true")).items.map((item) => item.name)).toEqual([
       "Epsilon Enforce",
+    ]);
+    expect((await adminList("?noDescription=true")).items.map((item) => item.name)).toEqual([
+      "Delta Retired",
+      "Epsilon Enforce",
+      "Gamma Draft",
+      "Zeta Enforce",
+    ]);
+    expect((await adminList("?noDescription=false")).items.map((item) => item.name)).toEqual([
+      "Alpha Ops",
+      "Beta Repo",
     ]);
     expect((await adminList("?noOwners=false")).items.map((item) => item.name)).toEqual([
       "Alpha Ops",
