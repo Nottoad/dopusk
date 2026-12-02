@@ -30,6 +30,11 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      - dependency-name: postgres
+        update-types: ["version-update:semver-major"]
+      - dependency-name: quay.io/keycloak/keycloak
+        update-types: ["version-update:semver-major"]
     commit-message:
       prefix: chore
     groups:
@@ -44,6 +49,11 @@ updates:
       - /deploy/compose/minimal
     schedule:
       interval: weekly
+    ignore:
+      - dependency-name: postgres
+        update-types: ["version-update:semver-major"]
+      - dependency-name: quay.io/keycloak/keycloak
+        update-types: ["version-update:semver-major"]
     commit-message:
       prefix: chore
     groups:

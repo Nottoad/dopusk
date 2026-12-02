@@ -6,13 +6,13 @@
 
 | Service | Image | Role |
 |---|---|---|
-| `postgres` | PostgreSQL 18.6 | the database; roles `dopusk` (schema owner) and `dopusk_app` |
+| `postgres` | PostgreSQL 18.7 | the database; roles `dopusk` (schema owner) and `dopusk_app` |
 | `mailpit` | Mailpit | SMTP catcher: the emails of Keycloak and of dopusk, with a web UI |
 | `keycloak` | Keycloak 26.8.2 | the identity provider; imports the demo realm on the first start |
 | `migrate` | dopusk | schema, queues, the first administrator |
 | `keycloak-setup` | dopusk | the one-shot `dopusk keycloak-setup`: restricts the service client of the connector as [ADR-0002](../../../docs/adr/0002-keycloak-service-client.md) requires |
 | `api`, `worker` | dopusk | the panel with the API; the jobs and the Keycloak connector |
-| `prometheus`, `grafana` | Prometheus 3.16.0, Grafana 13.2.7 | the metrics of `api` and `worker`; the dashboard *dopusk Operations* |
+| `prometheus`, `grafana` | Prometheus 3.16.0, Grafana 13.3.2 | the metrics of `api` and `worker`; the dashboard *dopusk Operations* |
 
 The image is published for `linux/amd64` and `linux/arm64`; the stack runs on Apple Silicon without emulation.
 

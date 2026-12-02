@@ -16,6 +16,35 @@ describe("worker runner schedule reconciliation", () => {
     await tdb?.stop();
   }, 60_000);
 
+  it("runs a seconds-field schedule more than once per minute", async () => {
+    let runs = 0;
+    const boss = createWorkerBoss(tdb.appUrl, { cronMonitorIntervalSeconds: 1 });
+    const runner = createWorkerRunner({
+      db: tdb.appDb,
+      boss,
+      clock: new ManualClock("2026-06-01T14:00:00.000Z"),
+      registry: createOutboxRegistry(),
+      schedules: [
+        {
+          name: "sched.seconds",
+          cron: "* * * * * *",
+          handler: async () => {
+            runs++;
+          },
+        },
+      ],
+      pollingIntervalSeconds: 0.5,
+    });
+    await runner.start();
+    try {
+      const deadline = Date.now() + 10_000;
+      while (runs < 2 && Date.now() < deadline) await Bun.sleep(100);
+      expect(runs).toBeGreaterThanOrEqual(2);
+    } finally {
+      await runner.stop();
+    }
+  }, 30_000);
+
   it("unschedules stale schedules absent from the current set on start while keeping active ones", async () => {
     const clock = new ManualClock("2026-06-01T14:00:00.000Z");
     const registry = createOutboxRegistry();
