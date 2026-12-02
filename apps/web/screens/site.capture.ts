@@ -81,19 +81,12 @@ test("capture localized light and dark landing screenshots", async ({ browser })
           await ensureSecondAdmin(adminPage);
         }
 
-        // 1. Access catalog + open request cart
+        // 1. Access catalog without the cart panel, so the frame reads at thumbnail size
         await employeePage.goto("/catalog");
         await expect(employeePage.getByRole("heading", { name: t("catalog.title") })).toBeVisible();
-        const opsRow = employeePage
-          .locator("tbody tr")
-          .filter({ has: employeePage.getByText("Keycloak · ops-team", { exact: true }) });
-        await expect(opsRow).toBeVisible();
-        const requestBtn = opsRow.getByRole("button", { name: t("common.request") });
-        if (await requestBtn.isVisible()) {
-          await requestBtn.click();
-        }
-        await employeePage.goto("/catalog?panel=cart");
-        await expect(employeePage.getByRole("button", { name: t("cart.nextStep") })).toBeVisible();
+        await expect(
+          employeePage.getByText("Keycloak · ops-team", { exact: true }).first(),
+        ).toBeVisible();
         await capture(employeePage, outDir, "catalog.png");
 
         // 2. My access (active grants + expiry bars)
@@ -134,6 +127,14 @@ test("capture localized light and dark landing screenshots", async ({ browser })
         await adminPage.goto("/audit");
         await expect(adminPage.getByRole("heading", { name: t("audit.title") })).toBeVisible();
         await capture(adminPage, outDir, "audit.png");
+
+        // 9. Initial setup wizard: summary of the four steps
+        await adminPage.goto("/admin/setup?step=summary");
+        await expect(adminPage.getByRole("heading", { name: t("setup.title") })).toBeVisible();
+        await expect(
+          adminPage.getByRole("heading", { name: t("setup.summary.title") }),
+        ).toBeVisible();
+        await capture(adminPage, outDir, "setup.png");
       } finally {
         await employeeContext.close();
         await adminContext.close();

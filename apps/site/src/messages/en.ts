@@ -19,7 +19,8 @@ export const en = {
     connectors: "Connectors",
     runs: "Architecture",
     install: "Install",
-    github: "GitHub",
+    setup: "Setup",
+    star: "Star on GitHub",
   },
   hero: {
     eyebrow: "Self-hosted · Apache-2.0",
@@ -27,6 +28,7 @@ export const en = {
     lead: "Self-hosted access lifecycle for engineering teams: request, approve, grant and revoke on time, with an append-only audit log.",
     primary: "Install dopusk",
     secondary: "View on GitHub",
+    demo: "Try the demo",
     status: "Open source · Apache-2.0 · zero telemetry",
     artLabel:
       "The dopusk access lifecycle as a dial: request, approval, grant, a term that ends on time, and reconciliation that keeps connected systems in line with the catalog.",
@@ -38,79 +40,90 @@ export const en = {
     eyebrow: "Web panel",
     title: "Every workflow in one calm interface",
     lead: "Switch between screens to inspect catalog requests, approvals, offboarding, drift reconciliation and the audit log.",
-    switcherLabel: "Panel screens",
-    screens: [
+    switcherLabel: "Who uses the panel",
+    groups: [
       {
-        id: "catalog",
-        icon: "grid",
-        label: "Access catalog",
-        caption:
-          "Browse entitlements with owners and durations, and assemble a multi-item request in the side cart.",
-        file: "catalog.png",
-        alt: "dopusk web panel: access catalog table with system filters, duration rules and an open request cart",
-      },
-      {
-        id: "approvals",
-        icon: "checkSquare",
-        label: "Approvals",
-        caption:
-          "Review pending requests grouped by requester, with batch decisions and strict separation of duties.",
-        file: "approvals.png",
-        alt: "dopusk web panel: approval queue listing items awaiting a decision",
-      },
-      {
-        id: "request",
-        icon: "inbox",
-        label: "Request detail",
-        caption:
-          "Track every item’s approval step, provisioning stage and chronological activity in one card.",
-        file: "request.png",
-        alt: "dopusk web panel: request detail showing pending approval steps, progress bars and activity",
-      },
-      {
-        id: "my-access",
+        id: "employees",
         icon: "key",
-        label: "My access",
-        caption:
-          "See active grants, remaining expiry terms and one-click options to extend or give up access.",
-        file: "my-access.png",
-        alt: "dopusk web panel: My access screen showing active grants and expiry progress bars",
+        label: "Employees",
+        hint: "Request access and keep track of its term",
+        screens: [
+          {
+            id: "catalog",
+            label: "Access catalog",
+            caption: "Access with owners and durations; one request can hold several items.",
+            file: "catalog.png",
+            alt: "dopusk web panel: access catalog table with system filters and access items",
+          },
+          {
+            id: "my-access",
+            label: "My access",
+            caption: "Active grants with their terms: extend or give up access before it ends.",
+            file: "my-access.png",
+            alt: "dopusk web panel: My access screen showing active grants and expiry progress bars",
+          },
+        ],
       },
       {
-        id: "resource",
-        icon: "fileText",
-        label: "Access card",
-        caption:
-          "Inspect who currently holds an entitlement, its approval rules, owners and reconciliation mode.",
-        file: "resource.png",
-        alt: "dopusk web panel: access card with current holders, properties and inherited system owners",
+        id: "owners",
+        icon: "checkSquare",
+        label: "Owners",
+        hint: "Approve requests and see who holds what",
+        screens: [
+          {
+            id: "approvals",
+            label: "Approvals",
+            caption:
+              "Pending requests grouped by requester, batch decisions, separation of duties.",
+            file: "approvals.png",
+            alt: "dopusk web panel: approval queue listing items awaiting a decision",
+          },
+          {
+            id: "request",
+            label: "Request detail",
+            caption: "Each item’s approval step, provisioning stage and activity in one card.",
+            file: "request.png",
+            alt: "dopusk web panel: request detail showing pending approval steps, progress bars and activity",
+          },
+          {
+            id: "resource",
+            label: "Access card",
+            caption:
+              "Who holds an access item, its approval rules, owners and reconciliation mode.",
+            file: "resource.png",
+            alt: "dopusk web panel: access card with current holders, properties and inherited system owners",
+          },
+        ],
       },
       {
-        id: "person",
-        icon: "users",
-        label: "People & offboarding",
-        caption:
-          "View all active grants and history for a teammate, and disable accounts with full revocation in one flow.",
-        file: "person.png",
-        alt: "dopusk web panel: person card with active grants, activity timeline and offboarding action",
-      },
-      {
-        id: "drift",
-        icon: "gitCompare",
-        label: "Reconciliation",
-        caption:
-          "Compare target systems against dopusk and accept, link or enforce extra and missing grants.",
-        file: "drift.png",
-        alt: "dopusk web panel: reconciliation screen showing detected drift items and system mode",
-      },
-      {
-        id: "audit",
-        icon: "fileText",
-        label: "Audit log",
-        caption:
-          "Filter every request, decision, grant, revocation and setting change in an append-only ledger.",
-        file: "audit.png",
-        alt: "dopusk web panel: filterable append-only audit log table",
+        id: "admins",
+        icon: "settings",
+        label: "Admins",
+        hint: "Reconcile systems, audit and offboard",
+        screens: [
+          {
+            id: "drift",
+            label: "Reconciliation",
+            caption: "Extra and missing grants in target systems: accept, link or enforce.",
+            file: "drift.png",
+            alt: "dopusk web panel: reconciliation screen showing detected drift items and system mode",
+          },
+          {
+            id: "audit",
+            label: "Audit log",
+            caption: "Every request, decision, grant, revocation and setting change, append-only.",
+            file: "audit.png",
+            alt: "dopusk web panel: filterable append-only audit log table",
+          },
+          {
+            id: "person",
+            label: "People & offboarding",
+            caption:
+              "A teammate’s grants and history; offboarding revokes every grant in one flow.",
+            file: "person.png",
+            alt: "dopusk web panel: person card with active grants, activity timeline and offboarding action",
+          },
+        ],
       },
     ],
   },
@@ -258,6 +271,38 @@ export const en = {
         link: { label: "Kubernetes installation guide", path: "docs/INSTALL.md" },
       },
     ],
+  },
+  setup: {
+    eyebrow: "Initial setup",
+    title: "Four steps from install to the first request",
+    lead: "A wizard in the panel walks the first admin through the configuration. Any step can be skipped and revisited later.",
+    steps: [
+      {
+        title: "Sign-in and language",
+        text: "Choose who can sign in for the first time and the default language.",
+      },
+      {
+        title: "Systems",
+        text: "Check each connection and take the first snapshot. The systems are not changed.",
+      },
+      {
+        title: "Import",
+        text: "Turn groups from the snapshot into access items. Their members can sign in by invitation.",
+      },
+      {
+        title: "People and owners",
+        text: "Add a second admin, so nobody approves their own request, and name system owners.",
+      },
+    ],
+    result: {
+      title: "Then: the first request",
+      text: "The summary shows what is still open. An employee picks access in the catalog, the owner approves, and dopusk grants it and removes it on schedule.",
+    },
+    screen: {
+      label: "Initial setup",
+      alt: "dopusk web panel: initial setup wizard with four completed steps and a summary of what is set up",
+    },
+    link: { label: "Initial setup guide", path: "docs/ADMIN.md#initial-setup" },
   },
   docs: {
     title: "Documentation",
