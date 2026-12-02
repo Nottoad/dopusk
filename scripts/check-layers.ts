@@ -396,7 +396,10 @@ function checkManifest(
   if (m.exports) {
     for (const [key, target] of Object.entries(m.exports)) {
       const allowedKey =
-        key === "." || key === "./testing" || (isConnectorPkg(ws.name) && key === "./schema");
+        key === "." ||
+        key === "./testing" ||
+        (isConnectorPkg(ws.name) && key === "./schema") ||
+        (ws.name === "@dopusk/ui" && key === "./styles.css");
       if (!allowedKey) {
         errors.push(`${relManifest}: disallowed export key "${key}"`);
       } else if (key === "." && target !== "./src/index.ts") {
@@ -405,6 +408,8 @@ function checkManifest(
         errors.push(`${relManifest}: export "./schema" must point to "./src/schema.ts"`);
       } else if (key === "./testing" && target !== "./testing/index.ts") {
         errors.push(`${relManifest}: export "./testing" must point to "./testing/index.ts"`);
+      } else if (key === "./styles.css" && target !== "./src/styles/index.css") {
+        errors.push(`${relManifest}: export "./styles.css" must point to "./src/styles/index.css"`);
       }
     }
   }

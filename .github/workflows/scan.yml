@@ -1,0 +1,175 @@
+name: Security Scan
+
+on:
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  IMAGE_NAME: ghcr.io/nottoad/dopusk
+  TRIVY_VERSION: v0.77.0
+
+jobs:
+  scan-images:
+    name: Scan published images
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Resolve latest release tag
+        id: release
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG=""
+          HTTP_CODE=$(curl -sS -o release.json -w '%{http_code}' \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/releases/latest")
+          if [ "$HTTP_CODE" = "200" ]; then
+            TAG=$(jq -r '.tag_name // empty' release.json)
+          elif [ "$HTTP_CODE" != "404" ]; then
+            echo "Unexpected HTTP status from releases/latest: $HTTP_CODE" >&2
+            cat release.json >&2
+            exit 1
+          fi
+          rm -f release.json
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Scan latest image (report)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: ${{ env.TRIVY_VERSION }}
+          scan-type: image
+          image-ref: ${{ env.IMAGE_NAME }}:latest
+          format: table
+          severity: MEDIUM,HIGH,CRITICAL
+          ignore-unfixed: "true"
+          exit-code: "0"
+          output: trivy-latest-report.txt
+
+      - name: Scan latest release image (report)
+        if: ${{ steps.release.outputs.tag != '' }}
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: ${{ env.TRIVY_VERSION }}
+          scan-type: image
+          image-ref: ${{ env.IMAGE_NAME }}:${{ steps.release.outputs.tag }}
+          format: table
+          severity: MEDIUM,HIGH,CRITICAL
+          ignore-unfixed: "true"
+          exit-code: "0"
+          output: trivy-release-report.txt
+
+      - name: Publish vulnerability scan summary
+        if: always()
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          append_report() {
+            local title="$1"
+            local file="$2"
+            local max_bytes=450000
+            local size
+            size=$(wc -c < "$file")
+            echo "### ${title}"
+            echo '```'
+            if [ "$size" -gt "$max_bytes" ]; then
+              head -c "$max_bytes" "$file"
+              echo ""
+              echo "... truncated (${size} bytes total; limit ${max_bytes} bytes per image)"
+            else
+              cat "$file"
+            fi
+            echo '```'
+          }
+
+          {
+            echo "## Published Image Vulnerability Scan"
+            if [ -f trivy-latest-report.txt ]; then
+              append_report "${IMAGE_NAME}:latest" trivy-latest-report.txt
+            fi
+            if [ -n "$RELEASE_TAG" ] && [ -f trivy-release-report.txt ]; then
+              append_report "${IMAGE_NAME}:${RELEASE_TAG}" trivy-release-report.txt
+            elif [ -z "$RELEASE_TAG" ]; then
+              echo "No published GitHub release found; skipped release image scan."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Fail on fixable HIGH/CRITICAL vulnerabilities (latest)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: ${{ env.TRIVY_VERSION }}
+          scan-type: image
+          image-ref: ${{ env.IMAGE_NAME }}:latest
+          format: table
+          severity: HIGH,CRITICAL
+          ignore-unfixed: "true"
+          exit-code: "1"
+
+      - name: Fail on fixable HIGH/CRITICAL vulnerabilities (release)
+        if: ${{ !cancelled() && steps.release.outputs.tag != '' }}
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: ${{ env.TRIVY_VERSION }}
+          scan-type: image
+          image-ref: ${{ env.IMAGE_NAME }}:${{ steps.release.outputs.tag }}
+          format: table
+          severity: HIGH,CRITICAL
+          ignore-unfixed: "true"
+          exit-code: "1"
+
+  submit-sbom:
+    name: Submit bun.lock dependency snapshot
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Generate GitHub dependency snapshot from bun.lock
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_INCLUDE_DEV_DEPS: "true"
+        with:
+          version: ${{ env.TRIVY_VERSION }}
+          scan-type: fs
+          scan-ref: .
+          skip-dirs: node_modules
+          scanners: vuln
+          format: github
+          exit-code: "0"
+          output: dependency-snapshot.json
+
+      - name: Submit dependency snapshot to GitHub Dependency Graph
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          HTTP_CODE=$(curl -sS -o snapshot-response.json -w '%{http_code}' -X POST \
+            -H "Accept: application/vnd.github+json" \
+            -H "Content-Type: application/json" \
+            -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/dependency-graph/snapshots" \
+            --data-binary @dependency-snapshot.json)
+          if [ "$HTTP_CODE" -lt 200 ] || [ "$HTTP_CODE" -ge 300 ]; then
+            echo "Dependency snapshot upload failed with HTTP $HTTP_CODE" >&2
+            cat snapshot-response.json >&2
+            rm -f snapshot-response.json
+            exit 1
+          fi
+          cat snapshot-response.json
+          rm -f snapshot-response.json
