@@ -32,8 +32,8 @@ Caller: **all** — any signed-in user; **visibility** — per the "other people
 |---|---|---|---|
 | GET | `/healthz`, `/readyz` | public | `200` / `503` |
 | * | `/api/auth/*` | public | better-auth routes: OIDC sign-in, callback, sign-out, session; session listing and revocation routes and admin plugin mutation routes are closed |
-| GET | `/api/me` | all | `{ person, email, role, locale: ru|en, owns: entitlementId[], adminCount? }` (`email` is the sign-in email, `adminCount` for admin only); `locale` is the UI language from the profile (on first sign-in from `Accept-Language`, or `defaultLanguage` if unsupported) |
-| PATCH | `/api/me` | all | `{ locale: ru|en }` → profile; header language switcher |
+| GET | `/api/me` | all | `{ person, email, role, locale: ru|en, theme: light|dark|system, owns: entitlementId[], adminCount? }` (`email` is the sign-in email, `adminCount` for admin only); `locale` is the UI language from the profile (on first sign-in from `Accept-Language`, or `defaultLanguage` if unsupported); theme defaults to `system` |
+| PATCH | `/api/me` | all | `{ locale?: ru|en, theme?: light|dark|system }` → profile; at least one field is required |
 | GET | `/api/me/sessions` | all | `{ items: [{ id, createdAt, expiresAt, ipAddress?, userAgent?, current }] }`; own sessions only, current first |
 | POST | `/api/me/sessions/:id/revoke` | all | Revoke one other session → `{ revoked }`; foreign or missing session → `not_found`, current → `conflict` (`current_session`) |
 | POST | `/api/me/sessions/revoke-others` | all | Revoke all own sessions except the current one → `{ revoked }` |

@@ -16,7 +16,7 @@ import {
   type RoleNotifier,
   revokeMySessions,
   type SettingsChangedNotifier,
-  updateMyLocale,
+  updateMyProfile,
 } from "@dopusk/core";
 import type { DopuskDatabase } from "@dopusk/db";
 import { createNotifier } from "@dopusk/notify";
@@ -410,7 +410,7 @@ export function createApp(deps: ApiDeps): ApiApp {
     },
     "me.update": async ({ request, body }) => {
       const actor = assertUserActor(await resolveRequestActor(request));
-      return updateMyLocale(deps.db, actor, body.locale, clock);
+      return updateMyProfile(deps.db, actor, body, clock);
     },
     "me.sessions": async ({ request }) =>
       listMySessions(deps.db, assertUserActor(await resolveRequestActor(request))),

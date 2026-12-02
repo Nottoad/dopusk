@@ -165,6 +165,8 @@ export function createContractMocks(options: ContractMockOptions = {}): Contract
 
   const taskPolls = new Map<number, number>();
   let nextTaskId = 901;
+  let profileLocale: "ru" | "en" = "en";
+  let profileTheme: "light" | "dark" | "system" = "system";
 
   const allocateTaskId = (): number => {
     const id = nextTaskId;
@@ -219,15 +221,17 @@ export function createContractMocks(options: ContractMockOptions = {}): Contract
     "me.get": http.get(url("me.get"), () => {
       const err = maybeScenarioError("me.get");
       if (err) return err;
-      return HttpResponse.json(createMeResponse());
+      return HttpResponse.json(createMeResponse({ locale: profileLocale, theme: profileTheme }));
     }),
 
     "me.update": http.patch(url("me.update"), async ({ request }) => {
       const err = maybeScenarioError("me.update");
       if (err) return err;
       const body = await readJsonRecord(request);
-      const locale = body.locale === "ru" || body.locale === "en" ? body.locale : "en";
-      return HttpResponse.json(createMeResponse({ locale }));
+      if (body.locale === "ru" || body.locale === "en") profileLocale = body.locale;
+      if (body.theme === "light" || body.theme === "dark" || body.theme === "system")
+        profileTheme = body.theme;
+      return HttpResponse.json(createMeResponse({ locale: profileLocale, theme: profileTheme }));
     }),
 
     "me.sessions": http.get(url("me.sessions"), () => {

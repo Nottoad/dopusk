@@ -659,6 +659,7 @@ export function createMeResponse(overrides: Partial<MeResponse> = {}): MeRespons
     person: createPersonSummary(),
     role: "admin",
     locale: "en",
+    theme: "system",
     owns: [10, 11],
     adminCount: 2,
     ...overrides,

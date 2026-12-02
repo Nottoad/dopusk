@@ -194,7 +194,9 @@ CREATE TABLE public.auth_user (
     locale text NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT auth_user_locale_check CHECK ((locale = ANY (ARRAY['ru'::text, 'en'::text])))
+    theme text DEFAULT 'system'::text NOT NULL,
+    CONSTRAINT auth_user_locale_check CHECK ((locale = ANY (ARRAY['ru'::text, 'en'::text]))),
+    CONSTRAINT auth_user_theme_check CHECK ((theme = ANY (ARRAY['light'::text, 'dark'::text, 'system'::text])))
 );
 
 

@@ -1,4 +1,4 @@
-import type { Locale, MeResponse, PersonKind, PersonStatus } from "@dopusk/contract";
+import type { Locale, MeResponse, PersonKind, PersonStatus, UpdateMeBody } from "@dopusk/contract";
 import type { DopuskDatabase } from "@dopusk/db";
 import { sql } from "kysely";
 import type { Actor, UserRole } from "./actor";
@@ -530,6 +530,7 @@ export async function getMe(db: DopuskDatabase, actor: UserActor): Promise<MeRes
       "auth_user.role as role",
       "auth_user.email as email",
       "auth_user.locale as locale",
+      "auth_user.theme as theme",
       "person.id as person_id",
       "person.login as login",
       "person.full_name as full_name",
@@ -593,21 +594,23 @@ export async function getMe(db: DopuskDatabase, actor: UserActor): Promise<MeRes
     },
     role,
     locale: userRow.locale === "en" ? "en" : "ru",
+    theme: userRow.theme === "light" || userRow.theme === "dark" ? userRow.theme : "system",
     owns: ownedRows.map((row) => Number(row.id)),
     ...(adminCount !== undefined ? { adminCount } : {}),
   };
 }
 
-export async function updateMyLocale(
+export async function updateMyProfile(
   db: DopuskDatabase,
   actor: UserActor,
-  locale: Locale,
+  changes: UpdateMeBody,
   clock: Clock,
 ): Promise<MeResponse> {
   await db
     .updateTable("auth_user")
     .set({
-      locale,
+      ...(changes.locale !== undefined ? { locale: changes.locale } : {}),
+      ...(changes.theme !== undefined ? { theme: changes.theme } : {}),
       updated_at: clock.now(),
     })
     .where("id", "=", actor.userId)

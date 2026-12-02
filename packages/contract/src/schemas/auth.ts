@@ -11,19 +11,26 @@ import {
   userRoleSchema,
 } from "../common";
 
+export const themeSchema = z.enum(["light", "dark", "system"]);
+export type Theme = z.infer<typeof themeSchema>;
+
 export const meResponseSchema = z.object({
   email: z.email(),
   person: personSummarySchema,
   role: userRoleSchema,
   locale: localeSchema,
+  theme: themeSchema,
   owns: z.array(positiveIdSchema),
   adminCount: z.number().int().nonnegative().optional(),
 });
 export type MeResponse = z.infer<typeof meResponseSchema>;
 
-export const updateMeBodySchema = z.object({
-  locale: localeSchema,
-});
+export const updateMeBodySchema = z
+  .object({
+    locale: localeSchema.optional(),
+    theme: themeSchema.optional(),
+  })
+  .refine((value) => value.locale !== undefined || value.theme !== undefined);
 export type UpdateMeBody = z.infer<typeof updateMeBodySchema>;
 
 export const taskParamsSchema = z.object({

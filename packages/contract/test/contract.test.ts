@@ -140,6 +140,7 @@ describe("@dopusk/contract", () => {
         },
         role: "admin",
         locale: "en",
+        theme: "system",
         owns: [1, 2],
         adminCount: 2,
       }),

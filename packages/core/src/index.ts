@@ -38,7 +38,7 @@ export {
   requireOwnerOf,
   resolvePersonForNewAuthUser,
   type UserActor,
-  updateMyLocale,
+  updateMyProfile,
 } from "./auth";
 export {
   type CatalogOptions,

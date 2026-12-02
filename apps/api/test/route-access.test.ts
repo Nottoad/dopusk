@@ -162,6 +162,29 @@ describe("Route access matrix over the contract", () => {
     );
   });
 
+  it("persists the selected theme and rejects invalid values", async () => {
+    const initial = await callDirect("GET", "/api/me", "employee");
+    expect(((await initial.json()) as { theme?: string }).theme).toBe("system");
+    const patchTheme = (theme: string) =>
+      app.handle(
+        new Request("http://localhost/api/me", {
+          method: "PATCH",
+          headers: { cookie: cookies.employee, "content-type": "application/json" },
+          body: JSON.stringify({ theme }),
+        }),
+      );
+    const updated = await patchTheme("dark");
+    expect(updated.status).toBe(200);
+    expect(((await updated.json()) as { theme?: string }).theme).toBe("dark");
+    const response = await callDirect("GET", "/api/me", "employee");
+    expect(((await response.json()) as { theme?: string }).theme).toBe("dark");
+    const invalid = await patchTheme("sepia");
+    expect(invalid.status).toBe(422);
+    expect(((await invalid.json()) as { code?: string }).code).toBe("validation");
+    const afterInvalid = await callDirect("GET", "/api/me", "employee");
+    expect(((await afterInvalid.json()) as { theme?: string }).theme).toBe("dark");
+  });
+
   it("keeps session listing and revocation scoped to the current user", async () => {
     await db
       .insertInto("auth_session")
