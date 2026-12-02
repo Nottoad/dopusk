@@ -1,5 +1,6 @@
 import type { Locale } from "@dopusk/contract";
 import { createMeResponse } from "@dopusk/contract/testing";
+import { translate } from "@dopusk/i18n";
 import { onlineManager, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -667,6 +668,62 @@ describe("language switch without flicker (#56)", () => {
       await waitFor(() => expect(queryClient.isMutating()).toBe(0));
       await new Promise((resolve) => setTimeout(resolve, 50));
       expect(writes).toEqual([]);
+    } finally {
+      onlineManager.setOnline(true);
+    }
+  });
+
+  it("does not save a choice to another user's profile when the session changed before that profile arrived", async () => {
+    const oldUser = createMeResponse({ locale: "en" });
+    const newUser = createMeResponse({
+      person: { ...oldUser.person, id: oldUser.person.id + 1 },
+      locale: "en",
+    });
+    let user = oldUser;
+    const writes: string[] = [];
+    const refused: string[] = [];
+    mockServer.use(
+      http.get("*/api/me", () => HttpResponse.json(user)),
+      http.patch("*/api/me", async ({ request }) => {
+        const body = (await request.json()) as { locale: Locale; expectedPersonId?: number };
+        if (body.expectedPersonId !== undefined && body.expectedPersonId !== user.person.id) {
+          refused.push(`${body.expectedPersonId}:${body.locale}`);
+          return HttpResponse.json(
+            {
+              code: "conflict",
+              message: "The session belongs to another user",
+              details: { reason: "session_user_changed" },
+            },
+            { status: 409 },
+          );
+        }
+        writes.push(`${user.person.id}:${body.locale}`);
+        return HttpResponse.json({ ...user, locale: body.locale });
+      }),
+    );
+    const { queryClient } = renderWithLocaleRecording({ initialLocale: "en" });
+    const nav = await screen.findByRole("navigation", { name: "Primary navigation" });
+    await waitFor(() => expect(within(nav).getByText("My access")).toBeDefined());
+    const sidebar = nav.closest("aside");
+    if (!sidebar) throw new Error("Missing sidebar");
+    try {
+      onlineManager.setOnline(false);
+      fireEvent.click(within(sidebar).getByRole("button", { name: "Language: English" }));
+      await waitFor(() => expect(document.documentElement.lang).toBe("ru"));
+      await waitFor(() =>
+        expect(queryClient.getMutationCache().getAll()[0]?.state.isPaused).toBe(true),
+      );
+      // Another tab signs in as a different user; this tab has not fetched that profile yet.
+      user = newUser;
+
+      onlineManager.setOnline(true);
+      await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(writes).toEqual([]);
+      expect(refused).toEqual([`${oldUser.person.id}:ru`]);
+      expect(
+        screen.queryAllByRole("button", { name: translate("ru", "shell.localeSaveRetry") }),
+      ).toEqual([]);
     } finally {
       onlineManager.setOnline(true);
     }

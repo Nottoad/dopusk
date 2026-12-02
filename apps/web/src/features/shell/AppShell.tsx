@@ -36,6 +36,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useRouter, useRouterState } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { ApiError } from "../../lib/errors";
 import { useI18n } from "../../lib/i18n";
 import { createLocalePreference, type LocalePreference } from "../../lib/localePreference";
 import {
@@ -192,6 +193,7 @@ function SearchResults({ query, onSelect }: SearchResultsProps) {
 }
 
 interface LocaleSave {
+  userId: number;
   locale: Locale;
   isCurrent: () => boolean;
 }
@@ -242,11 +244,17 @@ export function AppShell({ productName, children }: AppShellProps) {
 
   const { mutationFn: patchMe } = updateLocaleMutationOptions();
   const saveLocaleMutation = useMutation({
-    mutationFn: async ({ locale: nextLocale, isCurrent }: LocaleSave, context) => {
+    mutationFn: async ({ userId, locale: nextLocale, isCurrent }: LocaleSave, context) => {
       // A mutation paused offline runs later, possibly after its session has ended.
       if (!isCurrent()) return undefined;
       if (!patchMe) throw new Error("Missing locale mutation function");
-      return patchMe({ locale: nextLocale }, context);
+      try {
+        return await patchMe({ locale: nextLocale, expectedPersonId: userId }, context);
+      } catch (error) {
+        // The cookies now belong to another user: the choice is not theirs to save.
+        if (error instanceof ApiError && error.reason === "session_user_changed") return undefined;
+        throw error;
+      }
     },
     meta: { isSessionCurrent: ({ isCurrent }: LocaleSave) => isCurrent() },
   });
@@ -261,7 +269,8 @@ export function AppShell({ productName, children }: AppShellProps) {
         queryClient.setQueryData<MeResponse>(meKeys.all, (cached) =>
           cached?.person.id === userId ? { ...cached, locale: nextLocale } : cached,
         ),
-      save: (nextLocale, isCurrent) => saveLocale({ locale: nextLocale, isCurrent }),
+      save: (userId, nextLocale, isCurrent) =>
+        saveLocale({ userId, locale: nextLocale, isCurrent }),
       setFailed: setLocaleSaveFailed,
     });
     setLocalePreference(preference);

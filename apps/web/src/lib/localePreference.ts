@@ -3,8 +3,11 @@ import type { Locale } from "@dopusk/i18n";
 export interface LocalePreferenceEffects {
   apply: (locale: Locale) => void;
   remember: (userId: number, locale: Locale) => void;
-  /** `isCurrent` turns false once the session that started the save has ended. */
-  save: (locale: Locale, isCurrent: () => boolean) => Promise<unknown>;
+  /**
+   * Saves the choice to the profile of `userId` only. `isCurrent` turns false once the session
+   * that started the save has ended.
+   */
+  save: (userId: number, locale: Locale, isCurrent: () => boolean) => Promise<unknown>;
   /** Whether the latest choice of the current session failed to save. */
   setFailed: (failed: boolean) => void;
 }
@@ -37,12 +40,13 @@ export function createLocalePreference(effects: LocalePreferenceEffects): Locale
       !owner.saving &&
       owner.queued !== undefined
     ) {
+      const userId = owner.userId;
       const locale = owner.queued;
       owner.queued = undefined;
       owner.saving = true;
       let failed = false;
       try {
-        await effects.save(locale, () => owner === session);
+        await effects.save(userId, locale, () => owner === session);
       } catch {
         failed = true;
       }

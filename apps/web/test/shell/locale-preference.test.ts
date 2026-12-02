@@ -19,7 +19,7 @@ function setup() {
   const preference = createLocalePreference({
     apply: (locale) => applied.push(locale),
     remember: (userId, locale) => remembered.push([userId, locale]),
-    save: (locale, isCurrent) => {
+    save: (_userId, locale, isCurrent) => {
       inFlight += 1;
       maxInFlight = Math.max(maxInFlight, inFlight);
       return new Promise<void>((resolve, reject) => {
