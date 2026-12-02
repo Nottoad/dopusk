@@ -309,6 +309,11 @@
                       "theme": {
                         "type": "string",
                         "enum": ["light", "dark", "system"]
+                      },
+                      "expectedPersonId": {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
                       }
                     },
                     "required": ["locale"],
@@ -324,6 +329,11 @@
                       "theme": {
                         "type": "string",
                         "enum": ["light", "dark", "system"]
+                      },
+                      "expectedPersonId": {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
                       }
                     },
                     "required": ["theme"],
@@ -346,6 +356,11 @@
                       "theme": {
                         "type": "string",
                         "enum": ["light", "dark", "system"]
+                      },
+                      "expectedPersonId": {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
                       }
                     },
                     "required": ["locale"],
@@ -361,6 +376,11 @@
                       "theme": {
                         "type": "string",
                         "enum": ["light", "dark", "system"]
+                      },
+                      "expectedPersonId": {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
                       }
                     },
                     "required": ["theme"],
@@ -383,6 +403,11 @@
                       "theme": {
                         "type": "string",
                         "enum": ["light", "dark", "system"]
+                      },
+                      "expectedPersonId": {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
                       }
                     },
                     "required": ["locale"],
@@ -398,6 +423,11 @@
                       "theme": {
                         "type": "string",
                         "enum": ["light", "dark", "system"]
+                      },
+                      "expectedPersonId": {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
                       }
                     },
                     "required": ["theme"],
@@ -23500,6 +23530,7 @@
                   "owner_or_admin_required",
                   "session_required",
                   "current_session",
+                  "session_user_changed",
                   "previous_step_approver",
                   "not_eligible",
                   "holder_only",

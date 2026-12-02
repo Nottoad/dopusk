@@ -26,8 +26,16 @@ export const meResponseSchema = z.object({
 export type MeResponse = z.infer<typeof meResponseSchema>;
 
 export const updateMeBodySchema = z.union([
-  z.object({ locale: localeSchema, theme: themeSchema.optional() }),
-  z.object({ locale: localeSchema.optional(), theme: themeSchema }),
+  z.object({
+    locale: localeSchema,
+    theme: themeSchema.optional(),
+    expectedPersonId: positiveIdSchema.optional(),
+  }),
+  z.object({
+    locale: localeSchema.optional(),
+    theme: themeSchema,
+    expectedPersonId: positiveIdSchema.optional(),
+  }),
 ]);
 export type UpdateMeBody = z.infer<typeof updateMeBodySchema>;
 
