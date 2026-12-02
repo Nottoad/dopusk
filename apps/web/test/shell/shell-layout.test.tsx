@@ -28,7 +28,9 @@ afterAll(() => {
 
 function renderShell() {
   mockServer.use(
-    http.get("*/api/me", () => HttpResponse.json(createMeResponse({ locale: "en", role: "user" }))),
+    http.get("*/api/me", () =>
+      HttpResponse.json(createMeResponse({ locale: "en", role: "user", theme: "light" })),
+    ),
   );
 
   const history = createMemoryHistory({ initialEntries: ["/"] });
@@ -94,7 +96,7 @@ describe("shell footer controls (#55) and SlideDrawer trigger (#45)", () => {
 
     // Clicking sidebar theme button updates short label to Light and toggles dark class.
     fireEvent.click(themeBtn);
-    expect(within(themeBtn).getByText("Light")).toBeDefined();
+    expect(within(themeBtn).getByText("System")).toBeDefined();
     expect(document.documentElement.classList.contains("dark")).toBe(true);
   });
 

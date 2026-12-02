@@ -1,4 +1,7 @@
 export const setup = {
+  "setup.summary.starLink": "GitHub ↗",
+  "setup.summary.starNote":
+    "dopusk is open source. If it helps your team, star it on GitHub so other teams can find it:",
   "setup.title": "Initial setup",
   "setup.crumbsSection": "Settings",
   "setup.lead": "Four steps to the first requests. You can skip a step and come back to it.",

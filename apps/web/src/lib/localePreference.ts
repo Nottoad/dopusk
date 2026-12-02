@@ -1,39 +1,41 @@
 import type { Locale } from "@dopusk/i18n";
 
-export interface LocalePreferenceEffects {
-  apply: (locale: Locale) => void;
-  remember: (userId: number, locale: Locale) => void;
+export interface LocalePreferenceEffects<T extends string = Locale> {
+  apply: (locale: T) => void;
+  remember: (userId: number, locale: T) => void;
   /**
    * Saves the choice to the profile of `userId` only. `isCurrent` turns false once the session
    * that started the save has ended.
    */
-  save: (userId: number, locale: Locale, isCurrent: () => boolean) => Promise<unknown>;
+  save: (userId: number, locale: T, isCurrent: () => boolean) => Promise<unknown>;
   /** Whether the latest choice of the current session failed to save. */
   setFailed: (failed: boolean) => void;
 }
 
-export interface LocalePreference {
+export interface LocalePreference<T extends string = Locale> {
   /** A profile arrived; the first one of a session sets the locale unless the user already chose one. */
-  profileLoaded: (userId: number, locale: Locale) => void;
+  profileLoaded: (userId: number, locale: T) => void;
   /** The user chose a locale: it shows at once and is saved in the background, last choice wins. */
-  choose: (locale: Locale) => void;
+  choose: (locale: T) => void;
   /** Saves the latest choice again after a failure. */
   retry: () => void;
   /** Sign-out or the shell is gone: queued saves are dropped and responses of running ones are ignored. */
   end: () => void;
 }
 
-interface Session {
+interface Session<T extends string> {
   userId?: number;
-  chosen?: Locale;
-  queued?: Locale;
+  chosen?: T;
+  queued?: T;
   saving: boolean;
 }
 
-export function createLocalePreference(effects: LocalePreferenceEffects): LocalePreference {
-  let session: Session | undefined = { saving: false };
+export function createLocalePreference<T extends string = Locale>(
+  effects: LocalePreferenceEffects<T>,
+): LocalePreference<T> {
+  let session: Session<T> | undefined = { saving: false };
 
-  const flush = async (owner: Session): Promise<void> => {
+  const flush = async (owner: Session<T>): Promise<void> => {
     while (
       owner === session &&
       owner.userId !== undefined &&

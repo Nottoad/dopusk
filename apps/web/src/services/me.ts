@@ -8,7 +8,27 @@ const SIGN_IN_ERROR_CALLBACK_URL = "/login";
 
 export const meKeys = {
   all: ["me"] as const,
+  sessions: ["me", "sessions"] as const,
 };
+
+export function mySessionsQueryOptions() {
+  return queryOptions({
+    queryKey: meKeys.sessions,
+    queryFn: async () => unwrapEden(await api.api.me.sessions.get()),
+  });
+}
+
+export function revokeMySessionMutationOptions() {
+  return mutationOptions({
+    mutationFn: async (id: string) => unwrapEden(await api.api.me.sessions({ id }).revoke.post()),
+  });
+}
+
+export function revokeOtherSessionsMutationOptions() {
+  return mutationOptions({
+    mutationFn: async () => unwrapEden(await api.api.me.sessions["revoke-others"].post()),
+  });
+}
 
 export function meQueryOptions() {
   return queryOptions({

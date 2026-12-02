@@ -11,7 +11,7 @@ import {
   useToast,
 } from "@dopusk/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useRouteContext } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 import { getErrorDisplay } from "../../lib/errors";
 import { useI18n } from "../../lib/i18n";
@@ -59,6 +59,7 @@ export function SetupSummaryStep({
   stepHref,
 }: SetupSummaryStepProps) {
   const { t, locale } = useI18n();
+  const { productName } = useRouteContext({ from: "__root__" });
   const toast = useToast();
   const queryClient = useQueryClient();
   const labels = useSignInLabels();
@@ -73,6 +74,14 @@ export function SetupSummaryStep({
       <p>{t("setup.summary.flowChoose")}</p>
       <p>{t("setup.summary.flowApprove")}</p>
       <p>{t("setup.summary.flowGrant")}</p>
+      {productName === "dopusk" ? (
+        <p>
+          {t("setup.summary.starNote")}{" "}
+          <a href="https://github.com/Nottoad/dopusk" target="_blank" rel="noopener noreferrer">
+            {t("setup.summary.starLink")}
+          </a>
+        </p>
+      ) : null}
     </HelpPanel>
   );
 

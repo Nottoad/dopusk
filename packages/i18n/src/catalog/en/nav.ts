@@ -17,4 +17,5 @@ export const nav = {
   "nav.usersRoles": "Users and roles",
   "nav.systems": "Systems",
   "nav.settings": "Settings",
+  "nav.metrics": "Metrics",
 } as const;

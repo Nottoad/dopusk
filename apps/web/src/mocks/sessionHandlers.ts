@@ -1,4 +1,4 @@
-import type { Locale } from "@dopusk/contract";
+import type { Locale, Theme } from "@dopusk/contract";
 import { createMeResponse } from "@dopusk/contract/testing";
 import { HttpResponse, http } from "msw";
 import { getMockScenario } from "./controller";
@@ -7,6 +7,25 @@ import { getMockAdminCount } from "./users";
 const SIGNED_IN_KEY = "dopusk.mockSignedIn";
 const LOCALE_KEY = "dopusk.mockLocale";
 const ROLE_KEY = "dopusk.mockRole";
+let mockTheme: Theme = "light";
+let sessions = [
+  {
+    id: "current",
+    createdAt: "2026-01-01T10:00:00.000Z",
+    expiresAt: "2026-01-01T22:00:00.000Z",
+    current: true,
+    ipAddress: "192.0.2.1",
+    userAgent: "Mozilla/5.0 Chrome/120.0 Windows",
+  },
+  {
+    id: "other",
+    createdAt: "2026-01-01T08:00:00.000Z",
+    expiresAt: "2026-01-01T20:00:00.000Z",
+    current: false,
+    ipAddress: "192.0.2.2",
+    userAgent: "Mozilla/5.0 Firefox/120.0 Linux",
+  },
+];
 
 function isSignedIn(): boolean {
   try {
@@ -51,6 +70,22 @@ function setStoredLocale(locale: Locale): void {
 }
 
 export const sessionDevHandlers = [
+  http.get("*/api/me/sessions", () => HttpResponse.json({ items: sessions })),
+  http.post("*/api/me/sessions/revoke-others", () => {
+    const revoked = sessions.filter((item) => !item.current).length;
+    sessions = sessions.filter((item) => item.current);
+    return HttpResponse.json({ revoked });
+  }),
+  http.post("*/api/me/sessions/:id/revoke", ({ params }) => {
+    const item = sessions.find((session) => session.id === params.id);
+    if (item?.current)
+      return HttpResponse.json(
+        { code: "conflict", message: "Current session", details: { reason: "current_session" } },
+        { status: 409 },
+      );
+    sessions = sessions.filter((session) => session.id !== params.id);
+    return HttpResponse.json({ revoked: item ? 1 : 0 });
+  }),
   http.post("*/api/auth/sign-in/social", () => {
     if (getMockScenario() !== "default") return undefined;
     setSignedIn(true);
@@ -75,6 +110,7 @@ export const sessionDevHandlers = [
     const storedRole = getStoredRole();
     return HttpResponse.json(
       createMeResponse({
+        theme: mockTheme,
         adminCount: getMockAdminCount(),
         ...(storedLocale ? { locale: storedLocale } : {}),
         ...(storedRole ? { role: storedRole } : {}),
@@ -90,13 +126,17 @@ export const sessionDevHandlers = [
         { status: 401 },
       );
     }
-    const body = (await request.json().catch(() => ({}))) as { locale?: unknown };
-    const locale: Locale = body.locale === "ru" || body.locale === "en" ? body.locale : "en";
+    const body = (await request.json().catch(() => ({}))) as { locale?: unknown; theme?: unknown };
+    const locale: Locale =
+      body.locale === "ru" || body.locale === "en" ? body.locale : (getStoredLocale() ?? "en");
+    if (body.theme === "light" || body.theme === "dark" || body.theme === "system")
+      mockTheme = body.theme;
     setStoredLocale(locale);
     const storedRole = getStoredRole();
     return HttpResponse.json(
       createMeResponse({
         locale,
+        theme: mockTheme,
         adminCount: getMockAdminCount(),
         ...(storedRole ? { role: storedRole } : {}),
       }),

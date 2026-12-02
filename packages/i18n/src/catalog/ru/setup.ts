@@ -1,4 +1,7 @@
 export const setup = {
+  "setup.summary.starLink": "GitHub ↗",
+  "setup.summary.starNote":
+    "dopusk\u00a0— open source. Если он помогает Вашей команде, поставьте звезду, чтобы его нашли другие команды:",
   "setup.title": "Первая настройка",
   "setup.crumbsSection": "Настройки",
   "setup.lead": "Четыре шага до первых заявок. Шаг можно пропустить и вернуться к нему.",
