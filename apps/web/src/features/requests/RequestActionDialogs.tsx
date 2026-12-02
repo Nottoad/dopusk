@@ -4,7 +4,7 @@ import { useForm } from "@tanstack/react-form";
 import { useEffect } from "react";
 import { z } from "zod";
 import { useI18n } from "../../lib/i18n";
-import { formatRequestNumber } from "./requestFormatters";
+import { formatItemsCountLabel, formatRequestNumber } from "./requestFormatters";
 
 interface CommentDialogFormProps {
   open: boolean;
@@ -19,6 +19,7 @@ interface CommentDialogFormProps {
   cancelLabel: string;
   busyLabel: string;
   busy: boolean;
+  intent?: "default" | "destructive";
   serverError?: string;
   minLength?: number;
   minLengthError?: string;
@@ -38,6 +39,7 @@ function CommentActionDialog({
   cancelLabel,
   busyLabel,
   busy,
+  intent = "destructive",
   serverError,
   minLength = 0,
   minLengthError,
@@ -78,7 +80,7 @@ function CommentActionDialog({
       description={description}
       confirmLabel={confirmLabel}
       cancelLabel={cancelLabel}
-      intent="destructive"
+      intent={intent}
       busy={busy}
       busyLabel={busyLabel}
       error={serverError}
@@ -183,6 +185,46 @@ export function CancelItemDialog({
       busyLabel={t("common.sending")}
       busy={busy}
       serverError={error}
+      onSubmitComment={onConfirm}
+    />
+  );
+}
+
+export function ApproveItemsDialog({
+  items,
+  recipientName,
+  onOpenChange,
+  busy,
+  onConfirm,
+}: {
+  items: readonly RequestItemDetail[];
+  recipientName: string;
+  onOpenChange: (open: boolean) => void;
+  busy: boolean;
+  onConfirm: (comment: string | undefined) => void;
+}) {
+  const { t, locale } = useI18n();
+  const bulk = items.length > 1;
+  return (
+    <CommentActionDialog
+      open={items.length > 0}
+      onOpenChange={onOpenChange}
+      title={
+        bulk
+          ? t("requests.dialogApproveAllTitle", {
+              items: formatItemsCountLabel(items.length, locale, t),
+            })
+          : t("requests.dialogApproveTitle", { resource: items[0]?.entitlement.name ?? "" })
+      }
+      description={t("requests.dialogApproveBody", { person: recipientName })}
+      fieldId="approve-items-comment"
+      label={t("requests.dialogApproveComment")}
+      hint={t("requests.dialogApproveHint")}
+      confirmLabel={t(bulk ? "requests.approveAll" : "common.approve")}
+      cancelLabel={t("common.back")}
+      busyLabel={t("requests.approving")}
+      busy={busy}
+      intent="default"
       onSubmitComment={onConfirm}
     />
   );
