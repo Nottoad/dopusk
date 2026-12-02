@@ -1,0 +1,257 @@
+import type { Locale } from "@dopusk/contract";
+import { createMeResponse } from "@dopusk/contract/testing";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { HttpResponse, http } from "msw";
+import { type ReactNode, useEffect } from "react";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { I18nProvider, useI18n } from "../../src/lib/i18n";
+import { createQueryClient } from "../../src/lib/query";
+import { resetMockState } from "../../src/mocks/controller";
+import { mockServer } from "../../src/mocks/server";
+import { routeTree } from "../../src/routeTree.gen";
+
+beforeAll(() => {
+  mockServer.listen({ onUnhandledFrame: "error" });
+});
+
+afterEach(() => {
+  cleanup();
+  mockServer.resetHandlers();
+  resetMockState();
+  window.localStorage.clear();
+  window.sessionStorage.clear();
+});
+
+afterAll(() => {
+  mockServer.close();
+});
+
+function LocaleRenderRecorder({
+  onCommittedLocale,
+  children,
+}: {
+  onCommittedLocale: (locale: Locale) => void;
+  children: ReactNode;
+}) {
+  const { locale } = useI18n();
+  useEffect(() => {
+    onCommittedLocale(locale);
+  }, [locale, onCommittedLocale]);
+  return <>{children}</>;
+}
+
+function renderWithLocaleRecording(
+  options: { initialLocale?: Locale; defaultLocale?: Locale } = {},
+) {
+  const committedLocales: Locale[] = [];
+  const transitions: Locale[] = [];
+  const recordLocale = (next: Locale) => {
+    committedLocales.push(next);
+    if (transitions[transitions.length - 1] !== next) {
+      transitions.push(next);
+    }
+  };
+
+  const history = createMemoryHistory({ initialEntries: ["/"] });
+  const router = createRouter({
+    routeTree,
+    history,
+    context: { productName: "dopusk" },
+  });
+  const queryClient = createQueryClient({ retry: false });
+
+  const result = render(
+    <QueryClientProvider client={queryClient}>
+      <I18nProvider initialLocale={options.initialLocale} defaultLocale={options.defaultLocale}>
+        <LocaleRenderRecorder onCommittedLocale={recordLocale}>
+          <RouterProvider router={router} />
+        </LocaleRenderRecorder>
+      </I18nProvider>
+    </QueryClientProvider>,
+  );
+
+  return { ...result, queryClient, committedLocales, transitions };
+}
+
+describe("language switch without flicker (#56)", () => {
+  it("switches EN -> RU in a single transition without rolling back while PATCH /api/me is pending", async () => {
+    let savedLocale: Locale = "en";
+    let resolvePatch!: () => void;
+    const patchDone = new Promise<void>((resolve) => {
+      resolvePatch = resolve;
+    });
+
+    mockServer.use(
+      http.get("*/api/me", () => HttpResponse.json(createMeResponse({ locale: savedLocale }))),
+      http.patch("*/api/me", async ({ request }) => {
+        const body = (await request.json()) as { locale: Locale };
+        await patchDone;
+        savedLocale = body.locale;
+        return HttpResponse.json(createMeResponse({ locale: savedLocale }));
+      }),
+    );
+
+    const { transitions } = renderWithLocaleRecording({ initialLocale: "en" });
+
+    const nav = await screen.findByRole("navigation", { name: "Primary navigation" });
+    await waitFor(() => {
+      expect(within(nav).getByText("My access")).toBeDefined();
+    });
+    expect(transitions).toEqual(["en"]);
+
+    const langChanges: string[] = [];
+    const observer = new MutationObserver(() => {
+      langChanges.push(document.documentElement.lang);
+    });
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["lang"],
+    });
+
+    const toggleButton = screen.getAllByRole("button", { name: "Language: English" })[0];
+    expect(toggleButton).toBeDefined();
+    if (!toggleButton) return;
+
+    fireEvent.click(toggleButton);
+
+    try {
+      // While PATCH /api/me is still pending, locale must already be "ru" and stay "ru".
+      await waitFor(() => {
+        expect(within(nav).getByText("Мои доступы")).toBeDefined();
+      });
+      await new Promise((r) => setTimeout(r, 30));
+      expect(document.documentElement.lang).toBe("ru");
+      expect(transitions).toEqual(["en", "ru"]);
+    } finally {
+      resolvePatch();
+    }
+
+    await waitFor(() => {
+      expect(savedLocale).toBe("ru");
+      expect(
+        screen.getAllByRole("button", { name: "Язык: русский" }).length,
+      ).toBeGreaterThanOrEqual(1);
+    });
+
+    observer.disconnect();
+    expect(transitions).toEqual(["en", "ru"]);
+    expect(langChanges).toEqual(["ru"]);
+  });
+
+  it("ignores stale GET /api/me refetch that resolves after an optimistic language switch", async () => {
+    let savedLocale: Locale = "en";
+    let releaseStaleGet!: () => void;
+    let getCount = 0;
+
+    mockServer.use(
+      http.get("*/api/me", async () => {
+        getCount += 1;
+        if (getCount === 2) {
+          await new Promise<void>((resolve) => {
+            releaseStaleGet = resolve;
+          });
+          return HttpResponse.json(createMeResponse({ locale: "en" }));
+        }
+        return HttpResponse.json(createMeResponse({ locale: savedLocale }));
+      }),
+      http.patch("*/api/me", async ({ request }) => {
+        const body = (await request.json()) as { locale: Locale };
+        savedLocale = body.locale;
+        return HttpResponse.json(createMeResponse({ locale: savedLocale }));
+      }),
+    );
+
+    const { queryClient, transitions } = renderWithLocaleRecording({ initialLocale: "en" });
+    const nav = await screen.findByRole("navigation", { name: "Primary navigation" });
+    await waitFor(() => {
+      expect(within(nav).getByText("My access")).toBeDefined();
+    });
+
+    // Start a background /api/me refetch before clicking language toggle
+    void queryClient.invalidateQueries({ queryKey: ["me"] });
+    await waitFor(() => {
+      expect(getCount).toBe(2);
+    });
+
+    const toggleButton = screen.getAllByRole("button", { name: "Language: English" })[0];
+    expect(toggleButton).toBeDefined();
+    if (!toggleButton) return;
+    fireEvent.click(toggleButton);
+
+    await waitFor(() => {
+      expect(savedLocale).toBe("ru");
+      expect(within(nav).getByText("Мои доступы")).toBeDefined();
+    });
+
+    releaseStaleGet();
+    await new Promise((r) => setTimeout(r, 30));
+
+    expect(transitions).toEqual(["en", "ru"]);
+    expect(within(nav).getByText("Мои доступы")).toBeDefined();
+  });
+
+  it("rolls back to the previous locale if PATCH /api/me fails", async () => {
+    mockServer.use(
+      http.get("*/api/me", () => HttpResponse.json(createMeResponse({ locale: "en" }))),
+      http.patch("*/api/me", () =>
+        HttpResponse.json({ code: "internal", message: "Failed" }, { status: 500 }),
+      ),
+    );
+
+    const { transitions } = renderWithLocaleRecording({ initialLocale: "en" });
+    const nav = await screen.findByRole("navigation", { name: "Primary navigation" });
+    await waitFor(() => {
+      expect(within(nav).getByText("My access")).toBeDefined();
+    });
+
+    const toggleButton = screen.getAllByRole("button", { name: "Language: English" })[0];
+    expect(toggleButton).toBeDefined();
+    if (!toggleButton) return;
+    fireEvent.click(toggleButton);
+
+    await waitFor(() => {
+      expect(transitions).toEqual(["en", "ru", "en"]);
+      expect(within(nav).getByText("My access")).toBeDefined();
+    });
+  });
+
+  it("persists chosen locale in localStorage across reload so initial render matches without flash", async () => {
+    let savedLocale: Locale = "en";
+    mockServer.use(
+      http.get("*/api/me", () => HttpResponse.json(createMeResponse({ locale: savedLocale }))),
+      http.patch("*/api/me", async ({ request }) => {
+        const body = (await request.json()) as { locale: Locale };
+        savedLocale = body.locale;
+        return HttpResponse.json(createMeResponse({ locale: savedLocale }));
+      }),
+    );
+
+    renderWithLocaleRecording({ initialLocale: "en" });
+    const nav1 = await screen.findByRole("navigation", { name: "Primary navigation" });
+    await waitFor(() => {
+      expect(within(nav1).getByText("My access")).toBeDefined();
+    });
+
+    const toggleButton = screen.getAllByRole("button", { name: "Language: English" })[0];
+    expect(toggleButton).toBeDefined();
+    if (!toggleButton) return;
+    fireEvent.click(toggleButton);
+
+    await waitFor(() => {
+      expect(savedLocale).toBe("ru");
+      expect(within(nav1).getByText("Мои доступы")).toBeDefined();
+    });
+
+    cleanup();
+
+    // Simulate reload with defaultLocale="en" (e.g. English browser) while user saved "ru".
+    const second = renderWithLocaleRecording({ defaultLocale: "en" });
+    const nav2 = await screen.findByRole("navigation", { name: "Основная навигация" });
+    await waitFor(() => {
+      expect(within(nav2).getByText("Мои доступы")).toBeDefined();
+    });
+    expect(second.transitions).toEqual(["ru"]);
+  });
+});

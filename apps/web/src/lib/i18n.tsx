@@ -1,11 +1,44 @@
 import {
   createTranslator,
   type Locale,
+  parseLocale,
   resolveLocale,
   type TranslationKey,
   type TranslationParams,
 } from "@dopusk/i18n";
-import { createContext, type ReactNode, useCallback, useContext, useEffect, useState } from "react";
+import {
+  createContext,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
+
+const LOCALE_STORAGE_KEY = "dopusk.locale";
+
+function readStoredLocale(): Locale | undefined {
+  if (typeof window === "undefined") {
+    return undefined;
+  }
+  try {
+    return parseLocale(window.localStorage.getItem(LOCALE_STORAGE_KEY));
+  } catch {
+    return undefined;
+  }
+}
+
+function writeStoredLocale(locale: Locale): void {
+  if (typeof window === "undefined") {
+    return;
+  }
+  try {
+    window.localStorage.setItem(LOCALE_STORAGE_KEY, locale);
+  } catch {
+    // Ignore storage errors in restricted contexts.
+  }
+}
 
 interface I18nContextValue {
   locale: Locale;
@@ -25,6 +58,8 @@ export interface I18nProviderProps {
 export function I18nProvider({ defaultLocale = "ru", initialLocale, children }: I18nProviderProps) {
   const [locale, setLocaleState] = useState<Locale>(() => {
     if (initialLocale) return initialLocale;
+    const stored = readStoredLocale();
+    if (stored) return stored;
     const browserLocales =
       typeof navigator !== "undefined"
         ? navigator.languages?.length
@@ -41,23 +76,31 @@ export function I18nProvider({ defaultLocale = "ru", initialLocale, children }: 
   }, [locale]);
 
   const setLocale = useCallback((next: Locale) => {
+    writeStoredLocale(next);
     setLocaleState(next);
   }, []);
 
   const toggleLocale = useCallback(() => {
-    setLocaleState((prev) => (prev === "ru" ? "en" : "ru"));
+    setLocaleState((prev) => {
+      const next = prev === "ru" ? "en" : "ru";
+      writeStoredLocale(next);
+      return next;
+    });
   }, []);
 
+  const translator = useMemo(() => createTranslator(locale), [locale]);
+
   const t = useCallback(
-    (key: TranslationKey, params?: TranslationParams) => createTranslator(locale)(key, params),
-    [locale],
+    (key: TranslationKey, params?: TranslationParams) => translator(key, params),
+    [translator],
   );
 
-  return (
-    <I18nContext.Provider value={{ locale, setLocale, toggleLocale, t }}>
-      {children}
-    </I18nContext.Provider>
+  const value = useMemo(
+    () => ({ locale, setLocale, toggleLocale, t }),
+    [locale, setLocale, toggleLocale, t],
   );
+
+  return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
 }
 
 export function useI18n(): I18nContextValue {

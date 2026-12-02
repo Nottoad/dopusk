@@ -1,4 +1,4 @@
-import type { MeResponse } from "@dopusk/contract";
+import type { Locale, MeResponse } from "@dopusk/contract";
 import {
   Avatar,
   Button,
@@ -190,6 +190,21 @@ function SearchResults({ query, onSelect }: SearchResultsProps) {
   );
 }
 
+const DRAWER_BREAKPOINT = 1023;
+
+function measureDrawerMode(el: HTMLElement | null): boolean {
+  if (el) {
+    const width = el.getBoundingClientRect().width;
+    if (width > 0) {
+      return width <= DRAWER_BREAKPOINT;
+    }
+  }
+  if (typeof window !== "undefined") {
+    return window.innerWidth <= DRAWER_BREAKPOINT;
+  }
+  return false;
+}
+
 export interface AppShellProps {
   productName: string;
   children: ReactNode;
@@ -229,17 +244,62 @@ export function AppShell({ productName, children }: AppShellProps) {
   const updateLocaleMutation = useMutation(updateLocaleMutationOptions());
   const signOutMutation = useMutation(signOutMutationOptions());
 
+  const appRef = useRef<HTMLDivElement | null>(null);
+  const [isDrawerMode, setIsDrawerMode] = useState<boolean>(() => measureDrawerMode(null));
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const [searchValue, setSearchValue] = useState("");
   const [searchFocused, setSearchFocused] = useState(false);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const syncedMeLocaleRef = useRef<Locale | undefined>(undefined);
+  const localeRequestSeqRef = useRef(0);
 
   useEffect(() => {
-    if (me?.locale && me.locale !== locale) {
-      setLocale(me.locale);
+    const el = appRef.current;
+    const sync = () => {
+      const next = measureDrawerMode(el);
+      setIsDrawerMode(next);
+      if (!next) {
+        setDrawerOpen(false);
+      }
+    };
+    sync();
+
+    let observer: ResizeObserver | undefined;
+    if (el && typeof ResizeObserver === "function") {
+      observer = new ResizeObserver((entries) => {
+        const entry = entries[0];
+        const width = entry?.contentRect.width ?? 0;
+        if (width > 0) {
+          const next = width <= DRAWER_BREAKPOINT;
+          setIsDrawerMode(next);
+          if (!next) {
+            setDrawerOpen(false);
+          }
+        } else {
+          sync();
+        }
+      });
+      observer.observe(el);
     }
-  }, [me?.locale, locale, setLocale]);
+
+    window.addEventListener("resize", sync);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", sync);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!me?.locale || updateLocaleMutation.isPending) {
+      return;
+    }
+    if (syncedMeLocaleRef.current === me.locale) {
+      return;
+    }
+    syncedMeLocaleRef.current = me.locale;
+    setLocale(me.locale);
+  }, [me?.locale, setLocale, updateLocaleMutation.isPending]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -267,16 +327,39 @@ export function AppShell({ productName, children }: AppShellProps) {
 
   const handleToggleLocale = () => {
     const nextLocale = locale === "ru" ? "en" : "ru";
+    const previousMe = queryClient.getQueryData<MeResponse>(meKeys.all);
+    const seq = ++localeRequestSeqRef.current;
+
+    syncedMeLocaleRef.current = nextLocale;
     setLocale(nextLocale);
+    void queryClient.cancelQueries({ queryKey: meKeys.all });
+    if (previousMe) {
+      queryClient.setQueryData<MeResponse>(meKeys.all, { ...previousMe, locale: nextLocale });
+    }
+
     updateLocaleMutation.mutate(
       { locale: nextLocale },
       {
         onSuccess: (updatedMe) => {
+          if (seq !== localeRequestSeqRef.current) {
+            return;
+          }
+          syncedMeLocaleRef.current = updatedMe.locale;
           queryClient.setQueryData(meKeys.all, updatedMe);
-          setLocale(updatedMe.locale);
+          if (updatedMe.locale !== nextLocale) {
+            setLocale(updatedMe.locale);
+          }
         },
         onError: () => {
-          if (me?.locale) {
+          if (seq !== localeRequestSeqRef.current) {
+            return;
+          }
+          if (previousMe) {
+            queryClient.setQueryData(meKeys.all, previousMe);
+            syncedMeLocaleRef.current = previousMe.locale;
+            setLocale(previousMe.locale);
+          } else if (me?.locale) {
+            syncedMeLocaleRef.current = me.locale;
             setLocale(me.locale);
           }
         },
@@ -345,7 +428,11 @@ export function AppShell({ productName, children }: AppShellProps) {
   ];
 
   return (
-    <div className="app">
+    <div
+      ref={appRef}
+      className={isDrawerMode ? "app app-drawer" : "app"}
+      data-drawer={isDrawerMode ? "true" : undefined}
+    >
       <aside className="app-side">
         <div className="side-head">
           <BrandWordmark productName={productName} />
@@ -362,13 +449,39 @@ export function AppShell({ productName, children }: AppShellProps) {
             </div>
           )}
         </nav>
+        <div className="side-foot" style={{ padding: 12 }}>
+          <div className="acts">
+            <Button
+              variant="secondary"
+              size="sm"
+              aria-label={t("app.language.aria")}
+              onClick={handleToggleLocale}
+            >
+              <GlobeIcon />
+              <span>{locale.toUpperCase()}</span>
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              aria-label={t("app.theme.switch")}
+              onClick={toggleTheme}
+            >
+              {theme === "light" ? <MoonIcon /> : <SunIcon />}
+              <span>
+                {theme === "light" ? t("shell.themeShort.dark") : t("shell.themeShort.light")}
+              </span>
+            </Button>
+          </div>
+        </div>
       </aside>
 
       <div className="app-main">
         <header className="app-top">
-          <div className="tb-m">
-            <BrandWordmark productName={productName} />
-          </div>
+          {isDrawerMode ? (
+            <div className="tb-brand">
+              <BrandWordmark productName={productName} />
+            </div>
+          ) : null}
 
           <div className="tb-search-wrap">
             <div className="fld c">
@@ -403,67 +516,56 @@ export function AppShell({ productName, children }: AppShellProps) {
             ) : null}
           </div>
 
-          <div className="tb-d">
-            <Button
-              variant="secondary"
-              size="sm"
-              aria-label={t("app.language.aria")}
-              onClick={handleToggleLocale}
-            >
-              <GlobeIcon />
-              <span>{locale.toUpperCase()}</span>
-            </Button>
-            <Button
-              variant="secondary"
-              size="sm"
-              iconOnly
-              aria-label={t("app.theme.switch")}
-              onClick={toggleTheme}
-            >
-              {theme === "light" ? <MoonIcon /> : <SunIcon />}
-            </Button>
-            {me ? (
-              <PopoverMenu
-                triggerLabel={t("shell.userMenuAria")}
-                trigger={
-                  <>
-                    <Avatar seed={me.person.login} size={24} />
-                    <span className="b">{me.person.fullName}</span>
-                    <span className="tb-role">{roleLabel}</span>
-                    <ChevronDownIcon />
-                  </>
-                }
-                header={
-                  <>
-                    <span className="b">{me.person.fullName}</span>
-                    <span className="sm mu mono">{me.person.login}</span>
-                    <span className="sm mu">{roleLabel}</span>
-                  </>
-                }
-                items={userMenuItems}
-              />
-            ) : null}
-          </div>
+          <div className="row" style={{ gap: 8 }}>
+            <div className="tb-d">
+              {me ? (
+                <PopoverMenu
+                  triggerLabel={t("shell.userMenuAria")}
+                  trigger={
+                    <>
+                      <Avatar seed={me.person.login} size={24} />
+                      <span className="b">{me.person.fullName}</span>
+                      <span className="tb-role">{roleLabel}</span>
+                      <ChevronDownIcon />
+                    </>
+                  }
+                  header={
+                    <>
+                      <span className="b">{me.person.fullName}</span>
+                      <span className="sm mu mono">{me.person.login}</span>
+                      <span className="sm mu">{roleLabel}</span>
+                    </>
+                  }
+                  items={userMenuItems}
+                />
+              ) : null}
+            </div>
 
-          <div className="tb-m">
-            <Button
-              variant="tertiary"
-              size="md"
-              iconOnly
-              aria-label={t("shell.searchOpenAria")}
-              onClick={() => setMobileSearchOpen(true)}
-            >
-              <SearchIcon />
-            </Button>
-            <Button
-              variant="tertiary"
-              size="md"
-              iconOnly
-              aria-label={t("shell.menuAria", { person: me?.person.fullName ?? productName })}
-              onClick={() => setDrawerOpen(true)}
-            >
-              <MenuIcon />
-            </Button>
+            <div className="tb-m">
+              <Button
+                variant="tertiary"
+                size="md"
+                iconOnly
+                aria-label={t("shell.searchOpenAria")}
+                onClick={() => setMobileSearchOpen(true)}
+              >
+                <SearchIcon />
+              </Button>
+            </div>
+
+            {isDrawerMode ? (
+              <Button
+                className="tb-drawer-btn"
+                variant="tertiary"
+                size="md"
+                iconOnly
+                aria-label={t("shell.menuAria", { person: me?.person.fullName ?? productName })}
+                aria-expanded={drawerOpen}
+                onClick={() => setDrawerOpen(true)}
+              >
+                <MenuIcon />
+              </Button>
+            ) : null}
           </div>
         </header>
 

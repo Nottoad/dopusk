@@ -16,5 +16,7 @@ export const shell = {
   "shell.searchPeople": "Люди",
   "shell.searchCatalog": "Каталог",
   "shell.userMenuAria": "Меню профиля",
+  "shell.themeShort.light": "Светлая",
+  "shell.themeShort.dark": "Тёмная",
   "shell.sectionPlaceholder": "Раздел «{section}» появится на\u00a0следующем этапе.",
 } as const;
