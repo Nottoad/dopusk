@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { ConnectorSecretRejectedError } from "@dopusk/connector-kit";
+import { runConnectorContract } from "@dopusk/connector-kit/testing";
 import { startPostgres } from "@dopusk/testing";
 import { Client } from "pg";
 import { createPostgresConnector } from "../src/index";
@@ -50,6 +51,7 @@ beforeAll(async () => {
     CREATE ROLE protected_user LOGIN;
     CREATE ROLE privileged_user LOGIN CREATEDB;
     CREATE ROLE team_group NOLOGIN;
+    CREATE ROLE other_group NOLOGIN;
     GRANT app_ro TO team_group;
   `);
   connector = createConnector();
@@ -62,6 +64,28 @@ afterAll(async () => {
     await target?.stop();
   }
 });
+
+let nextContractId = 0;
+runConnectorContract(
+  async () => {
+    const id = ++nextContractId;
+    const object = `contract_role_${id}`;
+    const externalId = `contract_user_${id}`;
+    await admin.query(`
+    CREATE ROLE ${object} NOLOGIN;
+    GRANT ${object} TO dopusk_conn WITH ADMIN TRUE, INHERIT FALSE, SET FALSE;
+    CREATE ROLE ${externalId} LOGIN;
+  `);
+    return {
+      connector: createConnector({ roles: [object] }),
+      ref: { object },
+      account: { externalId },
+      missingRef: { object: "unlisted_role" },
+      missingAccount: { externalId: "missing_account" },
+    };
+  },
+  { unlistedObjectReason: "role_missing", paginated: false },
+);
 
 async function directGrantors(group: string, member: string): Promise<string[]> {
   const { rows } = await admin.query<{ grantor: string }>(
@@ -77,17 +101,11 @@ async function directGrantors(group: string, member: string): Promise<string[]> 
   return rows.map(({ grantor }) => grantor);
 }
 
-test("validates the target and lists groups, the service account and direct NOLOGIN members", async () => {
-  expect(connector.describe().externalRef.safeParse(role).success).toBe(true);
+test("reports the server version and snapshots only configured groups and their direct members", async () => {
   expect(connector.describe().externalRef.safeParse({ object: "outside_role" }).success).toBe(
     false,
   );
-  expect(await connector.check()).toMatchObject({
-    reachable: true,
-    version: expect.stringMatching(/^18\.6\b/),
-    missingPermissions: [],
-    warnings: [],
-  });
+  expect((await connector.check()).version).toMatch(/^18\.6\b/);
   const objects = await connector.listObjects();
   expect(
     objects.filter(({ kind }) => kind === "group").map(({ externalId }) => externalId),
@@ -149,7 +167,7 @@ test("maps rejected credentials to the shared credential error and omits the con
   });
 });
 
-test("creates a lowercase passwordless account and safely repeats ensure and membership changes", async () => {
+test("creates one lowercase passwordless role and grants membership without ADMIN or SET", async () => {
   const [{ account: created, result }, repeat] = await Promise.all([
     connector.ensureAccount(person("Personal.User")),
     connector.ensureAccount(person("personal.user")),
@@ -164,9 +182,7 @@ test("creates a lowercase passwordless account and safely repeats ensure and mem
     [created.externalId],
   );
   expect(rows).toEqual([{ rolcanlogin: true, passwordless: true, marker: "managed by dopusk" }]);
-  await expect(connector.revoke(created, role)).resolves.toEqual({ result: "already" });
-  await expect(connector.grant(created, role)).resolves.toEqual({ result: "changed" });
-  await expect(connector.grant(created, role)).resolves.toEqual({ result: "already" });
+  await connector.grant(created, role);
   expect(await connector.listMembers(role.object)).toContainEqual({
     account: created,
     attrs: { grantor: "dopusk_conn", canLogin: true },
@@ -186,9 +202,6 @@ test("creates a lowercase passwordless account and safely repeats ensure and mem
   expect(membership.rows).toEqual([
     { admin_option: false, inherit_option: true, set_option: false },
   ]);
-  await expect(connector.revoke(created, role)).resolves.toEqual({ result: "changed" });
-  await expect(connector.revoke(created, role)).resolves.toEqual({ result: "already" });
-  expect(await directGrantors(role.object, created.externalId)).toEqual([]);
 });
 
 test("rejects out-of-scope grants and revocations even when the connector has SQL permission", async () => {
@@ -210,13 +223,7 @@ test("rejects out-of-scope grants and revocations even when the connector has SQ
   }
 });
 
-test("rejects missing accounts, protected and privileged accounts, and malformed names", async () => {
-  await expect(connector.grant(account("missing_account"), role)).rejects.toMatchObject(
-    permanent("account_missing"),
-  );
-  await expect(connector.revoke(account("missing_account"), role)).resolves.toEqual({
-    result: "already",
-  });
+test("rejects protected and privileged accounts, NOLOGIN groups and malformed names", async () => {
   const protectedNames = ["protected_user", "privileged_user", "dopusk_conn"];
   for (const name of protectedNames) {
     const before = await directGrantors(role.object, name);
@@ -233,9 +240,10 @@ test("rejects missing accounts, protected and privileged accounts, and malformed
     [protectedNames],
   );
   expect(rows).toEqual(protectedNames.map(() => ({ rolcanlogin: true })));
-  await expect(connector.grant(account("team_group"), role)).rejects.toMatchObject(
+  await expect(connector.grant(account("other_group"), role)).rejects.toMatchObject(
     permanent("protected_account"),
   );
+  expect(await directGrantors(role.object, "other_group")).toEqual([]);
   const invalid = "invalid name";
   await expect(connector.ensureAccount(person(invalid))).rejects.toMatchObject(
     permanent("protected_account"),
