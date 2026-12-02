@@ -6183,6 +6183,10 @@
                               },
                               "noApprover": {
                                 "type": "boolean"
+                              },
+                              "escalationReason": {
+                                "type": "string",
+                                "const": "no_other_owner"
                               }
                             },
                             "required": ["kind"],
@@ -6399,6 +6403,10 @@
                                         },
                                         "noApprover": {
                                           "type": "boolean"
+                                        },
+                                        "escalationReason": {
+                                          "type": "string",
+                                          "const": "no_other_owner"
                                         }
                                       },
                                       "required": ["kind"],
@@ -7410,6 +7418,10 @@
                               },
                               "noApprover": {
                                 "type": "boolean"
+                              },
+                              "escalationReason": {
+                                "type": "string",
+                                "const": "no_other_owner"
                               }
                             },
                             "required": ["kind"],
@@ -7626,6 +7638,10 @@
                                         },
                                         "noApprover": {
                                           "type": "boolean"
+                                        },
+                                        "escalationReason": {
+                                          "type": "string",
+                                          "const": "no_other_owner"
                                         }
                                       },
                                       "required": ["kind"],
@@ -8367,6 +8383,10 @@
                               },
                               "noApprover": {
                                 "type": "boolean"
+                              },
+                              "escalationReason": {
+                                "type": "string",
+                                "const": "no_other_owner"
                               }
                             },
                             "required": ["kind"],
@@ -8583,6 +8603,10 @@
                                         },
                                         "noApprover": {
                                           "type": "boolean"
+                                        },
+                                        "escalationReason": {
+                                          "type": "string",
+                                          "const": "no_other_owner"
                                         }
                                       },
                                       "required": ["kind"],
@@ -9179,6 +9203,10 @@
                         },
                         "noApprover": {
                           "type": "boolean"
+                        },
+                        "escalationReason": {
+                          "type": "string",
+                          "const": "no_other_owner"
                         }
                       },
                       "required": ["kind"],
@@ -9389,6 +9417,10 @@
                                   },
                                   "noApprover": {
                                     "type": "boolean"
+                                  },
+                                  "escalationReason": {
+                                    "type": "string",
+                                    "const": "no_other_owner"
                                   }
                                 },
                                 "required": ["kind"],
@@ -10865,6 +10897,10 @@
                             },
                             "noApprover": {
                               "type": "boolean"
+                            },
+                            "escalationReason": {
+                              "type": "string",
+                              "const": "no_other_owner"
                             }
                           },
                           "required": ["kind"],
@@ -11075,6 +11111,10 @@
                                       },
                                       "noApprover": {
                                         "type": "boolean"
+                                      },
+                                      "escalationReason": {
+                                        "type": "string",
+                                        "const": "no_other_owner"
                                       }
                                     },
                                     "required": ["kind"],
@@ -12321,6 +12361,10 @@
                               },
                               "noApprover": {
                                 "type": "boolean"
+                              },
+                              "escalationReason": {
+                                "type": "string",
+                                "const": "no_other_owner"
                               }
                             },
                             "required": ["kind"],
@@ -12537,6 +12581,10 @@
                                         },
                                         "noApprover": {
                                           "type": "boolean"
+                                        },
+                                        "escalationReason": {
+                                          "type": "string",
+                                          "const": "no_other_owner"
                                         }
                                       },
                                       "required": ["kind"],
@@ -14790,6 +14838,10 @@
                               },
                               "noApprover": {
                                 "type": "boolean"
+                              },
+                              "escalationReason": {
+                                "type": "string",
+                                "const": "no_other_owner"
                               }
                             },
                             "required": ["kind"],
@@ -15006,6 +15058,10 @@
                                         },
                                         "noApprover": {
                                           "type": "boolean"
+                                        },
+                                        "escalationReason": {
+                                          "type": "string",
+                                          "const": "no_other_owner"
                                         }
                                       },
                                       "required": ["kind"],
@@ -16266,6 +16322,10 @@
                               },
                               "noApprover": {
                                 "type": "boolean"
+                              },
+                              "escalationReason": {
+                                "type": "string",
+                                "const": "no_other_owner"
                               }
                             },
                             "required": ["kind"],
@@ -16482,6 +16542,10 @@
                                         },
                                         "noApprover": {
                                           "type": "boolean"
+                                        },
+                                        "escalationReason": {
+                                          "type": "string",
+                                          "const": "no_other_owner"
                                         }
                                       },
                                       "required": ["kind"],

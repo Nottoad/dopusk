@@ -84,6 +84,7 @@ const currentApproversSchema = z.object({
   kind: z.enum(["owners", "admins", "owners_or_admins"]),
   people: z.array(personSummarySchema).optional(),
   noApprover: z.boolean().optional(),
+  escalationReason: z.literal("no_other_owner").optional(),
 });
 export type CurrentApprovers = z.infer<typeof currentApproversSchema>;
 
