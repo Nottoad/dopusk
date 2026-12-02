@@ -1,7 +1,15 @@
 import type { RequestDetail, RequestItemDetail } from "@dopusk/contract";
 import { formatDateTime, formatUtcDate, getReasonText, type Locale } from "@dopusk/i18n";
 import type { StepState } from "@dopusk/ui";
-import { getCancelReasonText, type TranslatorFn } from "./requestFormatters";
+import {
+  formatApproverRole,
+  formatAttemptsCount,
+  formatEscalationReason,
+  formatGrantOutcome,
+  getApproversEscalation,
+  getCancelReasonText,
+  type TranslatorFn,
+} from "./requestFormatters";
 
 type StageState = "done" | "waiting" | "running" | "failed" | "closed" | "upcoming";
 
@@ -56,6 +64,7 @@ export function buildItemStages(
     awaiting?.step ?? item.currentStep ?? Math.min(stepsTotal, decisions.length + 1);
   const waitingSince = lastDecision?.at ?? submissionAt;
   const approvers = awaiting?.approvers ?? item.currentApprovers;
+  const waitingEscalation = getApproversEscalation(approvers);
   const approverNames = approvers?.people?.map((person) => person.fullName).join(", ");
   const waitingFor = approvers?.noApprover
     ? t("requests.nowNoApprover")
@@ -63,16 +72,23 @@ export function buildItemStages(
         !approvers
           ? "status.pending"
           : approvers.kind === "owners"
-            ? "requests.waitingForOwners"
+            ? waitingEscalation === "no_other_owner"
+              ? "requests.waitingForSystemOwners"
+              : "requests.waitingForOwners"
             : approvers.kind === "owners_or_admins"
               ? "requests.waitingForOwnersOrAdmins"
               : "requests.waitingForAdmins",
       );
   const waitingDetail = [waitingFor, approverNames].filter(Boolean).join(" · ");
+  const escalationRow = (reason: "no_other_owner"): StageRow => ({
+    label: t("requests.stageEscalated"),
+    detail: formatEscalationReason(reason, t),
+  });
   const decisionRows = decisions.map((step) => ({
     label: t("requests.stageStep", { step: step.step }),
     detail: [
       step.actor.fullName,
+      step.role && formatApproverRole(step.role, t),
       (item.status === "pending" || decisions.length > 1) &&
         t(step.stage === "approved" ? "requests.activityApproved" : "requests.activityRejected"),
       step.comment && t("requests.quotedComment", { comment: step.comment }),
@@ -80,7 +96,11 @@ export function buildItemStages(
       .filter(Boolean)
       .join(" · "),
     at: step.at,
+    escalation: step.escalation,
   }));
+  const decisionStepRows: StageRow[] = decisionRows.flatMap(({ escalation, ...row }) =>
+    escalation ? [row, escalationRow(escalation)] : [row],
+  );
   const lastDecisionRow = decisionRows.at(-1);
   const cancelReason = getCancelReasonText(cancelled?.reason ?? item.cancelReason, locale);
   const cancelDetail = [
@@ -99,7 +119,12 @@ export function buildItemStages(
     state: "done",
     detail: decisionRows.length === 1 ? lastDecisionRow?.detail : undefined,
     at: decisionRows.length === 1 ? lastDecisionRow?.at : undefined,
-    steps: decisionRows.length > 1 ? decisionRows : undefined,
+    steps:
+      decisionRows.length > 1
+        ? decisionStepRows
+        : lastDecisionRow?.escalation
+          ? [escalationRow(lastDecisionRow.escalation)]
+          : undefined,
   };
   const grant: ItemStage = {
     id: "granting",
@@ -122,14 +147,21 @@ export function buildItemStages(
       approval.detail = t("requests.nowStepOf", { step: approvalStep, total: stepsTotal });
       approval.at = undefined;
       approval.steps = [
-        ...decisionRows,
+        ...decisionStepRows,
         {
           label: t("requests.stageStep", { step: approvalStep }),
           detail: waitingDetail,
           at: waitingSince,
         },
+        ...(waitingEscalation ? [escalationRow(waitingEscalation)] : []),
       ];
-      summary = summarize(approval.detail, waitingFor, stamp(waitingSince), term);
+      summary = summarize(
+        approval.detail,
+        waitingFor,
+        waitingEscalation ? t("requests.summaryEscalated") : "",
+        stamp(waitingSince),
+        term,
+      );
       break;
     case "rejected":
       approval.label = t("requests.stepRejected");
@@ -145,28 +177,53 @@ export function buildItemStages(
       approval.state = "closed";
       approval.detail = cancelDetail;
       approval.at = cancelled?.at;
-      approval.steps = decisionRows;
+      approval.steps = decisionStepRows;
       summary = summarize(approval.label, cancelReason, stamp(cancelled?.at));
       break;
-    case "approved":
+    case "approved": {
+      const retryAttempt =
+        granting?.attempts && granting.attempts > 0
+          ? t("requests.grantAttempt", { count: granting.attempts })
+          : "";
+      const retryReason = granting?.reason
+        ? getReasonText(locale, "connector", granting.reason)
+        : "";
       grant.state = "running";
+      grant.detail = summarize(system, retryAttempt, retryReason);
       grant.at = granting?.at;
-      summary = summarize(t("requests.summaryGranting", { system }), stamp(grant.at), term);
+      summary = summarize(
+        t("requests.summaryGranting", { system }),
+        retryAttempt,
+        retryReason,
+        stamp(grant.at),
+        term,
+      );
       break;
-    case "failed":
+    }
+    case "failed": {
+      const failedAttempts =
+        failed?.attempts && failed.attempts > 0
+          ? formatAttemptsCount(failed.attempts, locale, t)
+          : "";
       grant.label = t("requests.stepFailed");
       grant.state = "failed";
-      grant.detail = summarize(failureReason, system);
+      grant.detail = summarize(failureReason, system, failedAttempts);
       grant.at = failed?.at;
       summary = summarize(
         t("requests.notGrantedReason", { reason: failureReason }),
         system,
+        failedAttempts,
         stamp(grant.at),
       );
       break;
+    }
     case "provisioned":
       grant.label = t("requests.activityGranted");
       grant.state = "done";
+      grant.detail = summarize(
+        system,
+        granted?.outcome ? formatGrantOutcome(granted.outcome, t) : "",
+      );
       grant.at = granted?.at;
       active.state = "done";
       summary = summarize(
@@ -179,7 +236,17 @@ export function buildItemStages(
   }
 
   if (granting?.at && grant.state !== "running") {
-    grant.steps = [{ label: t("requests.activityGranting"), at: granting.at }];
+    const grantingAttempts =
+      item.status === "provisioned" && granting.attempts && granting.attempts > 1
+        ? formatAttemptsCount(granting.attempts, locale, t)
+        : undefined;
+    grant.steps = [
+      {
+        label: t("requests.activityGranting"),
+        ...(grantingAttempts ? { detail: grantingAttempts } : {}),
+        at: granting.at,
+      },
+    ];
   }
 
   const stages: ItemStage[] = [

@@ -1,12 +1,13 @@
-import { createRouter } from "@tanstack/react-router";
+import { createRouter, type RouterHistory } from "@tanstack/react-router";
 import { routeTree } from "./routeTree.gen";
 
-export function createAppRouter(productName = "dopusk") {
+export function createAppRouter(productName = "dopusk", history?: RouterHistory) {
   return createRouter({
     routeTree,
     context: {
       productName,
     },
+    ...(history ? { history } : {}),
   });
 }
 

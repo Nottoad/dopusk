@@ -33,11 +33,12 @@ import {
   TermBar,
 } from "@dopusk/ui";
 import { useQuery } from "@tanstack/react-query";
-import { Link, useRouter } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import { createColumnHelper, tableFeatures, useTable } from "@tanstack/react-table";
-import { type ReactNode, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ApiError, getErrorDisplay } from "../../lib/errors";
 import { useI18n } from "../../lib/i18n";
+import { SpaHrefLink } from "../../lib/SpaHrefLink";
 import {
   canRequestForOthers,
   effectiveSettingsQueryOptions,
@@ -125,36 +126,6 @@ const ownsColumnHelper = createColumnHelper<typeof ownsFeatures, OwnedResource>(
 
 const accountsFeatures = tableFeatures({});
 const accountsColumnHelper = createColumnHelper<typeof accountsFeatures, ExternalAccount>();
-
-function SpaHrefLink({
-  href,
-  className,
-  title,
-  children,
-}: {
-  href: string;
-  className?: string;
-  title?: string;
-  children: ReactNode;
-}) {
-  const router = useRouter();
-  return (
-    <a
-      href={href}
-      className={className}
-      title={title}
-      onClick={(e) => {
-        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) {
-          return;
-        }
-        e.preventDefault();
-        void router.navigate({ href });
-      }}
-    >
-      {children}
-    </a>
-  );
-}
 
 function getHistoryKindLabelKey(kind: PersonHistoryEntry["kind"]): TranslationKey {
   switch (kind) {
