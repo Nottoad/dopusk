@@ -14,7 +14,7 @@
     display: none;
   }
 
-  @container app (max-width: 1399px) {
+  @container app (max-width: 1279px) {
     .tbl.tbl-catalog-admin .catalog-admin-ext {
       display: none;
     }
