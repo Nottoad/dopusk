@@ -7,7 +7,7 @@ export interface CatalogSearch {
   system?: string;
   hideOwned?: boolean;
   for?: number;
-  panel?: "cart" | "holders";
+  panel?: "cart" | "holders" | "sessions";
   holdersId?: number;
   cursor?: string;
 }
@@ -22,7 +22,7 @@ const catalogSearchSchema = z.object({
     }, z.boolean().optional())
     .catch(undefined),
   for: z.coerce.number().int().positive().optional().catch(undefined),
-  panel: z.enum(["cart", "holders"]).optional().catch(undefined),
+  panel: z.enum(["cart", "holders", "sessions"]).optional().catch(undefined),
   holdersId: z.coerce.number().int().positive().optional().catch(undefined),
   cursor: z.string().optional().catch(undefined),
 });
@@ -42,14 +42,23 @@ function CatalogRoute() {
     options?: { replace?: boolean },
   ) => {
     void navigate({
-      search: (prev) => updater(prev),
+      search: (prev) => {
+        const next = updater({
+          ...prev,
+          panel: prev.panel === "sessions" ? undefined : prev.panel,
+        });
+        return {
+          ...next,
+          panel: prev.panel === "sessions" && !next.panel ? "sessions" : next.panel,
+        };
+      },
       replace: options?.replace,
     });
   };
 
   return (
     <CatalogView
-      search={search}
+      search={{ ...search, panel: search.panel === "sessions" ? undefined : search.panel }}
       onUpdateSearch={handleUpdateSearch}
       onNavigateStep2={() => {
         void navigate({ to: "/requests/new" });

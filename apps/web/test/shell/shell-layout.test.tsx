@@ -28,7 +28,9 @@ afterAll(() => {
 
 function renderShell() {
   mockServer.use(
-    http.get("*/api/me", () => HttpResponse.json(createMeResponse({ locale: "en", role: "user" }))),
+    http.get("*/api/me", () =>
+      HttpResponse.json(createMeResponse({ locale: "en", role: "user", theme: "light" })),
+    ),
   );
 
   const history = createMemoryHistory({ initialEntries: ["/"] });
@@ -74,27 +76,27 @@ describe("shell footer controls (#55) and SlideDrawer trigger (#45)", () => {
     const langBtn = within(sideFoot as HTMLElement).getByRole("button", {
       name: "Language: English",
     });
-    const themeBtn = within(sideFoot as HTMLElement).getByRole("button", { name: "Switch theme" });
+    const themeBtn = within(sideFoot as HTMLElement).getByRole("button", { name: /Switch theme:/ });
     expect(langBtn.classList.contains("side-foot-btn")).toBe(true);
     expect(themeBtn.classList.contains("side-foot-btn")).toBe(true);
     expect(within(langBtn).getByText("EN")).toBeDefined();
-    expect(within(themeBtn).getByText("Dark")).toBeDefined();
+    expect(within(themeBtn).getByText("Light")).toBeDefined();
 
     // Topbar keeps only user menu in .tb-d and search in .tb-search-wrap.
     expect(
       within(desktopRight as HTMLElement).queryByRole("button", { name: "Language: English" }),
     ).toBeNull();
     expect(
-      within(desktopRight as HTMLElement).queryByRole("button", { name: "Switch theme" }),
+      within(desktopRight as HTMLElement).queryByRole("button", { name: /Switch theme:/ }),
     ).toBeNull();
     expect(
       within(desktopRight as HTMLElement).getByRole("button", { name: "Account menu" }),
     ).toBeDefined();
     expect(within(searchWrap as HTMLElement).getByRole("searchbox")).toBeDefined();
 
-    // Clicking sidebar theme button updates short label to Light and toggles dark class.
+    // Clicking sidebar theme button updates the mode and toggles the dark class.
     fireEvent.click(themeBtn);
-    expect(within(themeBtn).getByText("Light")).toBeDefined();
+    expect(within(themeBtn).getByText("Dark")).toBeDefined();
     expect(document.documentElement.classList.contains("dark")).toBe(true);
   });
 
@@ -122,7 +124,7 @@ describe("shell footer controls (#55) and SlideDrawer trigger (#45)", () => {
     const drawerLangBtn = within(drawerSideFoot).getByRole("button", {
       name: "Language: English",
     });
-    const drawerThemeBtn = within(drawerSideFoot).getByRole("button", { name: "Switch theme" });
+    const drawerThemeBtn = within(drawerSideFoot).getByRole("button", { name: /Switch theme:/ });
     expect(drawerLangBtn.classList.contains("side-foot-btn")).toBe(true);
     expect(drawerThemeBtn.classList.contains("side-foot-btn")).toBe(true);
     expect(within(dialog).getByRole("button", { name: "Sign out" })).toBeDefined();

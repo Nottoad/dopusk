@@ -3,11 +3,11 @@ import { z } from "zod";
 import { OnboardingView } from "../features/onboarding/OnboardingView";
 
 export interface OnboardingSearch {
-  panel?: "catalog";
+  panel?: "catalog" | "sessions";
 }
 
 const onboardingSearchSchema = z.object({
-  panel: z.enum(["catalog"]).optional().catch(undefined),
+  panel: z.enum(["catalog", "sessions"]).optional().catch(undefined),
 });
 
 export const Route = createFileRoute("/onboarding")({

@@ -9,6 +9,20 @@ import { createAppRouter } from "./router";
 const productName = import.meta.env.VITE_APP_NAME || "dopusk";
 const router = createAppRouter(productName);
 
+try {
+  const preference = window.localStorage.getItem("dopusk.themePreference");
+  if (preference === "system") {
+    window.localStorage.setItem(
+      "dopusk.theme",
+      window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light",
+    );
+  } else if (preference === "light" || preference === "dark") {
+    window.localStorage.setItem("dopusk.theme", preference);
+  }
+} catch {
+  // Storage is optional.
+}
+
 async function bootstrap() {
   if (import.meta.env.DEV && import.meta.env.VITE_USE_MOCKS !== "false") {
     const { startBrowserMocks } = await import("./mocks/browser");
