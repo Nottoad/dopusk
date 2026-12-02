@@ -5,7 +5,7 @@ import type {
   ImportGroupsApplyResponse,
   OutboxStatus,
 } from "@dopusk/contract";
-import { formatNumber } from "@dopusk/i18n";
+import { formatNumber, selectPlural } from "@dopusk/i18n";
 import {
   Button,
   Checkbox,
@@ -36,6 +36,7 @@ import {
   importGroupsApplyMutationOptions,
   importGroupsPreviewQueryOptions,
 } from "../../services";
+import { TableMeta } from "../lists/TableMeta";
 import { BlockErrorState, LostConnectionBanner } from "../shell/StateScreens";
 import { SnapshotData } from "../snapshot/SnapshotData";
 import {
@@ -394,13 +395,15 @@ function GroupsStepInner({
         cell: ({ row }) => {
           const item = row.original;
           return (
-            <div className="col" style={{ minWidth: 0 }}>
-              <span className="b cut" title={item.name}>
-                {item.name}
-              </span>
-              <span className="sm mu mono cut" title={item.path}>
-                {item.path}
-              </span>
+            <div className="cell-cut">
+              <div className="col" style={{ minWidth: 0 }}>
+                <span className="b cut" title={item.name}>
+                  {item.name}
+                </span>
+                <span className="sm mu mono cut" title={item.path}>
+                  {item.path}
+                </span>
+              </div>
             </div>
           );
         },
@@ -411,10 +414,10 @@ function GroupsStepInner({
         cell: ({ row }) => {
           const item = row.original;
           if (!item.skipReason) {
-            return renderGroupState(item.state, t);
+            return <div className="cell-wrap">{renderGroupState(item.state, t)}</div>;
           }
           return (
-            <div className="col" style={{ gap: 4 }}>
+            <div className="col cell-wrap" style={{ gap: 4 }}>
               {renderGroupState(item.state, t)}
               {renderGroupSkipReason(item.skipReason, t)}
             </div>
@@ -431,9 +434,11 @@ function GroupsStepInner({
           }
           const joined = roles.join(", ");
           return (
-            <span className="mono cut" title={joined}>
-              {joined}
-            </span>
+            <div className="cell-cut">
+              <span className="mono cut" title={joined}>
+                {joined}
+              </span>
+            </div>
           );
         },
       }),
@@ -679,67 +684,158 @@ function GroupsStepInner({
               }
             />
           ) : (
-            <table className="tbl">
-              <thead>
-                {table.getHeaderGroups().map((headerGroup) => (
-                  <tr key={headerGroup.id}>
-                    {headerGroup.headers.map((header) => (
-                      <th key={header.id} className={header.id === "members" ? "num" : undefined}>
-                        {header.isPlaceholder ? null : <table.FlexRender header={header} />}
-                      </th>
-                    ))}
-                  </tr>
-                ))}
-              </thead>
-              <tbody>
-                {groupedByState
-                  ? groupedByState.map((group, gIdx) => {
-                      const meta = groupMeta(group.state);
-                      const groupRowPaths = new Set(group.rows.map((r) => r.path));
-                      const rowsForGroup = table
-                        .getCoreRowModel()
-                        .rows.filter((r) => groupRowPaths.has(r.original.path));
-                      return (
-                        <Fragment key={group.state}>
-                          <tr className="grp-row">
-                            <td colSpan={columns.length}>
-                              <GroupHeader
-                                title={meta.title}
-                                count={group.rows.length}
-                                note={meta.note}
-                                first={gIdx === 0}
-                              />
-                            </td>
-                          </tr>
-                          {rowsForGroup.map((row) => (
-                            <tr key={row.id}>
-                              {row.getAllCells().map((cell) => (
-                                <td
-                                  key={cell.id}
-                                  className={cell.column.id === "members" ? "num" : undefined}
-                                >
-                                  <table.FlexRender cell={cell} />
-                                </td>
-                              ))}
+            <div className="tbl-scroll">
+              <table className="tbl">
+                <thead>
+                  {table.getHeaderGroups().map((headerGroup) => (
+                    <tr key={headerGroup.id}>
+                      {headerGroup.headers.map((header) => (
+                        <th
+                          key={header.id}
+                          className={
+                            header.id === "members"
+                              ? "num col-p-low"
+                              : header.id === "roles"
+                                ? "col-p-med"
+                                : undefined
+                          }
+                        >
+                          {header.isPlaceholder ? null : <table.FlexRender header={header} />}
+                        </th>
+                      ))}
+                    </tr>
+                  ))}
+                </thead>
+                <tbody>
+                  {groupedByState
+                    ? groupedByState.map((group, gIdx) => {
+                        const meta = groupMeta(group.state);
+                        const groupRowPaths = new Set(group.rows.map((r) => r.path));
+                        const rowsForGroup = table
+                          .getCoreRowModel()
+                          .rows.filter((r) => groupRowPaths.has(r.original.path));
+                        return (
+                          <Fragment key={group.state}>
+                            <tr className="grp-row">
+                              <td colSpan={columns.length}>
+                                <GroupHeader
+                                  title={meta.title}
+                                  count={group.rows.length}
+                                  note={meta.note}
+                                  first={gIdx === 0}
+                                />
+                              </td>
                             </tr>
-                          ))}
-                        </Fragment>
-                      );
-                    })
-                  : table.getCoreRowModel().rows.map((row) => (
-                      <tr key={row.id}>
-                        {row.getAllCells().map((cell) => (
-                          <td
-                            key={cell.id}
-                            className={cell.column.id === "members" ? "num" : undefined}
-                          >
-                            <table.FlexRender cell={cell} />
-                          </td>
-                        ))}
-                      </tr>
-                    ))}
-              </tbody>
-            </table>
+                            {rowsForGroup.map((row) => (
+                              <tr key={row.id}>
+                                {row.getAllCells().map((cell) => {
+                                  const colId = cell.column.id;
+                                  const cls =
+                                    colId === "members"
+                                      ? "num col-p-low"
+                                      : colId === "roles"
+                                        ? "col-p-med"
+                                        : undefined;
+                                  const label =
+                                    colId === "state"
+                                      ? t("catalogImport.step1.colState")
+                                      : colId === "roles"
+                                        ? t("catalogImport.step1.colRoles")
+                                        : colId === "members"
+                                          ? t("catalogImport.step1.colMembers")
+                                          : undefined;
+                                  return (
+                                    <td
+                                      key={cell.id}
+                                      className={colId === "group" ? "col-main" : cls}
+                                      data-label={label}
+                                    >
+                                      <table.FlexRender cell={cell} />
+                                      {colId === "group" ? (
+                                        <TableMeta
+                                          low={[
+                                            selectPlural(row.original.members, locale, {
+                                              one: t("common.membersOne", {
+                                                count: row.original.members,
+                                              }),
+                                              few: t("common.membersFew", {
+                                                count: row.original.members,
+                                              }),
+                                              other: t("common.membersOther", {
+                                                count: row.original.members,
+                                              }),
+                                            }),
+                                          ]}
+                                          med={
+                                            row.original.roles.length
+                                              ? [row.original.roles.join(", ")]
+                                              : []
+                                          }
+                                        />
+                                      ) : null}
+                                    </td>
+                                  );
+                                })}
+                              </tr>
+                            ))}
+                          </Fragment>
+                        );
+                      })
+                    : table.getCoreRowModel().rows.map((row) => (
+                        <tr key={row.id}>
+                          {row.getAllCells().map((cell) => {
+                            const colId = cell.column.id;
+                            const cls =
+                              colId === "members"
+                                ? "num col-p-low"
+                                : colId === "roles"
+                                  ? "col-p-med"
+                                  : undefined;
+                            const label =
+                              colId === "state"
+                                ? t("catalogImport.step1.colState")
+                                : colId === "roles"
+                                  ? t("catalogImport.step1.colRoles")
+                                  : colId === "members"
+                                    ? t("catalogImport.step1.colMembers")
+                                    : undefined;
+                            return (
+                              <td
+                                key={cell.id}
+                                className={colId === "group" ? "col-main" : cls}
+                                data-label={label}
+                              >
+                                <table.FlexRender cell={cell} />
+                                {colId === "group" ? (
+                                  <TableMeta
+                                    low={[
+                                      selectPlural(row.original.members, locale, {
+                                        one: t("common.membersOne", {
+                                          count: row.original.members,
+                                        }),
+                                        few: t("common.membersFew", {
+                                          count: row.original.members,
+                                        }),
+                                        other: t("common.membersOther", {
+                                          count: row.original.members,
+                                        }),
+                                      }),
+                                    ]}
+                                    med={
+                                      row.original.roles.length
+                                        ? [row.original.roles.join(", ")]
+                                        : []
+                                    }
+                                  />
+                                ) : null}
+                              </td>
+                            );
+                          })}
+                        </tr>
+                      ))}
+                </tbody>
+              </table>
+            </div>
           )}
         </PanelBody>
 

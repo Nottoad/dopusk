@@ -1316,19 +1316,21 @@ export function RequestDetailView({ requestId }: RequestDetailViewProps) {
                 <div>
                   <dt>{t("requests.colRequestedBy")}</dt>
                   <dd>
-                    <div className="row" style={{ gap: 8 }}>
+                    <span className="row" style={{ gap: 8, minWidth: 0 }}>
                       <Avatar
                         seed={detail.author.login}
                         kind={getAvatarKind(detail.author)}
                         size={24}
                       />
-                      <span className="cut" title={detail.author.fullName}>
-                        {detail.author.fullName}
+                      <span className="col min-w-0">
+                        <span className="cut" title={detail.author.fullName}>
+                          {detail.author.fullName}
+                        </span>
+                        <span className="sm mu mono cut" title={detail.author.login}>
+                          {detail.author.login}
+                        </span>
                       </span>
-                      <span className="sm mu mono cut" title={detail.author.login}>
-                        {detail.author.login}
-                      </span>
-                    </div>
+                    </span>
                   </dd>
                 </div>
                 <div>
@@ -1337,29 +1339,35 @@ export function RequestDetailView({ requestId }: RequestDetailViewProps) {
                     {isSelfRequest ? (
                       <span className="mu">{t("requests.forThemselves")}</span>
                     ) : (
-                      <div className="row" style={{ gap: 8 }}>
+                      <span className="row" style={{ gap: 8, minWidth: 0 }}>
                         <Avatar
                           seed={detail.beneficiary.login}
                           kind={getAvatarKind(detail.beneficiary)}
                           size={24}
                         />
-                        <span className="cut" title={detail.beneficiary.fullName}>
-                          {detail.beneficiary.fullName}
+                        <span className="col min-w-0">
+                          <span className="cut" title={detail.beneficiary.fullName}>
+                            {detail.beneficiary.fullName}
+                          </span>
+                          <span className="sm mu mono cut" title={detail.beneficiary.login}>
+                            {detail.beneficiary.login}
+                          </span>
                         </span>
-                        <span className="sm mu mono cut" title={detail.beneficiary.login}>
-                          {detail.beneficiary.login}
-                        </span>
-                      </div>
+                      </span>
                     )}
                   </dd>
                 </div>
                 <div>
                   <dt>{t("requests.aboutJustification")}</dt>
-                  <dd>{detail.justification || "—"}</dd>
+                  <dd>
+                    {detail.justification || (
+                      <span className="mu">{t("requestForm.justificationNotProvided")}</span>
+                    )}
+                  </dd>
                 </div>
                 <div>
                   <dt>{t("requests.colSent")}</dt>
-                  <dd className="mono">{formatDateTime(detail.createdAt, locale)}</dd>
+                  <dd>{formatDateTime(detail.createdAt, locale)}</dd>
                 </div>
                 {detail.kind === "onboarding" ? (
                   <div>

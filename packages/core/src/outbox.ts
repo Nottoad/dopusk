@@ -1052,7 +1052,10 @@ export function createWorkerRunner(deps: WorkerRunnerDeps): WorkerRunner {
       if (!isTerminal) {
         await deps.db
           .updateTable("outbox_task")
-          .set({ last_error: safeMessage })
+          .set({
+            last_error: safeMessage,
+            result: toFailureResult({ kind, message: safeMessage, ...(code ? { code } : {}) }),
+          })
           .where("id", "=", claimedRow.id)
           .where("status", "=", "queued")
           .where("attempts", "=", nextAttempt)

@@ -19,6 +19,7 @@ import { asApprovalClass, toTerm } from "../catalog/service";
 import type { Clock } from "../clock";
 import { AppError } from "../errors";
 import { getSettings } from "../settings";
+import { lastRevokeErrors } from "./revoke-errors";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -168,6 +169,10 @@ export async function listMyGrants(
   const rows = await builder.limit(limit + 1).execute();
   const hasMore = rows.length > limit;
   const page = hasMore ? rows.slice(0, limit) : rows;
+  const revokeErrors = await lastRevokeErrors(
+    db,
+    page.filter((row) => row.status === "revoking").map((row) => row.id),
+  );
 
   const itemIds = page.map((row) => row.request_item_id).filter((id): id is string => id !== null);
   const activeGrantIds = isHistory
@@ -260,6 +265,7 @@ export async function listMyGrants(
         ...(row.system_icon_at !== null ? { iconAt: row.system_icon_at.toISOString() } : {}),
       },
       status: row.status as GrantStatus,
+      ...(revokeErrors.has(row.id) ? { lastRevokeError: revokeErrors.get(row.id) } : {}),
       validFrom: row.valid_from.toISOString(),
       ...(row.expires_at !== null ? { expiresAt: row.expires_at.toISOString() } : {}),
       approvedBy:

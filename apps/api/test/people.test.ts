@@ -1,8 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { type AppConfig, loadConfig } from "@dopusk/config";
 import {
+  catalogDetailSchema,
   entitlementHoldersResponseSchema,
   errorEnvelopeSchema,
+  grantsMineResponseSchema,
   peopleListResponseSchema,
   personCardSchema,
   personDirectoryItemSchema,
@@ -750,6 +752,111 @@ describe("People directory, person cards and access holders API", () => {
     });
 
     expect((await call("GET", "/api/people/999999", "admin")).status).toBe(404);
+  });
+
+  it("shows the last failed revocation until a retry is queued", async () => {
+    await setVisibility({ accessVisibility: "all" });
+    await db
+      .updateTable("access_grant")
+      .set({ status: "revoking", revoke_reason: "manual" })
+      .where("id", "=", String(grants.aliceGlCore))
+      .execute();
+    const task = await db
+      .insertInto("outbox_task")
+      .values({
+        operation: "sync_grant",
+        grant_id: String(grants.aliceGlCore),
+        idempotency_key: `sync_grant:${grants.aliceGlCore}:revoking:test`,
+        status: "failed",
+        result: { kind: "permanent", code: "system_denied" },
+        finished_at: clock.now(),
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    try {
+      const mine = grantsMineResponseSchema.parse(
+        (await call("GET", "/api/grants/mine", "alice")).body,
+      );
+      const holder = entitlementHoldersResponseSchema.parse(
+        (await call("GET", `/api/entitlements/${entitlements.glCore}/holders`, "admin")).body,
+      );
+      const person = personCardSchema.parse(
+        (await call("GET", `/api/people/${people.alice}`, "admin")).body,
+      );
+      expect(mine.items.find((item) => item.id === grants.aliceGlCore)).toMatchObject({
+        status: "revoking",
+        lastRevokeError: "system_denied",
+      });
+      expect(holder.items.find((item) => item.grantId === grants.aliceGlCore)).toMatchObject({
+        status: "revoking",
+        lastRevokeError: "system_denied",
+      });
+      expect(person.grants?.find((item) => item.id === grants.aliceGlCore)).toMatchObject({
+        status: "revoking",
+        lastRevokeError: "system_denied",
+      });
+      await db
+        .updateTable("outbox_task")
+        .set({ result: { kind: "retryable" }, last_error: "connection refused" })
+        .where("id", "=", task.id)
+        .execute();
+      const retryable = grantsMineResponseSchema.parse(
+        (await call("GET", "/api/grants/mine", "alice")).body,
+      );
+      expect(retryable.items.find((item) => item.id === grants.aliceGlCore)?.lastRevokeError).toBe(
+        "system_unavailable",
+      );
+      await db
+        .insertInto("outbox_task")
+        .values({
+          operation: "sync_grant",
+          grant_id: String(grants.aliceGlCore),
+          idempotency_key: `sync_grant:${grants.aliceGlCore}:revoking:retry`,
+          status: "queued",
+        })
+        .execute();
+      const retried = grantsMineResponseSchema.parse(
+        (await call("GET", "/api/grants/mine", "alice")).body,
+      );
+      expect(retried.items.find((item) => item.id === grants.aliceGlCore)).not.toHaveProperty(
+        "lastRevokeError",
+      );
+    } finally {
+      await db
+        .deleteFrom("outbox_task")
+        .where("grant_id", "=", String(grants.aliceGlCore))
+        .where("id", ">=", task.id)
+        .execute();
+      await db
+        .updateTable("access_grant")
+        .set({ status: "active", revoke_reason: null })
+        .where("id", "=", String(grants.aliceGlCore))
+        .execute();
+    }
+  });
+
+  it("counts revoking grants among visible holders", async () => {
+    await setVisibility({ accessVisibility: "all" });
+    await db
+      .updateTable("access_grant")
+      .set({ status: "revoking", revoke_reason: "manual" })
+      .where("id", "=", String(grants.aliceGlCore))
+      .execute();
+    try {
+      const card = catalogDetailSchema.parse(
+        (await call("GET", `/api/catalog/${entitlements.glCore}`, "admin")).body,
+      );
+      const holders = entitlementHoldersResponseSchema.parse(
+        (await call("GET", `/api/entitlements/${entitlements.glCore}/holders`, "admin")).body,
+      );
+      expect(card.holdersCount).toBe(holders.items.length);
+    } finally {
+      await db
+        .updateTable("access_grant")
+        .set({ status: "active", revoke_reason: null })
+        .where("id", "=", String(grants.aliceGlCore))
+        .execute();
+    }
   });
 
   it("enforces accessVisibility on GET /api/entitlements/:id/holders", async () => {
