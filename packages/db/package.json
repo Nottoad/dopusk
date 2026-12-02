@@ -27,7 +27,6 @@
     "@types/bun": "catalog:",
     "@types/pg": "catalog:",
     "kysely-codegen": "catalog:",
-    "testcontainers": "catalog:",
     "typescript": "catalog:"
   }
 }

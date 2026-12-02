@@ -57,7 +57,6 @@
       "devDependencies": {
         "@dopusk/testing": "workspace:*",
         "@types/bun": "catalog:",
-        "@types/pg": "catalog:",
         "kysely": "catalog:",
         "typescript": "catalog:",
       },
@@ -146,7 +145,6 @@
       "dependencies": {
         "@dopusk/config": "workspace:*",
         "@dopusk/connector-kit": "workspace:*",
-        "@dopusk/observability": "workspace:*",
         "zod": "catalog:",
       },
       "devDependencies": {
@@ -173,7 +171,6 @@
       "name": "@dopusk/connector-kit",
       "version": "0.0.0",
       "dependencies": {
-        "@dopusk/observability": "workspace:*",
         "zod": "catalog:",
       },
       "devDependencies": {
@@ -231,7 +228,6 @@
         "@types/bun": "catalog:",
         "@types/pg": "catalog:",
         "kysely-codegen": "catalog:",
-        "testcontainers": "catalog:",
         "typescript": "catalog:",
       },
     },
@@ -289,7 +285,6 @@
         "@testcontainers/postgresql": "catalog:",
         "kysely": "catalog:",
         "pg": "catalog:",
-        "testcontainers": "catalog:",
       },
       "devDependencies": {
         "@types/bun": "catalog:",
@@ -302,7 +297,6 @@
       "version": "0.0.0",
       "dependencies": {
         "@base-ui/react": "catalog:",
-        "@dopusk/i18n": "workspace:*",
         "react": "catalog:",
         "react-dom": "catalog:",
       },

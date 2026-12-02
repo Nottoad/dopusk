@@ -16,8 +16,7 @@
     "@dopusk/db": "workspace:*",
     "@testcontainers/postgresql": "catalog:",
     "kysely": "catalog:",
-    "pg": "catalog:",
-    "testcontainers": "catalog:"
+    "pg": "catalog:"
   },
   "devDependencies": {
     "@types/bun": "catalog:",

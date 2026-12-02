@@ -15,7 +15,6 @@
   "dependencies": {
     "@dopusk/config": "workspace:*",
     "@dopusk/connector-kit": "workspace:*",
-    "@dopusk/observability": "workspace:*",
     "zod": "catalog:"
   },
   "devDependencies": {
