@@ -310,6 +310,7 @@ describe("PostgreSQL schema migrations and constraints", () => {
       "001_domain_schema",
       "002_auth_schema",
       "003_app_role_grants",
+      "004_auth_user_theme",
     ]);
 
     const expectPermissionDenied = async (run: () => Promise<unknown>): Promise<void> => {

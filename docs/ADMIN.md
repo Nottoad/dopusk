@@ -99,6 +99,8 @@ Open **Settings** (`/admin/settings`) to manage working rules stored in PostgreS
 | **Sign-in** | Email domains | none | Up to 50 domains; used by the mode `Invited people and email domains` |
 | **Language** | Default language | `Russian` | `Russian` or `English` (see [Default language](#default-language)) |
 
+For standard access in owner-or-admin mode, eligible owners and admins can approve. In owner-only and owner-then-admin modes, if no access-specific owner can approve the first step, it goes to eligible system owners, or to eligible admins if none are available. In owner-only mode, the second step goes to eligible admins if no owner remains eligible. The requester, recipient and previous approver cannot decide; two steps require two different people. Privileged access continues to require admins. If no eligible person remains, the item waits for an administrator to resolve the missing coverage.
+
 **System owners** are configured on each system's detail page (`/systems/:code`, linked from **Settings** and **Systems**). System owners are saved immediately, recorded in the audit log, and inherited by every access item in that system.
 
 The **From configuration** section at the bottom of **Settings** displays installation values read-only (systems and their reconciliation ceilings, global reconciliation override, and notification channels). These require updating the installation configuration and restarting processes.

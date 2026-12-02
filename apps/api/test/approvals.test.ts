@@ -369,7 +369,7 @@ describe("Approvals HTTP API (/api/approvals, /api/request-items/:id/decision)",
     expect(parsedDecided.items.some((entry) => entry.item.itemId === privItemId)).toBe(true);
   });
 
-  it("enforces owner_only and returns noApprover for admins when pool is empty", async () => {
+  it("enforces owner_only and escalates the sole owner’s request to admins", async () => {
     const initial = await getSettingsState(db);
     let currentRevision = (
       await updateAdminSettings(
@@ -405,7 +405,7 @@ describe("Approvals HTTP API (/api/approvals, /api/request-items/:id/decision)",
       );
       expect(adminBlocked.status).toBe(403);
 
-      // Make owner1 the requester of stdEntId (sole owner) -> pool is empty -> appears in admin's noApprover[]
+      // The sole owner requests the resource, so eligible admins receive the item.
       const ownerSelf = await call("POST", "/api/requests", "owner1", {
         justification: "Owner requesting own owned resource",
         items: [{ entitlementId: stdEntId, perpetual: true }],
@@ -414,10 +414,23 @@ describe("Approvals HTTP API (/api/approvals, /api/request-items/:id/decision)",
       const ownerSelfItemId =
         (ownerSelf.body as { items: Array<{ id: number }> }).items[0]?.id ?? 0;
 
-      const adminQueue = await call("GET", "/api/approvals?limit=1", "admin1");
+      const adminQueue = await call("GET", "/api/approvals?limit=100", "admin1");
       expect(adminQueue.status).toBe(200);
       const parsed = approvalsListResponseSchema.parse(adminQueue.body);
-      expect(parsed.noApprover?.some((entry) => entry.itemId === ownerSelfItemId)).toBe(true);
+      expect(parsed.items.some((entry) => entry.itemId === ownerSelfItemId)).toBe(true);
+      expect(parsed.noApprover?.some((entry) => entry.itemId === ownerSelfItemId) ?? false).toBe(
+        false,
+      );
+      const escalationDecision = await call(
+        "POST",
+        `/api/request-items/${ownerSelfItemId}/decision`,
+        "admin1",
+        { decision: "approved" },
+      );
+      expect(escalationDecision.status).toBe(200);
+      expect(itemDecisionResponseSchema.parse(escalationDecision.body).item.status).toBe(
+        "approved",
+      );
     } finally {
       currentRevision = (
         await updateAdminSettings(
