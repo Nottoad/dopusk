@@ -34,10 +34,10 @@ export const catalog = {
   "catalog.mine.expires": "истекает {date}",
   "catalog.openRequest": "Открыть заявку",
   "catalog.labelsForBar": "Отметки показаны для {person}",
-  "catalog.footerRange": "{from}–{to}\u00a0из\u00a0{total}",
+  "catalog.footerCountOne": "Показан {count}\u00a0доступ",
+  "catalog.footerCountFew": "Показано {count}\u00a0доступа",
+  "catalog.footerCountOther": "Показано {count}\u00a0доступов",
   "catalog.footerMore": "Показано: {count}",
-  "catalog.prevPage": "Предыдущая страница",
-  "catalog.nextPage": "Следующая страница",
   "catalog.footerNoteAll":
     "Владельцев и\u00a0число держателей видят все сотрудники\u00a0— так задано в\u00a0настройках.",
   "catalog.footerNoteRestricted":

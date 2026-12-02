@@ -1,5 +1,5 @@
 import type { ApprovalQueueItem, MeResponse } from "@dopusk/contract";
-import { formatDate } from "@dopusk/i18n";
+import { formatDate, formatUtcDate } from "@dopusk/i18n";
 import {
   Avatar,
   Button,
@@ -151,7 +151,7 @@ export function ApprovalsQueueTable({
             <span className={own ? "sm mu" : undefined}>
               {t("approvals.untilPrefix")}
               {locale === "ru" ? "\u00a0" : " "}
-              <span className="mono">{formatDate(item.requestedUntil, locale, "short")}</span>
+              <span className="mono">{formatUtcDate(item.requestedUntil, locale, "short")}</span>
             </span>
           );
         },
@@ -440,7 +440,7 @@ export function ApprovalsQueueTable({
                                 ]}
                                 med={[
                                   tableRow.original.requestedUntil
-                                    ? `${t("approvals.untilPrefix")} ${formatDate(tableRow.original.requestedUntil, locale, "short")}`
+                                    ? `${t("approvals.untilPrefix")} ${formatUtcDate(tableRow.original.requestedUntil, locale, "short")}`
                                     : t("common.noExpiry"),
                                 ]}
                               />

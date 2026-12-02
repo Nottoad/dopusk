@@ -7,7 +7,7 @@ import type {
   PersonDirectoryItem,
   ReconcileMode,
 } from "@dopusk/contract";
-import { formatTime, getReasonText, type TranslationKey } from "@dopusk/i18n";
+import { formatTime, getReasonText, selectPlural, type TranslationKey } from "@dopusk/i18n";
 import {
   Avatar,
   Button,
@@ -875,7 +875,17 @@ export function SystemDetailView({ code }: SystemDetailViewProps) {
         title={t("systemDetail.owners.lastDialogTitle", { system: system.name })}
         description={
           unownedWithoutSystemCount > 0
-            ? t("systemDetail.owners.lastDialogBody", { count: unownedWithoutSystemCount })
+            ? selectPlural(unownedWithoutSystemCount, locale, {
+                one: t("systemDetail.owners.lastDialogBodyOne", {
+                  count: unownedWithoutSystemCount,
+                }),
+                few: t("systemDetail.owners.lastDialogBodyFew", {
+                  count: unownedWithoutSystemCount,
+                }),
+                other: t("systemDetail.owners.lastDialogBodyOther", {
+                  count: unownedWithoutSystemCount,
+                }),
+              })
             : t("systemDetail.owners.lastDialogBodyZero")
         }
         confirmLabel={

@@ -1,8 +1,8 @@
 import type { MyGrant, RevokeReason } from "@dopusk/contract";
 import {
-  formatDate,
   formatRelativeTime,
   formatUnitDays,
+  formatUtcDate,
   getReasonText,
   selectPlural,
 } from "@dopusk/i18n";
@@ -49,7 +49,6 @@ import {
   isGrantEligibleForEarlyExtend,
   isGrantEligibleForExtendButton,
   parseServerTimeMs,
-  utcCalendarDateForFormat,
 } from "./grantDates";
 
 export type MyAccessTab = "active" | "history";
@@ -258,15 +257,11 @@ export function MyAccessView({
   };
 
   const renderGrantMeta = (grant: MyGrant, history: boolean) => {
-    const validFrom = utcCalendarDateForFormat(grant.validFrom) ?? grant.validFrom;
     const revokedAt = grant.revokedAt ?? grant.expiresAt ?? grant.validFrom;
-    const revoked = utcCalendarDateForFormat(revokedAt) ?? revokedAt;
     return (
       <TableMeta
-        low={[t("common.grantedDate", { date: formatDate(validFrom, locale, "short") })]}
-        med={
-          history ? [t("common.revokedDate", { date: formatDate(revoked, locale, "short") })] : []
-        }
+        low={[t("common.grantedDate", { date: formatUtcDate(grant.validFrom, locale) })]}
+        med={history ? [t("common.revokedDate", { date: formatUtcDate(revokedAt, locale) })] : []}
         lowFirst
       />
     );
@@ -316,10 +311,9 @@ export function MyAccessView({
       header: () => t("myAccess.col.granted"),
       cell: ({ row }) => {
         const grant = row.original;
-        const validFromDate = utcCalendarDateForFormat(grant.validFrom) ?? grant.validFrom;
         return (
           <div className="col">
-            <span className="mono">{formatDate(validFromDate, locale, "short")}</span>
+            <span className="mono">{formatUtcDate(grant.validFrom, locale)}</span>
             {grant.origin === "import" ? (
               <span className="sm mu">{t("myAccess.origin.imported")}</span>
             ) : null}
@@ -346,18 +340,17 @@ export function MyAccessView({
                 remaining: formatExpiryText(grant.expiresAt),
                 total: formatUnitDays(totalDays, locale),
               });
-        const expiresDate = utcCalendarDateForFormat(grant.expiresAt) ?? grant.expiresAt;
         return (
           <div className="col gap-1">
             <TermBar
-              dateLabel={formatDate(expiresDate, locale, "short")}
+              dateLabel={formatUtcDate(grant.expiresAt, locale)}
               remainingLabel={remainingLabel}
               ratio={ratio}
               tone={tone}
             />
             {grant.origin === "import" && grant.status === "active" && daysLeft >= 0 ? (
               <span className="sm mu">
-                {t("status.autoRevokeOn", { date: formatDate(expiresDate, locale, "short") })}
+                {t("status.autoRevokeOn", { date: formatUtcDate(grant.expiresAt, locale) })}
               </span>
             ) : null}
           </div>
@@ -505,10 +498,9 @@ export function MyAccessView({
       header: () => t("myAccess.col.granted"),
       cell: ({ row }) => {
         const grant = row.original;
-        const validFromDate = utcCalendarDateForFormat(grant.validFrom) ?? grant.validFrom;
         return (
           <div className="col">
-            <span className="mono">{formatDate(validFromDate, locale, "short")}</span>
+            <span className="mono">{formatUtcDate(grant.validFrom, locale)}</span>
             {grant.origin === "import" ? (
               <span className="sm mu">{t("myAccess.origin.imported")}</span>
             ) : null}
@@ -522,8 +514,7 @@ export function MyAccessView({
       cell: ({ row }) => {
         const grant = row.original;
         const revokedAt = grant.revokedAt ?? grant.expiresAt ?? grant.validFrom;
-        const revokedDate = utcCalendarDateForFormat(revokedAt) ?? revokedAt;
-        return <span className="mono">{formatDate(revokedDate, locale, "short")}</span>;
+        return <span className="mono">{formatUtcDate(revokedAt, locale)}</span>;
       },
     }),
     historyColumnHelper.display({

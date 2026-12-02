@@ -4,6 +4,7 @@ import type {
   OwnerPerson,
   PersonDirectoryItem,
 } from "@dopusk/contract";
+import { selectPlural } from "@dopusk/i18n";
 import { Avatar, ConfirmDialog, OwnerChip, SystemMark, useToast } from "@dopusk/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
@@ -108,13 +109,16 @@ export function SetupOwnerRow({ system }: { system: AdminSystemSummary }) {
       return;
     }
     // Removing the last owner leaves items without their own owner on the system's requests.
-    const catalog = await queryClient
-      .fetchQuery(adminCatalogQueryOptions({ system: system.code }))
-      .catch(() => undefined);
-    const unowned = catalog
-      ? catalog.items.filter((item) => item.owners.every((o) => o.inherited)).length
-      : 0;
-    setPendingLast({ owner, unowned });
+    setError(null);
+    try {
+      const catalog = await queryClient.fetchQuery(
+        adminCatalogQueryOptions({ system: system.code }),
+      );
+      const unowned = catalog.items.filter((item) => item.owners.every((o) => o.inherited)).length;
+      setPendingLast({ owner, unowned });
+    } catch (error) {
+      setError(getErrorDisplay(error, locale).description);
+    }
   };
 
   return (
@@ -152,7 +156,11 @@ export function SetupOwnerRow({ system }: { system: AdminSystemSummary }) {
           excludeIds={ownerIds}
           onSelect={add}
         />
-        {error ? <p className="hint err-tx">{error}</p> : null}
+        {error ? (
+          <p className="hint err-tx" role="alert">
+            {error}
+          </p>
+        ) : null}
       </div>
 
       <ConfirmDialog
@@ -163,7 +171,11 @@ export function SetupOwnerRow({ system }: { system: AdminSystemSummary }) {
         title={t("systemDetail.owners.lastDialogTitle", { system: system.name })}
         description={
           pendingLast && pendingLast.unowned > 0
-            ? t("systemDetail.owners.lastDialogBody", { count: pendingLast.unowned })
+            ? selectPlural(pendingLast.unowned, locale, {
+                one: t("systemDetail.owners.lastDialogBodyOne", { count: pendingLast.unowned }),
+                few: t("systemDetail.owners.lastDialogBodyFew", { count: pendingLast.unowned }),
+                other: t("systemDetail.owners.lastDialogBodyOther", { count: pendingLast.unowned }),
+              })
             : t("systemDetail.owners.lastDialogBodyZero")
         }
         confirmLabel={

@@ -88,7 +88,7 @@ export function DriftItemsTable({
                   >
                     {item.entitlement.name}
                   </Link>
-                  <span className="sm mu mono cut" title={subtitle}>
+                  <span className="sm mu mono whitespace-normal wrap-anywhere" title={subtitle}>
                     {subtitle}
                   </span>
                 </div>

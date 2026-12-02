@@ -35,6 +35,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { z } from "zod";
 import { ApiError, getErrorDisplay } from "../../lib/errors";
 import { useI18n } from "../../lib/i18n";
+import { useApplyWait } from "../../lib/useApplyWait";
 import {
   adminEntitlementQueryOptions,
   adminSettingsQueryOptions,
@@ -58,10 +59,12 @@ import { SnapshotData } from "../snapshot/SnapshotData";
 import { useJobPoll } from "../tasks/useJobPoll";
 import {
   countRemovedKeycloakRoles,
+  ENTITLEMENT_APPLY_WAIT_LIMITS,
   extractKeycloakRoles,
   getApplyStateHint,
   getModeLabel,
   isApplyPending,
+  isEntitlementApplyPending,
   renderApplyState,
   renderEntitlementState,
 } from "./CatalogAdminShared";
@@ -94,8 +97,6 @@ interface ResourceFormValues {
 }
 
 const CODE_RE = /^[a-z0-9][a-z0-9-]*$/;
-const MAX_APPLY_POLLS = 30;
-const MAX_APPLY_POLL_MS = 2 * 60 * 1000;
 
 function normalizeIsoTimestamp(value: string | Date | null | undefined): string | null {
   if (typeof value === "string") return value;
@@ -192,43 +193,21 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
     enabled: isAdmin,
   });
 
-  const detailPollMetaRef = useRef<{ id: number; startedAt: number; baseCount: number } | null>(
-    null,
-  );
   const prevApplyRef = useRef<{
     id: number;
     applyState: AdminEntitlementDetail["applyState"];
   } | null>(null);
 
+  const applyRefetchInterval = useApplyWait<AdminEntitlementDetail>({
+    key: entitlementId,
+    isPending: (data) =>
+      mode === "edit" && Boolean(entitlementId) && isEntitlementApplyPending(data),
+    ...ENTITLEMENT_APPLY_WAIT_LIMITS,
+  });
   const detailQuery = useQuery({
     ...adminEntitlementQueryOptions(entitlementId ?? 0),
     enabled: isAdmin && mode === "edit" && Boolean(entitlementId),
-    refetchInterval: (q) => {
-      if (mode !== "edit" || !entitlementId || q.state.status === "error") {
-        detailPollMetaRef.current = null;
-        return false;
-      }
-      const data = q.state.data;
-      if (!data || data.retired || !isApplyPending(data.applyState)) {
-        detailPollMetaRef.current = null;
-        return false;
-      }
-      if (!detailPollMetaRef.current || detailPollMetaRef.current.id !== entitlementId) {
-        detailPollMetaRef.current = {
-          id: entitlementId,
-          startedAt: Date.now(),
-          baseCount: q.state.dataUpdateCount,
-        };
-      }
-      const polls = Math.max(0, q.state.dataUpdateCount - detailPollMetaRef.current.baseCount);
-      if (
-        polls >= MAX_APPLY_POLLS ||
-        Date.now() - detailPollMetaRef.current.startedAt >= MAX_APPLY_POLL_MS
-      ) {
-        return false;
-      }
-      return polls <= 1 ? 2000 : 5000;
-    },
+    refetchInterval: applyRefetchInterval,
   });
 
   const systems = systemsQuery.data?.items ?? [];

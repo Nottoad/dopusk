@@ -25,6 +25,7 @@ import type {
 import {
   DEFAULT_METRICS_PORT,
   getEffectiveSystemCeiling,
+  httpBaseUrlSchema,
   isSecretKeyName,
   NOTIFY_EMAIL_CHANNEL,
   parseMailbox,
@@ -51,6 +52,7 @@ export {
   DEFAULT_METRICS_PORT,
   ENV_PREFIX,
   getEffectiveSystemCeiling,
+  httpBaseUrlSchema,
   IMAGE_NAME,
   isSecretKeyName,
   METRICS_PREFIX,

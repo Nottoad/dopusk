@@ -39,8 +39,9 @@ export const offboarding = {
   "offboarding.now.inProgressTitle": "Offboarding in progress",
   "offboarding.now.inProgressBody":
     "You can close this page — offboarding continues on the server. This page updates automatically.",
-  "offboarding.now.failedOne": "1 step failed",
-  "offboarding.now.failedMany": "{count} steps failed",
+  "offboarding.now.failedOne": "{count} step failed",
+  "offboarding.now.failedFew": "{count} steps failed",
+  "offboarding.now.failedOther": "{count} steps failed",
   "offboarding.now.failedBody":
     "Completed steps stay disabled or revoked. Retry the failed steps once the system is ready.",
   "offboarding.now.completedTitle": "Offboarded · {date}",

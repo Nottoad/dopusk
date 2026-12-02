@@ -14,7 +14,7 @@ import {
   type GrantOptions,
   type MutationResult,
 } from "@dopusk/connector-kit";
-import { scrubString } from "@dopusk/observability";
+import { getAppLogger, scrubString } from "@dopusk/observability";
 import {
   canonicalRoleName,
   createKeycloakConnectorSchema,
@@ -294,7 +294,7 @@ export class KeycloakConnector implements Connector<KeycloakExternalRef> {
     }
 
     const conn: KeycloakConnectionConfig = parsedConn.data;
-    this.baseUrl = conn.baseUrl.replace(/\/+$/, "");
+    this.baseUrl = conn.baseUrl;
     this.realm = conn.realm;
     this.clientId = conn.clientId;
     this.forbiddenRoles = conn.forbiddenRoles ?? { realm: [], clients: {} };
@@ -1387,8 +1387,10 @@ export class KeycloakConnector implements Connector<KeycloakExternalRef> {
         method: "DELETE",
         notFoundReason: "account_missing",
       });
-    } catch {
-      // Best-effort cleanup so a retry can recreate the account and deliver the setup email.
+    } catch (error) {
+      getAppLogger("connector-keycloak").warn("Failed to roll back a new Keycloak account", {
+        reason: error instanceof ConnectorError ? error.reason : "unknown",
+      });
     }
   }
 

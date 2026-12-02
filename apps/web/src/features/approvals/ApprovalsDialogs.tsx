@@ -356,7 +356,11 @@ export function BulkDecisionDialog({
                   return (
                     <TextField
                       id="bulk-reject-comment"
-                      label={t("approvals.bulkCommentLabel", { count })}
+                      label={selectPlural(count, locale, {
+                        one: t("approvals.bulkCommentLabelOne", { count }),
+                        few: t("approvals.bulkCommentLabelFew", { count }),
+                        other: t("approvals.bulkCommentLabelOther", { count }),
+                      })}
                       placeholder={t("approvals.commentPlaceholder")}
                       hint={t("approvals.commentHint")}
                       error={fieldError}

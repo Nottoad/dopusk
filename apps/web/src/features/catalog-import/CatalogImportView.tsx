@@ -224,6 +224,7 @@ export function CatalogImportView({ search, onSearchChange }: CatalogImportViewP
           </Panel>
         ) : search.step === "groups" ? (
           <CatalogImportGroupsStep
+            key={selectedSystemCode}
             systems={systems}
             selectedSystemCode={selectedSystemCode}
             search={search}

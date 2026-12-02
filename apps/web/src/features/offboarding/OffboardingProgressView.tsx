@@ -1,5 +1,5 @@
 import type { OffboardingProgress, PersonCard } from "@dopusk/contract";
-import { formatDateTime, getReasonText } from "@dopusk/i18n";
+import { formatDateTime, getReasonText, selectPlural } from "@dopusk/i18n";
 import {
   Button,
   EmptyState,
@@ -110,7 +110,7 @@ export function OffboardingNowBannerPanel({
   card: PersonCard;
   onOpenOffboardingTab: () => void;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const offboarding = card.offboarding;
   if (!offboarding) return null;
 
@@ -138,11 +138,11 @@ export function OffboardingNowBannerPanel({
             <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
               {summary.failedCount > 0 ? (
                 <StatusBadge
-                  label={
-                    summary.failedCount === 1
-                      ? t("offboarding.now.failedOne")
-                      : t("offboarding.now.failedMany", { count: summary.failedCount })
-                  }
+                  label={selectPlural(summary.failedCount, locale, {
+                    one: t("offboarding.now.failedOne", { count: summary.failedCount }),
+                    few: t("offboarding.now.failedFew", { count: summary.failedCount }),
+                    other: t("offboarding.now.failedOther", { count: summary.failedCount }),
+                  })}
                   tone="err"
                   shape="cross"
                 />
@@ -276,9 +276,11 @@ export function OffboardingProgressView({
           <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
             <StatusBadge label={t("offboarding.step.failed")} tone="err" shape="cross" />
             <span className="b">
-              {summary.failedCount === 1
-                ? t("offboarding.now.failedOne")
-                : t("offboarding.now.failedMany", { count: summary.failedCount })}
+              {selectPlural(summary.failedCount, locale, {
+                one: t("offboarding.now.failedOne", { count: summary.failedCount }),
+                few: t("offboarding.now.failedFew", { count: summary.failedCount }),
+                other: t("offboarding.now.failedOther", { count: summary.failedCount }),
+              })}
             </span>
           </div>
           <span className="sm mu">{t("offboarding.now.failedBody")}</span>
