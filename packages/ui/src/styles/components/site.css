@@ -1341,12 +1341,12 @@
     .site-dial-strip {
       width: 100%;
       display: flex;
-      flex-wrap: wrap;
+      flex-wrap: nowrap;
       justify-content: center;
       align-items: center;
-      gap: 4px 6px;
-      font-size: 13px;
-      line-height: 20px;
+      gap: 4px;
+      font-size: 12px;
+      line-height: 16px;
       font-weight: 500;
       color: var(--ink2);
     }
@@ -1354,13 +1354,24 @@
     .site-dial-strip li {
       display: inline-flex;
       align-items: center;
-      gap: 6px;
+      gap: 4px;
       white-space: nowrap;
     }
 
     .site-dial-strip li + li::before {
-      content: "→";
+      content: "›";
       color: var(--muted);
+    }
+  }
+
+  /* Below 360px the labels and their separators no longer fit on one line: the labels spread and the order alone carries the sequence */
+  @media (max-width: 359px) {
+    .site-dial-strip {
+      justify-content: space-between;
+    }
+
+    .site-dial-strip li + li::before {
+      content: none;
     }
   }
 }
