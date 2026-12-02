@@ -80,6 +80,17 @@ it("opens sessions from the account menu on the catalog page", async () => {
   expect(await screen.findByRole("dialog", { name: "My sessions" })).toBeDefined();
 });
 
+it.each(["/catalog?panel=sessions", "/onboarding?panel=sessions"])(
+  "keeps the sessions panel open after loading %s",
+  async (path) => {
+    mockServer.use(http.get("*/api/me/sessions", () => HttpResponse.json({ items: [] })));
+    renderApp("admin", path);
+    await screen.findByRole("dialog", { name: "My sessions" });
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(screen.getByRole("dialog", { name: "My sessions" })).toBeDefined();
+  },
+);
+
 it("saves and applies the theme to the same profile", async () => {
   let saved: unknown;
   mockServer.use(
@@ -90,7 +101,7 @@ it("saves and applies the theme to the same profile", async () => {
   );
   renderApp("user");
   await screen.findByRole("button", { name: "Account menu" });
-  fireEvent.click(screen.getByRole("button", { name: "Switch theme" }));
+  fireEvent.click(screen.getByRole("button", { name: /Switch theme:/ }));
   await waitFor(() =>
     expect(saved).toMatchObject({ theme: "dark", expectedPersonId: createMeResponse().person.id }),
   );

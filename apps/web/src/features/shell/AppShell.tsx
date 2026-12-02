@@ -80,8 +80,6 @@ function renderNavIcon(name: NavIconName) {
       return <GitCompareIcon />;
     case "audit":
       return <FileTextIcon />;
-    case "metrics":
-      return <GitCompareIcon />;
     case "catalogAdmin":
       return <FolderIcon />;
     case "users":

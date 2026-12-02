@@ -25,6 +25,7 @@ export const shell = {
   "shell.projectLink": "☆ GitHub ↗",
   "shell.sessions.title": "My sessions",
   "shell.sessions.current": "This session",
+  "shell.sessions.ended": "Session ended",
   "shell.sessions.end": "End",
   "shell.sessions.endOthers": "End other sessions ({count})",
   "shell.sessions.noOthers": "No other sessions",

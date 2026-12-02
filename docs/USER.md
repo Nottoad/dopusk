@@ -2,11 +2,13 @@
 
 Short guide for employees and resource owners. For administration and catalog setup, see [ADMIN.md](ADMIN.md).
 
-## Sign in and language
+## Sign in and profile
 
-Sign in through your organization's identity provider (**Sign in with SSO**): dopusk stores no passwords of its own. On first sign-in your UI language comes from your browser (`Accept-Language`) or the installation default; switch between `RU` and `EN` or light and dark theme anytime in the top-right header.
+Sign in through your organization's identity provider (**Sign in with SSO**): dopusk stores no passwords of its own. On first sign-in your UI language comes from your browser (`Accept-Language`) or the installation default; use the controls at the bottom of the sidebar to switch between `RU` and `EN` and choose the light, dark, or system theme. Your choices are saved in your profile.
 
 ![Sign-in screen](screens/01-login.png)
+
+Open the account menu in the header and choose **My sessions** to see your devices, IP addresses, sign-in times, and expiry times. You can end an individual session or end all other sessions after confirmation; your current session remains active.
 
 ## My access
 

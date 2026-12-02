@@ -1,5 +1,5 @@
 import { formatDateTime } from "@dopusk/i18n";
-import { Button, ConfirmDialog, SidePanel, SkeletonRows } from "@dopusk/ui";
+import { Button, ConfirmDialog, SidePanel, SkeletonRows, useToast } from "@dopusk/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { getErrorDisplay, parseApiError } from "../../lib/errors";
@@ -40,6 +40,7 @@ function device(userAgent: string | undefined, unknown: string): string {
 export function MySessionsPanel({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { t, locale } = useI18n();
   const client = useQueryClient();
+  const toast = useToast();
   const query = useQuery({ ...mySessionsQueryOptions(), enabled: open });
   const single = useMutation(revokeMySessionMutationOptions());
   const others = useMutation(revokeOtherSessionsMutationOptions());
@@ -121,12 +122,18 @@ export function MySessionsPanel({ open, onClose }: { open: boolean; onClose: () 
                   <span className="sm">{t("shell.sessions.current")}</span>
                 ) : (
                   <Button
-                    variant="secondary"
+                    variant="danger"
                     size="sm"
                     disabled={single.isPending}
                     onClick={() => {
                       setError(undefined);
-                      single.mutate(session.id, { onSuccess: refresh, onError: fail });
+                      single.mutate(session.id, {
+                        onSuccess: () => {
+                          refresh();
+                          toast.showSuccess(t("shell.sessions.ended"));
+                        },
+                        onError: fail,
+                      });
                     }}
                   >
                     {t("shell.sessions.end")}
