@@ -30,9 +30,11 @@ The change log is the list of GitHub Releases: no `CHANGELOG.md`, no release com
 
 1. Actions → **Release** → **Run workflow** → "Use workflow from": `main` for a regular release, `release/YYYY.M` for a fix of a past series. There are no inputs.
 2. The **Plan the release** job takes a minute or two. It refuses, with a reason in the log, when:
-   - the commit has no successful push run of **CI** and of **Container Image**. The end-to-end scenarios run only on pushes, so a pull request being green is not enough;
+   - the commit has no successful push run of **CI** and of **Container Image**. Only a push run publishes and attests the image of the commit, and a pull request run checks a trial merge, not the commit that lands on the branch, so a green pull request is not enough;
+   - the run is from a tag, not from a branch;
    - the commit is not on `origin/main` (or on `origin/release/YYYY.M` for a fix);
    - the commit is already released;
+   - the commit is on `main` but does not contain the last release from `main`, for example on a re-run of an older run;
    - a branch rule from [Fixing a past series](#fixing-a-past-series) is broken;
    - the image tagged with the full commit hash has no provenance attestation from `image.yml` for this commit.
 

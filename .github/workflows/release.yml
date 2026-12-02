@@ -61,7 +61,7 @@ jobs:
         id: plan
         run: |
           set -euo pipefail
-          bun scripts/release/plan.ts --ref "$GITHUB_REF_NAME" --sha "$GITHUB_SHA" \
+          bun scripts/release/plan.ts --ref "$GITHUB_REF" --sha "$GITHUB_SHA" \
             --notes "${RUNNER_TEMP}/notes.md" >> "$GITHUB_OUTPUT"
 
       - name: Resolve and verify the image built from this commit
@@ -227,8 +227,10 @@ jobs:
             echo "Verify the provenance:"
             echo
             echo '```sh'
-            echo "gh attestation verify oci://${IMAGE}@${DIGEST} --repo ${GITHUB_REPOSITORY}"
-            echo "gh attestation verify oci://${CHART_NAME}@${CHART_DIGEST} --repo ${GITHUB_REPOSITORY}"
+            echo "gh attestation verify oci://${IMAGE}@${DIGEST} --repo ${GITHUB_REPOSITORY} \\"
+            echo "  --signer-workflow ${GITHUB_REPOSITORY}/.github/workflows/image.yml"
+            echo "gh attestation verify oci://${CHART_NAME}@${CHART_DIGEST} --repo ${GITHUB_REPOSITORY} \\"
+            echo "  --signer-workflow ${GITHUB_REPOSITORY}/.github/workflows/release.yml"
             echo '```'
           } > "$body"
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \

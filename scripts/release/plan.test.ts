@@ -7,13 +7,15 @@ import { nextRelease, planRelease, type ReleaseInput, ReleaseRefused } from "./p
 const DEC = new Date("2026-12-15T12:00:00Z");
 
 function input(overrides: Partial<ReleaseInput>): ReleaseInput {
+  const merged = overrides.merged ?? [];
   return {
     ref: "main",
     now: DEC,
     tags: [],
-    merged: [],
+    merged,
     onCommit: [],
     onBranch: true,
+    branchTags: merged,
     migrations: [],
     ...overrides,
   };
@@ -55,10 +57,26 @@ describe("nextRelease", () => {
     });
   });
 
+  it("releases main after a fix of a past series that sorts above the last release from main", () => {
+    const main = ["v2026.11.1", "v2026.11.2"];
+    expect(
+      nextRelease(input({ tags: [...main, "v2026.11.3"], merged: main, branchTags: main })),
+    ).toMatchObject({ version: "2026.12.1", previous: "v2026.11.2" });
+  });
+
   const refusals: [string, Partial<ReleaseInput>, RegExp][] = [
     ["another branch", { ref: "feat/1-x" }, /release from main or release\/YYYY\.M/],
     ["a commit that is not on the branch", { onBranch: false }, /not on origin\/main/],
     ["an already released commit", { onCommit: ["v2026.12.1"] }, /already released/],
+    [
+      "an older commit of main behind its last release",
+      {
+        tags: ["v2026.12.1", "v2026.12.2"],
+        merged: ["v2026.12.1"],
+        branchTags: ["v2026.12.1", "v2026.12.2"],
+      },
+      /must contain v2026\.12\.2, the last release from main, found v2026\.12\.1/,
+    ],
     [
       "a release branch of the current series",
       { ref: "release/2026.12", tags: ["v2026.12.1"], merged: ["v2026.12.1"] },
@@ -127,23 +145,39 @@ describe("planRelease", () => {
   git("update-ref", "refs/remotes/origin/main", fix);
 
   it("plans the next release of the commit on origin/main", () => {
-    const { release } = planRelease(repo, "main", fix, DEC);
+    const { release } = planRelease(repo, "refs/heads/main", fix, DEC);
     expect(release).toMatchObject({ version: "2026.12.1", previous: "v2026.11.1" });
   });
 
   it("refuses a commit that is not an ancestor of origin/main", () => {
     git("checkout", "-qb", "side");
     const side = commit("feat: unmerged", "c.txt");
-    expect(() => planRelease(repo, "main", side, DEC)).toThrow(ReleaseRefused);
-    expect(() => planRelease(repo, "main", side, DEC)).toThrow(/not on origin\/main/);
+    expect(() => planRelease(repo, "refs/heads/main", side, DEC)).toThrow(ReleaseRefused);
+    expect(() => planRelease(repo, "refs/heads/main", side, DEC)).toThrow(/not on origin\/main/);
   });
 
   it("refuses a migration on a release branch", () => {
     git("checkout", "-qb", "release/2026.11", "v2026.11.1");
     const migration = commit("fix: schema", "packages/db/src/migrations/002_x.ts");
     git("update-ref", "refs/remotes/origin/release/2026.11", migration);
-    expect(() => planRelease(repo, "release/2026.11", migration, DEC)).toThrow(
+    expect(() => planRelease(repo, "refs/heads/release/2026.11", migration, DEC)).toThrow(
       /migrations changed since v2026\.11\.1: packages\/db\/src\/migrations\/002_x\.ts/,
+    );
+  });
+
+  it("refuses a run from a tag", () => {
+    expect(() => planRelease(repo, "refs/tags/main", fix, DEC)).toThrow(
+      /release from a branch, not refs\/tags\/main/,
+    );
+  });
+
+  it("refuses an older commit of main after a later release", () => {
+    git("checkout", "-q", "main");
+    const later = commit("fix: third", "d.txt");
+    git("tag", "v2026.12.1", later);
+    git("update-ref", "refs/remotes/origin/main", later);
+    expect(() => planRelease(repo, "refs/heads/main", fix, DEC)).toThrow(
+      /must contain v2026\.12\.1, the last release from main, found v2026\.11\.1/,
     );
   });
 });

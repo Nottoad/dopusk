@@ -4,6 +4,7 @@ import { parseArgs } from "node:util";
 const TAG = /^v(\d{4})\.([1-9]|1[0-2])\.([1-9]\d*)$/;
 const RELEASE_BRANCH = /^release\/(\d{4}\.(?:[1-9]|1[0-2]))$/;
 const MIGRATIONS = "packages/db/src/migrations";
+const HEADS = "refs/heads/";
 
 export class ReleaseRefused extends Error {}
 
@@ -18,6 +19,8 @@ export interface ReleaseInput {
   readonly onCommit: readonly string[];
   /** The commit is an ancestor of `origin/<ref>`. */
   readonly onBranch: boolean;
+  /** Tags reachable from `origin/<ref>`. */
+  readonly branchTags: readonly string[];
   /** Migration files changed between the previous release and the commit. */
   readonly migrations: readonly string[];
 }
@@ -107,6 +110,15 @@ export function nextRelease(input: ReleaseInput): Release {
         `migrations changed since ${last}: ${input.migrations.join(", ")}; ship them from main`,
       );
     }
+  } else {
+    // An older commit of main, e.g. a re-run of an old run, would release without changes
+    // that are already out and move latest back.
+    const last = previousRelease(input.branchTags);
+    if (previous !== last) {
+      throw new ReleaseRefused(
+        `the commit must contain ${last}, the last release from main, found ${previous ?? "none"}`,
+      );
+    }
   }
 
   const version = `${series}.${Math.max(0, ...micros) + 1}`;
@@ -187,19 +199,26 @@ export function planRelease(
   sha: string,
   now: Date,
 ): { release: Release; notes: string } {
+  if (!ref.startsWith(HEADS)) {
+    throw new ReleaseRefused(`release from a branch, not ${ref}`);
+  }
+  const branch = ref.slice(HEADS.length);
+  const remote = `refs/remotes/origin/${branch}`;
   const merged = gitLines(cwd, "tag", "--merged", sha);
   const previous = previousRelease(merged);
   const changed = (filter: string[]) =>
     previous
       ? gitLines(cwd, "diff", "--name-only", ...filter, previous, sha, "--", MIGRATIONS)
       : [];
+  const onBranch = git(cwd, "merge-base", "--is-ancestor", sha, remote).ok;
   const release = nextRelease({
-    ref,
+    ref: branch,
     now,
     tags: gitLines(cwd, "tag", "--list"),
     merged,
     onCommit: gitLines(cwd, "tag", "--points-at", sha),
-    onBranch: git(cwd, "merge-base", "--is-ancestor", sha, `refs/remotes/origin/${ref}`).ok,
+    onBranch,
+    branchTags: onBranch ? gitLines(cwd, "tag", "--merged", remote) : [],
     migrations: changed([]),
   });
   const commits = previous
@@ -225,7 +244,9 @@ if (import.meta.main) {
     strict: true,
   });
   if (!values.ref || !values.sha || !values.notes) {
-    console.error("Usage: bun scripts/release/plan.ts --ref <name> --sha <commit> --notes <path>");
+    console.error(
+      "Usage: bun scripts/release/plan.ts --ref refs/heads/<branch> --sha <commit> --notes <path>",
+    );
     process.exit(2);
   }
   try {
