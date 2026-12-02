@@ -148,47 +148,63 @@ async function scanPage(
   return { ids, refs, jsonLdErrors, seoErrors };
 }
 
+function isFile(path: string): boolean {
+  try {
+    return statSync(path).isFile();
+  } catch {
+    return false;
+  }
+}
+
 /**
  * A commit without the demo mode still builds `demo/index.html`, but as the regular panel loading
- * from `/assets/`: everything the page loads, and the mock worker, has to exist under the demo.
+ * from `/assets/`. Everything the page loads, and the mock worker, has to be a built file under the
+ * demo; the entry has to be a script, not a page the server would answer instead.
  */
-async function demoErrors(): Promise<string[]> {
+export async function demoErrors(dist = distDir): Promise<string[]> {
   const page = `${DEMO_DIR}/index.html`;
-  if (!existsSync(join(distDir, page))) {
+  if (!isFile(join(dist, page))) {
     return [
       `apps/site/dist/${page} is missing: run \`bun run --cwd apps/web build --mode demo --outDir ../site/dist/${DEMO_DIR}\``,
     ];
   }
-  const loads: string[] = [];
-  let entries = 0;
+  const loads: { url: string; entry: boolean }[] = [];
   await new HTMLRewriter()
     .on("script[src]", {
       element(el) {
-        loads.push(el.getAttribute("src") ?? "");
-        if (el.getAttribute("type") === "module") entries += 1;
+        loads.push({
+          url: el.getAttribute("src") ?? "",
+          entry: el.getAttribute("type") === "module",
+        });
       },
     })
     .on("link[href]", {
       element(el) {
         if (/\b(?:stylesheet|modulepreload|icon)\b/.test(el.getAttribute("rel") ?? "")) {
-          loads.push(el.getAttribute("href") ?? "");
+          loads.push({ url: el.getAttribute("href") ?? "", entry: false });
         }
       },
     })
-    .transform(new Response(readFileSync(join(distDir, page), "utf8")))
+    .transform(new Response(readFileSync(join(dist, page), "utf8")))
     .text();
 
   const errors: string[] = [];
-  if (entries === 0) errors.push(`dist/${page}: no module script, the demo cannot start`);
-  for (const url of loads) {
+  if (!loads.some((load) => load.entry)) {
+    errors.push(`dist/${page}: no module script, the demo cannot start`);
+  }
+  for (const { url, entry } of loads) {
     if (!url.startsWith(`/${DEMO_DIR}/`)) {
       errors.push(`dist/${page}: ${url} loads from outside /${DEMO_DIR}/`);
-    } else if (!existsSync(join(distDir, distFile(url)))) {
-      errors.push(`dist/${page}: ${url} points to dist${url}, which was not built`);
+    } else if (entry && !url.endsWith(".js")) {
+      errors.push(`dist/${page}: ${url} is the entry but not a .js file`);
+    } else if (!isFile(join(dist, decodeURIComponent(url.slice(1))))) {
+      errors.push(`dist/${page}: ${url} is not a built file under dist${url}`);
     }
   }
-  if (!existsSync(join(distDir, DEMO_DIR, "mockServiceWorker.js"))) {
-    errors.push(`dist/${DEMO_DIR}/mockServiceWorker.js is missing: the demo has no mock worker`);
+  if (!isFile(join(dist, DEMO_DIR, "mockServiceWorker.js"))) {
+    errors.push(
+      `dist/${DEMO_DIR}/mockServiceWorker.js is not a built file: the demo has no mock worker`,
+    );
   }
   return errors;
 }
