@@ -18922,11 +18922,27 @@
                                     "format": "date-time",
                                     "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
                                   },
-                                  "message": {
-                                    "type": "string"
+                                  "warnings": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string",
+                                      "enum": [
+                                        "server_error",
+                                        "response_forbidden",
+                                        "unexpected_response",
+                                        "credentials_rejected",
+                                        "no_response",
+                                        "realm_not_found",
+                                        "version_unsupported",
+                                        "version_unknown",
+                                        "fine_grained_permissions_disabled",
+                                        "admin_permissions_disabled",
+                                        "token_details_unavailable"
+                                      ]
+                                    }
                                   }
                                 },
-                                "required": ["ok", "checkedAt"],
+                                "required": ["ok", "checkedAt", "warnings"],
                                 "additionalProperties": false
                               },
                               {
@@ -18940,9 +18956,6 @@
                                     "type": "string",
                                     "format": "date-time",
                                     "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
-                                  },
-                                  "message": {
-                                    "type": "string"
                                   },
                                   "error": {
                                     "type": "object",
@@ -18965,9 +18978,53 @@
                                     },
                                     "required": ["code"],
                                     "additionalProperties": false
+                                  },
+                                  "missingPermissions": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string",
+                                      "enum": [
+                                        "authentication",
+                                        "api",
+                                        "admin_mode",
+                                        "admin",
+                                        "realm_view",
+                                        "groups_view",
+                                        "groups_view_members",
+                                        "groups_manage_memberships",
+                                        "roles_view",
+                                        "clients_view",
+                                        "users_view"
+                                      ]
+                                    }
+                                  },
+                                  "warnings": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string",
+                                      "enum": [
+                                        "server_error",
+                                        "response_forbidden",
+                                        "unexpected_response",
+                                        "credentials_rejected",
+                                        "no_response",
+                                        "realm_not_found",
+                                        "version_unsupported",
+                                        "version_unknown",
+                                        "fine_grained_permissions_disabled",
+                                        "admin_permissions_disabled",
+                                        "token_details_unavailable"
+                                      ]
+                                    }
                                   }
                                 },
-                                "required": ["ok", "checkedAt", "error"],
+                                "required": [
+                                  "ok",
+                                  "checkedAt",
+                                  "error",
+                                  "missingPermissions",
+                                  "warnings"
+                                ],
                                 "additionalProperties": false
                               }
                             ]

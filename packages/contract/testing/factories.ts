@@ -705,6 +705,7 @@ export function createAdminSystemSummary(
     lastCheck: {
       ok: true,
       checkedAt: MOCK_NOW,
+      warnings: [],
     },
     mark: 0,
     iconAt: "2026-11-27T12:00:00Z",

@@ -296,7 +296,7 @@ export function SystemsView({ queryText = "", onQueryChange }: SystemsViewProps)
             <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
               <StatusBadge label={t("systems.notConnected")} tone="err" shape="cross" />
               <span className="sm mu">
-                {sys.lastCheck.message ?? getReasonText(locale, "connector", "unknown")}
+                {getReasonText(locale, "connector", sys.lastCheck.error.code)}
               </span>
             </div>
           );

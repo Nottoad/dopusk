@@ -133,7 +133,7 @@ describe("Initial setup HTTP API (/api/admin/setup)", () => {
         status: ok ? "done" : "failed",
         attempts: 1,
         result: ok
-          ? JSON.stringify({ ok: true, checkedAt: clock.now().toISOString() })
+          ? JSON.stringify({ ok: true, checkedAt: clock.now().toISOString(), warnings: [] })
           : JSON.stringify({ kind: "retryable", code: "system_unavailable" }),
         last_error: ok ? null : "Connection refused",
         finished_at: clock.now(),

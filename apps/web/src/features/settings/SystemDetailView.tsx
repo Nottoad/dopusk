@@ -527,7 +527,7 @@ export function SystemDetailView({ code }: SystemDetailViewProps) {
         <span className="row" style={{ gap: 8, flexWrap: "wrap" }}>
           <StatusBadge label={t("systems.notConnected")} tone="err" shape="cross" />
           <span className="sm mu">
-            {system.lastCheck.message ?? getReasonText(locale, "connector", "unknown")}
+            {getReasonText(locale, "connector", system.lastCheck.error.code)}
           </span>
         </span>
       );

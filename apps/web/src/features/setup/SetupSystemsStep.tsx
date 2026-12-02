@@ -166,9 +166,7 @@ function SystemRow({ system, runAllSeq }: SystemRowProps) {
       return (
         <>
           <StatusBadge label={t("systems.notConnected")} tone="err" shape="cross" />
-          <span className="sm mu">
-            {lastCheck.message ?? getReasonText(locale, "connector", "unknown")}
-          </span>
+          <span className="sm mu">{getReasonText(locale, "connector", lastCheck.error.code)}</span>
         </>
       );
     }

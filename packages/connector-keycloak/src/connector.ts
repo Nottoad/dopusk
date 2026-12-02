@@ -2,6 +2,8 @@ import { type ClockLike, systemClock } from "@dopusk/config";
 import {
   type AccountResult,
   type ConnectionCheck,
+  type ConnectionCheckPermission,
+  type ConnectionCheckWarning,
   type Connector,
   type ConnectorAccount,
   type ConnectorContext,
@@ -324,15 +326,19 @@ export class KeycloakConnector implements Connector<KeycloakExternalRef> {
   }
 
   async check(): Promise<ConnectionCheck> {
-    const warnings: string[] = [];
-    const missingPermissions: string[] = [];
+    const warnings: ConnectionCheckWarning[] = [];
+    const missingPermissions: ConnectionCheckPermission[] = [];
     let version: string | undefined;
     let reachable = true;
+    // A refused token is rejected credentials, anything else is a system that did not answer.
+    const unreachableWarning = (error: unknown): ConnectionCheckWarning =>
+      error instanceof ConnectorError && error.kind === "permanent"
+        ? "credentials_rejected"
+        : "no_response";
 
     const handleProbeFailure = async (
       res: Response,
-      label: string,
-      permission?: string,
+      permission?: ConnectionCheckPermission,
     ): Promise<ConnectionCheck | null> => {
       await res.body?.cancel().catch(() => {});
       if (res.status >= 500 || res.status === 429) {
@@ -340,14 +346,14 @@ export class KeycloakConnector implements Connector<KeycloakExternalRef> {
           reachable: false,
           version,
           missingPermissions,
-          warnings: [...warnings, `Keycloak ${label} returned HTTP ${res.status}`],
+          warnings: [...warnings, "server_error"],
         };
       }
       if (res.status === 403) {
         if (permission) {
           missingPermissions.push(permission);
         } else {
-          warnings.push(`Keycloak ${label} returned HTTP 403`);
+          warnings.push("response_forbidden");
         }
         return null;
       }
@@ -356,10 +362,10 @@ export class KeycloakConnector implements Connector<KeycloakExternalRef> {
         if (permission) {
           missingPermissions.push(permission);
         }
-        warnings.push(`Keycloak ${label} returned HTTP 401 (unauthorized after token refresh)`);
+        warnings.push("credentials_rejected");
         return null;
       }
-      warnings.push(`Keycloak ${label} returned unexpected HTTP ${res.status}`);
+      warnings.push("unexpected_response");
       return null;
     };
 
@@ -369,7 +375,7 @@ export class KeycloakConnector implements Connector<KeycloakExternalRef> {
       return {
         reachable: false,
         missingPermissions,
-        warnings: [this.scrub(error instanceof Error ? error.message : String(error))],
+        warnings: [unreachableWarning(error)],
       };
     }
 
@@ -382,21 +388,17 @@ export class KeycloakConnector implements Connector<KeycloakExternalRef> {
         if (info.systemInfo?.version) {
           version = info.systemInfo.version;
           if (isVersionBelow(version, MIN_SUPPORTED_VERSION)) {
-            warnings.push(
-              `Keycloak version ${version} is below the minimum supported version ${MIN_SUPPORTED_VERSION.join(".")}`,
-            );
+            warnings.push("version_unsupported");
           }
         } else {
-          warnings.push(
-            "Keycloak version unknown: /admin/serverinfo did not include systemInfo.version",
-          );
+          warnings.push("version_unknown");
         }
         const fgapV2 = info.features?.find((f) => f.name === "ADMIN_FINE_GRAINED_AUTHZ_V2");
         if (fgapV2 && fgapV2.enabled === false) {
-          warnings.push("Keycloak feature ADMIN_FINE_GRAINED_AUTHZ_V2 is disabled");
+          warnings.push("fine_grained_permissions_disabled");
         }
       } else {
-        const abort = await handleProbeFailure(serverInfoRes, "serverinfo");
+        const abort = await handleProbeFailure(serverInfoRes);
         if (abort) {
           return abort;
         }
@@ -409,16 +411,16 @@ export class KeycloakConnector implements Connector<KeycloakExternalRef> {
           reachable: false,
           version,
           missingPermissions,
-          warnings: [...warnings, `Keycloak realm "${this.realm}" not found`],
+          warnings: [...warnings, "realm_not_found"],
         };
       }
       if (realmRes.ok) {
         const realmRep = (await realmRes.json()) as KeycloakRealmRep;
         if (realmRep.adminPermissionsEnabled !== true) {
-          warnings.push("Keycloak adminPermissionsEnabled is not enabled on realm");
+          warnings.push("admin_permissions_disabled");
         }
       } else {
-        const abort = await handleProbeFailure(realmRes, "realm metadata", "realm:view");
+        const abort = await handleProbeFailure(realmRes, "realm_view");
         if (abort) {
           return abort;
         }
@@ -430,18 +432,14 @@ export class KeycloakConnector implements Connector<KeycloakExternalRef> {
         const sampleGroup = groups[0];
         if (sampleGroup) {
           if (sampleGroup.access?.viewMembers === false) {
-            missingPermissions.push("groups:view-members");
+            missingPermissions.push("groups_view_members");
           } else {
             const membersRes = await this.realmFetch(
               `/groups/${encodeURIComponent(sampleGroup.id)}/members?first=0&max=1`,
               { method: "GET" },
             );
             if (!membersRes.ok) {
-              const abort = await handleProbeFailure(
-                membersRes,
-                "group members probe",
-                "groups:view-members",
-              );
+              const abort = await handleProbeFailure(membersRes, "groups_view_members");
               if (abort) {
                 return abort;
               }
@@ -450,24 +448,24 @@ export class KeycloakConnector implements Connector<KeycloakExternalRef> {
             }
           }
           if (sampleGroup.access?.manageMembership === false) {
-            missingPermissions.push("groups:manage-membership");
+            missingPermissions.push("groups_manage_memberships");
           }
         }
       } else {
-        const abort = await handleProbeFailure(groupsRes, "groups probe", "groups:view");
+        const abort = await handleProbeFailure(groupsRes, "groups_view");
         if (abort) {
           return abort;
         }
       }
 
       for (const probe of [
-        { path: "/roles?first=0&max=1", label: "roles probe", permission: "roles:view" },
-        { path: "/clients?first=0&max=1", label: "clients probe", permission: "clients:view" },
-        { path: "/users?first=0&max=1", label: "users probe", permission: "users:view" },
-      ]) {
+        { path: "/roles?first=0&max=1", permission: "roles_view" },
+        { path: "/clients?first=0&max=1", permission: "clients_view" },
+        { path: "/users?first=0&max=1", permission: "users_view" },
+      ] as const) {
         const res = await this.realmFetch(probe.path, { method: "GET" });
         if (!res.ok) {
-          const abort = await handleProbeFailure(res, probe.label, probe.permission);
+          const abort = await handleProbeFailure(res, probe.permission);
           if (abort) {
             return abort;
           }
@@ -480,7 +478,7 @@ export class KeycloakConnector implements Connector<KeycloakExternalRef> {
         reachable: false,
         version,
         missingPermissions,
-        warnings: [...warnings, this.scrub(error instanceof Error ? error.message : String(error))],
+        warnings: [...warnings, unreachableWarning(error)],
       };
     }
 

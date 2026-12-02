@@ -402,8 +402,9 @@ describe("Snapshot and task HTTP API (/api/tasks/:id, /api/admin/systems*)", () 
             ok: true,
             reachable: true,
             version: "26.8.2",
+            missingPermissions: [],
+            warnings: [],
             checkedAt: clock.now().toISOString(),
-            message: "Reachable",
           };
         },
       });
@@ -463,14 +464,13 @@ describe("Snapshot and task HTTP API (/api/tasks/:id, /api/admin/systems*)", () 
     expect(kcAfter?.snapshotMissing).toBe(false);
     expect(kcAfter?.snapshotAt).toBe("2026-08-10T10:01:00.000Z");
     expect(kcAfter?.iconAt).toBe("2026-08-10T10:01:00.000Z");
-    expect(kcAfter?.lastCheck).toMatchObject({ ok: true, message: "Reachable" });
+    expect(kcAfter?.lastCheck).toMatchObject({ ok: true, warnings: [] });
 
     const glAfter = systemsAfter.items.find((item) => item.code === "gitlab");
     expect(glAfter?.lastCheck).toMatchObject({
       ok: false,
       error: { code: "system_denied" },
     });
-    expect(glAfter?.lastCheck?.message).toBe("Denied with *** inside raw error");
     expect(JSON.stringify(systemsAfter)).not.toContain("api-snapshot-oidc-secret-value");
 
     // Snapshot objects read with role forbidden markers, search, and pagination

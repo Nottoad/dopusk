@@ -37,23 +37,6 @@ export function intervalMsToCron(intervalMs: number): string {
   return cron;
 }
 
-function summarizeCheckMessage(
-  checkResult: ConnectionCheck,
-  secretValues: readonly string[],
-): string | undefined {
-  const parts: string[] = [];
-  if (checkResult.missingPermissions.length > 0) {
-    parts.push(`Missing permissions: ${checkResult.missingPermissions.join(", ")}`);
-  }
-  if (checkResult.warnings.length > 0) {
-    parts.push(...checkResult.warnings);
-  }
-  if (parts.length === 0) {
-    return undefined;
-  }
-  return redactSecrets(parts.join("; "), secretValues);
-}
-
 // A failed check always stores a reason code: an error the connector did not classify
 // means the system is unavailable.
 function toCheckTaskError(
@@ -91,36 +74,35 @@ export function registerSnapshotHandlers(
         toCheckTaskError(error, secretValues, systemCode);
       }
 
-      const missingPermissions = checkResult.missingPermissions.map((perm) =>
-        redactSecrets(perm, secretValues),
-      );
-      const warnings = checkResult.warnings.map((warning) => redactSecrets(warning, secretValues));
       const version =
         checkResult.version !== undefined
           ? redactSecrets(checkResult.version, secretValues)
           : undefined;
-      const message = summarizeCheckMessage(checkResult, secretValues);
       if (checkResult.missingPermissions.includes("authentication")) {
         await deps.onSecretRejected?.(
           systemCode,
-          new GitLabSecretRejectedError(
-            message ?? "Connector rejected credentials during connection check",
-          ),
+          new GitLabSecretRejectedError("Connector rejected credentials during connection check"),
         );
       }
 
-      const ok = checkResult.reachable && missingPermissions.length === 0;
+      const { reachable } = checkResult;
+      const missingPermissions = [...checkResult.missingPermissions];
+      const warnings = [...checkResult.warnings];
+      const ok = reachable && missingPermissions.length === 0;
       return {
         ok,
-        reachable: checkResult.reachable,
+        reachable,
         ...(version !== undefined ? { version } : {}),
         missingPermissions,
         warnings,
         checkedAt: ctx.clock.now().toISOString(),
-        ...(message !== undefined ? { message } : {}),
         ...(ok
           ? {}
-          : { error: { code: checkResult.reachable ? "system_denied" : "system_unavailable" } }),
+          : {
+              error: {
+                code: missingPermissions.length > 0 ? "system_denied" : "system_unavailable",
+              },
+            }),
       };
     },
   });

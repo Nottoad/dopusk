@@ -2,6 +2,8 @@ import { redactSecrets } from "@dopusk/config";
 import type {
   AccountResult,
   ConnectionCheck,
+  ConnectionCheckPermission,
+  ConnectionCheckWarning,
   Connector,
   ConnectorAccount,
   ConnectorContext,
@@ -274,8 +276,8 @@ export class GitLabConnector implements Connector<GitLabExternalRef> {
   }
 
   async check(): Promise<GitLabConnectionCheck> {
-    const missingPermissions: string[] = [];
-    const warnings: string[] = [];
+    const missingPermissions: ConnectionCheckPermission[] = [];
+    const warnings: ConnectionCheckWarning[] = [];
 
     let version: string | undefined;
     try {
@@ -284,12 +286,11 @@ export class GitLabConnector implements Connector<GitLabExternalRef> {
         return {
           reachable: true,
           missingPermissions: ["authentication"],
-          warnings: ["GitLab rejected the token (HTTP 401): token is invalid, expired, or revoked"],
+          warnings: [],
         };
       }
       if (versionResp.status === 403) {
         missingPermissions.push("api");
-        warnings.push("GitLab denied /version probe (HTTP 403): check token scopes");
       } else {
         const parsed = this.parseJson(versionResp.bodyText, gitlabVersionSchema, "GET /version");
         version = parsed.version;
@@ -299,7 +300,7 @@ export class GitLabConnector implements Connector<GitLabExternalRef> {
         return {
           reachable: false,
           missingPermissions: [],
-          warnings: [error.message],
+          warnings: ["no_response"],
         };
       }
       throw error;
@@ -313,12 +314,10 @@ export class GitLabConnector implements Connector<GitLabExternalRef> {
       });
       if (tokenResp.status === 401) {
         missingPermissions.push("authentication");
-        warnings.push("GitLab rejected the token on /personal_access_tokens/self (HTTP 401)");
       } else if (tokenResp.status === 403) {
         missingPermissions.push("api");
-        warnings.push("Token lacks permission to inspect /personal_access_tokens/self (HTTP 403)");
       } else if (tokenResp.status === 404) {
-        warnings.push("Token metadata endpoint /personal_access_tokens/self returned 404");
+        warnings.push("token_details_unavailable");
       } else {
         const tokenInfo = this.parseJson(
           tokenResp.bodyText,
@@ -329,11 +328,9 @@ export class GitLabConnector implements Connector<GitLabExternalRef> {
         tokenExpiresAt = parseGitLabDate(tokenInfo.expires_at);
         if (tokenInfo.revoked === true || tokenInfo.active === false) {
           missingPermissions.push("authentication");
-          warnings.push("GitLab reports the token as inactive or revoked");
         }
         if (!scopes.includes("api")) {
           missingPermissions.push("api");
-          warnings.push("GitLab token is missing the required 'api' scope");
         }
       }
     } catch (error) {
@@ -342,7 +339,7 @@ export class GitLabConnector implements Connector<GitLabExternalRef> {
           reachable: false,
           version,
           missingPermissions,
-          warnings: [...warnings, error.message],
+          warnings: [...warnings, "no_response"],
         };
       }
       throw error;
@@ -356,18 +353,11 @@ export class GitLabConnector implements Connector<GitLabExternalRef> {
         if (!missingPermissions.includes("authentication")) {
           missingPermissions.push("authentication");
         }
-        warnings.push("Administrative probe failed (HTTP 401)");
       } else if (adminResp.status === 403) {
         if (!scopes.includes("admin_mode")) {
           missingPermissions.push("admin_mode");
-          warnings.push(
-            "Administrative probe denied (HTTP 403): missing 'admin_mode' scope (required when Admin Mode is enabled) or administrator privileges",
-          );
         } else {
           missingPermissions.push("admin");
-          warnings.push(
-            "Administrative probe denied (HTTP 403): token account does not have administrator privileges",
-          );
         }
       }
     } catch (error) {
@@ -376,7 +366,7 @@ export class GitLabConnector implements Connector<GitLabExternalRef> {
           reachable: false,
           version,
           missingPermissions,
-          warnings: [...warnings, error.message],
+          warnings: [...warnings, "no_response"],
           ...(tokenExpiresAt ? { tokenExpiresAt } : {}),
         };
       }

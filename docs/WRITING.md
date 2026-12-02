@@ -193,7 +193,7 @@ Source: `access_grant.revoke_reason` (API `revokeReason`). Status: `Revoked`.
 
 ### 4.4. External System Operation Failure
 
-Source: connector error code (`permanent` or retries exhausted) in `drift_event.last_error` (`lastError`, `lastApplyError`, failed timeline step, task `error`). Technical error text stays in `outbox_task.last_error` and logs.
+Source: connector error code (`permanent` or retries exhausted) in `drift_event.last_error` (`lastError`, `lastApplyError`, failed timeline step, task `error`) and in the failed connection check of a system (`lastCheck.error.code`). Technical error text stays in `outbox_task.last_error` and logs.
 
 Prefixed by operation outcome: `Not granted`, `Not revoked`, `Not applied`, `Account not created`, `Account not disabled`. Non-admins see only the outcome and short reason (no admin action).
 
@@ -209,6 +209,36 @@ Prefixed by operation outcome: `Not granted`, `Not revoked`, `Not applied`, `Acc
 | `mail_not_configured` | email is not set up in the sign-in system | Set up email delivery, then retry |
 | `system_unavailable` | the system is unavailable | Retry later |
 | `unknown` | cause not identified | See the audit log for details |
+
+A connection check (`GET /api/admin/systems`, `lastCheck`) reports a failed check with the same failure codes in `error.code` and adds two closed lists that the panel shows by code: the permissions the service account lacks (`missingPermissions[]`, keys `reason.checkPermission.<code>`) and the notices of the check (`warnings[]`, keys `reason.checkWarning.<code>`), also present on a passed check. The check carries no free text.
+
+| Permission | EN text |
+|---|---|
+| `authentication` | valid credentials for the service account |
+| `api` | API scope of the token |
+| `admin_mode` | Admin Mode scope of the token |
+| `admin` | administrator privileges of the token account |
+| `realm_view` | view realm settings |
+| `groups_view` | view groups |
+| `groups_view_members` | view group members |
+| `groups_manage_memberships` | manage group members |
+| `roles_view` | view roles |
+| `clients_view` | view clients |
+| `users_view` | view users |
+
+| Warning | EN text |
+|---|---|
+| `server_error` | the system did not process the request |
+| `response_forbidden` | the system refused a service account request |
+| `unexpected_response` | the system returned an unexpected response |
+| `credentials_rejected` | the system did not accept the service account credentials |
+| `no_response` | the system did not respond |
+| `realm_not_found` | the realm was not found in the sign-in system |
+| `version_unsupported` | the system version is below the minimum supported one |
+| `version_unknown` | the system version is unknown |
+| `fine_grained_permissions_disabled` | fine-grained admin permissions are disabled in the sign-in system |
+| `admin_permissions_disabled` | admin permissions are not enabled on the realm |
+| `token_details_unavailable` | the system does not expose token details |
 
 ### 4.5. Reconciliation
 

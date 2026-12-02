@@ -546,7 +546,7 @@ describe("dashboard, alert rules, and worker operational metrics", () => {
     connector.nextCheckResult = {
       reachable: true,
       missingPermissions: ["authentication"],
-      warnings: ["GitLab rejected the token (HTTP 401)"],
+      warnings: ["credentials_rejected"],
     };
 
     const checkTask = await tdb.appDb.transaction().execute((trx) =>

@@ -117,7 +117,7 @@ The `provisioning` and `failed` steps include `attempts` when the associated out
 
 | Method | Path | Caller | DTO |
 |---|---|---|---|
-| GET | `/api/admin/systems` | admin | systems from configuration without secrets: `{ items: { code, name, type, connection, reconcileCeiling, effectiveCeiling, snapshotAt, snapshotMissing, lastCheck?, mark, iconAt?, owners?[] }[] }`; `lastCheck` is the latest connection check: `{ ok, checkedAt, message? }` when it passed and `{ ok: false, checkedAt, message?, error: { code } }` when it failed, where `error.code` is the failure reason code (`system_denied`, `system_unavailable`, etc., `WRITING.md`, 4.4) and the panel never shows `message` |
+| GET | `/api/admin/systems` | admin | systems from configuration without secrets: `{ items: { code, name, type, connection, reconcileCeiling, effectiveCeiling, snapshotAt, snapshotMissing, lastCheck?, mark, iconAt?, owners?[] }[] }`; `lastCheck` is the latest connection check: `{ ok, checkedAt, warnings[] }` when it passed and `{ ok: false, checkedAt, error: { code }, missingPermissions[], warnings[] }` when it failed, where `error.code` is the failure reason code, `missingPermissions` the permissions the service account lacks, and `warnings` the notices of the check (`WRITING.md`, 4.4); the panel shows them by code and never shows free text |
 | POST | `/api/admin/systems/:code/refresh` | admin | → `202 { taskId }` |
 | POST | `/api/admin/systems/:code/check` | admin | → `202 { taskId }` |
 | GET | `/api/admin/systems/:code/objects` | admin | `?kind=group|role|account&q=` → `{ items, nextCursor, snapshotAt, snapshotMissing }`: snapshot objects, roles include `forbidden` |

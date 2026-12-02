@@ -312,13 +312,13 @@ describe("worker snapshot, check_connection, and favicon handlers", () => {
           throw checkError;
         }
         if (unreachable) {
-          return { reachable: false, missingPermissions: [], warnings: ["connect ECONNREFUSED"] };
+          return { reachable: false, missingPermissions: [], warnings: ["no_response"] };
         }
         return {
           reachable: true,
-          version: "1.2.3",
-          missingPermissions: ["groups:view"],
-          warnings: ["Secret warning fake-connector-secret-999"],
+          version: "1.2.3 fake-connector-secret-999",
+          missingPermissions: ["groups_view"],
+          warnings: [],
         };
       },
       listObjects: async () => {
@@ -364,14 +364,18 @@ describe("worker snapshot, check_connection, and favicon handlers", () => {
       expect(checkView.result).toMatchObject({
         ok: false,
         reachable: true,
-        version: "1.2.3",
-        missingPermissions: ["groups:view"],
+        version: "1.2.3 ***",
+        missingPermissions: ["groups_view"],
+        warnings: [],
         error: { code: "system_denied" },
       });
       const deniedSystems = await listAdminSystems(tdb.appDb, adminActor, config);
-      expect(deniedSystems.items[0]?.lastCheck).toMatchObject({
+      expect(deniedSystems.items[0]?.lastCheck).toEqual({
         ok: false,
+        checkedAt: "2026-09-01T10:00:00.000Z",
         error: { code: "system_denied" },
+        missingPermissions: ["groups_view"],
+        warnings: [],
       });
 
       // An unreachable system is reported as system_unavailable
@@ -381,6 +385,7 @@ describe("worker snapshot, check_connection, and favicon handlers", () => {
       expect(unreachableRow.status).toBe("done");
       expect(unreachableRow.result).toMatchObject({
         ok: false,
+        warnings: ["no_response"],
         error: { code: "system_unavailable" },
       });
       unreachable = false;

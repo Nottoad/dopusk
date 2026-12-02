@@ -9,17 +9,49 @@ import {
   systemMarkSchema,
 } from "../common";
 
+// Closed lists: docs/WRITING.md, section 4.4.
+export const connectionCheckPermissionSchema = z.enum([
+  "authentication",
+  "api",
+  "admin_mode",
+  "admin",
+  "realm_view",
+  "groups_view",
+  "groups_view_members",
+  "groups_manage_memberships",
+  "roles_view",
+  "clients_view",
+  "users_view",
+]);
+export type ConnectionCheckPermission = z.infer<typeof connectionCheckPermissionSchema>;
+
+export const connectionCheckWarningSchema = z.enum([
+  "server_error",
+  "response_forbidden",
+  "unexpected_response",
+  "credentials_rejected",
+  "no_response",
+  "realm_not_found",
+  "version_unsupported",
+  "version_unknown",
+  "fine_grained_permissions_disabled",
+  "admin_permissions_disabled",
+  "token_details_unavailable",
+]);
+export type ConnectionCheckWarning = z.infer<typeof connectionCheckWarningSchema>;
+
 const systemLastCheckSchema = z.discriminatedUnion("ok", [
   z.object({
     ok: z.literal(true),
     checkedAt: isoDatetimeSchema,
-    message: z.string().optional(),
+    warnings: z.array(connectionCheckWarningSchema),
   }),
   z.object({
     ok: z.literal(false),
     checkedAt: isoDatetimeSchema,
-    message: z.string().optional(),
     error: z.object({ code: connectorErrorReasonSchema }),
+    missingPermissions: z.array(connectionCheckPermissionSchema),
+    warnings: z.array(connectionCheckWarningSchema),
   }),
 ]);
 export type SystemLastCheck = z.infer<typeof systemLastCheckSchema>;

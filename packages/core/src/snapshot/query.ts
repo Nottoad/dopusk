@@ -1,8 +1,9 @@
-import { type AppConfig, getEffectiveSystemCeiling, redactSecrets } from "@dopusk/config";
+import { type AppConfig, getEffectiveSystemCeiling } from "@dopusk/config";
 import {
   type AdminSystemSummary,
   type AdminSystemsListResponse,
-  type ConnectorErrorReason,
+  connectionCheckPermissionSchema,
+  connectionCheckWarningSchema,
   connectorErrorReasonSchema,
   DEFAULT_LIST_LIMIT,
   MAX_LIST_LIMIT,
@@ -291,53 +292,50 @@ export async function listSnapshotObjects(
   };
 }
 
-// A stored check that did not pass must name its reason: a missing code is a broken record.
-function storedCheckCode(code: unknown): ConnectorErrorReason {
-  const parsed = connectorErrorReasonSchema.safeParse(code);
-  if (!parsed.success) {
-    throw new AppError("internal", "Stored connection check result has no error code");
-  }
-  return parsed.data;
+// A stored check result must match its shape and codes: anything else is a broken record.
+function brokenCheck(): never {
+  throw new AppError("internal", "Stored connection check result does not match its codes");
 }
 
-function buildLastCheckSummary(
-  row: {
-    status: string;
-    result: Json | null;
-    last_error: string | null;
-    finished_at: Date | null;
-    created_at: Date;
-  },
-  secretValues: readonly string[],
-): SystemLastCheck {
+function storedCheck<T>(parsed: { success: true; data: T } | { success: false }): T {
+  return parsed.success ? parsed.data : brokenCheck();
+}
+
+function buildLastCheckSummary(row: {
+  status: string;
+  result: Json | null;
+  finished_at: Date | null;
+  created_at: Date;
+}): SystemLastCheck {
   const result = isPlainRecord(row.result) ? row.result : {};
+  const checkedAt =
+    typeof result.checkedAt === "string"
+      ? result.checkedAt
+      : toIsoString(row.finished_at ?? row.created_at);
   if (row.status === "done") {
-    const ok =
-      typeof result.ok === "boolean"
-        ? result.ok
-        : result.reachable === true &&
-          (!Array.isArray(result.missingPermissions) || result.missingPermissions.length === 0);
-    const checkedAt =
-      typeof result.checkedAt === "string"
-        ? result.checkedAt
-        : toIsoString(row.finished_at ?? row.created_at);
-    const rawMessage = typeof result.message === "string" ? result.message : undefined;
-    const message = rawMessage !== undefined ? redactSecrets(rawMessage, secretValues) : undefined;
-    const summary = { checkedAt, ...(message !== undefined ? { message } : {}) };
+    const ok = typeof result.ok === "boolean" ? result.ok : brokenCheck();
+    const warnings = storedCheck(connectionCheckWarningSchema.array().safeParse(result.warnings));
     if (ok) {
-      return { ok: true, ...summary };
+      return { ok: true, checkedAt, warnings };
     }
     const failure = isPlainRecord(result.error) ? result.error : undefined;
-    return { ok: false, ...summary, error: { code: storedCheckCode(failure?.code) } };
+    return {
+      ok: false,
+      checkedAt,
+      error: { code: storedCheck(connectorErrorReasonSchema.safeParse(failure?.code)) },
+      missingPermissions: storedCheck(
+        connectionCheckPermissionSchema.array().safeParse(result.missingPermissions),
+      ),
+      warnings,
+    };
   }
 
-  const checkedAt = toIsoString(row.finished_at ?? row.created_at);
-  const message = row.last_error !== null ? redactSecrets(row.last_error, secretValues) : undefined;
   return {
     ok: false,
     checkedAt,
-    error: { code: storedCheckCode(result.code) },
-    ...(message !== undefined ? { message } : {}),
+    error: { code: storedCheck(connectorErrorReasonSchema.safeParse(result.code)) },
+    missingPermissions: [],
+    warnings: [],
   };
 }
 
@@ -345,7 +343,6 @@ export async function listAdminSystems(
   db: SnapshotDb,
   actor: Actor | null,
   config: AppConfig,
-  secretValues: readonly string[] = [],
 ): Promise<AdminSystemsListResponse> {
   requireAdmin(actor);
 
@@ -389,7 +386,7 @@ export async function listAdminSystems(
     const checkRows = await db
       .selectFrom("outbox_task")
       .distinctOn("system_id")
-      .select(["system_id", "status", "result", "last_error", "finished_at", "created_at"])
+      .select(["system_id", "status", "result", "finished_at", "created_at"])
       .where("system_id", "in", systemIds)
       .where("operation", "=", "check_connection")
       .where("status", "in", ["done", "failed"])
@@ -401,7 +398,7 @@ export async function listAdminSystems(
       if (row.system_id === null) {
         continue;
       }
-      lastCheckBySystemId.set(row.system_id, buildLastCheckSummary(row, secretValues));
+      lastCheckBySystemId.set(row.system_id, buildLastCheckSummary(row));
     }
   }
 

@@ -284,9 +284,7 @@ describe("Keycloak 26.8.2 connector integration", () => {
     expect(check.reachable).toBe(true);
     expect(check.version).toBeUndefined();
     expect(check.missingPermissions).toEqual([]);
-    expect(check.warnings).toContain(
-      "Keycloak version unknown: /admin/serverinfo did not include systemInfo.version",
-    );
+    expect(check.warnings).toContain("version_unknown");
 
     const objects = await connector.listObjects();
 
@@ -556,7 +554,8 @@ describe("Keycloak 26.8.2 connector integration", () => {
     });
     const badCheck = await badConnector.check();
     expect(badCheck.reachable).toBe(false);
-    expect(badCheck.warnings.join(" ")).not.toContain(wrongSecret);
+    expect(badCheck.warnings).toEqual(["credentials_rejected"]);
+    expect(JSON.stringify(badCheck)).not.toContain(wrongSecret);
     await expect(badConnector.listMembers("/qa-team")).rejects.toBeInstanceOf(
       KeycloakSecretRejectedError,
     );

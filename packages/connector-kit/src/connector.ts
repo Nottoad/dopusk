@@ -25,11 +25,42 @@ export interface ConnectorPerson {
   readonly externUid?: string;
 }
 
+// Closed lists: docs/WRITING.md, section 4.4.
+export const CONNECTION_CHECK_PERMISSIONS = [
+  "authentication",
+  "api",
+  "admin_mode",
+  "admin",
+  "realm_view",
+  "groups_view",
+  "groups_view_members",
+  "groups_manage_memberships",
+  "roles_view",
+  "clients_view",
+  "users_view",
+] as const;
+export type ConnectionCheckPermission = (typeof CONNECTION_CHECK_PERMISSIONS)[number];
+
+export const CONNECTION_CHECK_WARNINGS = [
+  "server_error",
+  "response_forbidden",
+  "unexpected_response",
+  "credentials_rejected",
+  "no_response",
+  "realm_not_found",
+  "version_unsupported",
+  "version_unknown",
+  "fine_grained_permissions_disabled",
+  "admin_permissions_disabled",
+  "token_details_unavailable",
+] as const;
+export type ConnectionCheckWarning = (typeof CONNECTION_CHECK_WARNINGS)[number];
+
 export interface ConnectionCheck {
   readonly reachable: boolean;
   readonly version?: string;
-  readonly missingPermissions: readonly string[];
-  readonly warnings: readonly string[];
+  readonly missingPermissions: readonly ConnectionCheckPermission[];
+  readonly warnings: readonly ConnectionCheckWarning[];
 }
 
 type ExternalObjectKind = "group" | "role" | "account";
