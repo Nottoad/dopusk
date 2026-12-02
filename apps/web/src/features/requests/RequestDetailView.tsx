@@ -95,7 +95,7 @@ function CatalogCartLink({
 
   return (
     <a
-      href={href}
+      href={router.history.createHref(href)}
       className={className}
       onClick={(e) => {
         if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) {
