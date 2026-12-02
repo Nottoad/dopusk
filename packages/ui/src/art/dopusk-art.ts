@@ -149,8 +149,16 @@ const path = (d: string, stroke: string, sw: number, fill = "none") =>
   `<path d="${d}" fill="${fill}" stroke="${stroke}" stroke-width="${n(sw)}" stroke-linecap="butt" stroke-linejoin="miter"></path>`;
 const shape = (d: string, fill: string) => `<path d="${d}" fill="${fill}"></path>`;
 
+/** Escapes a value for a double-quoted attribute. */
+const escAttr = (s: string) =>
+  s
+    .replaceAll("&", "&amp;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;");
+
 function svg(w: number, h: number, vb: string, body: string, label?: string): string {
-  const a11y = label ? `role="img" aria-label="${label}"` : 'aria-hidden="true"';
+  const a11y = label ? `role="img" aria-label="${escAttr(label)}"` : 'aria-hidden="true"';
   return `<svg ${a11y} width="${w}" height="${h}" viewBox="${vb}" fill="none" style="flex: none; display: block">${body}</svg>`;
 }
 
@@ -640,7 +648,7 @@ const CONNECTOR: Record<ConnectorKind, (c: Ink) => string> = {
 
 function mark(kind: string, size: number, c: Ink, body: string, label?: string): string {
   const rx = ((size === 24 ? 6 : 8) * 32) / size;
-  const a11y = label ? `role="img" aria-label="${label}"` : 'aria-hidden="true"';
+  const a11y = label ? `role="img" aria-label="${escAttr(label)}"` : 'aria-hidden="true"';
   return `<svg class="site-mark site-mark-${kind}" ${a11y} width="${size}" height="${size}" viewBox="0 0 32 32" fill="none" stroke-linecap="butt" stroke-linejoin="miter"><rect width="32" height="32" rx="${n(rx)}" fill="${c.disc}"></rect>${body}</svg>`;
 }
 
@@ -692,7 +700,7 @@ function escText(s: string): string {
 
 export function heroArt(o: HeroArtOptions = {}): string {
   const c = INK[o.theme ?? "vars"];
-  const a11y = o.label ? `role="img" aria-label="${o.label}"` : 'aria-hidden="true"';
+  const a11y = o.label ? `role="img" aria-label="${escAttr(o.label)}"` : 'aria-hidden="true"';
 
   const at = (deg: number, r = HERO_R): [number, number] => {
     const a = (deg * Math.PI) / 180;
