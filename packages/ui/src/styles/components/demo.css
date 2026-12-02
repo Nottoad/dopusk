@@ -2,16 +2,14 @@
   /* The static demo only: a persistent strip above the top bar and the sign-in screen (docs/UI.md §2). */
   .demo-bar {
     flex: none;
-    padding: 8px 16px;
+    padding: calc(var(--spacing) * 2) calc(var(--spacing) * 4);
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     justify-content: center;
-    gap: 4px 12px;
+    gap: var(--spacing) calc(var(--spacing) * 3);
     background: var(--ink);
     color: var(--card);
-    font-size: 13px;
-    line-height: 20px;
     text-align: center;
   }
 
@@ -19,22 +17,27 @@
     color: inherit;
     font-weight: 600;
     text-decoration: underline;
-    text-underline-offset: 2px;
+    text-decoration-color: currentColor;
   }
 
   .dk .demo-bar :focus-visible {
     outline-color: var(--card);
   }
 
-  .demo-page {
-    min-height: 100vh;
-    display: flex;
+  /* The strip opens the auth shell; it bleeds over the shell's side padding. */
+  .demo-auth {
     flex-direction: column;
+    padding-top: 0;
   }
 
-  .demo-page > .auth-shell {
-    flex: 1 0 auto;
-    min-height: 0;
+  .demo-auth > .demo-bar {
+    align-self: stretch;
+    margin-inline: calc(var(--spacing) * -4);
+    margin-bottom: calc(var(--spacing) * 6);
+  }
+
+  .demo-auth > .auth-box {
+    margin-block: auto;
   }
 
   .demo-personas {
@@ -45,11 +48,11 @@
     border: 0;
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: calc(var(--spacing) * 2);
   }
 
   .demo-personas > legend {
     padding: 0;
-    margin-bottom: 8px;
+    margin-bottom: calc(var(--spacing) * 2);
   }
 }

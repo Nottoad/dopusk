@@ -85,8 +85,9 @@ export function LoginView({ productName, returnTo, reason, expired = false }: Lo
     handleSignIn();
   };
 
-  const page = (
-    <div className="auth-shell">
+  return (
+    <div className={import.meta.env.MODE === "demo" ? "auth-shell demo-auth" : "auth-shell"}>
+      {import.meta.env.MODE === "demo" ? <DemoBanner /> : null}
       <div className="auth-box">
         <Panel>
           <div className="auth-body">
@@ -142,14 +143,5 @@ export function LoginView({ productName, returnTo, reason, expired = false }: Lo
         </Panel>
       </div>
     </div>
-  );
-
-  return import.meta.env.MODE === "demo" ? (
-    <div className="demo-page">
-      <DemoBanner />
-      {page}
-    </div>
-  ) : (
-    page
   );
 }

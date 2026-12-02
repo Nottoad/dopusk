@@ -15,20 +15,18 @@ export function DemoUnavailable() {
   const { t, locale } = useI18n();
   return (
     <ThemeProvider theme={storedTheme()}>
-      <div className="demo-page">
+      <div className="auth-shell demo-auth">
         <DemoBanner />
-        <div className="auth-shell">
-          <div className="auth-box">
-            <Panel>
-              <div className="auth-body">
-                <h1 className="h2">{t("demo.unavailableTitle")}</h1>
-                <p className="mu">{t("demo.unavailableBody")}</p>
-                <a className="btn s m" href={demoInstallUrl(locale)}>
-                  {t("demo.runYourself")}
-                </a>
-              </div>
-            </Panel>
-          </div>
+        <div className="auth-box">
+          <Panel>
+            <div className="auth-body">
+              <h1 className="h2">{t("demo.unavailableTitle")}</h1>
+              <p className="mu">{t("demo.unavailableBody")}</p>
+              <a className="btn s m" href={demoInstallUrl(locale)}>
+                {t("demo.runYourself")}
+              </a>
+            </div>
+          </Panel>
         </div>
       </div>
     </ThemeProvider>
