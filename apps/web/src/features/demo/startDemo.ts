@@ -1,36 +1,19 @@
+import { startBrowserMocks } from "../../mocks/browser";
+import { getBrowserTabStorage } from "./storage";
+
 const RELOAD_KEY = "dopusk.demoReloaded";
 
 export type DemoStart = "ready" | "reloading" | "unavailable";
 
-function clearStorage(getStorage: () => Storage, keep: readonly string[] = []): void {
-  try {
-    const storage = getStorage();
-    const kept = keep.map((key) => [key, storage.getItem(key)] as const);
-    storage.clear();
-    for (const [key, value] of kept) {
-      if (value !== null) storage.setItem(key, value);
-    }
-  } catch {
-    // Unavailable storage keeps nothing across loads anyway.
-  }
-}
-
-/**
- * The demo strip promises that a reload resets everything, so every demo page load starts from empty
- * browser storage: drafts, setup marks, the persona and preferences alike. Only the one-reload guard
- * survives; without it a page the worker never controls would reload forever.
- */
-function resetStorage(): void {
-  clearStorage(() => window.localStorage);
-  clearStorage(() => window.sessionStorage, [RELOAD_KEY]);
-}
-
+// The guard has to outlive the reload, so it lives in the browser's tab storage, not the demo's.
 function storeReload(value: boolean): boolean {
   try {
+    const storage = getBrowserTabStorage();
+    if (!storage) return false;
     if (value) {
-      window.sessionStorage.setItem(RELOAD_KEY, "1");
+      storage.setItem(RELOAD_KEY, "1");
     } else {
-      window.sessionStorage.removeItem(RELOAD_KEY);
+      storage.removeItem(RELOAD_KEY);
     }
     return true;
   } catch {
@@ -40,17 +23,14 @@ function storeReload(value: boolean): boolean {
 
 function hasReloaded(): boolean {
   try {
-    return window.sessionStorage.getItem(RELOAD_KEY) === "1";
+    return getBrowserTabStorage()?.getItem(RELOAD_KEY) === "1";
   } catch {
     return true;
   }
 }
 
 export async function startDemo(): Promise<DemoStart> {
-  // Before the mocks load: some of them read storage when their module starts.
-  resetStorage();
   try {
-    const { startBrowserMocks } = await import("../../mocks/browser");
     await startBrowserMocks();
   } catch {
     storeReload(false);

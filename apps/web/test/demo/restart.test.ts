@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { writeRequestDraft } from "../../src/features/catalog/draftStore";
 import { chooseDemoPersona } from "../../src/features/demo/demo";
 import { startDemo } from "../../src/features/demo/startDemo";
+import { isolateDemoStorage } from "../../src/features/demo/storage";
 import {
   isSetupDeferred,
   isSignInStepConfirmed,
@@ -14,6 +15,11 @@ vi.mock("../../src/mocks/browser", () => ({ startBrowserMocks: async () => undef
 const USER_ID = 1;
 // OnboardingView keeps its draft under this key; its writer is private to the view.
 const ONBOARDING_DRAFT_KEY = `dopusk.onboardingDraft.v1:${USER_ID}`;
+const STORAGE_NAMES = ["localStorage", "sessionStorage"] as const;
+
+let browserLocal: Storage;
+let browserSession: Storage;
+let ownDescriptors: Partial<Record<(typeof STORAGE_NAMES)[number], PropertyDescriptor>>;
 
 function setController(controller: object | null): void {
   Object.defineProperty(window.navigator, "serviceWorker", {
@@ -22,7 +28,7 @@ function setController(controller: object | null): void {
   });
 }
 
-/** What a visitor leaves behind before reloading: a cart draft, an onboarding draft, setup marks, a persona. */
+/** What a visitor leaves behind: a cart draft, an onboarding draft, setup marks, a persona. */
 function leaveDemoState(): void {
   writeRequestDraft(USER_ID, {
     recipientMode: "me",
@@ -38,44 +44,78 @@ function leaveDemoState(): void {
   markSignInStepConfirmed();
   markSetupDeferred();
   chooseDemoPersona("admin", "ru");
-  window.localStorage.setItem("dopusk.locale", "ru");
+}
+
+function restoreBrowserStorage(): void {
+  for (const name of STORAGE_NAMES) {
+    const descriptor = ownDescriptors[name];
+    if (descriptor) {
+      Object.defineProperty(window, name, descriptor);
+    } else {
+      Reflect.deleteProperty(window, name);
+    }
+  }
+}
+
+/** A new document of the demo: browser storage again, the isolation in main.tsx, then the start. */
+async function loadDemo(): Promise<string> {
+  restoreBrowserStorage();
+  isolateDemoStorage();
+  return startDemo();
 }
 
 beforeEach(() => {
+  browserLocal = window.localStorage;
+  browserSession = window.sessionStorage;
+  ownDescriptors = {};
+  for (const name of STORAGE_NAMES) {
+    const descriptor = Object.getOwnPropertyDescriptor(window, name);
+    if (descriptor) ownDescriptors[name] = descriptor;
+  }
   vi.spyOn(window.location, "reload").mockImplementation(() => undefined);
 });
 
 afterEach(() => {
   vi.restoreAllMocks();
-  window.localStorage.clear();
-  window.sessionStorage.clear();
+  restoreBrowserStorage();
+  browserLocal.clear();
+  browserSession.clear();
 });
 
-describe("demo restart", () => {
-  it("starts every page load from empty browser storage", async () => {
+describe("demo storage", () => {
+  it("keeps a tab's state off browser storage, which another tab's start leaves alone", async () => {
+    browserLocal.setItem("dopusk.otherTab", "kept");
+    setController({});
+    expect(await loadDemo()).toBe("ready");
+    expect(browserLocal.getItem("dopusk.otherTab")).toBe("kept");
+    expect(window.localStorage.getItem("dopusk.otherTab")).toBeNull();
+
     leaveDemoState();
-    expect(window.localStorage.length).toBeGreaterThan(0);
-    expect(window.sessionStorage.length).toBeGreaterThan(0);
     expect(isSignInStepConfirmed()).toBe(true);
     expect(isSetupDeferred()).toBe(true);
+    expect(browserLocal.length).toBe(1);
+    expect(browserSession.length).toBe(0);
+  });
 
+  it("starts a reloaded tab from empty storage", async () => {
     setController({});
-    expect(await startDemo()).toBe("ready");
+    await loadDemo();
+    leaveDemoState();
 
-    expect(Object.keys(window.localStorage)).toEqual([]);
-    expect(Object.keys(window.sessionStorage)).toEqual([]);
+    expect(await loadDemo()).toBe("ready");
+    expect(window.localStorage.length).toBe(0);
+    expect(window.sessionStorage.length).toBe(0);
     expect(isSignInStepConfirmed()).toBe(false);
     expect(isSetupDeferred()).toBe(false);
   });
 
-  it("keeps the one-reload guard, so a page the worker never controls stops reloading", async () => {
+  it("keeps the one-reload guard across a reload, so a page the worker never controls stops reloading", async () => {
     setController(null);
-    expect(await startDemo()).toBe("reloading");
+    expect(await loadDemo()).toBe("reloading");
     expect(window.location.reload).toHaveBeenCalledTimes(1);
 
-    leaveDemoState();
-    expect(await startDemo()).toBe("unavailable");
+    expect(await loadDemo()).toBe("unavailable");
     expect(window.location.reload).toHaveBeenCalledTimes(1);
-    expect(Object.keys(window.sessionStorage)).toEqual([]);
+    expect(browserSession.length).toBe(0);
   });
 });

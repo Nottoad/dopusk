@@ -2,9 +2,15 @@ import "@dopusk/ui";
 import { createHashHistory, RouterProvider } from "@tanstack/react-router";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import { isolateDemoStorage } from "./features/demo/storage";
 import { DataProvider } from "./lib/DataProvider";
 import { I18nProvider } from "./lib/i18n";
 import { createAppRouter } from "./router";
+
+if (import.meta.env.MODE === "demo") {
+  // Before the theme, the screens and the mocks read storage.
+  isolateDemoStorage();
+}
 
 const productName = import.meta.env.VITE_APP_NAME || "dopusk";
 // GitHub Pages has no fallback to the demo's index.html, so demo routes live in the hash.
