@@ -11,14 +11,27 @@
     gap: calc(var(--spacing) * 2);
   }
 
-  .setting-ctl {
-    flex: none;
-    width: 240px;
+  .setting-inline > .fld {
+    flex: 1 1 0;
+    min-width: 0;
+    width: auto;
   }
 
-  @container app (max-width: 760px) {
+  .setting-ctl {
+    flex: 1 1 240px;
+    min-width: 0;
+    max-width: 360px;
+  }
+
+  .setting-ctl > .col {
+    min-width: 0;
+  }
+
+  @container app (max-width: 767px) {
     .setting-ctl {
+      flex-basis: 100%;
       width: 100%;
+      max-width: none;
     }
   }
 }

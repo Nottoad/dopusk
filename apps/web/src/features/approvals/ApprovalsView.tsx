@@ -1,4 +1,4 @@
-import type { ApprovalQueueItem } from "@dopusk/contract";
+import type { ApprovalQueueItem, DecidedApprovalItem } from "@dopusk/contract";
 import { selectPlural } from "@dopusk/i18n";
 import {
   Banner,
@@ -14,7 +14,7 @@ import {
 } from "@dopusk/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useRouter } from "@tanstack/react-router";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, getErrorDisplay } from "../../lib/errors";
 import { useI18n } from "../../lib/i18n";
 import {
@@ -24,6 +24,8 @@ import {
   meQueryOptions,
   requestKeys,
 } from "../../services";
+import { formatCountWithMore, ShowMoreButton } from "../lists/ShowMoreButton";
+import { useInfiniteList } from "../lists/useInfiniteList";
 import { BlockErrorState, LostConnectionBanner, NoAccessState } from "../shell/StateScreens";
 import { BulkDecisionDialog, type BulkItemFailure, RejectItemDialog } from "./ApprovalsDialogs";
 import { ApprovalsQueueTable } from "./ApprovalsQueueTable";
@@ -54,16 +56,31 @@ export function ApprovalsView({ tab, onTabChange }: ApprovalsViewProps) {
   const canSeeApprovals = Boolean(me && (me.role === "admin" || me.owns.length > 0));
 
   const effectiveTab: ApprovalsTab = tab === "no_approver" && !isAdmin ? "awaiting" : tab;
+  const getApprovalItemKey = useCallback((item: ApprovalQueueItem) => item.itemId, []);
+  const getDecidedItemKey = useCallback(
+    (entry: DecidedApprovalItem) => `${entry.item.itemId}-${entry.decidedAt}`,
+    [],
+  );
 
-  const approvalsQuery = useQuery({
-    ...approvalsListQueryOptions(),
+  const {
+    query: approvalsQuery,
+    items: serverItems,
+    canLoadMore: approvalsCanLoadMore,
+  } = useInfiniteList({
+    getOptions: (cursor) => approvalsListQueryOptions(cursor ? { cursor } : undefined),
+    getItemKey: getApprovalItemKey,
     enabled: canSeeApprovals,
     refetchInterval: effectiveTab === "awaiting" ? 30_000 : false,
     refetchIntervalInBackground: false,
   });
 
-  const decidedQuery = useQuery({
-    ...approvalsDecidedQueryOptions(),
+  const {
+    query: decidedQuery,
+    items: decidedItems,
+    canLoadMore: decidedCanLoadMore,
+  } = useInfiniteList({
+    getOptions: (cursor) => approvalsDecidedQueryOptions(cursor ? { cursor } : undefined),
+    getItemKey: getDecidedItemKey,
     enabled: canSeeApprovals && effectiveTab === "decided",
   });
 
@@ -88,7 +105,9 @@ export function ApprovalsView({ tab, onTabChange }: ApprovalsViewProps) {
     failures: BulkItemFailure[];
   } | null>(null);
 
-  const serverItems = approvalsQuery.data?.items;
+  const hasApprovalsData = Boolean(approvalsQuery.data);
+  const loadedPagesCount = approvalsQuery.data?.pages.length ?? 0;
+  const prevPagesCountRef = useRef(0);
   const removedIdsRef = useRef(removedIds);
   removedIdsRef.current = removedIds;
   const headingRef = useRef<HTMLSpanElement | null>(null);
@@ -106,22 +125,33 @@ export function ApprovalsView({ tab, onTabChange }: ApprovalsViewProps) {
   }, []);
 
   useEffect(() => {
-    if (!serverItems) return;
+    if (!hasApprovalsData) return;
+    const pageLoaded = loadedPagesCount > prevPagesCountRef.current;
+    prevPagesCountRef.current = loadedPagesCount;
+
     setDisplayedItems((prev) => {
       if (prev === null) {
         return [...serverItems];
       }
       const serverById = new Map(serverItems.map((item) => [item.itemId, item]));
-      return prev
+      const existing = prev
         .filter((item) => serverById.has(item.itemId) && !removedIdsRef.current.has(item.itemId))
         .map((item) => serverById.get(item.itemId) ?? item);
+      if (!pageLoaded) {
+        return existing;
+      }
+      const existingIds = new Set(existing.map((item) => item.itemId));
+      const appended = serverItems.filter(
+        (item) => !existingIds.has(item.itemId) && !removedIdsRef.current.has(item.itemId),
+      );
+      return [...existing, ...appended];
     });
-  }, [serverItems]);
+  }, [hasApprovalsData, loadedPagesCount, serverItems]);
 
-  const queueItems = displayedItems ?? serverItems ?? [];
+  const queueItems = displayedItems ?? serverItems;
 
   const newServerItemsCount = useMemo(() => {
-    if (!serverItems || displayedItems === null) return 0;
+    if (!hasApprovalsData || displayedItems === null) return 0;
     const shownIds = new Set(displayedItems.map((item) => item.itemId));
     let count = 0;
     for (const item of serverItems) {
@@ -130,10 +160,10 @@ export function ApprovalsView({ tab, onTabChange }: ApprovalsViewProps) {
       }
     }
     return count;
-  }, [serverItems, displayedItems, removedIds]);
+  }, [hasApprovalsData, serverItems, displayedItems, removedIds]);
 
   const handleShowNewItems = () => {
-    if (!serverItems) return;
+    if (!hasApprovalsData) return;
     setRemovedIds(new Set());
     setDisplayedItems([...serverItems]);
   };
@@ -149,8 +179,7 @@ export function ApprovalsView({ tab, onTabChange }: ApprovalsViewProps) {
   );
   const oldestCreatedAt = useMemo(() => findOldestTimestamp(actionableItems), [actionableItems]);
 
-  const noApproverItems = approvalsQuery.data?.noApprover ?? [];
-  const decidedItems = decidedQuery.data?.items ?? [];
+  const noApproverItems = approvalsQuery.data?.pages[0]?.noApprover ?? [];
 
   const hasPrivilegedInQueue = useMemo(
     () => queueItems.some((item) => item.entitlement.approvalClass === "privileged"),
@@ -419,7 +448,7 @@ export function ApprovalsView({ tab, onTabChange }: ApprovalsViewProps) {
     {
       value: "awaiting" as const,
       label: t("approvals.tabAwaiting"),
-      count: approvalsQuery.data ? actionableCount : undefined,
+      count: approvalsQuery.data && !approvalsCanLoadMore ? actionableCount : undefined,
     },
     {
       value: "decided" as const,
@@ -461,7 +490,9 @@ export function ApprovalsView({ tab, onTabChange }: ApprovalsViewProps) {
     return (
       <section className="summary" aria-label={t("approvals.summaryAria")}>
         <div className="sum-top">
-          <span className="sum-n now">{actionableCount}</span>
+          <span className="sum-n now">
+            {formatCountWithMore(actionableCount, approvalsCanLoadMore, t)}
+          </span>
           <span className="sum-u">{unit}</span>
         </div>
         <div className="sleg">
@@ -509,7 +540,7 @@ export function ApprovalsView({ tab, onTabChange }: ApprovalsViewProps) {
         </div>
       ) : null;
 
-    if (queueItems.length === 0) {
+    if (queueItems.length === 0 && !approvalsCanLoadMore) {
       return (
         <>
           {newItemsBar}
@@ -572,11 +603,29 @@ export function ApprovalsView({ tab, onTabChange }: ApprovalsViewProps) {
           />
         </PanelBody>
         <PanelFooter
-          count={t("approvals.footerCount", { count: queueItems.length })}
+          count={t("approvals.footerCount", {
+            count: formatCountWithMore(queueItems.length, approvalsCanLoadMore, t),
+          })}
           note={
-            hasPrivilegedInQueue || isAdmin
-              ? t("approvals.footerNotePrivileged")
-              : t("approvals.footerNote")
+            approvalsQuery.isFetchNextPageError ? (
+              <span className="err-tx">
+                {getErrorDisplay(approvalsQuery.error, locale).description}
+              </span>
+            ) : hasPrivilegedInQueue || isAdmin ? (
+              t("approvals.footerNotePrivileged")
+            ) : (
+              t("approvals.footerNote")
+            )
+          }
+          actions={
+            approvalsCanLoadMore ? (
+              <ShowMoreButton
+                hasMore={approvalsCanLoadMore}
+                isFetchingNextPage={approvalsQuery.isFetchingNextPage}
+                isFetchNextPageError={approvalsQuery.isFetchNextPageError}
+                onLoadMore={() => void approvalsQuery.fetchNextPage()}
+              />
+            ) : undefined
           }
         />
       </>
@@ -603,7 +652,7 @@ export function ApprovalsView({ tab, onTabChange }: ApprovalsViewProps) {
       );
     }
 
-    if (decidedItems.length === 0) {
+    if (decidedItems.length === 0 && !decidedCanLoadMore) {
       return (
         <PanelBody>
           <EmptyState
@@ -621,8 +670,28 @@ export function ApprovalsView({ tab, onTabChange }: ApprovalsViewProps) {
           <DecidedTable items={decidedItems} />
         </PanelBody>
         <PanelFooter
-          count={t("approvals.footerCount", { count: decidedItems.length })}
-          note={t("approvals.decidedFooterNote")}
+          count={t("approvals.footerCount", {
+            count: formatCountWithMore(decidedItems.length, decidedCanLoadMore, t),
+          })}
+          note={
+            decidedQuery.isFetchNextPageError ? (
+              <span className="err-tx">
+                {getErrorDisplay(decidedQuery.error, locale).description}
+              </span>
+            ) : (
+              t("approvals.decidedFooterNote")
+            )
+          }
+          actions={
+            decidedCanLoadMore ? (
+              <ShowMoreButton
+                hasMore={decidedCanLoadMore}
+                isFetchingNextPage={decidedQuery.isFetchingNextPage}
+                isFetchNextPageError={decidedQuery.isFetchNextPageError}
+                onLoadMore={() => void decidedQuery.fetchNextPage()}
+              />
+            ) : undefined
+          }
         />
       </>
     );
@@ -705,7 +774,20 @@ export function ApprovalsView({ tab, onTabChange }: ApprovalsViewProps) {
       {approvalsQuery.isError && approvalsQuery.data ? (
         <LostConnectionBanner
           lastDataAt={approvalsQuery.dataUpdatedAt}
-          onRetry={() => void approvalsQuery.refetch()}
+          onRetry={() =>
+            void (approvalsQuery.isFetchNextPageError
+              ? approvalsQuery.fetchNextPage()
+              : approvalsQuery.refetch())
+          }
+        />
+      ) : effectiveTab === "decided" && decidedQuery.isError && decidedQuery.data ? (
+        <LostConnectionBanner
+          lastDataAt={decidedQuery.dataUpdatedAt}
+          onRetry={() =>
+            void (decidedQuery.isFetchNextPageError
+              ? decidedQuery.fetchNextPage()
+              : decidedQuery.refetch())
+          }
         />
       ) : null}
 

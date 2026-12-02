@@ -1,7 +1,6 @@
 import type { CatalogItem } from "@dopusk/contract";
 import { formatDate, formatUnitDays, selectPlural } from "@dopusk/i18n";
 import {
-  Avatar,
   Button,
   Checkbox,
   EmptyState,
@@ -15,8 +14,10 @@ import {
   SearchIcon,
   SelectField,
   SkeletonRows,
+  StatusBadge,
   SystemMark,
   Tag,
+  XIcon,
 } from "@dopusk/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -32,6 +33,11 @@ import {
   personDetailQueryOptions,
   systemsQueryOptions,
 } from "../../services";
+import { OwnerNames } from "../lists/OwnerNames";
+import { formatCountWithMore, ShowMoreButton } from "../lists/ShowMoreButton";
+import "../lists/row-link.css";
+import { useInfiniteList } from "../lists/useInfiniteList";
+import { isExpiringSoon } from "../my-access/grantDates";
 import { BlockErrorState, LostConnectionBanner } from "../shell/StateScreens";
 import { CartPanel } from "./CartPanel";
 import { catalogItemToDraftItem, type DraftPerson, useRequestDraft } from "./draftStore";
@@ -67,23 +73,25 @@ const columnHelper = createColumnHelper<typeof catalogTableFeatures, CatalogItem
 
 function getCatalogCellClass(columnId: string): string | undefined {
   if (columnId === "anchor") return "tbl-anchor";
-  if (columnId === "holders") return "num";
-  if (columnId === "actions") return "act";
+  if (columnId === "access") return "col-main";
+  if (columnId === "owners") return "catalog-owners";
+  if (columnId === "holders") return "num col-p-low col-fit";
+  if (columnId === "actions") return "act col-fit";
   return undefined;
 }
 
 function getCatalogColClass(columnId: string): string | undefined {
   switch (columnId) {
     case "anchor":
-      return "tbl-anchor col-anchor";
+      return "tbl-anchor";
     case "owners":
-      return "col-owners";
-    case "duration":
-      return "col-dur";
+      return "catalog-owners";
     case "holders":
-      return "num col-holders";
+      return "num col-p-low col-fit";
+    case "access":
+      return "col-main";
     case "actions":
-      return "col-act";
+      return "act col-fit";
     default:
       return undefined;
   }
@@ -242,36 +250,42 @@ export function CatalogView({
   );
 
   const catalogQuery = useQuery(catalogListQueryOptions(listQueryParams));
-
-  const isFilteredOrPaged = Boolean(search.q || search.system || search.cursor);
-  const unfilteredCatalogQuery = useQuery({
-    ...catalogListQueryOptions({ for: activeRecipientId }),
-    enabled: Boolean(!picker && isFilteredOrPaged && draft.items.length > 0),
+  const getCatalogItemKey = useCallback((item: CatalogItem) => item.id, []);
+  const {
+    query: filteredCatalogQuery,
+    items: allCatalogItems,
+    canLoadMore: filteredCanLoadMore,
+  } = useInfiniteList({
+    getOptions: (cursor) => catalogListQueryOptions({ ...listQueryParams, cursor }),
+    getItemKey: getCatalogItemKey,
+    enabled: Boolean(search.hideOwned),
+    loadAll: Boolean(search.hideOwned),
   });
 
-  const unfilteredItems = useMemo(() => {
-    if (!isFilteredOrPaged) return catalogQuery.data?.items ?? [];
-    return unfilteredCatalogQuery.data?.items ?? [];
-  }, [isFilteredOrPaged, catalogQuery.data?.items, unfilteredCatalogQuery.data?.items]);
+  const { query: reconciliationQuery, items: reconciliationItems } = useInfiniteList({
+    getOptions: (cursor) => catalogListQueryOptions({ for: activeRecipientId, cursor }),
+    getItemKey: getCatalogItemKey,
+    enabled: Boolean(!picker && draft.items.length > 0),
+    loadAll: true,
+  });
 
   const catalogItemsById = useMemo(() => {
     const map = new Map<number, CatalogItem>();
-    for (const item of unfilteredItems) {
-      map.set(item.id, item);
-    }
-    if (isFilteredOrPaged) {
-      for (const item of catalogQuery.data?.items ?? []) {
+    if (!reconciliationQuery.isPlaceholderData) {
+      for (const item of reconciliationItems) {
         map.set(item.id, item);
       }
     }
     return map;
-  }, [unfilteredItems, isFilteredOrPaged, catalogQuery.data?.items]);
+  }, [reconciliationItems, reconciliationQuery.isPlaceholderData]);
 
-  const catalogReconciledLoaded = isFilteredOrPaged
-    ? unfilteredCatalogQuery.isSuccess
-    : catalogQuery.isSuccess;
+  const catalogReconciledLoaded =
+    reconciliationQuery.isSuccess &&
+    !reconciliationQuery.isPlaceholderData &&
+    !reconciliationQuery.hasNextPage &&
+    !reconciliationQuery.isFetching;
 
-  const rawItems = catalogQuery.data?.items ?? [];
+  const rawItems = search.hideOwned ? allCatalogItems : (catalogQuery.data?.items ?? []);
   const filteredItems = useMemo(() => {
     if (!search.hideOwned) return rawItems;
     return rawItems.filter((item) => !item.mine);
@@ -389,51 +403,63 @@ export function CatalogView({
       header: () => t("catalog.colAccess"),
       cell: ({ row }) => {
         const item = row.original;
+        const expiring = item.mine && isExpiringSoon(item.mine, Date.now());
         return (
-          <div className="col min-w-0" style={{ gap: 4 }}>
-            <div className="row flex-wrap" style={{ gap: 8 }}>
-              <Link
-                to={"/catalog/$id" as "/"}
-                params={{ id: String(item.id) } as never}
-                className="b cut"
-                title={item.name}
-              >
-                {item.name}
-              </Link>
-              {item.approvalClass === "privileged" ? <Tag>{t("common.privileged")}</Tag> : null}
-              {item.approvalsRequired === 2 ? (
-                <span className="sm mu">{t("catalog.approvalsCount", { count: 2 })}</span>
-              ) : null}
-            </div>
-            <span className="sm mu mono cut" title={`${item.system.name} · ${item.code}`}>
-              {item.system.name} · {item.code}
-            </span>
-            {item.description ? (
-              <span className="sm mu cut" title={item.description}>
-                {item.description}
-              </span>
-            ) : null}
-            {item.mine ? (
-              <Link to="/" className="sm">
-                {item.mine.expiresAt
-                  ? t("catalog.alreadyGrantedUntil", {
-                      date: formatDate(item.mine.expiresAt, locale, "short"),
-                    })
-                  : t("common.alreadyGranted")}
-              </Link>
-            ) : item.pendingItemId !== undefined ? (
-              item.pendingRequestId !== undefined ? (
+          <div className="cell-cut">
+            <div className="col min-w-0" style={{ gap: 4 }}>
+              <div className="row flex-wrap" style={{ gap: 8 }}>
                 <Link
-                  to="/requests/$id"
-                  params={{ id: String(item.pendingRequestId) }}
-                  className="sm"
+                  to={"/catalog/$id" as "/"}
+                  params={{ id: String(item.id) } as never}
+                  className="b cut row-link"
                 >
-                  {t("status.pending")}
+                  {item.name}
                 </Link>
-              ) : (
-                <span className="sm">{t("status.pending")}</span>
-              )
-            ) : null}
+                {item.approvalClass === "privileged" ? <Tag>{t("common.privileged")}</Tag> : null}
+                {item.approvalsRequired === 2 ? (
+                  <span className="sm mu">{t("catalog.approvalsCount", { count: 2 })}</span>
+                ) : null}
+                {item.mine && item.pendingItemId !== undefined ? (
+                  <StatusBadge label={t("status.extensionPending")} shape="clock" />
+                ) : item.mine && expiring && item.mine.expiresAt ? (
+                  <StatusBadge
+                    label={t("catalog.mine.expires", {
+                      date: formatDate(item.mine.expiresAt, locale, "short"),
+                    })}
+                    shape="clock"
+                    tone="warn"
+                  />
+                ) : item.mine ? (
+                  <StatusBadge
+                    label={
+                      item.mine.expiresAt
+                        ? t("catalog.alreadyGrantedUntil", {
+                            date: formatDate(item.mine.expiresAt, locale, "short"),
+                          })
+                        : t("common.alreadyGranted")
+                    }
+                    shape="check"
+                  />
+                ) : item.pendingItemId !== undefined ? (
+                  item.pendingRequestId !== undefined ? (
+                    <Link to="/requests/$id" params={{ id: String(item.pendingRequestId) }}>
+                      <StatusBadge label={t("status.pending")} shape="clock" />
+                    </Link>
+                  ) : (
+                    <StatusBadge label={t("status.pending")} shape="clock" />
+                  )
+                ) : null}
+              </div>
+              <span className="sm mu mono cut">
+                {item.system.name} · {item.code}
+              </span>
+              {item.description ? (
+                <span className="sm mu cut" title={item.description}>
+                  {item.description}
+                </span>
+              ) : null}
+              <span className="tbl-meta tbl-meta-med" aria-hidden="true" />
+            </div>
           </div>
         );
       },
@@ -446,20 +472,7 @@ export function CatalogView({
         if (owners.length === 0) {
           return <span className="sm mu">{t("catalog.ownersAdmins")}</span>;
         }
-        const visible = owners.slice(0, 3);
-        const overflow = owners.length - visible.length;
-        const allNames = owners.map((o) => o.fullName).join(", ");
-        return (
-          <div className="row" style={{ gap: 8 }} title={allNames}>
-            <span className="avs">
-              {visible.map((owner) => (
-                <Avatar key={owner.id} seed={owner.login} size={24} />
-              ))}
-              {overflow > 0 ? <span className="av s">+{overflow}</span> : null}
-            </span>
-            <span className="sm cut">{owners[0]?.fullName}</span>
-          </div>
-        );
+        return <OwnerNames owners={owners} href={`/catalog/${row.original.id}`} />;
       },
     }),
     columnHelper.display({
@@ -473,17 +486,13 @@ export function CatalogView({
       cell: ({ row }) => {
         const item = row.original;
         if (item.holdersCount === undefined) {
-          return (
-            <span className="sm mu">
-              <span className="m-inline">{t("catalog.colHolders")}: </span>—
-            </span>
-          );
+          return <span className="sm mu">—</span>;
         }
         if (canViewHolders(item.id)) {
           return (
             <button
               type="button"
-              className="btn t"
+              className="btn t inline"
               aria-label={t("catalog.holdersOpenAria", {
                 count: item.holdersCount,
                 resource: item.name,
@@ -496,14 +505,12 @@ export function CatalogView({
                 }))
               }
             >
-              <span className="m-inline mu">{t("catalog.colHolders")}: </span>
               <span className="mono13">{item.holdersCount}</span>
             </button>
           );
         }
         return (
           <span className="mono13 mu" title={t("catalog.holdersRestrictedHint")}>
-            <span className="m-inline">{t("catalog.colHolders")}: </span>
             {item.holdersCount}
           </span>
         );
@@ -524,9 +531,25 @@ export function CatalogView({
                 aria-label={t("catalog.removeFromRequestAria", { resource: item.name })}
                 onClick={() => handleRemoveFromCart(item.id)}
               >
-                {t("catalog.inRequestBtn")} · ✕
+                {t("catalog.inRequestBtn")} <XIcon />
               </Button>
-            ) : (
+            ) : item.pendingRequestId !== undefined && item.pendingItemId !== undefined ? (
+              <Link
+                to="/requests/$id"
+                params={{ id: String(item.pendingRequestId) }}
+                className="btn t"
+              >
+                {t("catalog.openRequest")}
+              </Link>
+            ) : item.mine &&
+              item.pendingItemId === undefined &&
+              draft.recipientMode === "me" &&
+              (search.for === undefined || search.for === me?.person.id) &&
+              isExpiringSoon(item.mine, Date.now()) ? (
+              <Link to="/" search={{ extend: item.mine.grantId }} className="btn s">
+                {t("common.extend")}
+              </Link>
+            ) : item.mine || item.pendingItemId !== undefined ? null : (
               <Button variant="secondary" size="sm" onClick={() => handleAddToCart(item)}>
                 {t("common.request")}
               </Button>
@@ -691,15 +714,17 @@ export function CatalogView({
               : t("catalog.hideOwnedSelf")
           }
           checked={Boolean(search.hideOwned)}
-          onCheckedChange={(checked) =>
+          onCheckedChange={(checked) => {
+            setCursorHistory([]);
             onUpdateSearch(
               (prev) => ({
                 ...prev,
                 hideOwned: checked ? true : undefined,
+                cursor: undefined,
               }),
               { replace: true },
-            )
-          }
+            );
+          }}
         />
       ) : null}
 
@@ -714,6 +739,15 @@ export function CatalogView({
   );
 
   const renderStatesOr = (content: ReactNode) => {
+    if (search.hideOwned && filteredCatalogQuery.isLoading) return <SkeletonRows rows={6} />;
+    if (search.hideOwned && filteredCatalogQuery.isError && !filteredCatalogQuery.data) {
+      return (
+        <BlockErrorState
+          description={getErrorDisplay(filteredCatalogQuery.error, locale).description}
+          onRetry={() => void filteredCatalogQuery.refetch()}
+        />
+      );
+    }
     if (catalogQuery.isLoading) {
       return <SkeletonRows rows={6} />;
     }
@@ -749,6 +783,14 @@ export function CatalogView({
         />
       );
     }
+    if (
+      isFilterEmpty &&
+      search.hideOwned &&
+      filteredCanLoadMore &&
+      !filteredCatalogQuery.isFetchNextPageError
+    ) {
+      return <p>{t("common.searchingMore")}</p>;
+    }
     if (isFilterEmpty) {
       return (
         <EmptyState
@@ -767,10 +809,10 @@ export function CatalogView({
   };
 
   const footerNode =
-    rawItems.length > 0 ? (
+    rawItems.length > 0 || (search.hideOwned ? filteredCanLoadMore : nextCursor) ? (
       <PanelFooter
         count={
-          nextCursor || cursorHistory.length > 0
+          (search.hideOwned ? filteredCanLoadMore : nextCursor || cursorHistory.length > 0)
             ? t("catalog.footerMore", { count: filteredItems.length })
             : t("catalog.footerRange", {
                 from: 1,
@@ -779,14 +821,25 @@ export function CatalogView({
               })
         }
         note={
-          picker
-            ? undefined
-            : effectiveSettings?.accessVisibility === "all"
-              ? t("catalog.footerNoteAll")
-              : t("catalog.footerNoteRestricted")
+          search.hideOwned && filteredCatalogQuery.isFetchNextPageError
+            ? getErrorDisplay(filteredCatalogQuery.error, locale).description
+            : search.hideOwned && filteredCanLoadMore
+              ? t("common.searchingMore")
+              : picker
+                ? undefined
+                : effectiveSettings?.accessVisibility === "all"
+                  ? t("catalog.footerNoteAll")
+                  : t("catalog.footerNoteRestricted")
         }
         actions={
-          cursorHistory.length > 0 || nextCursor ? (
+          search.hideOwned && filteredCanLoadMore ? (
+            <ShowMoreButton
+              hasMore={filteredCanLoadMore}
+              isFetchingNextPage={filteredCatalogQuery.isFetchingNextPage}
+              isFetchNextPageError={filteredCatalogQuery.isFetchNextPageError}
+              onLoadMore={() => void filteredCatalogQuery.fetchNextPage()}
+            />
+          ) : !search.hideOwned && (cursorHistory.length > 0 || nextCursor) ? (
             <div className="row" style={{ gap: 8 }}>
               {cursorHistory.length > 0 ? (
                 <Button
@@ -874,7 +927,7 @@ export function CatalogView({
                         aria-label={t("catalog.removeFromRequestAria", { resource: item.name })}
                         onClick={() => picker.onToggleItem(item)}
                       >
-                        {t("catalog.inRequestBtn")} · ✕
+                        {t("catalog.inRequestBtn")} <XIcon />
                       </Button>
                     ) : (
                       <Button
@@ -896,6 +949,12 @@ export function CatalogView({
     );
   }
 
+  const catalogColLabels: Record<string, string | undefined> = {
+    owners: t("catalog.colOwners"),
+    duration: t("catalog.colDuration"),
+    holders: t("catalog.colHolders"),
+  };
+
   return (
     <div className="stack">
       <PageHead
@@ -905,7 +964,13 @@ export function CatalogView({
           catalogQuery.isSuccess && totalLoadedCount > 0 ? (
             <section className="summary" aria-label={t("catalog.title")}>
               <div className="sum-top">
-                <span className="sum-n">{totalLoadedCount}</span>
+                <span className="sum-n">
+                  {formatCountWithMore(
+                    totalLoadedCount,
+                    search.hideOwned ? filteredCanLoadMore : Boolean(nextCursor),
+                    t,
+                  )}
+                </span>
                 <span className="sum-u">{summaryUnit}</span>
               </div>
               {systemsCount > 0 ? (
@@ -1001,53 +1066,63 @@ export function CatalogView({
 
         <PanelBody>
           {renderStatesOr(
-            <table className="tbl r2 tbl-fixed">
-              <thead>
-                {table.getHeaderGroups().map((headerGroup) => (
-                  <tr key={headerGroup.id}>
-                    {headerGroup.headers.map((header) => (
-                      <th key={header.id} className={getCatalogColClass(header.column.id)}>
-                        {header.isPlaceholder ? null : <table.FlexRender header={header} />}
-                      </th>
-                    ))}
-                  </tr>
-                ))}
-              </thead>
-              <tbody>
-                {shouldGroup
-                  ? groupedRows.map((group, gIdx) => (
-                      <Fragment key={group.code}>
-                        <tr className="grp-row">
-                          <td colSpan={columns.length}>
-                            <GroupHeader
-                              title={group.name}
-                              count={group.rows.length}
-                              first={gIdx === 0}
-                            />
-                          </td>
-                        </tr>
-                        {group.rows.map((row) => (
-                          <tr key={row.id}>
-                            {row.getAllCells().map((cell) => (
-                              <td key={cell.id} className={getCatalogCellClass(cell.column.id)}>
-                                <table.FlexRender cell={cell} />
-                              </td>
-                            ))}
+            <div className="tbl-scroll">
+              <table className="tbl r2">
+                <thead>
+                  {table.getHeaderGroups().map((headerGroup) => (
+                    <tr key={headerGroup.id}>
+                      {headerGroup.headers.map((header) => (
+                        <th key={header.id} className={getCatalogColClass(header.column.id)}>
+                          {header.isPlaceholder ? null : <table.FlexRender header={header} />}
+                        </th>
+                      ))}
+                    </tr>
+                  ))}
+                </thead>
+                <tbody>
+                  {shouldGroup
+                    ? groupedRows.map((group, gIdx) => (
+                        <Fragment key={group.code}>
+                          <tr className="grp-row">
+                            <td colSpan={columns.length}>
+                              <GroupHeader
+                                title={group.name}
+                                count={group.rows.length}
+                                first={gIdx === 0}
+                              />
+                            </td>
                           </tr>
-                        ))}
-                      </Fragment>
-                    ))
-                  : tableRows.map((row) => (
-                      <tr key={row.id}>
-                        {row.getAllCells().map((cell) => (
-                          <td key={cell.id} className={getCatalogCellClass(cell.column.id)}>
-                            <table.FlexRender cell={cell} />
-                          </td>
-                        ))}
-                      </tr>
-                    ))}
-              </tbody>
-            </table>,
+                          {group.rows.map((row) => (
+                            <tr key={row.id}>
+                              {row.getAllCells().map((cell) => (
+                                <td
+                                  key={cell.id}
+                                  className={getCatalogCellClass(cell.column.id)}
+                                  data-label={catalogColLabels[cell.column.id]}
+                                >
+                                  <table.FlexRender cell={cell} />
+                                </td>
+                              ))}
+                            </tr>
+                          ))}
+                        </Fragment>
+                      ))
+                    : tableRows.map((row) => (
+                        <tr key={row.id}>
+                          {row.getAllCells().map((cell) => (
+                            <td
+                              key={cell.id}
+                              className={getCatalogCellClass(cell.column.id)}
+                              data-label={catalogColLabels[cell.column.id]}
+                            >
+                              <table.FlexRender cell={cell} />
+                            </td>
+                          ))}
+                        </tr>
+                      ))}
+                </tbody>
+              </table>
+            </div>,
           )}
         </PanelBody>
 
@@ -1086,6 +1161,14 @@ export function CatalogView({
           draft={draft}
           catalogItemsById={catalogItemsById}
           catalogLoaded={catalogReconciledLoaded}
+          catalogError={reconciliationQuery.isError}
+          onRetryCatalog={() => {
+            if (reconciliationQuery.isFetchNextPageError) {
+              void reconciliationQuery.fetchNextPage();
+            } else {
+              void reconciliationQuery.refetch();
+            }
+          }}
           onChangeRecipientMode={handleChangeRecipientMode}
           onSelectRecipient={handleSelectRecipient}
           onClearRecipient={handleClearRecipient}

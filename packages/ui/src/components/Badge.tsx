@@ -11,7 +11,11 @@ const TAG_CLASS: Record<TagTone, string> = {
 };
 
 export function Tag({ tone = "default", children }: { tone?: TagTone; children: ReactNode }) {
-  return <span className={TAG_CLASS[tone]}>{children}</span>;
+  return (
+    <span className={TAG_CLASS[tone]} title={typeof children === "string" ? children : undefined}>
+      {children}
+    </span>
+  );
 }
 
 export type StatusTone = "default" | "now" | "warn" | "err" | "muted";

@@ -17,15 +17,7 @@ import {
   type TranslationKey,
   type TranslationParams,
 } from "@dopusk/i18n";
-import {
-  type ActivityLogEntry,
-  type AvatarKind,
-  initialsOf,
-  type ProgressStep,
-  type StatusShape,
-  type StatusTone,
-  type StepState,
-} from "@dopusk/ui";
+import type { ActivityLogEntry, AvatarKind, StatusShape, StatusTone } from "@dopusk/ui";
 
 export type TranslatorFn = (key: TranslationKey, params?: TranslationParams) => string;
 
@@ -41,10 +33,6 @@ export function getAvatarKind(person: PersonSummary): AvatarKind {
   if (person.kind === "service") return "service";
   if (person.kind === "guest") return "external";
   return "person";
-}
-
-export function getPersonInitials(person: PersonSummary): string {
-  return initialsOf(person.fullName);
 }
 
 export function getRequestTypeLabel(
@@ -95,7 +83,7 @@ export function getItemStatusBadgeProps(
     case "rejected":
       return { label: t("status.rejected"), tone: "err", shape: "cross" };
     case "cancelled":
-      return { label: t("status.cancelled"), tone: "muted", shape: "cross" };
+      return { label: t("status.cancelled"), tone: "muted", shape: "circle" };
     case "failed":
       return { label: t("status.notGranted"), tone: "err", shape: "cross" };
   }
@@ -119,16 +107,6 @@ export function getFailedReasonFromItem(item: RequestItemDetail): ConnectorError
     }
   }
   return "unknown";
-}
-
-export function getCancelledCommentFromItem(item: RequestItemDetail): string | undefined {
-  for (let i = item.timeline.length - 1; i >= 0; i -= 1) {
-    const step = item.timeline[i];
-    if (step?.stage === "cancelled" && step.comment) {
-      return step.comment;
-    }
-  }
-  return undefined;
 }
 
 export function getConnectorReasonDetail(
@@ -159,165 +137,6 @@ export function formatCurrentApprovers(item: RequestItemDetail, t: TranslatorFn)
     return t("requests.nowDecideOwnersOrAdmins", { owners: names.join(", ") });
   }
   return t("requests.nowDecideOwners", { owners: names.join(", ") });
-}
-
-export interface ItemProgressModel {
-  miniStates: [StepState, StepState, StepState, StepState];
-  stageNumber: 1 | 2 | 3 | 4;
-  allCompleted: boolean;
-  steps: ProgressStep[];
-}
-
-export function getItemProgressModel(
-  item: RequestItemDetail,
-  locale: Locale,
-  t: TranslatorFn,
-): ItemProgressModel {
-  const approvedCount = item.decisions.filter((d) => d.decision === "approved").length;
-  const pendingStep = item.currentStep ?? Math.min(item.stepsTotal, approvedCount + 1);
-  const approvalLabel =
-    item.stepsTotal === 2
-      ? t("status.approvalStep", { step: pendingStep, total: item.stepsTotal })
-      : t("requests.stepApproval");
-
-  const firstApprovalCaption =
-    item.decisions.length > 0
-      ? item.decisions
-          .map((d) => `${d.approver.fullName} · ${formatDateTime(d.decidedAt, locale)}`)
-          .join("; ")
-      : undefined;
-
-  switch (item.status) {
-    case "pending": {
-      const approverCaption = formatCurrentApprovers(item, t);
-      return {
-        miniStates: ["done", "current", "upcoming", "upcoming"],
-        stageNumber: 2,
-        allCompleted: false,
-        steps: [
-          { id: "sent", label: t("requests.stepSent"), state: "done" },
-          {
-            id: "approval",
-            label: approvalLabel,
-            caption: firstApprovalCaption
-              ? `${firstApprovalCaption}; ${approverCaption}`
-              : approverCaption,
-            state: "current",
-          },
-          { id: "granting", label: t("requests.stepGranting"), state: "upcoming" },
-          { id: "active", label: t("requests.stepActive"), state: "upcoming" },
-        ],
-      };
-    }
-    case "approved":
-      return {
-        miniStates: ["done", "done", "current", "upcoming"],
-        stageNumber: 3,
-        allCompleted: false,
-        steps: [
-          { id: "sent", label: t("requests.stepSent"), state: "done" },
-          {
-            id: "approval",
-            label: t("requests.stepApproval"),
-            caption: firstApprovalCaption,
-            state: "done",
-          },
-          {
-            id: "granting",
-            label: t("requests.stepGranting"),
-            caption: item.entitlement.system.name,
-            state: "current",
-          },
-          { id: "active", label: t("requests.stepActive"), state: "upcoming" },
-        ],
-      };
-    case "provisioned":
-      return {
-        miniStates: ["done", "done", "done", "done"],
-        stageNumber: 4,
-        allCompleted: true,
-        steps: [
-          { id: "sent", label: t("requests.stepSent"), state: "done" },
-          {
-            id: "approval",
-            label: t("requests.stepApproval"),
-            caption: firstApprovalCaption,
-            state: "done",
-          },
-          { id: "granting", label: t("requests.stepGranting"), state: "done" },
-          {
-            id: "active",
-            label: t("requests.stepActive"),
-            caption: item.requestedUntil
-              ? formatDate(item.requestedUntil, locale, "short")
-              : t("common.noExpiry"),
-            state: "done",
-          },
-        ],
-      };
-    case "failed": {
-      const reason = getFailedReasonFromItem(item);
-      return {
-        miniStates: ["done", "done", "error", "upcoming"],
-        stageNumber: 3,
-        allCompleted: false,
-        steps: [
-          { id: "sent", label: t("requests.stepSent"), state: "done" },
-          {
-            id: "approval",
-            label: t("requests.stepApproval"),
-            caption: firstApprovalCaption,
-            state: "done",
-          },
-          {
-            id: "granting",
-            label: t("requests.stepFailed"),
-            caption: getReasonText(locale, "connector", reason),
-            state: "error",
-          },
-          { id: "active", label: t("requests.stepActive"), state: "upcoming" },
-        ],
-      };
-    }
-    case "rejected": {
-      const lastRejection = item.decisions.find((d) => d.decision === "rejected");
-      return {
-        miniStates: ["done", "error", "upcoming", "upcoming"],
-        stageNumber: 2,
-        allCompleted: false,
-        steps: [
-          { id: "sent", label: t("requests.stepSent"), state: "done" },
-          {
-            id: "approval",
-            label: t("requests.stepRejected"),
-            caption: lastRejection
-              ? `${lastRejection.approver.fullName} · ${formatDateTime(lastRejection.decidedAt, locale)}`
-              : undefined,
-            state: "error",
-          },
-          { id: "granting", label: t("requests.stepGranting"), state: "upcoming" },
-          { id: "active", label: t("requests.stepActive"), state: "upcoming" },
-        ],
-      };
-    }
-    case "cancelled":
-      return {
-        miniStates: ["done", "error", "upcoming", "upcoming"],
-        stageNumber: 2,
-        allCompleted: false,
-        steps: [
-          { id: "sent", label: t("requests.stepSent"), state: "done" },
-          {
-            id: "approval",
-            label: t("requests.stepCancelled"),
-            caption: getCancelReasonText(item.cancelReason, locale),
-            state: "error",
-          },
-          { id: "granting", label: t("requests.stepGranting"), state: "upcoming" },
-          { id: "active", label: t("requests.stepActive"), state: "upcoming" },
-        ],
-      };
-  }
 }
 
 export function formatItemsCountLabel(count: number, locale: Locale, t: TranslatorFn): string {
@@ -396,6 +215,7 @@ export function formatActivityShowMoreLabel(
 
 interface RawActivityEvent {
   id: string;
+  itemId?: number;
   at: string;
   marker: ActivityLogEntry["marker"];
   title: string;
@@ -454,11 +274,12 @@ export function buildRequestActivity(
       if (step.stage === "approved") {
         const subParts = [
           step.actor.fullName,
-          item.stepsTotal === 2 ? t("requests.nowStepOf", { step: step.step, total: 2 }) : "",
+          t("requests.nowStepOf", { step: step.step, total: item.stepsTotal }),
           step.comment ? t("requests.quotedComment", { comment: step.comment }) : "",
         ].filter(Boolean);
         events.push({
           id: `item-${item.id}-approved-${step.step}-${idx}`,
+          itemId: item.id,
           at: step.at,
           marker: "human",
           title: `${t("requests.activityApproved")} · ${itemName}`,
@@ -467,10 +288,12 @@ export function buildRequestActivity(
       } else if (step.stage === "rejected") {
         const subParts = [
           step.actor.fullName,
+          t("requests.nowStepOf", { step: step.step, total: item.stepsTotal }),
           step.comment ? t("requests.quotedComment", { comment: step.comment }) : "",
         ].filter(Boolean);
         events.push({
           id: `item-${item.id}-rejected-${step.step}-${idx}`,
+          itemId: item.id,
           at: step.at,
           marker: "error",
           title: `${t("requests.activityRejected")} · ${itemName}`,
@@ -479,6 +302,7 @@ export function buildRequestActivity(
       } else if (step.stage === "provisioning" && step.at) {
         events.push({
           id: `item-${item.id}-provisioning-${idx}`,
+          itemId: item.id,
           at: step.at,
           marker: "system",
           title: `${t("requests.activityGranting")} · ${itemName}`,
@@ -487,22 +311,30 @@ export function buildRequestActivity(
       } else if (step.stage === "provisioned") {
         events.push({
           id: `item-${item.id}-provisioned-${idx}`,
+          itemId: item.id,
           at: step.at,
           marker: "system",
           title: `${t("requests.activityGranted")} · ${itemName}`,
-          subtitle: `${t("requests.activityAutomatically")} · ${
+          subtitle: [
+            t("requests.activityAutomatically"),
+            item.entitlement.system.name,
             item.requestedUntil
-              ? formatDate(item.requestedUntil, locale, "short")
-              : t("common.noExpiry")
-          }`,
+              ? t("requests.activeUntil", { date: formatDate(item.requestedUntil, locale) })
+              : t("common.noExpiry"),
+          ].join(" · "),
         });
       } else if (step.stage === "failed" && step.at) {
         events.push({
           id: `item-${item.id}-failed-${idx}`,
+          itemId: item.id,
           at: step.at,
           marker: "error",
           title: `${t("requests.activityFailed")} · ${itemName}`,
-          subtitle: `${t("requests.activityAutomatically")} · ${getReasonText(locale, "connector", step.reason)}`,
+          subtitle: [
+            t("requests.activityAutomatically"),
+            item.entitlement.system.name,
+            getReasonText(locale, "connector", step.reason),
+          ].join(" · "),
         });
       } else if (step.stage === "cancelled") {
         const reasonText = getCancelReasonText(step.reason, locale);
@@ -517,6 +349,7 @@ export function buildRequestActivity(
         ].filter(Boolean);
         events.push({
           id: `item-${item.id}-cancelled-${idx}`,
+          itemId: item.id,
           at: step.at ?? detail.createdAt,
           marker: step.reason === "author_cancelled" ? "human" : "system",
           title: `${t("requests.activityCancelled")} · ${itemName}`,
@@ -526,13 +359,24 @@ export function buildRequestActivity(
     }
   }
 
-  events.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
-
-  return events.map((ev) => ({
-    id: ev.id,
-    timeLabel: formatDateTime(ev.at, locale),
-    marker: ev.marker,
-    title: ev.title,
-    subtitle: ev.subtitle,
-  }));
+  const lastTimeByItem = new Map<number, number>();
+  return events
+    .map((event) => {
+      let time = Date.parse(event.at);
+      if (event.itemId !== undefined) {
+        // A task can inherit the transaction start time, earlier than its decision.
+        time = Math.max(time, lastTimeByItem.get(event.itemId) ?? Date.parse(detail.createdAt));
+        lastTimeByItem.set(event.itemId, time);
+      }
+      return { event, time };
+    })
+    .reverse()
+    .sort((a, b) => b.time - a.time)
+    .map(({ event }) => ({
+      id: event.id,
+      timeLabel: formatDateTime(event.at, locale),
+      marker: event.marker,
+      title: event.title,
+      subtitle: event.subtitle,
+    }));
 }

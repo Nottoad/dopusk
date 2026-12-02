@@ -4,6 +4,7 @@ import { Avatar, Button } from "@dopusk/ui";
 import { Link } from "@tanstack/react-router";
 import { useI18n } from "../../lib/i18n";
 import {
+  formatAuditFields,
   formatDetailValue,
   isExtensionAuditEvent,
   readNonEmptyString,
@@ -55,8 +56,8 @@ export function AuditExpandedDetails({ event, onShowRelated }: AuditExpandedDeta
       : (personName ?? personLogin ?? null);
 
   const isExtension = isExtensionAuditEvent(event);
-  const beforeVal = details.before ?? details.previousExpiry;
-  const afterVal = details.after ?? details.newExpiry;
+  const beforeVal = details.before !== undefined ? details.before : details.previousExpiry;
+  const afterVal = details.after !== undefined ? details.after : details.newExpiry;
   const hasChange = beforeVal !== undefined || afterVal !== undefined;
 
   const extraEntries = Object.entries(details).filter(
@@ -67,6 +68,17 @@ export function AuditExpandedDetails({ event, onShowRelated }: AuditExpandedDeta
       value !== null &&
       value !== "",
   );
+  const changeLines = formatAuditFields(beforeVal, afterVal, locale, t);
+  const extraLines = formatAuditFields(
+    undefined,
+    Object.fromEntries(extraEntries),
+    locale,
+    t,
+    false,
+  );
+  const isObjectChange =
+    (beforeVal !== null && typeof beforeVal === "object" && !Array.isArray(beforeVal)) ||
+    (afterVal !== null && typeof afterVal === "object" && !Array.isArray(afterVal));
 
   return (
     <div className="sunk panel-b pad">
@@ -144,14 +156,16 @@ export function AuditExpandedDetails({ event, onShowRelated }: AuditExpandedDeta
           <div>
             <dt>{t("audit.detail.change")}</dt>
             <dd>
-              {beforeVal !== undefined && afterVal !== undefined
-                ? t("audit.detail.changeInline", {
-                    before: formatDetailValue(beforeVal, locale),
-                    after: formatDetailValue(afterVal, locale),
-                  })
-                : beforeVal !== undefined
-                  ? t("audit.detail.was", { value: formatDetailValue(beforeVal, locale) })
-                  : t("audit.detail.now", { value: formatDetailValue(afterVal, locale) })}
+              {isObjectChange
+                ? changeLines.map((line) => <div key={line}>{line}</div>)
+                : beforeVal !== undefined && afterVal !== undefined
+                  ? t("audit.detail.changeInline", {
+                      before: formatDetailValue(beforeVal, locale),
+                      after: formatDetailValue(afterVal, locale),
+                    })
+                  : beforeVal !== undefined
+                    ? t("audit.detail.was", { value: formatDetailValue(beforeVal, locale) })
+                    : t("audit.detail.now", { value: formatDetailValue(afterVal, locale) })}
             </dd>
           </div>
         ) : null}
@@ -173,10 +187,10 @@ export function AuditExpandedDetails({ event, onShowRelated }: AuditExpandedDeta
         {extraEntries.length > 0 ? (
           <div>
             <dt>{t("audit.detail.extra")}</dt>
-            <dd className="mono">
-              {extraEntries
-                .map(([key, value]) => `${key}: ${formatDetailValue(value, locale)}`)
-                .join(" · ")}
+            <dd>
+              {extraLines.map((line) => (
+                <div key={line}>{line}</div>
+              ))}
             </dd>
           </div>
         ) : null}

@@ -1,4 +1,8 @@
 export const audit = {
+  "audit.field.days": "days",
+  "audit.field.yes": "Yes",
+  "audit.field.no": "No",
+  "audit.field.empty": "none",
   // Audit log (/audit)
   "audit.title": "Audit log",
   "audit.readOnlyNote": "Read-only: events cannot be edited or deleted.",
