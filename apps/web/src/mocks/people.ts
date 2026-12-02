@@ -464,6 +464,15 @@ let nextOffboardRequestId = 310;
 let nextHistoryEntryId = 850;
 let nextTaskId = 950;
 
+export function resetPeopleMockState(): void {
+  statefulCards.clear();
+  offboardPollStep.clear();
+  revokingGrantPolls.clear();
+  nextOffboardRequestId = 310;
+  nextHistoryEntryId = 850;
+  nextTaskId = 950;
+}
+
 function getOrCreateCard(id: number): PersonCard | undefined {
   const existing = statefulCards.get(id);
   if (existing) return existing;
@@ -602,6 +611,9 @@ export const devPeopleHandlers = [
       return card
         ? {
             ...base,
+            fullName: card.person.fullName,
+            title: card.person.title,
+            team: card.person.team,
             status: card.person.status,
           }
         : base;
@@ -792,6 +804,128 @@ export const devPeopleHandlers = [
     });
 
     return HttpResponse.json({ tasks }, { status: 202 });
+  }),
+
+  http.patch("*/api/admin/people/:id", async ({ params, request }) => {
+    if (getMockScenario() !== "default") return undefined;
+    if (!isMockAdmin()) {
+      return HttpResponse.json(
+        createErrorEnvelope("forbidden", { details: { reason: "admin_required" } }),
+        { status: 403 },
+      );
+    }
+
+    const id = Number(params.id);
+    const card = getOrCreateCard(id);
+    if (!card) {
+      return HttpResponse.json(createErrorEnvelope("not_found"), { status: 404 });
+    }
+
+    const body = (await request.json().catch(() => ({}))) as {
+      fullName?: unknown;
+      title?: unknown;
+      team?: unknown;
+    };
+
+    if (
+      body.fullName !== undefined &&
+      (typeof body.fullName !== "string" || body.fullName.trim().length === 0)
+    ) {
+      return HttpResponse.json(
+        createErrorEnvelope("validation", {
+          details: { issues: [{ path: "fullName", message: "Full name must not be empty" }] },
+        }),
+        { status: 422 },
+      );
+    }
+
+    const nextFullName =
+      typeof body.fullName === "string" ? body.fullName.trim() : card.person.fullName;
+    const nextTitle =
+      body.title === undefined
+        ? card.person.title
+        : typeof body.title === "string" && body.title.trim().length > 0
+          ? body.title.trim()
+          : undefined;
+    const nextTeam =
+      body.team === undefined
+        ? card.person.team
+        : typeof body.team === "string" && body.team.trim().length > 0
+          ? body.team.trim()
+          : undefined;
+
+    const updatedPerson = {
+      ...card.person,
+      fullName: nextFullName,
+      title: nextTitle,
+      team: nextTeam,
+    };
+
+    statefulCards.set(id, {
+      ...card,
+      person: updatedPerson,
+    });
+
+    const { createdAt: _createdAt, disabledAt: _disabledAt, ...directoryItem } = updatedPerson;
+    return HttpResponse.json(directoryItem);
+  }),
+
+  http.post("*/api/people/:id/reactivate", ({ params }) => {
+    if (getMockScenario() !== "default") return undefined;
+    if (!isMockAdmin()) {
+      return HttpResponse.json(
+        createErrorEnvelope("forbidden", { details: { reason: "admin_required" } }),
+        { status: 403 },
+      );
+    }
+
+    const id = Number(params.id);
+    if (id === 1) {
+      return HttpResponse.json(
+        createErrorEnvelope("forbidden", { details: { reason: "own_account" } }),
+        { status: 403 },
+      );
+    }
+
+    const card = getOrCreateCard(id);
+    if (!card) {
+      return HttpResponse.json(createErrorEnvelope("not_found"), { status: 404 });
+    }
+
+    if (card.person.status !== "disabled") {
+      return HttpResponse.json(createErrorEnvelope("conflict"), { status: 409 });
+    }
+
+    const previousStatus = card.person.status;
+    const userUnblocked = Boolean(card.authUser?.banned);
+    const disabledAccounts = (card.accounts ?? []).filter((a) => Boolean(a.disabledAt));
+    const accountsReenabled = disabledAccounts.length;
+
+    statefulCards.set(id, {
+      ...card,
+      person: {
+        ...card.person,
+        status: "active",
+        disabledAt: undefined,
+      },
+      offboarding: undefined,
+      authUser: card.authUser
+        ? {
+            ...card.authUser,
+            banned: false,
+            banReason: undefined,
+          }
+        : undefined,
+      accounts: card.accounts?.map((a) => (a.disabledAt ? { ...a, disabledAt: undefined } : a)),
+    });
+
+    return HttpResponse.json({
+      personId: id,
+      login: card.person.login,
+      previousStatus,
+      userUnblocked,
+      accountsReenabled,
+    });
   }),
 
   http.post("*/api/grants/:id/revoke", async ({ params, request }) => {

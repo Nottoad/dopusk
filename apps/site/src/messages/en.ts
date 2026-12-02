@@ -4,6 +4,7 @@ export const en = {
   locale: "en",
   path: "/",
   ogLocale: "en_US",
+  ogImage: "og.png",
   languageName: "English",
   meta: {
     title: "dopusk — self-hosted access management (open source IGA)",
@@ -30,7 +31,7 @@ export const en = {
     artLabel:
       "The dopusk access lifecycle as a dial: request, approval, grant, a term that ends on time, and reconciliation that keeps connected systems in line with the catalog.",
     imageAlt:
-      "dopusk web panel showing the access catalog, pending approval requests and drift reconciliation",
+      "dopusk: Access granted and revoked on time. Web panel: a request for two access items awaiting approval",
     stations: ["Request", "Approve", "Grant", "Revoke", "Reconcile"],
   },
   panel: {

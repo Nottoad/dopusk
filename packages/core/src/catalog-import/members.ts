@@ -54,6 +54,7 @@ interface ImportRules {
   service: ReadonlySet<string>;
   legacy: ReadonlySet<string>;
   external: ReadonlySet<string>;
+  usernamePrefix: string | null;
 }
 
 interface PlannedMember {
@@ -142,8 +143,10 @@ function auditOptions(
 }
 
 function importRules(systemCode: string, config: AppConfig): ImportRules {
-  const raw: unknown = config.systems.find((entry) => entry.code === systemCode)?.connection.import;
+  const system = config.systems.find((entry) => entry.code === systemCode);
+  const raw: unknown = system?.connection.import;
   const record = isPlainRecord(raw) ? raw : {};
+  const scope = system?.type === "gitlab" ? system.connection.scope : null;
   const list = (key: string): ReadonlySet<string> => {
     const values = record[key];
     return new Set(
@@ -158,6 +161,7 @@ function importRules(systemCode: string, config: AppConfig): ImportRules {
     service: list("serviceAccounts"),
     legacy: list("legacyAccounts"),
     external: list("externalAccounts"),
+    usernamePrefix: isPlainRecord(scope) ? nonEmpty(scope.usernamePrefix) : null,
   };
 }
 
@@ -306,7 +310,11 @@ async function loadPlans(
     for (const member of members) {
       const attrs = isPlainRecord(member.account_attrs) ? member.account_attrs : {};
       const login = nonEmpty(member.member_name) ?? nonEmpty(attrs.login);
-      if (listed(rules.excluded, login, member.external_id)) {
+      if (
+        listed(rules.excluded, login, member.external_id) ||
+        (rules.usernamePrefix !== null &&
+          (login === null || !login.startsWith(rules.usernamePrefix)))
+      ) {
         skipped += 1;
         continue;
       }

@@ -103,6 +103,7 @@ export interface AuthUser {
   name: string;
   person_id: Int8 | null;
   role: Generated<string>;
+  theme: Generated<string>;
   updated_at: Generated<Timestamp>;
 }
 

@@ -6,5 +6,7 @@
 @import "./components/menu.css";
 @import "./components/select.css";
 @import "./components/setup.css";
+@import "./components/table.css";
 @import "./components/catalog-admin-table.css";
+@import "./components/people-card-table.css";
 @import "./components/site.css";

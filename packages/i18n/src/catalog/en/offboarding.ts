@@ -48,8 +48,8 @@ export const offboarding = {
   "offboarding.now.completedBody":
     "Sign-in is blocked, all accounts are disabled and all access is revoked.",
   "offboarding.now.openSteps": "Open offboarding",
-  "offboarding.reactivateNote":
-    "Offboarded by mistake? There is no undo in the UI — restore via CLI: {command} (see runbook).",
+  "offboarding.reactivateHint":
+    "Offboarded by mistake? Reactivate the person — status becomes active and sign-in is allowed, while access must be requested anew.",
   "offboarding.stepsTitle": "Steps by system",
   "offboarding.stepsAutoUpdate": "updates automatically",
   "offboarding.stepsFooter":
@@ -71,7 +71,6 @@ export const offboarding = {
   "offboarding.sidebar.closedAt": "Completed",
   "offboarding.sidebar.signIn": "Sign-in",
   "offboarding.sidebar.request": "Request",
-  "offboarding.sidebar.recovery": "Recovery",
   "offboarding.status.inProgress": "In progress",
   "offboarding.status.completed": "Completed",
   "offboarding.status.failed": "Failed",

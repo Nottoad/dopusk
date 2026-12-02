@@ -255,6 +255,7 @@ export async function queryAllUsers(
     .select([
       "auth_user.id as id",
       "auth_user.name as name",
+      sql<string>`lower(${sql.ref("auth_user.name")})`.as("name_lower"),
       "auth_user.email as email",
       "auth_user.role as role",
       "auth_user.banned as banned",
@@ -333,7 +334,7 @@ export async function queryAllUsers(
     hasMore && lastRow
       ? encodeUsersCursor({
           adminRank: lastRow.role === "admin" ? 0 : 1,
-          nameLower: lastRow.name.toLowerCase(),
+          nameLower: lastRow.name_lower,
           id: lastRow.id,
         })
       : null;

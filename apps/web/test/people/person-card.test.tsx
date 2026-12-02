@@ -1,0 +1,349 @@
+import type { MeResponse, UpdatePersonBody } from "@dopusk/contract";
+import { createMeResponse, createPersonSummary } from "@dopusk/contract/testing";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { HttpResponse, http } from "msw";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { I18nProvider } from "../../src/lib/i18n";
+import { createQueryClient } from "../../src/lib/query";
+import { resetMockState } from "../../src/mocks/controller";
+import { devPeopleHandlers, resetPeopleMockState } from "../../src/mocks/people";
+import { mockServer } from "../../src/mocks/server";
+import { routeTree } from "../../src/routeTree.gen";
+import { peopleListQueryOptions } from "../../src/services";
+
+beforeAll(() => {
+  mockServer.listen({ onUnhandledFrame: "error" });
+});
+
+afterEach(() => {
+  cleanup();
+  mockServer.resetHandlers();
+  resetMockState();
+  resetPeopleMockState();
+  window.localStorage.clear();
+  window.sessionStorage.clear();
+});
+
+afterAll(() => {
+  mockServer.close();
+});
+
+function renderPeopleApp(initialPath: string) {
+  const history = createMemoryHistory({ initialEntries: [initialPath] });
+  const router = createRouter({
+    routeTree,
+    history,
+    context: { productName: "dopusk" },
+  });
+  const queryClient = createQueryClient({ retry: false });
+
+  const result = render(
+    <QueryClientProvider client={queryClient}>
+      <I18nProvider initialLocale="en">
+        <RouterProvider router={router} />
+      </I18nProvider>
+    </QueryClientProvider>,
+  );
+
+  return { ...result, router, queryClient };
+}
+
+function mockMe(me: MeResponse) {
+  mockServer.use(http.get("*/api/me", () => HttpResponse.json(me)));
+}
+
+describe("@dopusk/web Person card (#63)", () => {
+  it("submits only changed fields on edit, handles validation and server field errors, shows toast and invalidates person and directory queries", async () => {
+    const patchBodies: UpdatePersonBody[] = [];
+    let directoryFetchCount = 0;
+
+    mockMe(createMeResponse({ role: "admin", adminCount: 2 }));
+    mockServer.use(
+      http.get("*/api/people", () => {
+        directoryFetchCount += 1;
+        return undefined;
+      }),
+      http.patch("*/api/admin/people/:id", async ({ request }) => {
+        const body = (await request.clone().json()) as UpdatePersonBody;
+        patchBodies.push(body);
+        return undefined;
+      }),
+      ...devPeopleHandlers,
+    );
+
+    const { queryClient, router } = renderPeopleApp("/people/2");
+    await queryClient.ensureQueryData(peopleListQueryOptions());
+    const initialDirectoryFetches = directoryFetchCount;
+
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { level: 1, name: /Oleg Kuznetsov/ })).toBeDefined();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+
+    const dialog = await screen.findByRole("dialog");
+    const fullNameInput = within(dialog).getByLabelText("Full name") as HTMLInputElement;
+    const titleInput = within(dialog).getByLabelText("Title") as HTMLInputElement;
+    const teamInput = within(dialog).getByLabelText("Department") as HTMLInputElement;
+
+    expect(fullNameInput.value).toBe("Oleg Kuznetsov");
+    expect(titleInput.value).toBe("Engineering Manager");
+    expect(teamInput.value).toBe("Platform");
+
+    // Client-side validation: empty full name blocks submission
+    fireEvent.change(fullNameInput, { target: { value: "   " } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => {
+      expect(within(dialog).getByText("Enter full name")).toBeDefined();
+    });
+    expect(patchBodies).toHaveLength(0);
+
+    // Server-side field error is mapped to the matching field without closing the dialog
+    mockServer.use(
+      http.patch(
+        "*/api/admin/people/:id",
+        async ({ request }) => {
+          const body = (await request.json()) as UpdatePersonBody;
+          patchBodies.push(body);
+          return HttpResponse.json(
+            {
+              code: "validation",
+              message: "Validation failed",
+              details: { issues: [{ path: "fullName", message: "Full name is reserved" }] },
+            },
+            { status: 422 },
+          );
+        },
+        { once: true },
+      ),
+    );
+
+    fireEvent.change(fullNameInput, { target: { value: "Reserved Name" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => {
+      expect(within(dialog).getByText("Full name is reserved")).toBeDefined();
+    });
+    expect(patchBodies).toEqual([{ fullName: "Reserved Name" }]);
+
+    // Restore fullName to original and change only title + clear department
+    fireEvent.change(fullNameInput, { target: { value: "Oleg Kuznetsov" } });
+    fireEvent.change(titleInput, { target: { value: "VP Engineering" } });
+    fireEvent.change(teamInput, { target: { value: "" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole("heading", { name: "Edit person" })).toBeNull();
+    });
+
+    expect(patchBodies[1]).toEqual({
+      title: "VP Engineering",
+      team: null,
+    });
+    expect("fullName" in (patchBodies[1] ?? {})).toBe(false);
+
+    await waitFor(() => {
+      expect(screen.getByText("Saved · Oleg Kuznetsov")).toBeDefined();
+      expect(screen.getAllByText("VP Engineering").length).toBeGreaterThan(0);
+      expect(queryClient.getQueryState(peopleListQueryOptions().queryKey)?.isInvalidated).toBe(
+        true,
+      );
+    });
+
+    await router.navigate({ to: "/people" });
+    await waitFor(() => {
+      expect(directoryFetchCount).toBeGreaterThan(initialDirectoryFetches);
+      expect(screen.getByText("VP Engineering")).toBeDefined();
+    });
+  });
+
+  it("hides Edit and Reactivate buttons for non-admin and hides Reactivate for self", async () => {
+    window.sessionStorage.setItem("dopusk.mockRole", "user");
+    mockMe(
+      createMeResponse({
+        role: "user",
+        adminCount: undefined,
+        person: createPersonSummary({ id: 1 }),
+      }),
+    );
+    mockServer.use(...devPeopleHandlers);
+
+    renderPeopleApp("/people/6");
+
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { level: 1, name: /Timur Akhmetov/ })).toBeDefined();
+    });
+    expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Reactivate" })).toBeNull();
+    expect(screen.queryByText(/dopusk admin reactivate/)).toBeNull();
+
+    cleanup();
+    window.sessionStorage.clear();
+
+    // Admin viewing their own disabled card: Edit allowed, Reactivate hidden
+    mockMe(
+      createMeResponse({
+        role: "admin",
+        adminCount: 2,
+        person: createPersonSummary({
+          id: 6,
+          login: "timur.akhmetov",
+          fullName: "Timur Akhmetov",
+          status: "disabled",
+        }),
+      }),
+    );
+    mockServer.use(...devPeopleHandlers);
+
+    renderPeopleApp("/people/6?tab=offboarding");
+
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { level: 1, name: /Timur Akhmetov/ })).toBeDefined();
+    });
+    expect(screen.getByRole("button", { name: "Edit" })).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Reactivate" })).toBeNull();
+    expect(screen.queryByText(/dopusk admin reactivate/)).toBeNull();
+  });
+
+  it("reactivates disabled person via confirmation dialog without CLI text, refreshes card, and surfaces reason codes on error", async () => {
+    let reactivateCalls = 0;
+
+    mockMe(createMeResponse({ role: "admin", adminCount: 2 }));
+    mockServer.use(
+      http.post("*/api/people/:id/reactivate", () => {
+        reactivateCalls += 1;
+        return undefined;
+      }),
+      ...devPeopleHandlers,
+    );
+
+    renderPeopleApp("/people/6?tab=offboarding");
+
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { level: 1, name: /Timur Akhmetov/ })).toBeDefined();
+    });
+
+    expect(screen.queryByText(/dopusk admin reactivate/)).toBeNull();
+    const reactivateButtons = screen.getAllByRole("button", { name: "Reactivate" });
+    expect(reactivateButtons.length).toBeGreaterThanOrEqual(2);
+
+    // First attempt returns a reason code error and keeps dialog open
+    mockServer.use(
+      http.post(
+        "*/api/people/:id/reactivate",
+        () =>
+          HttpResponse.json(
+            {
+              code: "forbidden",
+              message: "Forbidden",
+              details: { reason: "own_account" },
+            },
+            { status: 403 },
+          ),
+        { once: true },
+      ),
+    );
+
+    const firstButton = reactivateButtons[0];
+    expect(firstButton).toBeDefined();
+    if (!firstButton) throw new Error("Missing Reactivate button");
+    fireEvent.click(firstButton);
+
+    const dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).getByText("Person status becomes active")).toBeDefined();
+    expect(within(dialog).getByText("Sign-in to dopusk will be allowed")).toBeDefined();
+    expect(
+      within(dialog).getByText("Access is not restored automatically — request needed access anew"),
+    ).toBeDefined();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Reactivate person" }));
+    await waitFor(() => {
+      expect(within(dialog).getByText("Your own account: another admin decides")).toBeDefined();
+    });
+    expect(reactivateCalls).toBe(0);
+
+    // Second attempt succeeds and refreshes person status to Active
+    fireEvent.click(within(dialog).getByRole("button", { name: "Reactivate person" }));
+
+    await waitFor(() => {
+      expect(reactivateCalls).toBe(1);
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText("Person reactivated · Timur Akhmetov")).toBeDefined();
+      expect(screen.getAllByText("Active").length).toBeGreaterThan(0);
+      expect(screen.queryByRole("button", { name: "Reactivate" })).toBeNull();
+      expect(
+        screen.queryByText(
+          "Sign-in is blocked, all accounts are disabled and all access is revoked.",
+        ),
+      ).toBeNull();
+      expect(screen.getAllByRole("button", { name: "Offboard person" }).length).toBeGreaterThan(0);
+    });
+  });
+
+  it("renders responsive table markup on access and accounts tabs", async () => {
+    mockMe(createMeResponse({ role: "admin", adminCount: 2 }));
+    mockServer.use(...devPeopleHandlers);
+
+    const { container } = renderPeopleApp("/people/1");
+
+    await waitFor(() => {
+      expect(screen.getAllByText("Grafana Editor").length).toBeGreaterThan(0);
+    });
+
+    const accessScroll = container.querySelector(".tbl-scroll");
+    expect(accessScroll).not.toBeNull();
+    expect(container.querySelector(".overflow-x-auto")).toBeNull();
+
+    const grantsTable = accessScroll?.querySelector("table.tbl");
+    expect(grantsTable?.querySelector("td.col-main .cell-cut a.b.cut")).not.toBeNull();
+    expect(
+      grantsTable?.querySelector("td.col-main .tbl-meta.tbl-meta-low.tbl-meta-med"),
+    ).not.toBeNull();
+    expect(grantsTable?.querySelector("th.col-p-low")).not.toBeNull();
+    expect(grantsTable?.querySelector("td.col-p-low[data-label='Origin']")).not.toBeNull();
+    expect(grantsTable?.querySelector("td.col-fit[data-label='Expires']")).not.toBeNull();
+    expect(grantsTable?.querySelector("td.col-fit[data-label='Status']")).not.toBeNull();
+    expect(grantsTable?.querySelector("th.act.col-fit")).not.toBeNull();
+
+    fireEvent.click(screen.getByRole("tab", { name: /Accounts/ }));
+
+    await waitFor(() => {
+      expect(screen.getByText("kc-elena-sokolova")).toBeDefined();
+    });
+
+    const accountsTable = container.querySelector(".tbl-scroll table.tbl");
+    expect(
+      accountsTable?.querySelector(
+        "td.col-main .cell-cut span.mono.cut[title='kc-elena-sokolova']",
+      ),
+    ).not.toBeNull();
+    expect(
+      accountsTable?.querySelector("td.col-main .tbl-meta.tbl-meta-low.tbl-meta-med"),
+    ).not.toBeNull();
+    expect(accountsTable?.querySelector("td[data-label='Login'] .cell-cut")).not.toBeNull();
+    expect(
+      accountsTable?.querySelector("td.col-p-low[data-label='Email'] .cell-cut"),
+    ).not.toBeNull();
+    expect(
+      accountsTable?.querySelector("td.col-p-low.col-fit[data-label='Origin'] .tag"),
+    ).not.toBeNull();
+    expect(screen.getByText("created", { selector: ".tag" })).toBeDefined();
+    expect(screen.getByText("linked", { selector: ".tag" })).toBeDefined();
+    expect(accountsTable?.querySelector("td.col-fit[data-label='Status']")).not.toBeNull();
+
+    fireEvent.click(screen.getByRole("tab", { name: /Owns/ }));
+
+    await waitFor(() => {
+      expect(screen.getByText("Core Repository")).toBeDefined();
+    });
+
+    const ownsTable = container.querySelector(".tbl-scroll table.tbl");
+    expect(ownsTable?.querySelector("td.col-main .cell-cut a.b.cut")).not.toBeNull();
+    expect(ownsTable?.querySelector("th.col-fit")).not.toBeNull();
+    expect(ownsTable?.querySelector("td.col-fit[data-label='Ownership']")).not.toBeNull();
+  });
+});

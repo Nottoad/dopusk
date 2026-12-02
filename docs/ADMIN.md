@@ -99,6 +99,8 @@ Open **Settings** (`/admin/settings`) to manage working rules stored in PostgreS
 | **Sign-in** | Email domains | none | Up to 50 domains; used by the mode `Invited people and email domains` |
 | **Language** | Default language | `Russian` | `Russian` or `English` (see [Default language](#default-language)) |
 
+For standard access in owner-or-admin mode, eligible owners and admins can approve. In owner-only and owner-then-admin modes, if no access-specific owner can approve the first step, it goes to eligible system owners, or to eligible admins if none are available. In owner-only mode, the second step goes to eligible admins if no owner remains eligible. The requester, recipient and previous approver cannot decide; two steps require two different people. Privileged access continues to require admins. If no eligible person remains, the item waits for an administrator to resolve the missing coverage.
+
 **System owners** are configured on each system's detail page (`/systems/:code`, linked from **Settings** and **Systems**). System owners are saved immediately, recorded in the audit log, and inherited by every access item in that system.
 
 The **From configuration** section at the bottom of **Settings** displays installation values read-only (systems and their reconciliation ceilings, global reconciliation override, and notification channels). These require updating the installation configuration and restarting processes.
@@ -148,6 +150,12 @@ Use **Import groups and memberships** (`/admin/catalog` -> **Import groups**, or
 1. **Step 1 — Groups:** select a system and refresh the snapshot if needed. Review groups marked `New`, `Already in catalog`, or `Excluded` (groups carrying a `forbidden_role` are skipped automatically). Select groups and click **Import** to create catalog drafts (`isRequestable: false`, `reconcileMode: observe`).
 2. **Step 2 — Members:** review the grant preview for each imported resource (duration defaults to `No expiry` when the class or item is perpetual, otherwise the default duration) and inspect **Unlinked accounts** (accounts disabled in the source, missing an email, or holding a different GitLab access level than the catalog item cannot be imported automatically). Click **Import members** to create active grants with origin `imported`.
 3. **Step 3 — Summary:** review counts (`Drafts created`, `Groups skipped`, `Disappeared from snapshot`, `Grants created`, `Grants skipped`, `Unlinked accounts`) and optionally download the CSV report.
+
+For GitLab, configure an explicit `connection.scope.groups` or `connection.scope.projects` list before importing. Only the listed groups and projects are included; descendants are not discovered automatically. Each object has one catalog access level: the preview suggests the most frequent supported level among its direct members, and the administrator selects the level. An object without a supported member level needs an explicit selection. When `connection.scope.usernamePrefix` is set, only matching member logins are imported. Planner and Security Manager are not supported.
+
+Keep the GitLab system ceiling at `observe`: team leads can grant access within their groups and projects themselves, and dopusk reports those changes as discrepancies. Members whose level differs from the catalog item are not imported as grants and can appear as extra access during reconciliation.
+
+Do not use **Accept** for extra GitLab access whose actual level differs from the catalog item. Accept creates a grant at the catalog level; **Grant again** or `enforce` can then lower the actual access level.
 
 After importing: open the drafts in **Catalog management**, assign owners and durations, enable **Can be requested in the catalog**, and observe drift in `observe` mode before enabling `enforce`.
 

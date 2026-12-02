@@ -10,11 +10,13 @@ import {
   createOutbox,
   type DriftNotifier,
   getMe,
+  listMySessions,
   type OffboardingNotifier,
   type OutboxService,
   type RoleNotifier,
+  revokeMySessions,
   type SettingsChangedNotifier,
-  updateMyLocale,
+  updateMyProfile,
 } from "@dopusk/core";
 import type { DopuskDatabase } from "@dopusk/db";
 import { createNotifier } from "@dopusk/notify";
@@ -24,7 +26,12 @@ import { Elysia } from "elysia";
 import type { PgBoss } from "pg-boss";
 import { createAdminSystemTaskHandlers } from "./admin-systems";
 import { createApprovalHandlers } from "./approvals";
-import { createAuditHandlers, resolveAuditCorrelationUuid, runWithAuditCorrelation } from "./audit";
+import {
+  createAuditHandlers,
+  getAuditCorrelationId,
+  resolveAuditCorrelationUuid,
+  runWithAuditCorrelation,
+} from "./audit";
 import {
   type ApiAuth,
   assertUserActor,
@@ -403,8 +410,23 @@ export function createApp(deps: ApiDeps): ApiApp {
     },
     "me.update": async ({ request, body }) => {
       const actor = assertUserActor(await resolveRequestActor(request));
-      return updateMyLocale(deps.db, actor, body.locale, clock);
+      return updateMyProfile(deps.db, actor, body, clock);
     },
+    "me.sessions": async ({ request }) =>
+      listMySessions(deps.db, assertUserActor(await resolveRequestActor(request)), clock),
+    "me.revokeSession": async ({ request, params }) =>
+      revokeMySessions(deps.db, assertUserActor(await resolveRequestActor(request)), {
+        clock,
+        secretValues,
+        correlationId: getAuditCorrelationId(),
+        sessionId: params.id,
+      }),
+    "me.revokeOtherSessions": async ({ request }) =>
+      revokeMySessions(deps.db, assertUserActor(await resolveRequestActor(request)), {
+        clock,
+        secretValues,
+        correlationId: getAuditCorrelationId(),
+      }),
     ...adminSystemTaskHandlers,
     ...approvalHandlers,
     ...createAuditHandlers({ db: deps.db, resolveRequestActor }),

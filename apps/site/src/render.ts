@@ -8,8 +8,6 @@ import type { Messages, RepoLink } from "./messages/types.ts";
 
 export const SITE_URL = "https://dopusk.dev";
 export const REPO_URL = "https://github.com/Nottoad/dopusk";
-/** Published under a fixed name so that link previews keep working across builds. */
-export const OG_IMAGE = { source: "docs/screens/readme/hero-light.png", width: 1800, height: 1100 };
 
 const PUBLIC_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../public");
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
@@ -57,7 +55,7 @@ function structuredData(m: Messages): string {
     license: "https://opensource.org/licenses/Apache-2.0",
     codeRepository: REPO_URL,
     programmingLanguage: "TypeScript",
-    image: `${SITE_URL}/og.png`,
+    image: `${SITE_URL}/${m.ogImage}`,
     author: {
       "@type": "Person",
       name: "Nikolai Markov",
@@ -114,6 +112,7 @@ function head(
   page: { title: string; description?: string; indexed: boolean },
 ): string {
   const url = `${SITE_URL}${m.path}`;
+  const ogSize = pngSize(m.ogImage);
   const seo = page.indexed
     ? [
         `<meta name="description" content="${esc(page.description ?? "")}">`,
@@ -131,12 +130,13 @@ function head(
         ...all
           .filter((l) => l !== m)
           .map((l) => `<meta property="og:locale:alternate" content="${l.ogLocale}">`),
-        `<meta property="og:image" content="${SITE_URL}/og.png">`,
+        `<meta property="og:image" content="${SITE_URL}/${m.ogImage}">`,
         '<meta property="og:image:type" content="image/png">',
-        `<meta property="og:image:width" content="${OG_IMAGE.width}">`,
-        `<meta property="og:image:height" content="${OG_IMAGE.height}">`,
+        `<meta property="og:image:width" content="${ogSize.width}">`,
+        `<meta property="og:image:height" content="${ogSize.height}">`,
         `<meta property="og:image:alt" content="${esc(m.hero.imageAlt)}">`,
         '<meta name="twitter:card" content="summary_large_image">',
+        `<meta name="twitter:image" content="${SITE_URL}/${m.ogImage}">`,
         `<script type="application/ld+json">${structuredData(m)}</script>`,
       ]
     : ['<meta name="robots" content="noindex">'];

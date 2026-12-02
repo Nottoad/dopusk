@@ -1,4 +1,4 @@
-import type { MeResponse } from "@dopusk/contract";
+import type { Locale, MeResponse, Theme } from "@dopusk/contract";
 import {
   Avatar,
   Button,
@@ -36,7 +36,9 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useRouter, useRouterState } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { ApiError } from "../../lib/errors";
 import { useI18n } from "../../lib/i18n";
+import { createProfilePreference, type ProfilePreference } from "../../lib/profilePreference";
 import {
   approvalsListQueryOptions,
   catalogListQueryOptions,
@@ -48,6 +50,7 @@ import {
   updateLocaleMutationOptions,
 } from "../../services";
 import { useRequestDraftCount } from "../catalog/draftStore";
+import { MySessionsPanel } from "../sessions/MySessionsPanel";
 import {
   canAccessRoute,
   getNavGroups,
@@ -190,6 +193,12 @@ function SearchResults({ query, onSelect }: SearchResultsProps) {
   );
 }
 
+interface LocaleSave {
+  userId: number;
+  locale: Locale;
+  isCurrent: () => boolean;
+}
+
 export interface AppShellProps {
   productName: string;
   children: ReactNode;
@@ -197,10 +206,13 @@ export interface AppShellProps {
 
 export function AppShell({ productName, children }: AppShellProps) {
   const { locale, setLocale, t } = useI18n();
-  const { theme, toggleTheme } = useTheme();
+  const { setTheme } = useTheme();
   const router = useRouter();
   const queryClient = useQueryClient();
   const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const sessionsOpen = useRouterState({
+    select: (state) => new URLSearchParams(state.location.searchStr).get("panel") === "sessions",
+  });
 
   const meQuery = useQuery(meQueryOptions());
   const me: MeResponse | undefined = meQuery.data;
@@ -226,7 +238,6 @@ export function AppShell({ productName, children }: AppShellProps) {
   }, [approvalsQuery.data]);
   const cartCount = useRequestDraftCount(me?.person.id);
 
-  const updateLocaleMutation = useMutation(updateLocaleMutationOptions());
   const signOutMutation = useMutation(signOutMutationOptions());
 
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -235,11 +246,119 @@ export function AppShell({ productName, children }: AppShellProps) {
   const [searchFocused, setSearchFocused] = useState(false);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
+  const { mutationFn: patchMe } = updateLocaleMutationOptions();
+  const saveLocaleMutation = useMutation({
+    mutationFn: async ({ userId, locale: nextLocale, isCurrent }: LocaleSave, context) => {
+      // A mutation paused offline runs later, possibly after its session has ended.
+      if (!isCurrent()) return undefined;
+      if (!patchMe) throw new Error("Missing locale mutation function");
+      try {
+        return await patchMe({ locale: nextLocale, expectedPersonId: userId }, context);
+      } catch (error) {
+        // The cookies now belong to another user: the choice is not theirs to save.
+        if (error instanceof ApiError && error.reason === "session_user_changed") return undefined;
+        throw error;
+      }
+    },
+    meta: { isSessionCurrent: ({ isCurrent }: LocaleSave) => isCurrent() },
+  });
+  const saveLocale = saveLocaleMutation.mutateAsync;
+  const saveThemeMutation = useMutation({
+    mutationFn: async (
+      { userId, value, isCurrent }: { userId: number; value: Theme; isCurrent: () => boolean },
+      context,
+    ) => {
+      if (!isCurrent() || !patchMe) return;
+      try {
+        await patchMe({ theme: value, expectedPersonId: userId }, context);
+      } catch (error) {
+        if (!(error instanceof ApiError && error.reason === "session_user_changed")) throw error;
+      }
+    },
+    meta: { isSessionCurrent: ({ isCurrent }: { isCurrent: () => boolean }) => isCurrent() },
+  });
+  const saveTheme = saveThemeMutation.mutateAsync;
+  const [localeSaveFailed, setLocaleSaveFailed] = useState(false);
+  const [localePreference, setLocalePreference] = useState<ProfilePreference>();
+  const [themePreference, setThemePreference] = useState<ProfilePreference<Theme>>();
+  const [themeMode, setThemeMode] = useState<Theme>("light");
+  const [themeSaveFailed, setThemeSaveFailed] = useState(false);
+  const setThemeRef = useRef(setTheme);
+  setThemeRef.current = setTheme;
+
   useEffect(() => {
-    if (me?.locale && me.locale !== locale) {
-      setLocale(me.locale);
+    const preference = createProfilePreference<Theme>({
+      apply: (next) => {
+        setThemeMode(next);
+        try {
+          window.localStorage.setItem("dopusk.themePreference", next);
+        } catch {
+          /* Storage is optional. */
+        }
+        setThemeRef.current(
+          next === "system"
+            ? window.matchMedia?.("(prefers-color-scheme: dark)").matches
+              ? "dark"
+              : "light"
+            : next,
+        );
+      },
+      remember: (userId, next) =>
+        queryClient.setQueryData<MeResponse>(meKeys.all, (cached) =>
+          cached?.person.id === userId ? { ...cached, theme: next } : cached,
+        ),
+      save: (userId, value, isCurrent) => saveTheme({ userId, value, isCurrent }),
+      setFailed: setThemeSaveFailed,
+    });
+    setThemePreference(preference);
+    return () => preference.end();
+  }, [saveTheme, queryClient]);
+
+  useEffect(() => {
+    if (me) themePreference?.profileLoaded(me.person.id, me.theme);
+  }, [me, themePreference]);
+  useEffect(() => {
+    if (themeMode !== "system" || typeof window.matchMedia !== "function") return;
+    const media = window.matchMedia("(prefers-color-scheme: dark)");
+    const change = () => setThemeRef.current(media.matches ? "dark" : "light");
+    media.addEventListener("change", change);
+    return () => media.removeEventListener("change", change);
+  }, [themeMode]);
+
+  useEffect(() => {
+    const preference = createProfilePreference({
+      apply: setLocale,
+      remember: (userId, nextLocale) =>
+        queryClient.setQueryData<MeResponse>(meKeys.all, (cached) =>
+          cached?.person.id === userId ? { ...cached, locale: nextLocale } : cached,
+        ),
+      save: (userId, nextLocale, isCurrent) =>
+        saveLocale({ userId, locale: nextLocale, isCurrent }),
+      setFailed: setLocaleSaveFailed,
+    });
+    setLocalePreference(preference);
+    return () => preference.end();
+  }, [queryClient, saveLocale, setLocale]);
+
+  useEffect(() => {
+    if (me) localePreference?.profileLoaded(me.person.id, me.locale);
+  }, [localePreference, me]);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+      return;
     }
-  }, [me?.locale, locale, setLocale]);
+    const mql = window.matchMedia("(min-width: 1024px)");
+    const onChange = (matches: boolean) => {
+      if (matches) {
+        setDrawerOpen(false);
+      }
+    };
+    onChange(mql.matches);
+    const handler = (event: MediaQueryListEvent) => onChange(event.matches);
+    mql.addEventListener("change", handler);
+    return () => mql.removeEventListener("change", handler);
+  }, []);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -266,25 +385,12 @@ export function AppShell({ productName, children }: AppShellProps) {
   }, []);
 
   const handleToggleLocale = () => {
-    const nextLocale = locale === "ru" ? "en" : "ru";
-    setLocale(nextLocale);
-    updateLocaleMutation.mutate(
-      { locale: nextLocale },
-      {
-        onSuccess: (updatedMe) => {
-          queryClient.setQueryData(meKeys.all, updatedMe);
-          setLocale(updatedMe.locale);
-        },
-        onError: () => {
-          if (me?.locale) {
-            setLocale(me.locale);
-          }
-        },
-      },
-    );
+    localePreference?.choose(locale === "ru" ? "en" : "ru");
   };
 
   const handleSignOut = () => {
+    localePreference?.end();
+    themePreference?.end();
     setDrawerOpen(false);
     signOutMutation.mutate(undefined, {
       onSettled: () => {
@@ -336,6 +442,7 @@ export function AppShell({ productName, children }: AppShellProps) {
   const routeAllowed = me ? canAccessRoute(me, pathname) : true;
 
   const userMenuItems = [
+    { id: "sessions", label: t("shell.sessions.title"), onSelect: () => setSessionsOpen(true) },
     {
       id: "sign-out",
       label: t("shell.signOut"),
@@ -343,6 +450,88 @@ export function AppShell({ productName, children }: AppShellProps) {
       onSelect: handleSignOut,
     },
   ];
+
+  const setSessionsOpen = (open: boolean) => {
+    setDrawerOpen(false);
+    const location = router.state.location;
+    const search = new URLSearchParams(location.searchStr);
+    if (open) search.set("panel", "sessions");
+    else search.delete("panel");
+    const query = search.toString();
+    router.history.push(
+      `${location.pathname}${query ? `?${query}` : ""}${location.hash ? `#${location.hash}` : ""}`,
+    );
+  };
+
+  const renderSideFoot = () => (
+    <>
+      {localeSaveFailed ? (
+        <div
+          className="row sm mu"
+          role="status"
+          style={{ gap: 8, paddingInline: 12, flexWrap: "wrap" }}
+        >
+          <span>{t("shell.localeSaveFailed")}</span>
+          <Button variant="tertiary" size="sm" onClick={() => localePreference?.retry()}>
+            {t("shell.localeSaveRetry")}
+          </Button>
+        </div>
+      ) : null}
+      {themeSaveFailed ? (
+        <div className="row sm mu" role="status">
+          <span>{t("shell.localeSaveFailed")}</span>
+          <Button variant="tertiary" size="sm" onClick={() => themePreference?.retry()}>
+            {t("shell.localeSaveRetry")}
+          </Button>
+        </div>
+      ) : null}
+      <div className="side-foot">
+        <Button
+          className="side-foot-btn"
+          variant="secondary"
+          size="sm"
+          aria-label={t("app.language.aria")}
+          onClick={handleToggleLocale}
+        >
+          <GlobeIcon />
+          <span>{locale.toUpperCase()}</span>
+        </Button>
+        <Button
+          className="side-foot-btn"
+          variant="secondary"
+          size="sm"
+          aria-label={t("shell.themeSwitch", { mode: t(`shell.themeShort.${themeMode}`) })}
+          onClick={() =>
+            themePreference?.choose(
+              themeMode === "light" ? "dark" : themeMode === "dark" ? "system" : "light",
+            )
+          }
+        >
+          {themeMode === "light" ? (
+            <SunIcon />
+          ) : themeMode === "dark" ? (
+            <MoonIcon />
+          ) : (
+            <GlobeIcon />
+          )}
+          <span>{t(`shell.themeShort.${themeMode}`)}</span>
+        </Button>
+      </div>
+      {me?.role === "admin" && productName === "dopusk" ? (
+        <div className="sm mu">
+          {t("shell.projectName")}{" "}
+          <a
+            href="https://github.com/Nottoad/dopusk"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label={t("shell.projectLinkAria")}
+          >
+            {t("shell.projectLink")}
+          </a>
+        </div>
+      ) : null}
+    </>
+  );
 
   return (
     <div className="app">
@@ -362,6 +551,7 @@ export function AppShell({ productName, children }: AppShellProps) {
             </div>
           )}
         </nav>
+        {renderSideFoot()}
       </aside>
 
       <div className="app-main">
@@ -403,63 +593,51 @@ export function AppShell({ productName, children }: AppShellProps) {
             ) : null}
           </div>
 
-          <div className="tb-d">
-            <Button
-              variant="secondary"
-              size="sm"
-              aria-label={t("app.language.aria")}
-              onClick={handleToggleLocale}
-            >
-              <GlobeIcon />
-              <span>{locale.toUpperCase()}</span>
-            </Button>
-            <Button
-              variant="secondary"
-              size="sm"
-              iconOnly
-              aria-label={t("app.theme.switch")}
-              onClick={toggleTheme}
-            >
-              {theme === "light" ? <MoonIcon /> : <SunIcon />}
-            </Button>
-            {me ? (
-              <PopoverMenu
-                triggerLabel={t("shell.userMenuAria")}
-                trigger={
-                  <>
-                    <Avatar seed={me.person.login} size={24} />
-                    <span className="b">{me.person.fullName}</span>
-                    <span className="tb-role">{roleLabel}</span>
-                    <ChevronDownIcon />
-                  </>
-                }
-                header={
-                  <>
-                    <span className="b">{me.person.fullName}</span>
-                    <span className="sm mu mono">{me.person.login}</span>
-                    <span className="sm mu">{roleLabel}</span>
-                  </>
-                }
-                items={userMenuItems}
-              />
-            ) : null}
-          </div>
+          <div className="row" style={{ gap: 8 }}>
+            <div className="tb-d">
+              {me ? (
+                <PopoverMenu
+                  triggerLabel={t("shell.userMenuAria")}
+                  trigger={
+                    <>
+                      <Avatar seed={me.person.login} size={24} />
+                      <span className="b">{me.person.fullName}</span>
+                      <span className="tb-role">{roleLabel}</span>
+                      <ChevronDownIcon />
+                    </>
+                  }
+                  header={
+                    <>
+                      <span className="b">{me.person.fullName}</span>
+                      <span className="sm mu mono">{me.person.login}</span>
+                      <span className="sm mu">{me.email}</span>
+                      <span className="sm mu">{roleLabel}</span>
+                    </>
+                  }
+                  items={userMenuItems}
+                />
+              ) : null}
+            </div>
 
-          <div className="tb-m">
+            <div className="tb-m">
+              <Button
+                variant="tertiary"
+                size="md"
+                iconOnly
+                aria-label={t("shell.searchOpenAria")}
+                onClick={() => setMobileSearchOpen(true)}
+              >
+                <SearchIcon />
+              </Button>
+            </div>
+
             <Button
-              variant="tertiary"
-              size="md"
-              iconOnly
-              aria-label={t("shell.searchOpenAria")}
-              onClick={() => setMobileSearchOpen(true)}
-            >
-              <SearchIcon />
-            </Button>
-            <Button
+              className="app-menu-btn"
               variant="tertiary"
               size="md"
               iconOnly
               aria-label={t("shell.menuAria", { person: me?.person.fullName ?? productName })}
+              aria-expanded={drawerOpen}
               onClick={() => setDrawerOpen(true)}
             >
               <MenuIcon />
@@ -500,40 +678,30 @@ export function AppShell({ productName, children }: AppShellProps) {
                     {me.person.fullName}
                   </span>
                   <span className="sm mu">{roleLabel}</span>
+                  <span className="sm mu mono">{me.person.login}</span>
+                  <span className="sm mu">{me.email}</span>
                 </div>
               </div>
-              <div className="acts">
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  aria-label={t("app.language.aria")}
-                  onClick={handleToggleLocale}
-                >
-                  <GlobeIcon />
-                  <span>{locale.toUpperCase()}</span>
-                </Button>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  aria-label={t("app.theme.switch")}
-                  onClick={toggleTheme}
-                >
-                  {theme === "light" ? <MoonIcon /> : <SunIcon />}
-                  <span>{theme === "light" ? t("app.theme.dark") : t("app.theme.light")}</span>
-                </Button>
-              </div>
+              {renderSideFoot()}
+              <Button variant="secondary" size="md" onClick={() => setSessionsOpen(true)}>
+                {t("shell.sessions.title")}
+              </Button>
               <Button variant="secondary" size="md" onClick={handleSignOut}>
                 <LogOutIcon />
                 <span>{t("shell.signOut")}</span>
               </Button>
             </>
-          ) : undefined
+          ) : (
+            renderSideFoot()
+          )
         }
       >
         <nav className="col" style={{ gap: 4 }} aria-label={t("nav.primaryAria")}>
           {renderNavItems(() => setDrawerOpen(false))}
         </nav>
       </SlideDrawer>
+
+      <MySessionsPanel open={sessionsOpen} onClose={() => setSessionsOpen(false)} />
 
       <SearchModal
         open={mobileSearchOpen}
