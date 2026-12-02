@@ -183,6 +183,14 @@ describe("Route access matrix over the contract", () => {
     expect(((await invalid.json()) as { code?: string }).code).toBe("validation");
     const afterInvalid = await callDirect("GET", "/api/me", "employee");
     expect(((await afterInvalid.json()) as { theme?: string }).theme).toBe("dark");
+    const empty = await app.handle(
+      new Request("http://localhost/api/me", {
+        method: "PATCH",
+        headers: { cookie: cookies.employee, "content-type": "application/json" },
+        body: "{}",
+      }),
+    );
+    expect(empty.status).toBe(422);
   });
 
   it("keeps session listing and revocation scoped to the current user", async () => {

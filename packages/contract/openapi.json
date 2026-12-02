@@ -299,52 +299,112 @@
             "application/json": {
               "schema": {
                 "$schema": "https://json-schema.org/draft/2020-12/schema",
-                "type": "object",
-                "properties": {
-                  "locale": {
-                    "type": "string",
-                    "enum": ["ru", "en"]
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "locale": {
+                        "type": "string",
+                        "enum": ["ru", "en"]
+                      },
+                      "theme": {
+                        "type": "string",
+                        "enum": ["light", "dark", "system"]
+                      }
+                    },
+                    "required": ["locale"],
+                    "additionalProperties": false
                   },
-                  "theme": {
-                    "type": "string",
-                    "enum": ["light", "dark", "system"]
+                  {
+                    "type": "object",
+                    "properties": {
+                      "locale": {
+                        "type": "string",
+                        "enum": ["ru", "en"]
+                      },
+                      "theme": {
+                        "type": "string",
+                        "enum": ["light", "dark", "system"]
+                      }
+                    },
+                    "required": ["theme"],
+                    "additionalProperties": false
                   }
-                },
-                "additionalProperties": false
+                ]
               }
             },
             "application/x-www-form-urlencoded": {
               "schema": {
                 "$schema": "https://json-schema.org/draft/2020-12/schema",
-                "type": "object",
-                "properties": {
-                  "locale": {
-                    "type": "string",
-                    "enum": ["ru", "en"]
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "locale": {
+                        "type": "string",
+                        "enum": ["ru", "en"]
+                      },
+                      "theme": {
+                        "type": "string",
+                        "enum": ["light", "dark", "system"]
+                      }
+                    },
+                    "required": ["locale"],
+                    "additionalProperties": false
                   },
-                  "theme": {
-                    "type": "string",
-                    "enum": ["light", "dark", "system"]
+                  {
+                    "type": "object",
+                    "properties": {
+                      "locale": {
+                        "type": "string",
+                        "enum": ["ru", "en"]
+                      },
+                      "theme": {
+                        "type": "string",
+                        "enum": ["light", "dark", "system"]
+                      }
+                    },
+                    "required": ["theme"],
+                    "additionalProperties": false
                   }
-                },
-                "additionalProperties": false
+                ]
               }
             },
             "multipart/form-data": {
               "schema": {
                 "$schema": "https://json-schema.org/draft/2020-12/schema",
-                "type": "object",
-                "properties": {
-                  "locale": {
-                    "type": "string",
-                    "enum": ["ru", "en"]
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "locale": {
+                        "type": "string",
+                        "enum": ["ru", "en"]
+                      },
+                      "theme": {
+                        "type": "string",
+                        "enum": ["light", "dark", "system"]
+                      }
+                    },
+                    "required": ["locale"],
+                    "additionalProperties": false
                   },
-                  "theme": {
-                    "type": "string",
-                    "enum": ["light", "dark", "system"]
+                  {
+                    "type": "object",
+                    "properties": {
+                      "locale": {
+                        "type": "string",
+                        "enum": ["ru", "en"]
+                      },
+                      "theme": {
+                        "type": "string",
+                        "enum": ["light", "dark", "system"]
+                      }
+                    },
+                    "required": ["theme"],
+                    "additionalProperties": false
                   }
-                },
-                "additionalProperties": false
+                ]
               }
             }
           }
