@@ -249,7 +249,9 @@ export function CartPanel({
           >
             {t("cart.nextStep")}
           </Button>
-          <p className="foot">{t("cart.draftFootnote")}</p>
+          <p className="foot">
+            {t(import.meta.env.MODE === "demo" ? "demo.draftFootnote" : "cart.draftFootnote")}
+          </p>
         </div>
       }
     >
