@@ -1,6 +1,9 @@
 import {
   createAdminSettingsResponse,
+  createAdminSystemSummary,
+  createErrorEnvelope,
   createMeResponse,
+  createOwnerPerson,
   createSetupState,
   createUpdateAdminSettingsResponse,
 } from "@dopusk/contract/testing";
@@ -49,6 +52,41 @@ function renderApp(initialPath: string) {
 }
 
 describe("initial setup: step statuses, hints and count", () => {
+  it("shows the catalog error before removing the last system owner and allows retry", async () => {
+    const owner = createOwnerPerson();
+    const system = createAdminSystemSummary({ owners: [owner] });
+    mockServer.use(
+      http.get("*/api/me", () => HttpResponse.json(createMeResponse({ role: "admin" }))),
+      http.get("*/api/admin/systems", () => HttpResponse.json({ items: [system] })),
+      http.get(
+        "*/api/admin/catalog",
+        () =>
+          HttpResponse.json(
+            createErrorEnvelope("forbidden", { details: { reason: "visibility" } }),
+            {
+              status: 403,
+            },
+          ),
+        { once: true },
+      ),
+      http.get("*/api/admin/catalog", () => HttpResponse.json({ items: [] })),
+    );
+
+    renderApp("/admin/setup?step=people");
+
+    const remove = await screen.findByRole("button", { name: `Remove owner: ${owner.fullName}` });
+    fireEvent.click(remove);
+
+    const message = "No access: hidden by the visibility setting";
+    expect(await screen.findByText(message)).toBeDefined();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+
+    fireEvent.click(remove);
+
+    expect(await screen.findByRole("alertdialog")).toBeDefined();
+    expect(screen.queryByText(message)).toBeNull();
+  });
+
   it("shows 4 numbered steps, a distinct summary, and incomplete hints before sign-in is saved", async () => {
     mockServer.use(
       http.get("*/api/me", () => HttpResponse.json(createMeResponse({ role: "admin" }))),
