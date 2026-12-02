@@ -29,6 +29,11 @@ export function CatalogDetailsField({
           ) : (
             <p className="hint">{t("catalogAdmin.form.detailsEmpty")}</p>
           )}
+          {error ? (
+            <p className="hint err-tx" role="alert">
+              {error}
+            </p>
+          ) : null}
         </div>
       ) : (
         <TextAreaField

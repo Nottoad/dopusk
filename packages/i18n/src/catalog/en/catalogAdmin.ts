@@ -158,6 +158,9 @@ export const catalogAdmin = {
   "catalogAdmin.err.codeRequired": "Enter a code",
   "catalogAdmin.err.codeFormat": "Code must contain only lowercase letters, digits and hyphens",
   "catalogAdmin.err.nameRequired": "Enter a name",
+  "catalogAdmin.err.detailsLength": "Use up to 4,000 characters.",
+  "catalogAdmin.err.detailsCharacters":
+    "Remove unsupported characters from the detailed description.",
   "catalogAdmin.err.objectRequired": "Enter an object path",
   "catalogAdmin.err.defaultDaysPositive": "Default duration must be a positive number of days",
   "catalogAdmin.err.maxDaysPositive": "Maximum must be a positive number of days",

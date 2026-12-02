@@ -149,3 +149,59 @@ it("previews changes and clears the detailed description through the edit form",
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
   await waitFor(() => expect(savedDetails).toEqual([null]));
 });
+
+it.each(["/admin/catalog/10", "/catalog/10?tab=edit"])(
+  "shows a rejected detailed description in the preview at %s",
+  async (path) => {
+    const original = createAdminEntitlementDetail({ id: 10, details: "Original text" });
+    mockServer.use(
+      http.get("*/api/me", () =>
+        HttpResponse.json(createMeResponse({ role: "admin", locale: "en" })),
+      ),
+      http.get("*/api/catalog/10", () => HttpResponse.json(createCatalogDetail({ id: 10 }))),
+      http.get("*/api/admin/entitlements/10", () => HttpResponse.json(original)),
+      http.patch("*/api/admin/entitlements/10", () =>
+        HttpResponse.json(
+          {
+            code: "validation",
+            message: "Invalid input",
+            details: { issues: [{ path: "details", message: "Unsupported control character" }] },
+          },
+          { status: 422 },
+        ),
+      ),
+    );
+
+    renderRoute(path);
+    const field = await screen.findByRole("textbox", { name: "Detailed description" });
+    fireEvent.change(field, { target: { value: "New description" } });
+    fireEvent.click(screen.getByRole("button", { name: "Preview" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(
+      await screen.findByText("Remove unsupported characters from the detailed description."),
+    ).toBeDefined();
+    expect(screen.getByRole("button", { name: "Edit description" })).toBeDefined();
+    expect(screen.queryByText("Unsupported control character")).toBeNull();
+  },
+);
+
+it("shows the details length validation in the preview", async () => {
+  mockServer.use(
+    http.get("*/api/me", () =>
+      HttpResponse.json(createMeResponse({ role: "admin", locale: "en" })),
+    ),
+    http.get("*/api/admin/entitlements/10", () =>
+      HttpResponse.json(createAdminEntitlementDetail({ id: 10 })),
+    ),
+  );
+
+  renderRoute("/admin/catalog/10");
+  const field = await screen.findByRole("textbox", { name: "Detailed description" });
+  fireEvent.change(field, { target: { value: "a".repeat(4001) } });
+  fireEvent.click(screen.getByRole("button", { name: "Preview" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+  expect(await screen.findByText("Use up to 4,000 characters.")).toBeDefined();
+  expect(screen.getByRole("button", { name: "Edit description" })).toBeDefined();
+});

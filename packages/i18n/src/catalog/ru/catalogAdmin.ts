@@ -161,6 +161,8 @@ export const catalogAdmin = {
   "catalogAdmin.err.codeRequired": "Укажите код",
   "catalogAdmin.err.codeFormat": "Код\u00a0— только латиница, цифры и\u00a0дефис",
   "catalogAdmin.err.nameRequired": "Укажите название",
+  "catalogAdmin.err.detailsLength": "Введите до\u00a04000\u00a0символов.",
+  "catalogAdmin.err.detailsCharacters": "Удалите недопустимые символы из\u00a0подробного описания.",
   "catalogAdmin.err.objectRequired": "Укажите путь объекта",
   "catalogAdmin.err.defaultDaysPositive": "Срок по\u00a0умолчанию\u00a0— положительное число дней",
   "catalogAdmin.err.maxDaysPositive": "Максимум\u00a0— положительное число дней",

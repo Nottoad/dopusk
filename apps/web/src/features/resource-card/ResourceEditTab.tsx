@@ -199,7 +199,7 @@ export function ResourceEditTab({
         .object({
           name: z.string().trim().min(1, t("catalogAdmin.err.nameRequired")),
           description: z.string(),
-          details: z.string().max(4000),
+          details: z.string().max(4000, t("catalogAdmin.err.detailsLength")),
           isRequestable: z.boolean(),
           approvalClass: z.enum(["standard", "privileged"]),
           approvalsChoice: z.enum(["class", "1", "2"]),
@@ -374,7 +374,8 @@ export function ResourceEditTab({
       if (Object.keys(display.fieldErrors).length > 0) {
         const mapped: Record<string, string> = {};
         for (const [k, v] of Object.entries(display.fieldErrors)) {
-          mapped[k === "externalRef.object" ? "externalObject" : k] = v;
+          mapped[k === "externalRef.object" ? "externalObject" : k] =
+            k === "details" ? t("catalogAdmin.err.detailsCharacters") : v;
         }
         setServerFieldErrors(mapped);
         setFormBannerError(t("catalogAdmin.form.errorSummary"));
@@ -597,7 +598,10 @@ export function ResourceEditTab({
                 <CatalogDetailsField
                   id="resource-edit-details"
                   value={field.state.value}
-                  error={serverFieldErrors.details}
+                  error={
+                    serverFieldErrors.details ??
+                    (field.state.meta.errors[0] ? String(field.state.meta.errors[0]) : undefined)
+                  }
                   onChange={field.handleChange}
                   onBlur={field.handleBlur}
                 />
