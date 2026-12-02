@@ -56,7 +56,12 @@ export function SelectField<T extends string = string>({
           </BaseSelect.Icon>
         </BaseSelect.Trigger>
         <BaseSelect.Portal>
-          <BaseSelect.Positioner className="select-positioner" sideOffset={4} align="start">
+          <BaseSelect.Positioner
+            className="select-positioner"
+            sideOffset={4}
+            align="start"
+            alignItemWithTrigger={false}
+          >
             <BaseSelect.Popup className="select-popup">
               <BaseSelect.List>
                 {options.map((opt) => (
