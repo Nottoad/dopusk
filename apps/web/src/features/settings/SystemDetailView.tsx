@@ -49,6 +49,7 @@ import {
   NotFoundState,
 } from "../shell/StateScreens";
 import { SnapshotData } from "../snapshot/SnapshotData";
+import { getConnectionCheckError, getConnectorError } from "../systems/connectionCheck";
 import { useJobPoll } from "../tasks/useJobPoll";
 
 interface CheckResultState {
@@ -204,15 +205,17 @@ export function SystemDetailView({ code }: SystemDetailViewProps) {
     taskId: checkTaskId,
     onSuccess: (task) => {
       setCheckTaskId(null);
-      setCheckResult({ ok: true, checkedAt: task.finishedAt ?? task.createdAt });
+      const errorCode = getConnectionCheckError(task);
+      setCheckResult({ ok: !errorCode, checkedAt: task.finishedAt ?? task.createdAt, errorCode });
       void queryClient.invalidateQueries({ queryKey: systemKeys.adminList });
-      if (system) {
+      if (system && !errorCode) {
         toast.showSuccess(t("systems.toastConnected", { system: system.name }));
       }
     },
     onError: (task) => {
       setCheckTaskId(null);
       setCheckResult({ ok: false, errorCode: task?.error ?? "unknown" });
+      void queryClient.invalidateQueries({ queryKey: systemKeys.adminList });
     },
   });
 
@@ -354,9 +357,7 @@ export function SystemDetailView({ code }: SystemDetailViewProps) {
         setCheckTaskId(accepted.taskId);
       },
       onError: (err) => {
-        const reason =
-          err instanceof ApiError && err.reason ? (err.reason as ConnectorErrorReason) : "unknown";
-        setCheckResult({ ok: false, errorCode: reason });
+        setCheckResult({ ok: false, errorCode: getConnectorError(err) });
       },
     });
   };
