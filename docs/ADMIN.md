@@ -151,6 +151,12 @@ Use **Import groups and memberships** (`/admin/catalog` -> **Import groups**, or
 2. **Step 2 — Members:** review the grant preview for each imported resource (duration defaults to `No expiry` when the class or item is perpetual, otherwise the default duration) and inspect **Unlinked accounts** (accounts disabled in the source, missing an email, or holding a different GitLab access level than the catalog item cannot be imported automatically). Click **Import members** to create active grants with origin `imported`.
 3. **Step 3 — Summary:** review counts (`Drafts created`, `Groups skipped`, `Disappeared from snapshot`, `Grants created`, `Grants skipped`, `Unlinked accounts`) and optionally download the CSV report.
 
+For GitLab, configure an explicit `connection.scope.groups` or `connection.scope.projects` list before importing. Only the listed groups and projects are included; descendants are not discovered automatically. Each object has one catalog access level: the preview suggests the most frequent supported level among its direct members, and the administrator selects the level. An object without a supported member level needs an explicit selection. When `connection.scope.usernamePrefix` is set, only matching member logins are imported. Planner and Security Manager are not supported.
+
+Keep the GitLab system ceiling at `observe`: team leads can grant access within their groups and projects themselves, and dopusk reports those changes as discrepancies. Members whose level differs from the catalog item are not imported as grants and can appear as extra access during reconciliation.
+
+Do not use **Accept** for extra GitLab access whose actual level differs from the catalog item. Accept creates a grant at the catalog level; **Grant again** or `enforce` can then lower the actual access level.
+
 After importing: open the drafts in **Catalog management**, assign owners and durations, enable **Can be requested in the catalog**, and observe drift in `observe` mode before enabling `enforce`.
 
 To open many imported items at once, use the **Not open for requests** filter in **Catalog management**, tick the rows (or the header checkbox for all of them) and click **Open for requests (N)**. The dialog names how many of the selected items have no owner, because requests for them go to admins. Each item is updated on its own: if one was changed meanwhile and its revision is stale, that row is reported and stays selected while the others are opened. The initial setup summary links to the same filtered list.
