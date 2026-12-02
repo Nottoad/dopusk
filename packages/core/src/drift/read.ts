@@ -28,6 +28,7 @@ import { asReconcileMode, capMode, systemCeiling } from "../catalog/service";
 import { AppError } from "../errors";
 import { parseDriftDetails } from "../reconcile";
 import { getSystemSnapshotMeta } from "../snapshot";
+import { requireDriftAdmin } from "./access";
 
 export type DriftDb = DopuskDatabase | Transaction<DB>;
 
@@ -394,7 +395,7 @@ export async function listDrift(
   query: DriftListQuery,
   options: DriftReadOptions,
 ): Promise<DriftListResponse> {
-  const admin = requireAdmin(actor);
+  const admin = requireDriftAdmin(actor);
   const limit = pageLimit(query.limit);
   const cursor = query.cursor === undefined ? undefined : decodeTimestampCursor(query.cursor);
 

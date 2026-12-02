@@ -17,8 +17,8 @@ import type { Clock } from "../clock";
 import { AppError } from "../errors";
 import type { OutboxService } from "../outbox";
 import { isProtectedAccount, normalizeProtectedAccounts } from "../reconcile";
-import { isDelegatedAgent } from "../requests/common";
 import { getSettings } from "../settings";
+import { requireDriftAdmin } from "./access";
 import { extractSnapshotEmail, loadDriftItemById, toSystemRef } from "./read";
 
 export type DriftNotifierEvent =
@@ -165,10 +165,6 @@ async function assertNotProtectedAccountForEnforce(
       reason: "protected_account",
     });
   }
-}
-
-function requireDriftAdmin(actor: Actor | null) {
-  return isDelegatedAgent(actor) && actor.role === "admin" ? actor : requireAdmin(actor);
 }
 
 export async function acceptDrift(
