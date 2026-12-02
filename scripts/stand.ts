@@ -1032,12 +1032,16 @@ async function seedOffboarding(
         });
       }
     }
-    await waitForSeed("Dana's provisioned access", async () => {
-      const card = (await standApi(ctx, adminCookie, "GET", personPath)) as PersonCard;
-      return card.grants.some(
-        (grant) => grant.entitlement.id === entitlementId && grant.status === "active",
-      );
-    });
+    await waitForSeed(
+      "Dana's provisioned access",
+      async () => {
+        const card = (await standApi(ctx, adminCookie, "GET", personPath)) as PersonCard;
+        return card.grants.some(
+          (grant) => grant.entitlement.id === entitlementId && grant.status === "active",
+        );
+      },
+      100_000,
+    );
     await standApi(ctx, adminCookie, "POST", `${personPath}/offboard`, {
       justification: "The test release support assignment ended",
     });

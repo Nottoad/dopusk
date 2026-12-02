@@ -178,7 +178,6 @@ export async function captureScreen(
   view: StandView,
   directory: string,
   filename: string,
-  options: { fullPage?: boolean } = {},
 ): Promise<void> {
   await expectScreenshotView(page, view);
   await waitForPageSettled(page);
@@ -186,7 +185,7 @@ export async function captureScreen(
   mkdirSync(directory, { recursive: true });
   await page.screenshot({
     path: resolve(directory, filename),
-    fullPage: options.fullPage ?? true,
+    fullPage: true,
   });
 }
 
@@ -205,12 +204,12 @@ export async function openCatalog(page: Page, view: StandView) {
   await expect(page.locator("tbody .catalog-grp-row").first()).toBeVisible();
 }
 
-export async function openCatalogCart(page: Page, view: StandView, opsTeam: CatalogItem) {
+export async function openCatalogCart(page: Page, view: StandView, item: CatalogItem) {
   const t = createTranslator(view.locale);
-  const opsRow = page.getByRole("row").filter({
-    has: page.getByText(`${opsTeam.system.name} · ${opsTeam.code}`, { exact: true }),
+  const row = page.getByRole("row").filter({
+    has: page.getByText(`${item.system.name} · ${item.code}`, { exact: true }),
   });
-  await opsRow.getByRole("button", { name: t("common.request"), exact: true }).click();
+  await row.getByRole("button", { name: t("common.request"), exact: true }).click();
   await page.goto("/catalog?panel=cart");
   await expect(page.getByRole("button", { name: t("cart.nextStep") })).toBeVisible();
 }
@@ -241,7 +240,7 @@ export async function openResourceCard(page: Page, resource: CatalogItem) {
 
 export interface StandFixture {
   devTeam: CatalogItem;
-  opsTeam: CatalogItem;
+  releaseEditor: CatalogItem;
   qaTeam: CatalogItem;
   aliceMe: MeResponse;
   bobPerson: { id: number; login: string; fullName: string };
@@ -280,9 +279,9 @@ export async function prepareStand(
   const catalog = await apiJson<CatalogListResponse>(employeePage, "GET", "/api/catalog?limit=100");
   const devTeam = catalog.items.find((item) => item.code === "dev-team");
   const devTeamBackend = catalog.items.find((item) => item.code === "dev-team-backend");
-  const opsTeam = catalog.items.find((item) => item.code === "ops-team");
+  const releaseEditor = catalog.items.find((item) => item.code === "release-editor");
   const qaTeam = catalog.items.find((item) => item.code === "qa-team");
-  if (!devTeam || !devTeamBackend || !opsTeam || !qaTeam) {
+  if (!devTeam || !devTeamBackend || !releaseEditor || !qaTeam) {
     throw new Error("Missing sample catalog entries. Run bun run stand:seed before capture.");
   }
 
@@ -410,5 +409,5 @@ export async function prepareStand(
     throw new Error("Expected bob in people list");
   }
 
-  return { devTeam, opsTeam, qaTeam, aliceMe, bobPerson, pendingRequestId };
+  return { devTeam, releaseEditor, qaTeam, aliceMe, bobPerson, pendingRequestId };
 }

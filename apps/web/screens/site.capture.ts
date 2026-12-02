@@ -45,13 +45,21 @@ async function captureLanding(
     { page: employeePage, path: "/", title: t("myAccess.title"), filename: "my-access.png" },
     { page: adminPage, path: "/approvals", title: t("nav.approvals"), filename: "approvals.png" },
     { page: adminPage, path: "/drift", title: t("drift.title"), filename: "drift.png" },
-    { page: adminPage, path: "/audit", title: t("audit.title"), filename: "audit.png" },
   ];
   for (const { page, path, title, filename } of screens) {
     await page.goto(path);
     await expect(page.getByRole("heading", { name: title, exact: true })).toBeVisible();
     await capture(page, filename);
   }
+
+  await adminPage.goto("/audit?objectType=access_grant");
+  await expect(
+    adminPage.getByRole("heading", { name: t("audit.title"), exact: true }),
+  ).toBeVisible();
+  for (const action of [t("audit.action.grantActivated"), t("audit.action.grantRevoked")]) {
+    await expect(adminPage.getByRole("cell", { name: action, exact: true }).first()).toBeVisible();
+  }
+  await capture(adminPage, "audit.png");
 }
 
 test("capture localized light and dark landing screenshots", async ({ browser }) => {

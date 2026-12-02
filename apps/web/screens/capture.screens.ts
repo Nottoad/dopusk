@@ -16,6 +16,7 @@ import {
   type StandView,
   signInInBrowser,
   THEMES,
+  waitForPageSettled,
 } from "./support";
 
 const METRICS_BASELINE = new URLSearchParams({
@@ -46,9 +47,18 @@ async function captureStand(
   await visit(employeePage, "/", t("myAccess.title"), "02-my-access.png");
 
   await openCatalog(employeePage, view);
+  await openCatalogCart(employeePage, view, stand.releaseEditor);
+  await expect(employeePage.locator("tbody .catalog-grp-row").first()).toBeVisible();
+  await waitForPageSettled(employeePage);
+  const viewport = employeePage.viewportSize();
+  if (!viewport) throw new Error("Catalog cart capture requires a viewport");
+  const height = await employeePage.evaluate(() =>
+    Math.max(window.innerHeight, document.documentElement.scrollHeight),
+  );
+  await employeePage.setViewportSize({ ...viewport, height });
   await capture(employeePage, "03-catalog.png");
+  await employeePage.setViewportSize(viewport);
 
-  await openCatalogCart(employeePage, view, stand.opsTeam);
   await employeePage.getByRole("button", { name: t("cart.nextStep") }).click();
   await expect(employeePage).toHaveURL(/\/requests\/new$/);
   await employeePage
@@ -88,14 +98,33 @@ async function captureStand(
   await openResourceCard(employeePage, stand.devTeam);
   await capture(employeePage, "12-resource-card.png");
 
-  await visit(adminPage, "/onboarding", t("onboarding.title"), "13-onboarding.png");
+  await adminPage.goto("/onboarding");
+  await adminPage.locator("#onboarding-fullName").fill("Evan Example");
+  await adminPage.locator("#onboarding-login").fill("evan.example");
+  await adminPage.locator("#onboarding-email").fill("evan@example.com");
+  await adminPage
+    .locator("#onboarding-justification")
+    .fill(
+      view.locale === "ru"
+        ? "Доступ к результатам тестового релиза"
+        : "Access to the results of a test release",
+    );
+  await adminPage.getByRole("button", { name: t("onboarding.chooseInCatalog") }).click();
+  await adminPage
+    .locator(".li")
+    .filter({ has: adminPage.getByText(stand.qaTeam.name, { exact: true }) })
+    .getByRole("button", { name: t("common.request"), exact: true })
+    .click();
+  await adminPage.getByRole("button", { name: t("onboarding.catalogPanelDone") }).click();
+  await expect(adminPage.getByRole("button", { name: t("onboarding.submitButton") })).toBeEnabled();
+  await capture(adminPage, "13-onboarding.png");
   await visit(adminPage, "/audit", t("audit.title"), "14-audit.png");
   await visit(adminPage, "/drift", t("drift.title"), "15-drift.png");
   await visit(adminPage, "/admin/catalog", t("catalogAdmin.title"), "16-catalog-admin.png");
 
   await adminPage.goto(`/admin/catalog/${stand.devTeam.id}`);
   await expect(adminPage.locator("main h1")).toBeVisible();
-  await captureScreen(adminPage, view, outDir, "17-catalog-admin-form.png", { fullPage: false });
+  await capture(adminPage, "17-catalog-admin-form.png");
 
   await visit(adminPage, "/admin/import", t("catalogImport.title"), "18-catalog-import.png");
   await visit(adminPage, "/admin/users", t("users.title"), "19-users-roles.png");
@@ -139,7 +168,9 @@ async function captureStand(
   ).toBeVisible();
   await capture(employeePage, "25-my-sessions.png");
 
-  await visit(adminPage, "/admin/setup", t("setup.title"), "26-setup.png");
+  await adminPage.goto("/admin/setup?step=summary");
+  await expect(adminPage.getByRole("heading", { name: t("setup.summary.title") })).toBeVisible();
+  await capture(adminPage, "26-setup.png");
   await visit(adminPage, "/drift?tab=closed", t("drift.title"), "27-drift-closed.png");
   await visit(adminPage, "/drift?tab=runs", t("drift.title"), "28-drift-runs.png");
 }
