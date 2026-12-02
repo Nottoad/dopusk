@@ -248,6 +248,282 @@
     display: block;
   }
 
+  /* Landing hero dial (heroArt): the markup is the static frame; motion only when the user allows it. */
+  @media (prefers-reduced-motion: no-preference) {
+    .hero-art .hero-hand,
+    .hero-art .hero-term,
+    .hero-art .hero-term-live,
+    .hero-art .hero-lit,
+    .hero-art .hero-live,
+    .hero-art .hero-drift,
+    .hero-art .hero-signal,
+    .hero-art .hero-scan {
+      animation-duration: 10s;
+      animation-iteration-count: infinite;
+      animation-fill-mode: both;
+      animation-timing-function: linear;
+    }
+
+    /* The group's box is the dial's circle, so its centre is the dial centre. */
+    .hero-art .hero-hand {
+      transform-box: fill-box;
+      transform-origin: center;
+      animation-name: hero-hand;
+      animation-timing-function: cubic-bezier(0.6, 0, 0.3, 1);
+    }
+
+    .hero-art .hero-term {
+      animation-name: hero-term;
+    }
+
+    .hero-art .hero-term-live {
+      animation-name: hero-term-live;
+    }
+
+    .hero-art .hero-lit-1 {
+      animation-name: hero-lit-1;
+    }
+
+    .hero-art .hero-lit-2 {
+      animation-name: hero-lit-2;
+    }
+
+    .hero-art .hero-lit-3 {
+      animation-name: hero-lit-3;
+    }
+
+    .hero-art .hero-lit-4 {
+      animation-name: hero-lit-4;
+    }
+
+    .hero-art .hero-lit-5 {
+      animation-name: hero-lit-5;
+    }
+
+    .hero-art .hero-live {
+      animation-name: hero-live;
+    }
+
+    .hero-art .hero-live-2 {
+      animation-delay: 0.15s;
+    }
+
+    .hero-art .hero-drift {
+      animation-name: hero-drift;
+    }
+
+    .hero-art .hero-signal {
+      animation-name: hero-signal;
+    }
+
+    .hero-art .hero-scan {
+      animation-name: hero-scan;
+    }
+
+    /* 330deg request -> 30deg approval -> 90deg grant -> term -> 210deg term ends -> 270deg reconcile -> 330deg. */
+    @keyframes hero-hand {
+      0%,
+      5% {
+        transform: rotate(330deg);
+      }
+      12%,
+      17% {
+        transform: rotate(390deg);
+      }
+      24%,
+      30% {
+        transform: rotate(450deg);
+        animation-timing-function: linear;
+      }
+      62%,
+      69% {
+        transform: rotate(570deg);
+      }
+      76%,
+      84% {
+        transform: rotate(630deg);
+      }
+      92%,
+      100% {
+        transform: rotate(690deg);
+      }
+    }
+
+    /* Drawn in step with the hand between 30% and 62%. */
+    @keyframes hero-term-live {
+      0%,
+      30% {
+        stroke-dashoffset: 120;
+        opacity: 1;
+      }
+      62% {
+        stroke-dashoffset: 0;
+        opacity: 1;
+      }
+      66%,
+      100% {
+        stroke-dashoffset: 0;
+        opacity: 0;
+      }
+    }
+
+    @keyframes hero-term {
+      0%,
+      12% {
+        opacity: 0;
+      }
+      15%,
+      63% {
+        opacity: 1;
+      }
+      67%,
+      100% {
+        opacity: 0;
+      }
+    }
+
+    @keyframes hero-lit-1 {
+      0%,
+      2% {
+        opacity: 0;
+      }
+      4%,
+      90% {
+        opacity: 1;
+      }
+      94%,
+      100% {
+        opacity: 0;
+      }
+    }
+
+    @keyframes hero-lit-2 {
+      0%,
+      12% {
+        opacity: 0;
+      }
+      14%,
+      90% {
+        opacity: 1;
+      }
+      94%,
+      100% {
+        opacity: 0;
+      }
+    }
+
+    @keyframes hero-lit-3 {
+      0%,
+      24% {
+        opacity: 0;
+      }
+      26%,
+      90% {
+        opacity: 1;
+      }
+      94%,
+      100% {
+        opacity: 0;
+      }
+    }
+
+    @keyframes hero-lit-4 {
+      0%,
+      62% {
+        opacity: 0;
+      }
+      64%,
+      90% {
+        opacity: 1;
+      }
+      94%,
+      100% {
+        opacity: 0;
+      }
+    }
+
+    @keyframes hero-lit-5 {
+      0%,
+      76% {
+        opacity: 0;
+      }
+      78%,
+      90% {
+        opacity: 1;
+      }
+      94%,
+      100% {
+        opacity: 0;
+      }
+    }
+
+    /* Access is live in two systems from grant to the end of the term. */
+    @keyframes hero-live {
+      0%,
+      27% {
+        opacity: 0;
+      }
+      29%,
+      62% {
+        opacity: 1;
+      }
+      65%,
+      100% {
+        opacity: 0;
+      }
+    }
+
+    /* Access granted outside dopusk appears, reconciliation removes it. */
+    @keyframes hero-drift {
+      0%,
+      67% {
+        opacity: 0;
+      }
+      69%,
+      81% {
+        opacity: 1;
+      }
+      84%,
+      100% {
+        opacity: 0;
+      }
+    }
+
+    @keyframes hero-signal {
+      0%,
+      24% {
+        stroke-dashoffset: 100;
+        opacity: 1;
+      }
+      28% {
+        stroke-dashoffset: 0;
+        opacity: 1;
+      }
+      32%,
+      100% {
+        stroke-dashoffset: 0;
+        opacity: 0;
+      }
+    }
+
+    @keyframes hero-scan {
+      0%,
+      76% {
+        stroke-dashoffset: 100;
+        opacity: 1;
+      }
+      80% {
+        stroke-dashoffset: 0;
+        opacity: 1;
+      }
+      85%,
+      100% {
+        stroke-dashoffset: 0;
+        opacity: 0;
+      }
+    }
+  }
+
   /* Icon tiles */
   .site-ic {
     width: 36px;

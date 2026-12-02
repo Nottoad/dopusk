@@ -685,106 +685,182 @@ export interface HeroArtOptions {
   label?: string;
 }
 
+const HERO_CX = 170;
+const HERO_CY = 180;
+const HERO_R = 124;
+/** Hand angle of the static frame: halfway through the term. */
+const HERO_STILL = 150;
+/** Station angles, clockwise from 12 o'clock. */
+const HERO_STATIONS = [330, 30, 90, 210, 270] as const;
+
 export function heroArt(o: HeroArtOptions = {}): string {
   const c = INK[o.theme ?? "vars"];
-  const stroke = (d: string, col = c.ink, sw = 2.5, dash = "") =>
-    `<path d="${d}" fill="none" stroke="${col}" stroke-width="${n(sw)}" stroke-linecap="butt" stroke-linejoin="miter"${dash ? ` stroke-dasharray="${dash}"` : ""}></path>`;
+  const a11y = o.label ? `role="img" aria-label="${o.label}"` : 'aria-hidden="true"';
 
-  // Corner architectural registration marks
-  const corners =
-    stroke("M16 28V16H28", c.line, 1.5) +
-    stroke("M544 28V16H532", c.line, 1.5) +
-    stroke("M16 332V344H28", c.line, 1.5) +
-    stroke("M544 332V344H532", c.line, 1.5);
+  const at = (deg: number, r = HERO_R): [number, number] => {
+    const a = (deg * Math.PI) / 180;
+    return [HERO_CX + r * Math.sin(a), HERO_CY - r * Math.cos(a)];
+  };
+  const strokePath = (d: string, stroke: string, sw: number, extra = "") =>
+    `<path d="${d}" stroke="${stroke}" stroke-width="${n(sw)}"${extra}></path>`;
+  const grp = (cls: string, body: string, extra = "") => `<g class="${cls}"${extra}>${body}</g>`;
 
-  // Left: access catalog request card
-  const catalogCard =
-    `<rect x="34" y="108" width="136" height="144" rx="10" fill="${c.card}" stroke="${c.line}" stroke-width="2"></rect>` +
-    stroke("M34 140H170", c.line, 1.5) +
-    rect(50, 121, 56, 6, c.ink) +
-    rect(120, 121, 34, 6, c.tint) +
-    // Row 1: checked item (ink)
-    rect(50, 158, 14, 14, c.ink) +
-    stroke("M53.5 165L56.2 167.8L61 162", c.card, 2) +
-    rect(74, 162, 74, 6, c.ink) +
-    // Row 2: active requested item (terracotta)
-    rect(50, 188, 14, 14, c.accent) +
-    stroke("M53.5 195L56.2 197.8L61 192", c.card, 2) +
-    rect(74, 192, 58, 6, c.ink2) +
-    // Row 3: unselected item
-    `<rect x="51" y="219" width="12" height="12" fill="none" stroke="${c.tint}" stroke-width="2"></rect>` +
-    rect(74, 222, 66, 6, c.tint);
+  const stationGlyphs: ((col: string) => string)[] = [
+    // request
+    (col) => strokePath("M16 9V23M9 16H23", col, 3),
+    // approve
+    (col) => strokePath("M9.5 16.5L14 21L22.5 11.5", col, 3),
+    // grant
+    (col) =>
+      ring(11.5, 16, 4.5, 2.8, col) + strokePath("M16 16H25M21.6 16V20.8M25 16V19.8", col, 2.8),
+    // term ends
+    (col) =>
+      strokePath(
+        "M10 8.5H22M10 23.5H22M11.8 8.5V11L16 16L11.8 21V23.5M20.2 8.5V11L16 16L20.2 21V23.5",
+        col,
+        2.4,
+      ),
+    // reconcile
+    (col) =>
+      strokePath("M8 12.5H22M18.6 9L22 12.5L18.6 16M24 19.5H10M13.4 16L10 19.5L13.4 23", col, 2.6),
+  ];
 
-  // Request -> centerpiece conduit
-  const leftConduit =
-    stroke("M170 180H202", c.ink, 2.5) + stroke("M195 173L202 180L195 187", c.ink, 2.5);
+  const station = (i: number): string => {
+    const [x, y] = at(HERO_STATIONS[i] ?? 0);
+    const glyph = stationGlyphs[i] ?? stationGlyphs[0];
+    if (!glyph) return "";
+    // In the static frame request, approval and grant are done; the term has not ended yet.
+    const done = i < 3;
+    const tile = (fill: string, stroke: string, sw: number) =>
+      `<rect width="32" height="32" rx="8" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"></rect>`;
+    return (
+      `<g transform="translate(${n(x - 16)} ${n(y - 16)})">` +
+      tile(c.card, c.line, 2) +
+      glyph(c.tint) +
+      grp(
+        `hero-lit hero-lit-${i + 1}`,
+        tile(c.disc, c.ink, 2.5) + glyph(c.ink),
+        done ? "" : ' opacity="0"',
+      ) +
+      `</g>`
+    );
+  };
 
-  // Top-center: two-step approval gate
-  const approvalGate =
-    `<circle cx="252" cy="52" r="16" fill="${c.card}" stroke="${c.ink}" stroke-width="3"></circle>` +
-    stroke("M245 52L250 57L260 46", c.ink, 3) +
-    stroke("M268 52H292", c.ink, 3) +
-    `<circle cx="308" cy="52" r="16" fill="${c.card}" stroke="${c.ink}" stroke-width="3"></circle>` +
-    rect(301, 49.5, 14, 5, c.accent) +
-    stroke("M280 68V98", c.ink, 2.5) +
-    stroke("M273 91L280 98L287 91", c.ink, 2.5);
+  /** Generic system glyphs, matching systemMark() glyphs 4, 7 and 6. */
+  const systemGlyphs: string[] = [
+    ring(10.5, 16, 4.5, 4, c.ink) + ring(21.5, 16, 4.5, 4, c.ink),
+    ring(16, 16, 8, 4, c.ink) + rect(14, 14, 4, 4, c.ink),
+    ring(16, 13, 6.5, 4, c.ink) + rect(7.5, 23, 17, 4, c.ink),
+  ];
 
-  // Centerpiece: iconic d-key on architectural disc
-  const keyCenter =
-    `<circle cx="280" cy="180" r="76" fill="none" stroke="${c.line}" stroke-width="1.5" stroke-dasharray="4 6"></circle>` +
-    disc(280, 180, 64, c.disc) +
-    `<g transform="translate(238 139) scale(2.65)">` +
+  const cardX = HERO_CX + HERO_R + 16 + 52;
+  const busX = HERO_CX + HERO_R + 16 + 26;
+  const cardY = (i: number) => 64 + 88 * i;
+
+  const card = (i: number, live: boolean): string => {
+    const y = cardY(i);
+    const x = cardX;
+    const lit = rect(x + 56, y + 17, 48, 6, c.ink) + bits(x + 132, y + 18, c.accent, 1.6);
+    return (
+      `<rect x="${x}" y="${y}" width="168" height="56" rx="10" fill="${c.card}" stroke="${c.line}" stroke-width="2"></rect>` +
+      `<g transform="translate(${x + 12} ${y + 12})"><rect width="32" height="32" rx="8" fill="${c.disc}"></rect>${systemGlyphs[i] ?? ""}</g>` +
+      rect(x + 56, y + 17, 48, 6, c.tint) +
+      rect(x + 56, y + 31, 32, 5, c.tint) +
+      bits(x + 132, y + 18, c.tint, 1.6) +
+      (live ? grp(`hero-live hero-live-${i + 1}`, lit) : "") +
+      (i === 2
+        ? grp(
+            "hero-drift",
+            `<rect x="${x}" y="${y}" width="168" height="56" rx="10" stroke="${c.card}" stroke-width="2.5"></rect>` +
+              `<rect x="${x}" y="${y}" width="168" height="56" rx="10" stroke="${c.accent}" stroke-width="2" stroke-dasharray="6 5"></rect>` +
+              bits(x + 132, y + 18, c.accent, 1.6),
+            ' opacity="0"',
+          )
+        : "")
+    );
+  };
+
+  /** Wire from the grant station to card `i`, normalized to length 100 for dash animation. */
+  const wire = (i: number, cls: string, stroke: string): string => {
+    const yc = cardY(i) + 28;
+    const d =
+      yc === HERO_CY
+        ? `M${HERO_CX + HERO_R + 16} ${HERO_CY}H${cardX}`
+        : `M${HERO_CX + HERO_R + 16} ${HERO_CY}H${busX}V${yc}H${cardX}`;
+    return strokePath(
+      d,
+      stroke,
+      2.5,
+      ` class="${cls}" pathLength="100" stroke-dasharray="100 200" stroke-dashoffset="100"`,
+    );
+  };
+
+  const corners = strokePath(
+    "M16 28V16H28M544 28V16H532M16 332V344H28M544 332V344H532",
+    c.line,
+    1.5,
+  );
+
+  const ticks = [0, 60, 120, 150, 180, 240, 300]
+    .map((deg) => {
+      const [x1, y1] = at(deg, 110);
+      const [x2, y2] = at(deg, 116);
+      return `M${n(x1)} ${n(y1)}L${n(x2)} ${n(y2)}`;
+    })
+    .join("");
+
+  const [tx, ty] = at(210);
+  const term = `M${HERO_CX + HERO_R} ${HERO_CY}A${HERO_R} ${HERO_R} 0 0 1 ${n(tx)} ${n(ty)}`;
+  const dial =
+    ring(HERO_CX, HERO_CY, HERO_R, 2, c.line) +
+    strokePath(ticks, c.line, 2) +
+    strokePath(term, c.tint, 6, ' class="hero-term"') +
+    strokePath(
+      term,
+      c.accent,
+      6,
+      ` class="hero-term-live" pathLength="120" stroke-dasharray="120 240" stroke-dashoffset="${120 - (HERO_STILL - 90)}"`,
+    );
+
+  const sign =
+    disc(HERO_CX, HERO_CY, 60, c.disc) +
+    `<g transform="translate(${n(HERO_CX - 16 * 2.4)} ${n(HERO_CY - 15.75 * 2.4)}) scale(2.4)">` +
     bits(19, 3, c.accent) +
     `<path d="M13 11.5a8.5 8.5 0 1 1 0 17a8.5 8.5 0 1 1 0-17ZM13 15.5a4.5 4.5 0 1 0 0 9a4.5 4.5 0 1 0 0-9ZM17.5 3H21.5V28H17.5Z" fill="${c.ink}"></path>` +
     `</g>`;
 
-  // Bottom-center: timed expiry hourglass
-  const expiryTimer =
-    stroke("M280 256V280", c.tint, 2.5) +
-    stroke("M264 286H296", c.ink, 3) +
-    stroke("M264 334H296", c.ink, 3) +
-    stroke("M268 286V294L280 310L268 326V334", c.ink, 2.5) +
-    stroke("M292 286V294L280 310L292 326V334", c.ink, 2.5) +
-    shape("M272 331H288L280 319Z", c.tint) +
-    rect(278, 312.5, 4, 6, c.accent);
-
-  // Right distribution bus -> target systems
-  const bus =
-    stroke("M344 180H384", c.ink, 2.5) +
-    stroke("M384 96V264", c.ink, 2.5) +
-    stroke("M384 96H412", c.ink, 2.5) +
-    stroke("M406 90L412 96L406 102", c.ink, 2.5) +
-    stroke("M384 180H412", c.ink, 2.5) +
-    stroke("M406 174L412 180L406 186", c.ink, 2.5) +
-    stroke("M384 264H412", c.tint, 2.5, "4 4") +
-    stroke("M406 258L412 264L406 270", c.tint, 2.5) +
-    // Reconciliation feedback loop from systems back to expiry/audit
-    stroke("M472 292V310H314", c.line, 1.5, "4 4") +
-    stroke("M320 305L314 310L320 315", c.tint, 2);
-
-  // Right column: 3 modular connector system cards
-  const systemCard = (y: number, kind: ConnectorKind, dashed: boolean) =>
-    `<rect x="418" y="${y}" width="108" height="56" rx="10" fill="${c.card}" stroke="${dashed ? c.tint : c.line}" stroke-width="2"${dashed ? ' stroke-dasharray="5 4"' : ""}></rect>` +
-    `<g transform="translate(430 ${y + 12})">` +
-    `<rect width="32" height="32" rx="8" fill="${c.disc}"></rect>${connectorGlyph(kind, c)}` +
-    `</g>` +
-    rect(472, y + 18, 40, 6, dashed ? c.tint : c.ink) +
-    rect(472, y + 31, 28, 5, c.tint);
-
-  return cleanSvg(
-    560,
-    360,
-    "0 0 560 360",
-    corners +
-      catalogCard +
-      leftConduit +
-      approvalGate +
-      keyCenter +
-      expiryTimer +
-      bus +
-      systemCard(68, "keycloak", false) +
-      systemCard(152, "gitlab", false) +
-      systemCard(236, "kit", true),
-    o.label,
+  // The invisible ring makes the group's box centered on the dial, so CSS can rotate it about its center.
+  const hand = grp(
+    "hero-hand",
+    `<circle cx="${HERO_CX}" cy="${HERO_CY}" r="${HERO_R}"></circle>` +
+      rect(HERO_CX - 2, HERO_CY - 100, 4, 36, c.ink) +
+      bits(HERO_CX + 2, HERO_CY - 100, c.accent, 1.25),
+    ` transform="rotate(${HERO_STILL} ${HERO_CX} ${HERO_CY})"`,
   );
+
+  const bus = strokePath(
+    `M${HERO_CX + HERO_R + 16} ${HERO_CY}H${cardX}M${busX} ${cardY(0) + 28}V${cardY(2) + 28}M${busX} ${cardY(0) + 28}H${cardX}M${busX} ${cardY(2) + 28}H${cardX}`,
+    c.line,
+    2,
+  );
+  const wires =
+    wire(0, "hero-signal", c.accent) +
+    wire(1, "hero-signal", c.accent) +
+    wire(0, "hero-scan", c.ink) +
+    wire(1, "hero-scan", c.ink) +
+    wire(2, "hero-scan", c.ink);
+
+  const body =
+    corners +
+    dial +
+    sign +
+    hand +
+    bus +
+    wires +
+    card(0, true) +
+    card(1, true) +
+    card(2, false) +
+    HERO_STATIONS.map((_, i) => station(i)).join("");
+
+  return `<svg class="hero-art" ${a11y} width="560" height="360" viewBox="0 0 560 360" fill="none" stroke-linecap="butt" stroke-linejoin="miter">${body}</svg>`;
 }

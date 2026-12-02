@@ -30,7 +30,7 @@ export const en = {
     secondary: "View on GitHub",
     status: "Open source · Apache-2.0 · zero telemetry",
     artLabel:
-      "Diagram of the dopusk lifecycle: access catalog request, two-step approval gate, key grant, timed expiry and modular target system connectors.",
+      "The dopusk access lifecycle as a dial: request, approval, grant, a term that ends on time, and reconciliation that keeps connected systems in line with the catalog.",
     imageAlt:
       "dopusk web panel showing the access catalog, pending approval requests and drift reconciliation",
   },
