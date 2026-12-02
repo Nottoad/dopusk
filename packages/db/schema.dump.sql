@@ -31,7 +31,7 @@ CREATE SCHEMA dopusk_audit;
 
 CREATE FUNCTION dopusk_audit.advance_head() RETURNS trigger
     LANGUAGE plpgsql SECURITY DEFINER
-    SET search_path TO 'pg_catalog'
+    SET search_path TO 'pg_catalog', 'pg_temp'
     AS $$
     BEGIN
       UPDATE dopusk_audit.chain_head
@@ -48,12 +48,12 @@ CREATE FUNCTION dopusk_audit.advance_head() RETURNS trigger
 
 CREATE FUNCTION dopusk_audit.first_broken_event() RETURNS bigint
     LANGUAGE plpgsql STABLE
-    SET search_path TO 'pg_catalog'
+    SET search_path TO 'pg_catalog', 'pg_temp'
     AS $$
     DECLARE
       head dopusk_audit.chain_head%ROWTYPE;
       tail public.audit_event%ROWTYPE;
-      broken_id bigint;
+      broken_id pg_catalog.int8;
     BEGIN
       SELECT * INTO STRICT head FROM dopusk_audit.chain_head WHERE singleton;
 
@@ -65,9 +65,9 @@ CREATE FUNCTION dopusk_audit.first_broken_event() RETURNS bigint
       FROM (
         SELECT id, chain_position, previous_event_id, previous_hash, event_hash,
           dopusk_audit.hash_event(event) AS computed_hash,
-          lag(chain_position, 1, 0::bigint) OVER chain AS prior_position,
-          lag(id) OVER chain AS prior_id,
-          lag(event_hash) OVER chain AS prior_hash
+          pg_catalog.lag(chain_position, 1, 0::pg_catalog.int8) OVER chain AS prior_position,
+          pg_catalog.lag(id) OVER chain AS prior_id,
+          pg_catalog.lag(event_hash) OVER chain AS prior_hash
         FROM public.audit_event AS event
         WINDOW chain AS (ORDER BY chain_position)
       ) AS events
@@ -129,14 +129,14 @@ CREATE TABLE public.audit_event (
 
 CREATE FUNCTION dopusk_audit.hash_event(event public.audit_event) RETURNS bytea
     LANGUAGE sql IMMUTABLE STRICT
-    SET search_path TO 'pg_catalog'
+    SET search_path TO 'pg_catalog', 'pg_temp'
     AS $$
-      SELECT sha256(convert_to(jsonb_build_array(
+      SELECT pg_catalog.sha256(pg_catalog.convert_to(pg_catalog.jsonb_build_array(
         event.id, extract(epoch FROM event.occurred_at), event.actor_kind,
         event.actor_id, event.actor_login, event.action, event.object_type, event.object_id,
         event.correlation_id, event.details, event.chain_position, event.previous_event_id,
-        encode(event.previous_hash, 'hex')
-      )::text, 'UTF8'))
+        pg_catalog.encode(event.previous_hash, 'hex')
+      )::pg_catalog.text, 'UTF8'))
     $$;
 
 
@@ -146,7 +146,7 @@ CREATE FUNCTION dopusk_audit.hash_event(event public.audit_event) RETURNS bytea
 
 CREATE FUNCTION dopusk_audit.prepare_event() RETURNS trigger
     LANGUAGE plpgsql SECURITY DEFINER
-    SET search_path TO 'pg_catalog'
+    SET search_path TO 'pg_catalog', 'pg_temp'
     AS $$
     DECLARE
       head dopusk_audit.chain_head%ROWTYPE;
@@ -1580,10 +1580,24 @@ ALTER TABLE ONLY public.system_owner
 
 
 --
+-- Name: FUNCTION advance_head(); Type: ACL; Schema: dopusk_audit; Owner: -
+--
+
+REVOKE ALL ON FUNCTION dopusk_audit.advance_head() FROM PUBLIC;
+
+
+--
 -- Name: TABLE audit_event; Type: ACL; Schema: public; Owner: -
 --
 
 GRANT SELECT,INSERT ON TABLE public.audit_event TO dopusk_app;
+
+
+--
+-- Name: FUNCTION prepare_event(); Type: ACL; Schema: dopusk_audit; Owner: -
+--
+
+REVOKE ALL ON FUNCTION dopusk_audit.prepare_event() FROM PUBLIC;
 
 
 --

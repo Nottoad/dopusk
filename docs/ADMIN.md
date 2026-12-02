@@ -271,7 +271,7 @@ When restoring from a backup, follow the safe restore procedure in [INSTALL.md](
 
 ## Verifying the audit log
 
-Run the check with the same configuration and schema-owner database credentials as `dopusk migrate`. Migration `006_audit_hash_chain` must already be applied.
+Run the check with the same configuration and schema-owner database credentials as `dopusk migrate`. Migration `007_audit_hash_chain` must already be applied.
 
 ```sh
 dopusk audit verify

@@ -30,7 +30,7 @@ it("backfills existing audit events in ID order and appends after the migrated h
     expect(
       migrations.some(
         (migration) =>
-          migration.migrationName === "006_audit_hash_chain" && migration.status === "Success",
+          migration.migrationName === "007_audit_hash_chain" && migration.status === "Success",
       ),
     ).toBe(true);
 

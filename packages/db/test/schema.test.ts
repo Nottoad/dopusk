@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { DB_APP_ROLE } from "@dopusk/config";
 import { createTestDatabase, type TestDatabase } from "@dopusk/testing";
 import { sql } from "kysely";
-import { migrateToLatest } from "../src/index";
+import { MIGRATION_NAMES, migrateToLatest } from "../src/index";
 
 const EXPECTED_TABLES = [
   "access_grant",
@@ -306,14 +306,7 @@ describe("PostgreSQL schema migrations and constraints", () => {
     const journalRows = await sql<{ name: string }>`
       SELECT name FROM kysely_migration ORDER BY name
     `.execute(tdb.appDb);
-    expect(journalRows.rows.map((row) => row.name)).toEqual([
-      "001_domain_schema",
-      "002_auth_schema",
-      "003_app_role_grants",
-      "004_auth_user_theme",
-      "005_entitlement_details",
-      "006_audit_hash_chain",
-    ]);
+    expect(journalRows.rows.map((row) => row.name)).toEqual([...MIGRATION_NAMES]);
 
     const expectPermissionDenied = async (run: () => Promise<unknown>): Promise<void> => {
       let code: unknown;

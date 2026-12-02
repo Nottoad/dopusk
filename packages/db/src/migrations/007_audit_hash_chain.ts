@@ -5,15 +5,15 @@ export async function up<T>(db: Kysely<T>): Promise<void> {
 
   await sql`
     CREATE TABLE dopusk_audit.chain_head (
-      singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
-      chain_position bigint NOT NULL,
-      event_id bigint,
-      event_hash bytea,
+      singleton pg_catalog.bool PRIMARY KEY DEFAULT true CHECK (singleton),
+      chain_position pg_catalog.int8 NOT NULL,
+      event_id pg_catalog.int8,
+      event_hash pg_catalog.bytea,
       CHECK (
         (chain_position = 0 AND event_id IS NULL AND event_hash IS NULL)
         OR (
           chain_position > 0 AND event_id IS NOT NULL AND event_hash IS NOT NULL
-          AND octet_length(event_hash) = 32
+          AND pg_catalog.octet_length(event_hash) = 32
         )
       )
     )
@@ -21,21 +21,21 @@ export async function up<T>(db: Kysely<T>): Promise<void> {
 
   await sql`
     ALTER TABLE public.audit_event
-      ADD COLUMN chain_position bigint,
-      ADD COLUMN previous_event_id bigint,
-      ADD COLUMN previous_hash bytea,
-      ADD COLUMN event_hash bytea
+      ADD COLUMN chain_position pg_catalog.int8,
+      ADD COLUMN previous_event_id pg_catalog.int8,
+      ADD COLUMN previous_hash pg_catalog.bytea,
+      ADD COLUMN event_hash pg_catalog.bytea
   `.execute(db);
 
   await sql`
-    CREATE FUNCTION dopusk_audit.hash_event(event public.audit_event) RETURNS bytea
-    LANGUAGE sql IMMUTABLE STRICT SET search_path = pg_catalog AS $$
-      SELECT sha256(convert_to(jsonb_build_array(
+    CREATE FUNCTION dopusk_audit.hash_event(event public.audit_event) RETURNS pg_catalog.bytea
+    LANGUAGE sql IMMUTABLE STRICT SET search_path = pg_catalog, pg_temp AS $$
+      SELECT pg_catalog.sha256(pg_catalog.convert_to(pg_catalog.jsonb_build_array(
         event.id, extract(epoch FROM event.occurred_at), event.actor_kind,
         event.actor_id, event.actor_login, event.action, event.object_type, event.object_id,
         event.correlation_id, event.details, event.chain_position, event.previous_event_id,
-        encode(event.previous_hash, 'hex')
-      )::text, 'UTF8'))
+        pg_catalog.encode(event.previous_hash, 'hex')
+      )::pg_catalog.text, 'UTF8'))
     $$
   `.execute(db);
 
@@ -45,9 +45,9 @@ export async function up<T>(db: Kysely<T>): Promise<void> {
     DO $$
     DECLARE
       event public.audit_event%ROWTYPE;
-      last_position bigint := 0;
-      last_id bigint;
-      last_hash bytea;
+      last_position pg_catalog.int8 := 0;
+      last_id pg_catalog.int8;
+      last_hash pg_catalog.bytea;
     BEGIN
       FOR event IN SELECT * FROM public.audit_event ORDER BY id LOOP
         event.chain_position := last_position + 1;
@@ -78,16 +78,16 @@ export async function up<T>(db: Kysely<T>): Promise<void> {
       ALTER COLUMN chain_position SET NOT NULL,
       ALTER COLUMN chain_position SET DEFAULT 0,
       ALTER COLUMN event_hash SET NOT NULL,
-      ALTER COLUMN event_hash SET DEFAULT ''::bytea,
+      ALTER COLUMN event_hash SET DEFAULT ''::pg_catalog.bytea,
       ADD UNIQUE (chain_position),
       ADD CHECK (chain_position > 0),
-      ADD CHECK (octet_length(event_hash) = 32),
-      ADD CHECK (previous_hash IS NULL OR octet_length(previous_hash) = 32)
+      ADD CHECK (pg_catalog.octet_length(event_hash) = 32),
+      ADD CHECK (previous_hash IS NULL OR pg_catalog.octet_length(previous_hash) = 32)
   `.execute(db);
 
   await sql`
-    CREATE FUNCTION dopusk_audit.prepare_event() RETURNS trigger
-    LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $$
+    CREATE FUNCTION dopusk_audit.prepare_event() RETURNS pg_catalog.trigger
+    LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
     DECLARE
       head dopusk_audit.chain_head%ROWTYPE;
       prior public.audit_event%ROWTYPE;
@@ -113,8 +113,8 @@ export async function up<T>(db: Kysely<T>): Promise<void> {
   `.execute(db);
 
   await sql`
-    CREATE FUNCTION dopusk_audit.advance_head() RETURNS trigger
-    LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $$
+    CREATE FUNCTION dopusk_audit.advance_head() RETURNS pg_catalog.trigger
+    LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
     BEGIN
       UPDATE dopusk_audit.chain_head
       SET chain_position = NEW.chain_position, event_id = NEW.id, event_hash = NEW.event_hash
@@ -122,6 +122,10 @@ export async function up<T>(db: Kysely<T>): Promise<void> {
       RETURN NULL;
     END
     $$
+  `.execute(db);
+
+  await sql`
+    REVOKE EXECUTE ON FUNCTION dopusk_audit.prepare_event(), dopusk_audit.advance_head() FROM PUBLIC
   `.execute(db);
 
   await sql`
@@ -134,12 +138,12 @@ export async function up<T>(db: Kysely<T>): Promise<void> {
   `.execute(db);
 
   await sql`
-    CREATE FUNCTION dopusk_audit.first_broken_event() RETURNS bigint
-    LANGUAGE plpgsql STABLE SET search_path = pg_catalog AS $$
+    CREATE FUNCTION dopusk_audit.first_broken_event() RETURNS pg_catalog.int8
+    LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
     DECLARE
       head dopusk_audit.chain_head%ROWTYPE;
       tail public.audit_event%ROWTYPE;
-      broken_id bigint;
+      broken_id pg_catalog.int8;
     BEGIN
       SELECT * INTO STRICT head FROM dopusk_audit.chain_head WHERE singleton;
 
@@ -151,9 +155,9 @@ export async function up<T>(db: Kysely<T>): Promise<void> {
       FROM (
         SELECT id, chain_position, previous_event_id, previous_hash, event_hash,
           dopusk_audit.hash_event(event) AS computed_hash,
-          lag(chain_position, 1, 0::bigint) OVER chain AS prior_position,
-          lag(id) OVER chain AS prior_id,
-          lag(event_hash) OVER chain AS prior_hash
+          pg_catalog.lag(chain_position, 1, 0::pg_catalog.int8) OVER chain AS prior_position,
+          pg_catalog.lag(id) OVER chain AS prior_id,
+          pg_catalog.lag(event_hash) OVER chain AS prior_hash
         FROM public.audit_event AS event
         WINDOW chain AS (ORDER BY chain_position)
       ) AS events
