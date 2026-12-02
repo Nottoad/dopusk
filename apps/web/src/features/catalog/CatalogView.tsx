@@ -544,6 +544,7 @@ export function CatalogView({
             ) : item.mine &&
               item.pendingItemId === undefined &&
               draft.recipientMode === "me" &&
+              (search.for === undefined || search.for === me?.person.id) &&
               isExpiringSoon(item.mine, Date.now()) ? (
               <Link to="/" search={{ extend: item.mine.grantId }} className="btn s">
                 {t("common.extend")}

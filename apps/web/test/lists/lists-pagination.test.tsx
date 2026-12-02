@@ -229,6 +229,41 @@ describe("@dopusk/web infinite lists pagination (#61)", () => {
     expect(within(row).getByText(/^Expires /)).toBeTruthy();
   });
 
+  it("does not offer self-extension while another recipient is loading", async () => {
+    let releasePerson: (() => void) | undefined;
+    const personReady = new Promise<void>((resolve) => {
+      releasePerson = resolve;
+    });
+    const expiresAt = new Date(Date.now() + 8 * 86_400_000).toISOString();
+    mockServer.use(
+      ...mockAdminContext(),
+      http.get("*/api/people/72", async () => {
+        await personReady;
+        return HttpResponse.json({ person: createPersonDirectoryItem({ id: 72 }) });
+      }),
+      http.get("*/api/catalog", () =>
+        HttpResponse.json({
+          items: [
+            createCatalogItem({
+              id: 7,
+              name: "Loading Recipient Access",
+              mine: { grantId: 77, expiresAt },
+            }),
+          ],
+          nextCursor: null,
+        }),
+      ),
+    );
+    try {
+      renderRoute("/catalog?for=72");
+      const row = (await screen.findByText(/^Expires /)).closest("tr");
+      if (!(row instanceof HTMLElement)) throw new Error("Missing catalog row");
+      expect(within(row).queryByRole("link", { name: "Extend" })).toBeNull();
+    } finally {
+      releasePerson?.();
+    }
+  });
+
   it("waits for the full recipient catalog before proceeding and retries a failed page", async () => {
     const first = createCatalogItem({ id: 1, name: "Available Access" });
     let releasePage: (() => void) | undefined;
