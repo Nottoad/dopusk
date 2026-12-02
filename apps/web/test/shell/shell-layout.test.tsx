@@ -1,7 +1,7 @@
 import { createMeResponse } from "@dopusk/contract/testing";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { I18nProvider } from "../../src/lib/i18n";
@@ -10,11 +10,8 @@ import { resetMockState } from "../../src/mocks/controller";
 import { mockServer } from "../../src/mocks/server";
 import { routeTree } from "../../src/routeTree.gen";
 
-let originalInnerWidth = 1024;
-
 beforeAll(() => {
   mockServer.listen({ onUnhandledFrame: "error" });
-  originalInnerWidth = window.innerWidth;
 });
 
 afterEach(() => {
@@ -23,28 +20,13 @@ afterEach(() => {
   resetMockState();
   window.localStorage.clear();
   window.sessionStorage.clear();
-  Object.defineProperty(window, "innerWidth", {
-    configurable: true,
-    writable: true,
-    value: originalInnerWidth,
-  });
 });
 
 afterAll(() => {
   mockServer.close();
 });
 
-function setViewportWidth(width: number) {
-  Object.defineProperty(window, "innerWidth", {
-    configurable: true,
-    writable: true,
-    value: width,
-  });
-  fireEvent(window, new Event("resize"));
-}
-
-function renderShell(initialWidth = 1280) {
-  setViewportWidth(initialWidth);
+function renderShell() {
   mockServer.use(
     http.get("*/api/me", () => HttpResponse.json(createMeResponse({ locale: "en", role: "user" }))),
   );
@@ -66,22 +48,22 @@ function renderShell(initialWidth = 1280) {
   );
 }
 
-describe("shell footer controls (#55) and drawer breakpoint below 1024 (#45)", () => {
-  it("places language and theme controls at the bottom of the left sidebar and keeps search + user menu in topbar", async () => {
-    const { container } = renderShell(1280);
+describe("shell footer controls (#55) and SlideDrawer trigger (#45)", () => {
+  it("renders .side-foot with .side-foot-btn language and theme controls inside .app-side and keeps search + user menu in topbar", async () => {
+    const { container } = renderShell();
 
     const nav = await screen.findByRole("navigation", { name: "Primary navigation" });
     await waitFor(() => {
       expect(within(nav).getByText("My access")).toBeDefined();
     });
 
-    const side = container.querySelector("aside.app-side");
+    const app = container.querySelector(".app");
     const sideFoot = container.querySelector("aside.app-side .side-foot");
     const topbar = container.querySelector("header.app-top");
     const desktopRight = container.querySelector("header.app-top .tb-d");
     const searchWrap = container.querySelector("header.app-top .tb-search-wrap");
 
-    expect(side).not.toBeNull();
+    expect(app?.className).toBe("app");
     expect(sideFoot).not.toBeNull();
     expect(topbar).not.toBeNull();
     expect(desktopRight).not.toBeNull();
@@ -89,15 +71,16 @@ describe("shell footer controls (#55) and drawer breakpoint below 1024 (#45)", (
 
     if (!sideFoot || !desktopRight || !searchWrap) return;
 
-    // Language & theme buttons live in sidebar footer with icon + short label.
     const langBtn = within(sideFoot as HTMLElement).getByRole("button", {
       name: "Language: English",
     });
     const themeBtn = within(sideFoot as HTMLElement).getByRole("button", { name: "Switch theme" });
+    expect(langBtn.classList.contains("side-foot-btn")).toBe(true);
+    expect(themeBtn.classList.contains("side-foot-btn")).toBe(true);
     expect(within(langBtn).getByText("EN")).toBeDefined();
     expect(within(themeBtn).getByText("Dark")).toBeDefined();
 
-    // Topbar desktop section keeps only user menu, no language/theme controls.
+    // Topbar keeps only user menu in .tb-d and search in .tb-search-wrap.
     expect(
       within(desktopRight as HTMLElement).queryByRole("button", { name: "Language: English" }),
     ).toBeNull();
@@ -115,50 +98,33 @@ describe("shell footer controls (#55) and drawer breakpoint below 1024 (#45)", (
     expect(document.documentElement.classList.contains("dark")).toBe(true);
   });
 
-  it("enables SlideDrawer mode below 1024px (at 1023px / 900px) and disables it at 1024px", async () => {
-    const { container } = renderShell(1024);
+  it("always renders .app-menu-btn in topbar and opens SlideDrawer with .side-foot controls on click", async () => {
+    const { container } = renderShell();
 
-    await screen.findByRole("navigation", { name: "Primary navigation" });
-
-    const app = container.querySelector(".app");
-    expect(app).not.toBeNull();
-    expect(app?.classList.contains("app-drawer")).toBe(false);
-    expect(app?.getAttribute("data-drawer")).toBeNull();
-    expect(container.querySelector(".tb-drawer-btn")).toBeNull();
-    expect(container.querySelector(".tb-brand")).toBeNull();
-
-    // Shrink below 1024px -> drawer mode turns on
-    act(() => {
-      setViewportWidth(900);
-    });
-
+    const nav = await screen.findByRole("navigation", { name: "Primary navigation" });
     await waitFor(() => {
-      expect(app?.classList.contains("app-drawer")).toBe(true);
-      expect(app?.getAttribute("data-drawer")).toBe("true");
+      expect(within(nav).getByText("My access")).toBeDefined();
     });
 
-    const drawerBtn = container.querySelector(".tb-drawer-btn") as HTMLElement | null;
-    const topBrand = container.querySelector(".tb-brand");
-    expect(drawerBtn).not.toBeNull();
-    expect(topBrand).not.toBeNull();
+    const menuBtn = container.querySelector("header.app-top .app-menu-btn") as HTMLElement | null;
+    expect(menuBtn).not.toBeNull();
+    if (!menuBtn) return;
 
-    if (!drawerBtn) return;
-    fireEvent.click(drawerBtn);
+    fireEvent.click(menuBtn);
 
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByRole("navigation", { name: "Primary navigation" })).toBeDefined();
-    expect(within(dialog).getByRole("button", { name: "Language: English" })).toBeDefined();
-    expect(within(dialog).getByRole("button", { name: "Switch theme" })).toBeDefined();
+
+    const drawerSideFoot = dialog.querySelector(".side-foot") as HTMLElement | null;
+    expect(drawerSideFoot).not.toBeNull();
+    if (!drawerSideFoot) return;
+
+    const drawerLangBtn = within(drawerSideFoot).getByRole("button", {
+      name: "Language: English",
+    });
+    const drawerThemeBtn = within(drawerSideFoot).getByRole("button", { name: "Switch theme" });
+    expect(drawerLangBtn.classList.contains("side-foot-btn")).toBe(true);
+    expect(drawerThemeBtn.classList.contains("side-foot-btn")).toBe(true);
     expect(within(dialog).getByRole("button", { name: "Sign out" })).toBeDefined();
-
-    // Widen back to 1024px -> drawer closes and drawer mode turns off
-    act(() => {
-      setViewportWidth(1024);
-    });
-
-    await waitFor(() => {
-      expect(app?.classList.contains("app-drawer")).toBe(false);
-      expect(screen.queryByRole("dialog")).toBeNull();
-    });
   });
 });

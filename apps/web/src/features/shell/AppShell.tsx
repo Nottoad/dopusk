@@ -190,21 +190,6 @@ function SearchResults({ query, onSelect }: SearchResultsProps) {
   );
 }
 
-const DRAWER_BREAKPOINT = 1023;
-
-function measureDrawerMode(el: HTMLElement | null): boolean {
-  if (el) {
-    const width = el.getBoundingClientRect().width;
-    if (width > 0) {
-      return width <= DRAWER_BREAKPOINT;
-    }
-  }
-  if (typeof window !== "undefined") {
-    return window.innerWidth <= DRAWER_BREAKPOINT;
-  }
-  return false;
-}
-
 export interface AppShellProps {
   productName: string;
   children: ReactNode;
@@ -244,8 +229,6 @@ export function AppShell({ productName, children }: AppShellProps) {
   const updateLocaleMutation = useMutation(updateLocaleMutationOptions());
   const signOutMutation = useMutation(signOutMutationOptions());
 
-  const appRef = useRef<HTMLDivElement | null>(null);
-  const [isDrawerMode, setIsDrawerMode] = useState<boolean>(() => measureDrawerMode(null));
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const [searchValue, setSearchValue] = useState("");
@@ -255,39 +238,19 @@ export function AppShell({ productName, children }: AppShellProps) {
   const localeRequestSeqRef = useRef(0);
 
   useEffect(() => {
-    const el = appRef.current;
-    const sync = () => {
-      const next = measureDrawerMode(el);
-      setIsDrawerMode(next);
-      if (!next) {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+      return;
+    }
+    const mql = window.matchMedia("(min-width: 1024px)");
+    const onChange = (matches: boolean) => {
+      if (matches) {
         setDrawerOpen(false);
       }
     };
-    sync();
-
-    let observer: ResizeObserver | undefined;
-    if (el && typeof ResizeObserver === "function") {
-      observer = new ResizeObserver((entries) => {
-        const entry = entries[0];
-        const width = entry?.contentRect.width ?? 0;
-        if (width > 0) {
-          const next = width <= DRAWER_BREAKPOINT;
-          setIsDrawerMode(next);
-          if (!next) {
-            setDrawerOpen(false);
-          }
-        } else {
-          sync();
-        }
-      });
-      observer.observe(el);
-    }
-
-    window.addEventListener("resize", sync);
-    return () => {
-      observer?.disconnect();
-      window.removeEventListener("resize", sync);
-    };
+    onChange(mql.matches);
+    const handler = (event: MediaQueryListEvent) => onChange(event.matches);
+    mql.addEventListener("change", handler);
+    return () => mql.removeEventListener("change", handler);
   }, []);
 
   useEffect(() => {
@@ -427,12 +390,33 @@ export function AppShell({ productName, children }: AppShellProps) {
     },
   ];
 
+  const renderSideFoot = () => (
+    <div className="side-foot">
+      <Button
+        className="side-foot-btn"
+        variant="secondary"
+        size="sm"
+        aria-label={t("app.language.aria")}
+        onClick={handleToggleLocale}
+      >
+        <GlobeIcon />
+        <span>{locale.toUpperCase()}</span>
+      </Button>
+      <Button
+        className="side-foot-btn"
+        variant="secondary"
+        size="sm"
+        aria-label={t("app.theme.switch")}
+        onClick={toggleTheme}
+      >
+        {theme === "light" ? <MoonIcon /> : <SunIcon />}
+        <span>{theme === "light" ? t("shell.themeShort.dark") : t("shell.themeShort.light")}</span>
+      </Button>
+    </div>
+  );
+
   return (
-    <div
-      ref={appRef}
-      className={isDrawerMode ? "app app-drawer" : "app"}
-      data-drawer={isDrawerMode ? "true" : undefined}
-    >
+    <div className="app">
       <aside className="app-side">
         <div className="side-head">
           <BrandWordmark productName={productName} />
@@ -449,39 +433,14 @@ export function AppShell({ productName, children }: AppShellProps) {
             </div>
           )}
         </nav>
-        <div className="side-foot" style={{ padding: 12 }}>
-          <div className="acts">
-            <Button
-              variant="secondary"
-              size="sm"
-              aria-label={t("app.language.aria")}
-              onClick={handleToggleLocale}
-            >
-              <GlobeIcon />
-              <span>{locale.toUpperCase()}</span>
-            </Button>
-            <Button
-              variant="secondary"
-              size="sm"
-              aria-label={t("app.theme.switch")}
-              onClick={toggleTheme}
-            >
-              {theme === "light" ? <MoonIcon /> : <SunIcon />}
-              <span>
-                {theme === "light" ? t("shell.themeShort.dark") : t("shell.themeShort.light")}
-              </span>
-            </Button>
-          </div>
-        </div>
+        {renderSideFoot()}
       </aside>
 
       <div className="app-main">
         <header className="app-top">
-          {isDrawerMode ? (
-            <div className="tb-brand">
-              <BrandWordmark productName={productName} />
-            </div>
-          ) : null}
+          <div className="tb-m">
+            <BrandWordmark productName={productName} />
+          </div>
 
           <div className="tb-search-wrap">
             <div className="fld c">
@@ -553,19 +512,17 @@ export function AppShell({ productName, children }: AppShellProps) {
               </Button>
             </div>
 
-            {isDrawerMode ? (
-              <Button
-                className="tb-drawer-btn"
-                variant="tertiary"
-                size="md"
-                iconOnly
-                aria-label={t("shell.menuAria", { person: me?.person.fullName ?? productName })}
-                aria-expanded={drawerOpen}
-                onClick={() => setDrawerOpen(true)}
-              >
-                <MenuIcon />
-              </Button>
-            ) : null}
+            <Button
+              className="app-menu-btn"
+              variant="tertiary"
+              size="md"
+              iconOnly
+              aria-label={t("shell.menuAria", { person: me?.person.fullName ?? productName })}
+              aria-expanded={drawerOpen}
+              onClick={() => setDrawerOpen(true)}
+            >
+              <MenuIcon />
+            </Button>
           </div>
         </header>
 
@@ -604,32 +561,15 @@ export function AppShell({ productName, children }: AppShellProps) {
                   <span className="sm mu">{roleLabel}</span>
                 </div>
               </div>
-              <div className="acts">
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  aria-label={t("app.language.aria")}
-                  onClick={handleToggleLocale}
-                >
-                  <GlobeIcon />
-                  <span>{locale.toUpperCase()}</span>
-                </Button>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  aria-label={t("app.theme.switch")}
-                  onClick={toggleTheme}
-                >
-                  {theme === "light" ? <MoonIcon /> : <SunIcon />}
-                  <span>{theme === "light" ? t("app.theme.dark") : t("app.theme.light")}</span>
-                </Button>
-              </div>
+              {renderSideFoot()}
               <Button variant="secondary" size="md" onClick={handleSignOut}>
                 <LogOutIcon />
                 <span>{t("shell.signOut")}</span>
               </Button>
             </>
-          ) : undefined
+          ) : (
+            renderSideFoot()
+          )
         }
       >
         <nav className="col" style={{ gap: 4 }} aria-label={t("nav.primaryAria")}>
