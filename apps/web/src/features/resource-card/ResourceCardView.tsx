@@ -5,6 +5,8 @@ import {
   Button,
   PageHead,
   Panel,
+  PanelBody,
+  PanelHeader,
   SkeletonRows,
   StatusBadge,
   Summary,
@@ -19,6 +21,7 @@ import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { ApiError, getErrorDisplay } from "../../lib/errors";
 import { useI18n } from "../../lib/i18n";
+import { SafeMarkdown } from "../../lib/markdown/SafeMarkdown";
 import {
   adminKeys,
   auditListQueryOptions,
@@ -29,6 +32,7 @@ import {
   requestsListQueryOptions,
   useEffectiveSettings,
 } from "../../services";
+import { isApplyPending } from "../catalog-admin/CatalogAdminShared";
 import {
   BlockErrorState,
   LostConnectionBanner,
@@ -76,7 +80,7 @@ export function ResourceCardView({ entitlementId, tab, onTabChange }: ResourceCa
         return false;
       }
       const data = q.state.data;
-      if (!data || data.retired || data.applyState !== "pending") {
+      if (!data || data.retired || !isApplyPending(data.applyState)) {
         detailPollMetaRef.current = null;
         return false;
       }
@@ -108,7 +112,7 @@ export function ResourceCardView({ entitlementId, tab, onTabChange }: ResourceCa
       return;
     }
     const prev = prevApplyRef.current;
-    if (prev && prev.id === detail.id && prev.applyState === "pending") {
+    if (prev && prev.id === detail.id && isApplyPending(prev.applyState)) {
       if (detail.applyState === "applied") {
         toast.showSuccess(t("catalogAdmin.toast.applied"));
         void queryClient.invalidateQueries({ queryKey: catalogKeys.all });
@@ -379,10 +383,25 @@ export function ResourceCardView({ entitlementId, tab, onTabChange }: ResourceCa
 
       <div className="cols">
         <div className="stack">
+          {activeTab !== "edit" && (detail.details?.trim() || isAdmin) ? (
+            <Panel>
+              <PanelHeader title={t("resourceCard.details.title")} />
+              <PanelBody pad>
+                {detail.details?.trim() ? (
+                  <SafeMarkdown text={detail.details} />
+                ) : (
+                  <Button variant="tertiary" size="sm" onClick={() => onTabChange("edit")}>
+                    {t("resourceCard.details.add")}
+                  </Button>
+                )}
+              </PanelBody>
+            </Panel>
+          ) : null}
           {activeTab === "holders" ? (
             <HoldersTab
               detail={detail}
               canRevoke={isOwnerOrAdmin}
+              canRetryRevoke={isAdmin}
               accessVisibility={effectiveSettingsQuery.data?.accessVisibility}
             />
           ) : null}
@@ -406,6 +425,7 @@ export function ResourceCardView({ entitlementId, tab, onTabChange }: ResourceCa
         </div>
 
         <ResourceSidebar
+          key={detail.id}
           detail={detail}
           isOwnerOrAdmin={isOwnerOrAdmin}
           isAdmin={isAdmin}

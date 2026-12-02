@@ -218,7 +218,7 @@ Source: `drift_event.kind`, `details`, `resolution`.
 |---|---|---|---|
 | `extra` | `kind = extra` | extra access | Reconciliation, summary, run notification |
 | `missing` | `kind = missing` | missing access | Same |
-| `level_differs` | `details.level` | level {actual} → will be restored to {expected} | Drift row, `"Grant again"` dialog |
+| `level_differs` | `details.level` | level {actual}, expected {expected} | Drift row, `"Grant again"` dialog |
 | `account_missing`, `group_missing` | `details` | Same as §4.4 | Drift row |
 | `will_remove` | `extra`, `enforce` mode | will be removed on the next run | Drift row |
 | `will_grant` | `missing`, `enforce` mode | will be granted on the next run | Drift row |
@@ -276,6 +276,7 @@ Source: `details.reason` on `forbidden`, `conflict`, and `unauthenticated` respo
 | `apply_running` | Cannot delete: changes to the access are still being applied. Retry later. | Same |
 | `already_resolved` | The drift item is already closed | Reconciliation |
 | `missing_not_acceptable` | Only extra access can be accepted | Same |
+| `access_level_mismatch` | The GitLab membership level differs from the catalog access level. | Reconciliation |
 | `open_grant_exists` | The person already has this access | Request step 3, reconciliation, retry |
 | `protected_account` | A protected account cannot be changed | Reconciliation |
 | `no_external_account` | The drift item has no account in the system | Same |
@@ -423,6 +424,25 @@ Canonical equivalents for UI, notifications, and docs. Only UI copy is translate
 
 ### Statuses
 
+Use a clock for waiting, a half-filled circle for work in progress, a check for
+completion, a cross for failure, and a muted circle for completed work that
+required no action or an item that is closed. For an operation failure, show
+the localized reason and give admins the corrective action and a retry when
+the operation supports it.
+
+| Apply state | English label | Meaning |
+|---|---|---|
+| `imported` | From system | The group and roles were read from the system. |
+| `pending` | Waiting to apply | The catalog change is queued. |
+| `retrying` | Retrying: {reason} | The last attempt failed. dopusk will retry automatically. |
+| `applied` | Applied | The group and roles match the catalog. |
+| `not_needed` | Not needed | dopusk manages membership only in this system. |
+| `failed` | Not applied: {reason} | The operation stopped. An admin can retry. |
+
+Apply state describes the group and roles. Reconciliation mode describes how
+dopusk handles drift. In observe mode, dopusk records drift after each snapshot.
+Requests, revocation, expiry and offboarding continue to run.
+
 | RU | EN | Where | Notes |
 |---|---|---|---|
 | ожидает | Pending | Requests, Approvals | |
@@ -430,6 +450,15 @@ Canonical equivalents for UI, notifications, and docs. Only UI copy is translate
 | выдаётся / выдано | Granting / Granted | Requests, My access | API `provisioned` |
 | отзывается / отозван | Revoking / Revoked | My access, Offboarding | |
 | отменено | Cancelled | Requests | British spelling matching API `cancelled` |
+
+### Access Descriptions
+
+Use a short plain-text description for search and list summaries. In the
+detailed description, explain what the access grants, who needs it, and any
+limits. The editor and access card support the same Markdown subset: paragraphs,
+ordered or unordered lists, emphasis using asterisks, and absolute HTTP or
+HTTPS links. HTML and images appear as text. Unsupported link targets appear
+as plain link labels.
 
 ### System Copy
 

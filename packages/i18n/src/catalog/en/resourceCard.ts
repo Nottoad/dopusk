@@ -6,6 +6,8 @@ export const resourceCard = {
   "resourceCard.tabs.drift": "Drift",
   "resourceCard.tabs.history": "History",
   "resourceCard.tabs.edit": "Edit",
+  "resourceCard.details.add": "Add a detailed description",
+  "resourceCard.details.title": "What this access grants",
   "resourceCard.summary.holdersUnitOne": "holder",
   "resourceCard.summary.holdersUnitFew": "holders",
   "resourceCard.summary.holdersUnitOther": "holders",
@@ -62,6 +64,7 @@ export const resourceCard = {
   "resourceCard.drift.colDetails": "Details",
   "resourceCard.drift.colDetected": "Detected",
   "resourceCard.drift.unlinkedAccount": "Unlinked account",
+  "resourceCard.drift.observeOnly": "Review the drift and resolve it manually.",
   "resourceCard.history.title": "History",
   "resourceCard.history.subtitle": "newest first",
   "resourceCard.history.empty": "No audit events for this access yet",
@@ -76,7 +79,12 @@ export const resourceCard = {
   "resourceCard.sidebar.duration": "Duration",
   "resourceCard.sidebar.requestable": "Requestable",
   "resourceCard.sidebar.reconciliation": "Reconciliation mode",
-  "resourceCard.sidebar.applyState": "Apply state",
+  "resourceCard.sidebar.modeHint.enforce":
+    "After each snapshot, dopusk removes extra access and restores missing access.",
+  "resourceCard.sidebar.modeHint.observe":
+    "dopusk records drift after each snapshot. Requests, revocation, expiry and offboarding still run.",
+  "resourceCard.sidebar.modeHint.off": "dopusk does not check for drift.",
+  "resourceCard.sidebar.applyState": "Group and roles in the system",
   "resourceCard.sidebar.owners": "Owners",
   "resourceCard.sidebar.ownersEmpty": "No owners assigned",
 } as const;

@@ -1,0 +1,31 @@
+@layer components {
+  .markdown {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .markdown > * + * {
+    margin-top: calc(var(--spacing) * 3);
+  }
+
+  .markdown ul,
+  .markdown ol {
+    padding-inline-start: calc(var(--spacing) * 5);
+  }
+
+  .markdown ul {
+    list-style: disc;
+  }
+
+  .markdown ol {
+    list-style: decimal;
+  }
+
+  .markdown li + li {
+    margin-top: var(--spacing);
+  }
+
+  .markdown a {
+    text-decoration: underline;
+  }
+}
