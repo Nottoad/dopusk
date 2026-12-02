@@ -1,0 +1,163 @@
+@layer components {
+  .col {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .row {
+    display: flex;
+    align-items: center;
+  }
+
+  .dl {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    margin: 0;
+  }
+
+  .dl div {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .dl dt {
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--muted);
+  }
+
+  .dl dd {
+    margin: 0;
+    text-wrap: pretty;
+  }
+
+  .fcols {
+    display: grid;
+    grid-template-columns: minmax(0, 640px) 320px;
+    gap: 32px;
+    align-items: start;
+  }
+
+  .page {
+    flex: 1 1 auto;
+    width: 100%;
+    max-width: 1664px;
+    margin-inline: auto;
+    padding: 24px 32px 48px;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .page:has(.setting-ctl) {
+    max-width: 1264px;
+  }
+
+  .page:has(.fcols) {
+    max-width: 1056px;
+  }
+
+  .cols {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 320px;
+    gap: 32px;
+    align-items: start;
+  }
+
+  .stack {
+    display: flex;
+    flex-direction: column;
+    gap: 32px;
+    min-width: 0;
+  }
+
+  .stack:has(> .panel) {
+    gap: 24px;
+  }
+
+  .form-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+    min-width: 0;
+  }
+
+  .blk {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-width: 0;
+  }
+
+  .crumbs {
+    height: 16px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--muted);
+  }
+
+  .who {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+    min-height: 24px;
+    color: var(--muted);
+  }
+
+  .who a {
+    color: var(--ink);
+    font-weight: 600;
+  }
+
+  .meta > span,
+  .meta > a {
+    white-space: nowrap;
+  }
+
+  @container app (max-width: 1359px) {
+    .cols,
+    .fcols {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .cols:has(.panel),
+    .fcols {
+      gap: 24px;
+    }
+  }
+
+  @container app (max-width: 1279px) {
+    .page {
+      padding-inline: 24px;
+    }
+  }
+
+  @container app (max-width: 1023px) {
+    .page {
+      padding-top: 16px;
+    }
+  }
+
+  @container app (max-width: 767px) {
+    .page {
+      padding: 16px 16px 24px;
+    }
+
+    .meta > span,
+    .meta > a {
+      white-space: normal;
+    }
+
+    .stack:has(> .panel),
+    .cols:has(.panel),
+    .fcols,
+    .form-stack {
+      gap: 16px;
+    }
+  }
+}

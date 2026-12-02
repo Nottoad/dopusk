@@ -1,0 +1,80 @@
+@layer components {
+  .cb {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid var(--field);
+    border-radius: 4px;
+    background: var(--input);
+    color: var(--onaccent);
+  }
+
+  .cb.on,
+  .cb[data-checked] {
+    background: var(--accent);
+    border-color: var(--accent);
+  }
+
+  .rd {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    border: 1px solid var(--field);
+    border-radius: 8px;
+    background: var(--input);
+  }
+
+  .rd.on,
+  .rd[data-checked] {
+    border: 5px solid var(--accent);
+    background: var(--onaccent);
+  }
+
+  .sw {
+    flex: none;
+    width: 32px;
+    height: 20px;
+    padding: 2px;
+    display: inline-flex;
+    align-items: center;
+    border: 0;
+    border-radius: 10px;
+    background: var(--field);
+  }
+
+  .sw-thumb {
+    width: 16px;
+    height: 16px;
+    border-radius: 8px;
+    background: var(--raise);
+    display: block;
+  }
+
+  .sw.on,
+  .sw[data-checked] {
+    background: var(--accent);
+    justify-content: flex-end;
+  }
+
+  .sw.on .sw-thumb,
+  .sw[data-checked] .sw-thumb {
+    background: var(--onaccent);
+  }
+
+  .opt {
+    min-height: 36px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+  }
+
+  @container app (max-width: 767px) {
+    .opt {
+      min-height: 44px;
+    }
+  }
+}

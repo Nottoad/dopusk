@@ -1,0 +1,128 @@
+@layer components {
+  .lab {
+    display: block;
+    font-size: 12px;
+    line-height: 16px;
+    font-weight: 500;
+    color: var(--ink2);
+  }
+
+  .hint.err-tx {
+    color: var(--err);
+  }
+
+  .fld {
+    width: 100%;
+    height: 44px;
+    padding: 0 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    border: 1px solid var(--field);
+    border-radius: 8px;
+    background: var(--input);
+    color: var(--ink);
+    font-family: var(--fs);
+    font-size: 13px;
+    line-height: 20px;
+  }
+
+  .fld[role="combobox"] {
+    min-width: 0;
+    max-width: 100%;
+    white-space: nowrap;
+  }
+
+  .fld[role="combobox"] > span:first-child {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .fld[role="combobox"] > span:last-child {
+    flex: none;
+  }
+
+  .fld.c {
+    height: 36px;
+  }
+
+  .fld.ta {
+    height: auto;
+    min-height: 88px;
+    padding: 8px 12px;
+    align-items: stretch;
+  }
+
+  .fld.ta textarea {
+    flex: 1 1 auto;
+    min-width: 0;
+    width: 100%;
+    padding: 0;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    resize: vertical;
+  }
+
+  .fld.ta textarea::placeholder {
+    color: var(--faint);
+    opacity: 1;
+  }
+
+  .fld:focus-within {
+    outline: 1px solid var(--accent);
+    outline-offset: 0;
+  }
+
+  .fld.bad {
+    border-color: var(--err);
+    box-shadow: inset 0 0 0 1px var(--err);
+  }
+
+  .fld.ro {
+    background: var(--sunken);
+    border-color: var(--sunken);
+    color: var(--ink2);
+  }
+
+  .fld input,
+  .fld select {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+  }
+
+  .fld input::placeholder {
+    color: var(--faint);
+    opacity: 1;
+  }
+
+  .fld-filter {
+    max-width: 320px;
+  }
+
+  .ph {
+    color: var(--faint);
+  }
+
+  @container app (max-width: 767px) {
+    .fld {
+      font-size: 16px;
+      line-height: 24px;
+    }
+
+    .fld.c {
+      height: 44px;
+    }
+  }
+}

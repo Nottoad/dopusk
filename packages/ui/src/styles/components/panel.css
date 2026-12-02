@@ -1,0 +1,220 @@
+@layer components {
+  .panel {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+  }
+
+  .panel > :first-child {
+    border-top-left-radius: 11px;
+    border-top-right-radius: 11px;
+  }
+
+  .panel > :last-child {
+    border-bottom-left-radius: 11px;
+    border-bottom-right-radius: 11px;
+  }
+
+  .panel-h {
+    flex: none;
+    min-height: 44px;
+    padding: 0 16px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 8px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .panel-h:last-child {
+    border-bottom: 0;
+  }
+
+  .panel-h .sp {
+    flex: 1 1 0;
+  }
+
+  .panel-h .tabs {
+    align-self: stretch;
+    border-bottom: 0;
+    overflow: visible;
+  }
+
+  .panel-h .tab {
+    height: 44px;
+  }
+
+  .panel-h.tools {
+    min-height: 52px;
+    padding: 8px 16px;
+    gap: 8px;
+  }
+
+  .panel-b {
+    min-width: 0;
+  }
+
+  .panel-b.clip {
+    overflow: hidden;
+  }
+
+  .panel-b.pad {
+    padding: 16px;
+  }
+
+  .grp {
+    min-height: 36px;
+    padding: 12px 16px 8px;
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    border-top: 1px solid var(--line);
+    font-size: 12px;
+    line-height: 16px;
+  }
+
+  .grp.first {
+    border-top: 0;
+  }
+
+  .grp b {
+    font-weight: 600;
+    color: var(--ink);
+  }
+
+  .grp .gc {
+    font-family: var(--fm);
+    color: var(--muted);
+  }
+
+  .grp .sp {
+    flex: 1 1 0;
+  }
+
+  .grp .gn {
+    color: var(--muted);
+  }
+
+  .grp.req {
+    padding: 12px 16px;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+    background: var(--sunken);
+  }
+
+  .grp.req .gr-top {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .grp.req .gr-note {
+    padding-left: 32px;
+    font-size: 13px;
+    line-height: 20px;
+    color: var(--ink2);
+  }
+
+  .panel > .panel-f {
+    flex: none;
+    min-height: 44px;
+    max-width: none;
+    padding: 12px 16px;
+    display: block;
+    align-content: center;
+    border-top: 1px solid var(--line);
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--muted);
+  }
+
+  .panel > .panel-f.ctl {
+    padding: 0 16px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    align-content: normal;
+    justify-content: space-between;
+    gap: 8px 16px;
+  }
+
+  .panel-f .pf-txt {
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 12px 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .panel-f .pf-txt > :first-child {
+    color: var(--ink2);
+  }
+
+  .panel > .panel-f.frm,
+  .panel-b.btns {
+    padding: 12px 16px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    align-content: normal;
+    gap: 8px;
+  }
+
+  @container app (max-width: 767px) {
+    .panel-h.tools > .fld {
+      flex: 1 1 100%;
+      max-width: none;
+    }
+
+    .grp.req .gr-top {
+      flex-wrap: wrap;
+    }
+
+    .grp.req .gr-note {
+      padding-left: 0;
+    }
+
+    .panel-h .tabs {
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+
+    .panel-h {
+      min-height: 48px;
+    }
+
+    .panel-h:not(.tools):not(:has(.tabs)) {
+      padding-top: 12px;
+      padding-bottom: 11px;
+    }
+
+    .panel-h.tools {
+      min-height: 60px;
+    }
+
+    .panel-f .pf-txt {
+      display: contents;
+    }
+
+    .panel-f .pf-txt > :first-child {
+      flex: 1 1 0;
+      min-width: 0;
+    }
+
+    .panel-f.ctl > :not(.pf-txt) {
+      order: 2;
+    }
+
+    .panel-f .pf-txt > :last-child {
+      order: 3;
+      flex: 1 1 100%;
+      padding-bottom: 12px;
+    }
+  }
+}

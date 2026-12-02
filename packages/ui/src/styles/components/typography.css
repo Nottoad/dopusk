@@ -1,0 +1,95 @@
+@layer components {
+  .dk .h1 {
+    font-size: 24px;
+    line-height: 32px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    text-wrap: balance;
+  }
+
+  .dk .lead {
+    font-size: 18px;
+    line-height: 24px;
+    font-weight: 500;
+    text-wrap: balance;
+  }
+
+  .dk .h2 {
+    font-size: 15px;
+    line-height: 20px;
+    font-weight: 600;
+    text-wrap: balance;
+  }
+
+  .dk .b {
+    font-weight: 600;
+  }
+
+  .dk .sm {
+    font-size: 12px;
+    line-height: 16px;
+  }
+
+  .dk .mu {
+    color: var(--muted);
+  }
+
+  .dk .mono {
+    font-family: var(--fm);
+    font-size: 12px;
+    line-height: 16px;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .dk .mono13 {
+    font-family: var(--fm);
+    font-size: 13px;
+    line-height: 20px;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .foot {
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--muted);
+    text-wrap: pretty;
+  }
+
+  .hint {
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--muted);
+    text-wrap: pretty;
+  }
+
+  .nom {
+    white-space: nowrap;
+  }
+
+  .nom:has(> .mono) {
+    font-size: 12px;
+    line-height: 16px;
+  }
+
+  .nom:has(> .mono13) {
+    font-size: 13px;
+    line-height: 20px;
+  }
+
+  .cut {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  @container app (max-width: 767px) {
+    .dk .h1 {
+      font-size: 18px;
+      line-height: 24px;
+      letter-spacing: 0;
+    }
+  }
+}
