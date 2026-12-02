@@ -116,6 +116,7 @@
         "@dopusk/connector-gitlab": "workspace:*",
         "@dopusk/connector-keycloak": "workspace:*",
         "@dopusk/connector-kit": "workspace:*",
+        "@dopusk/connector-postgres": "workspace:*",
         "@dopusk/core": "workspace:*",
         "@dopusk/db": "workspace:*",
         "@dopusk/notify": "workspace:*",
@@ -179,6 +180,21 @@
         "typescript": "catalog:",
       },
     },
+    "packages/connector-postgres": {
+      "name": "@dopusk/connector-postgres",
+      "version": "0.0.0",
+      "dependencies": {
+        "@dopusk/connector-kit": "workspace:*",
+        "pg": "catalog:",
+        "zod": "catalog:",
+      },
+      "devDependencies": {
+        "@dopusk/testing": "workspace:*",
+        "@types/bun": "catalog:",
+        "@types/pg": "catalog:",
+        "typescript": "catalog:",
+      },
+    },
     "packages/contract": {
       "name": "@dopusk/contract",
       "version": "0.0.0",
@@ -202,6 +218,7 @@
         "@dopusk/connector-gitlab": "workspace:*",
         "@dopusk/connector-keycloak": "workspace:*",
         "@dopusk/connector-kit": "workspace:*",
+        "@dopusk/connector-postgres": "workspace:*",
         "@dopusk/contract": "workspace:*",
         "@dopusk/db": "workspace:*",
         "@dopusk/observability": "workspace:*",
@@ -492,6 +509,8 @@
     "@dopusk/connector-keycloak": ["@dopusk/connector-keycloak@workspace:packages/connector-keycloak"],
 
     "@dopusk/connector-kit": ["@dopusk/connector-kit@workspace:packages/connector-kit"],
+
+    "@dopusk/connector-postgres": ["@dopusk/connector-postgres@workspace:packages/connector-postgres"],
 
     "@dopusk/contract": ["@dopusk/contract@workspace:packages/contract"],
 

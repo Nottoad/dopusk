@@ -68,6 +68,18 @@ systems:
     mark: 1
     reconcileCeiling: observe
 
+  # Optional PostgreSQL target. Configure the URL in the worker environment before enabling it.
+  # - code: pg-dev
+  #   name: Development database
+  #   type: postgres
+  #   connection:
+  #     roles: [app_ro]
+  #     adoptExisting: false
+  #     protectedAccounts: [app_service]
+  #   secrets:
+  #     urlEnv: DOPUSK_PG_DEV_URL
+  #   reconcileCeiling: observe
+
 lifecycle:
   expiryEvery: 5m
 

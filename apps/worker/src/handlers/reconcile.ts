@@ -188,7 +188,7 @@ export function withReconcileAfterSnapshot(
     }
 
     const defaults = await loadDefaultProtectedAccounts(ctx.db, deps.config, systemId, ctx.clock);
-    const schema = getConnectorSchema(systemConfig.type);
+    const schema = getConnectorSchema(systemConfig.type, systemConfig.connection);
     const membershipProtectedAccounts = [
       ...defaults.tokenAccountExternalIds,
       ...(schema?.membershipProtectedAccounts ?? []),

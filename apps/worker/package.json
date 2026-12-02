@@ -15,6 +15,7 @@
     "@dopusk/connector-gitlab": "workspace:*",
     "@dopusk/connector-keycloak": "workspace:*",
     "@dopusk/connector-kit": "workspace:*",
+    "@dopusk/connector-postgres": "workspace:*",
     "@dopusk/core": "workspace:*",
     "@dopusk/db": "workspace:*",
     "@dopusk/notify": "workspace:*",

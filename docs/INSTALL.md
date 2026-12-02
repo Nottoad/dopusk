@@ -319,6 +319,38 @@ Sign-in trusts the verified email of the IdP. Do not enable "Trust email" on an 
 - Two administrators exist.
 - With email on: `worker` is Ready, and a test request produces the email "request submitted" ([Email](#email)).
 
+## Connecting a PostgreSQL target
+
+Use PostgreSQL 16 or newer and a dedicated worker login. Each entry of type `postgres` covers one cluster. Run this setup as a cluster administrator, using group roles whose privileges are maintained by the installation:
+
+```sql
+CREATE ROLE app_ro NOLOGIN;
+GRANT SELECT ON reporting.summary TO app_ro;
+CREATE ROLE dopusk_conn LOGIN CREATEROLE;
+GRANT app_ro TO dopusk_conn WITH ADMIN TRUE, INHERIT FALSE, SET FALSE;
+GRANT pg_signal_backend TO dopusk_conn WITH INHERIT TRUE, SET FALSE;
+```
+
+Set up authentication for `dopusk_conn` separately. Store its PostgreSQL connection URL in the worker's Secret and expose the key via `worker.extraEnv` or `worker.extraEnvFrom`. Use a database the service role can connect to and use `sslmode=verify-full` with the target's trusted CA. Allow worker egress to the target in the installation's NetworkPolicy. Keep the URL out of the config file and out of the API and migration environments.
+
+```yaml
+systems:
+  - code: pg-dev
+    name: Development database
+    type: postgres
+    connection:
+      roles: [app_ro]
+      adoptExisting: false
+      protectedAccounts: [app_service]
+    secrets:
+      urlEnv: DOPUSK_PG_DEV_URL
+    reconcileCeiling: observe
+```
+
+Run the normal migration step to register the system. In **Systems**, run **Test connection**, review its warnings, and refresh the snapshot. Include only read-only roles in `roles`. The check flags table and column write privileges in the database named by the URL. If the role is also used in other databases on the cluster, verify its privileges there separately. Catalog entries use the exact group role name, with at most 63 ASCII characters. Names start with a letter or underscore and can also contain digits, periods and hyphens.
+
+Configure personal sign-in in PostgreSQL with an authentication method that needs no role password, such as certificate, LDAP or GSSAPI authentication. Bind the external identity to the lowercase dopusk login. A deployment that only supports PostgreSQL password authentication cannot use newly provisioned personal roles. See [ADR-0004](adr/0004-database-access.md).
+
 ## Exposing the panel
 
 The chart publishes the `api` Service (`service.port`, 80 by default). Two ways are built in, both off by default and independent of each other: turn on the one the cluster has, or neither when the installation brings its own object.

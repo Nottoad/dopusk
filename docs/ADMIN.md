@@ -135,6 +135,7 @@ When creating (`/admin/catalog/new`) or editing (`/admin/catalog/:id`) a resourc
   - If the group does not exist in Keycloak yet, saving creates an `apply_entitlement` job (`Applying` -> `Applied`) to create it and assign its roles.
   - Once a resource has active grants, its group path is locked, while roles can still be edited. Removing roles from a group with active members requires confirmation showing how many people are affected.
 - **GitLab:** specify the existing target (`group:<path>` or `project:<path>`) and **Access level** (`guest`, `reporter`, `developer`, `maintainer`, `owner`). GitLab catalog items follow the **one group — one level** rule: one group or project corresponds to one catalog item with a single fixed access level.
+- **PostgreSQL:** register an existing read-only group role from the system's `connection.roles` using the catalog API with `externalRef: { "object": "app_ro" }`. The worker provisions the personal role at the first grant if the account is missing. Keep `adoptExisting` off unless the installation has verified that each matching PostgreSQL login belongs to the corresponding person. See [Connecting a PostgreSQL target](INSTALL.md#connecting-a-postgresql-target).
 
 ### Lifecycle: apply, retire, restore, delete
 
@@ -180,6 +181,8 @@ Open a person's page (`/people/:id`) and click **Offboard person**:
 3. Track progress on `/people/:id?tab=offboarding`. If one target system is temporarily unavailable, the others still complete; click **Retry** on failed steps once the system recovers.
 4. For accidental offboarding, see [First administrator and emergency CLI](#first-administrator-and-emergency-cli).
 
+For PostgreSQL, offboarding keeps the role and its audit identity, switches it to `NOLOGIN`, and ends its sessions. To allow dopusk to disable an adopted role, a database administrator must give the connector `ADMIN OPTION` on that role.
+
 ## Reconciliation and drift
 
 dopusk periodically refreshes snapshots from target systems (`snapshot.interval`, default `15m`) and runs reconciliation to compare target system memberships against active dopusk grants. Pairs with a grant in `pending` or `revoking` are excluded while in flight.
@@ -207,6 +210,8 @@ Open **Reconciliation** (`/drift`) to inspect system summaries and open drift it
 - **Not granted (`lastError`):** when re-granting fails permanently (or exhausts retries), the grant stays `active` and the drift item remains open with a reason such as `Not granted: group not found in the system` or `Not granted: no account in the system` and a **Retry** button. Automatic retries stop until the snapshot changes. Fix the resource in **Catalog management** or the user account in the target system, then click **Retry**.
 - **Own account:** drift items on your own account cannot be resolved by you (`another admin decides`).
 - **Protected accounts:** active dopusk administrators and accounts in `systems[].connection.protectedAccounts` are protected from account disabling and password emails. Ordinary group membership is still reconciled and may be changed. GitLab `root` and each connector's own service account remain protected from membership changes. Keycloak service-client permissions also protect users holding privileged roles and the configured accounts, and deny membership changes to privileged groups. Re-run `keycloak-setup` after role, group or administrator changes. Review reconciliation mode for groups needed to sign in to dopusk.
+
+For PostgreSQL, `protectedAccounts` also protects memberships. List service roles there before enabling enforcement. The snapshot reports direct memberships, including nested groups as direct members. The connector must be the sole grantor for memberships it manages. If another grantor's membership remains after a revoke, dopusk reports an error and a database administrator must remove the remaining grant at the source.
 
 ## Rotating connector secrets
 
