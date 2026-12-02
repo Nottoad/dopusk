@@ -3,7 +3,7 @@ import type {
   AdminCatalogListQuery,
   ConnectorErrorReason,
 } from "@dopusk/contract";
-import { formatDate } from "@dopusk/i18n";
+import { formatDate, selectPlural } from "@dopusk/i18n";
 import {
   Button,
   Checkbox,
@@ -47,9 +47,9 @@ import {
   systemsQueryOptions,
   updateEntitlementMutationOptions,
 } from "../../services";
-import { InlineTableMeta } from "../lists/InlineTableMeta";
 import { OwnerNames } from "../lists/OwnerNames";
 import { formatCountWithMore, ShowMoreButton } from "../lists/ShowMoreButton";
+import { TableMeta } from "../lists/TableMeta";
 import { useInfiniteList } from "../lists/useInfiniteList";
 import "../lists/row-link.css";
 import { BlockErrorState, LostConnectionBanner, NoAccessState } from "../shell/StateScreens";
@@ -100,19 +100,24 @@ function getHeaderClass(columnId: string): string | undefined {
     case "externalObject":
       return "col-p-low catalog-admin-ext";
     case "classDuration":
-    case "reconciliation":
       return "col-p-med";
+    case "reconciliation":
+      return "col-p-low";
     case "owners":
       return "col-p-med catalog-owners";
-    case "requestable":
-      return "col-p-low";
+    case "resource":
+      return "col-main";
+    case "select":
+    case "state":
+      return "col-fit";
+    case "actions":
+      return "act col-fit";
     default:
       return undefined;
   }
 }
 
 function getCellClass(columnId: string): string | undefined {
-  if (columnId === "actions") return "act";
   return getHeaderClass(columnId);
 }
 
@@ -502,9 +507,12 @@ export function CatalogAdminListView({ filters, onFiltersChange }: CatalogAdminL
                   size={32}
                 />
                 <div className="cell-cut catalog-admin-cut catalog-admin-name flex-1 min-w-0">
-                  <Link to={`/catalog/${item.id}` as "/"} className="b cut row-link">
-                    {item.name}
-                  </Link>
+                  <div className="row flex-wrap" style={{ gap: 8 }}>
+                    <Link to={`/catalog/${item.id}` as "/"} className="b cut row-link">
+                      {item.name}
+                    </Link>
+                    {!item.isRequestable ? <Tag>{t("common.notRequestableTag")}</Tag> : null}
+                  </div>
                   <span className="sm mu mono cut">
                     {item.system.name} · {item.code}
                   </span>
@@ -514,6 +522,23 @@ export function CatalogAdminListView({ filters, onFiltersChange }: CatalogAdminL
                   >
                     {item.externalObject}
                   </span>
+                  <TableMeta
+                    med={[
+                      t(
+                        item.approvalClass === "privileged"
+                          ? "common.privileged"
+                          : "common.standard",
+                      ),
+                      formatTermSummary(item.term, locale, t),
+                      item.owners.length === 0
+                        ? t("common.noOwnersShort")
+                        : selectPlural(item.owners.length, locale, {
+                            one: t("common.ownersOne", { count: item.owners.length }),
+                            few: t("common.ownersFew", { count: item.owners.length }),
+                            other: t("common.ownersOther", { count: item.owners.length }),
+                          }),
+                    ]}
+                  />
                 </div>
               </div>
             </div>
@@ -556,13 +581,6 @@ export function CatalogAdminListView({ filters, onFiltersChange }: CatalogAdminL
           }
           return <OwnerNames owners={owners} href={`/catalog/${row.original.id}`} />;
         },
-      }),
-      columnHelper.display({
-        id: "requestable",
-        header: () => t("catalogAdmin.colRequestable"),
-        cell: ({ row }) => (
-          <span>{row.original.isRequestable ? t("catalogAdmin.yes") : t("catalogAdmin.no")}</span>
-        ),
       }),
       columnHelper.display({
         id: "reconciliation",
@@ -986,14 +1004,6 @@ export function CatalogAdminListView({ filters, onFiltersChange }: CatalogAdminL
                                     data-label={columnLabels[cell.column.id]}
                                   >
                                     <table.FlexRender cell={cell} />
-                                    {cell.column.id === "resource" ? (
-                                      <InlineTableMeta
-                                        cells={row.getAllCells()}
-                                        classFor={getCellClass}
-                                        labelFor={(id) => columnLabels[id]}
-                                        render={(item) => <table.FlexRender cell={item} />}
-                                      />
-                                    ) : null}
                                   </td>
                                 ))}
                               </tr>
@@ -1009,14 +1019,6 @@ export function CatalogAdminListView({ filters, onFiltersChange }: CatalogAdminL
                               data-label={columnLabels[cell.column.id]}
                             >
                               <table.FlexRender cell={cell} />
-                              {cell.column.id === "resource" ? (
-                                <InlineTableMeta
-                                  cells={row.getAllCells()}
-                                  classFor={getCellClass}
-                                  labelFor={(id) => columnLabels[id]}
-                                  render={(item) => <table.FlexRender cell={item} />}
-                                />
-                              ) : null}
                             </td>
                           ))}
                         </tr>

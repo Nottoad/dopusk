@@ -5,7 +5,7 @@ import { Link } from "@tanstack/react-router";
 import { createColumnHelper, tableFeatures, useTable } from "@tanstack/react-table";
 import { useMemo } from "react";
 import { useI18n } from "../../lib/i18n";
-import { InlineTableMeta } from "../lists/InlineTableMeta";
+import { TableMeta } from "../lists/TableMeta";
 import "../lists/row-link.css";
 import {
   buildMembersReportCsv,
@@ -256,7 +256,7 @@ export function CatalogImportSummaryStep({
                           key={header.id}
                           className={
                             header.id === "created"
-                              ? "num"
+                              ? "num col-p-med"
                               : header.id === "skipped"
                                 ? "num col-p-med"
                                 : undefined
@@ -275,7 +275,7 @@ export function CatalogImportSummaryStep({
                         const colId = cell.column.id;
                         const cls =
                           colId === "created"
-                            ? "num"
+                            ? "num col-p-med"
                             : colId === "skipped"
                               ? "num col-p-med"
                               : undefined;
@@ -288,14 +288,22 @@ export function CatalogImportSummaryStep({
                                 ? t("catalogImport.summary.colStatus")
                                 : undefined;
                         return (
-                          <td key={cell.id} className={cls} data-label={label}>
+                          <td
+                            key={cell.id}
+                            className={colId === "resource" ? "col-main" : cls}
+                            data-label={label}
+                          >
                             <table.FlexRender cell={cell} />
                             {colId === "resource" ? (
-                              <InlineTableMeta
-                                cells={row.getAllCells()}
-                                classFor={(id) => (id === "skipped" ? "col-p-med" : undefined)}
-                                labelFor={() => t("catalogImport.summary.colSkipped")}
-                                render={(item) => <table.FlexRender cell={item} />}
+                              <TableMeta
+                                med={[
+                                  t("common.createdCount", {
+                                    count: formatNumber(row.original.created, locale),
+                                  }),
+                                  t("common.skippedCount", {
+                                    count: formatNumber(row.original.skipped, locale),
+                                  }),
+                                ]}
                               />
                             ) : null}
                           </td>

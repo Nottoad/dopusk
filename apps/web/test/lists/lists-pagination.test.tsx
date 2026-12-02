@@ -85,6 +85,30 @@ function mockAdminContext() {
 }
 
 describe("@dopusk/web infinite lists pagination (#61)", () => {
+  it("puts the non-requestable state and compact owner count beside the admin catalog name", async () => {
+    mockServer.use(
+      ...mockAdminContext(),
+      http.get("*/api/admin/catalog", () =>
+        HttpResponse.json({
+          items: [
+            createAdminCatalogItem({
+              id: 21,
+              name: "Managed Access",
+              isRequestable: false,
+              owners: [],
+            }),
+          ],
+          nextCursor: null,
+        }),
+      ),
+    );
+    renderRoute("/admin/catalog");
+    const row = (await screen.findByRole("link", { name: "Managed Access" })).closest("tr");
+    if (!(row instanceof HTMLElement)) throw new Error("Missing admin catalog row");
+    expect(within(row).getByText("Not requestable")).toBeTruthy();
+    expect(row.querySelector("td.col-main .tbl-meta-med")?.textContent).toContain("No owners");
+    expect(screen.queryByRole("columnheader", { name: "Requestable" })).toBeNull();
+  });
   it("shows catalog status badges and actions for each access state", async () => {
     const expiresAt = new Date(Date.now() + 8 * 86_400_000).toISOString();
     const items = [
@@ -100,6 +124,11 @@ describe("@dopusk/web infinite lists pagination (#61)", () => {
         pendingRequestId: 45,
       }),
       createCatalogItem({ id: 6, name: "Pending without request", pendingItemId: 16 }),
+      createCatalogItem({
+        id: 7,
+        name: "Granted Later",
+        mine: { grantId: 17, expiresAt: new Date(Date.now() + 40 * 86_400_000).toISOString() },
+      }),
     ];
     mockServer.use(
       ...mockAdminContext(),
@@ -116,6 +145,10 @@ describe("@dopusk/web infinite lists pagination (#61)", () => {
       permanent.getByText("Already granted").closest(".st")?.querySelector("svg"),
     ).toBeTruthy();
     expect(permanent.queryByRole("button", { name: "Request" })).toBeNull();
+    const later = await rowFor("Granted Later");
+    expect(later.getByText(/^Already granted until /).closest(".st.warn")).toBeNull();
+    expect(later.queryByRole("link", { name: "Extend" })).toBeNull();
+    expect(later.queryByRole("button", { name: "Request" })).toBeNull();
     const expiring = await rowFor("Expiring");
     expect(
       expiring
@@ -123,11 +156,25 @@ describe("@dopusk/web infinite lists pagination (#61)", () => {
         .closest(".st.warn")
         ?.querySelector("svg"),
     ).toBeTruthy();
+    const checkIcon = permanent
+      .getByText("Already granted")
+      .closest(".st")
+      ?.querySelector("path")
+      ?.getAttribute("d");
+    const clockIcon = expiring
+      .getByText(/^Expires /)
+      .closest(".st")
+      ?.querySelector("path")
+      ?.getAttribute("d");
+    expect(clockIcon).not.toBe(checkIcon);
     expect(expiring.getByRole("link", { name: "Extend" }).getAttribute("href")).toContain(
       "extend=13",
     );
     const pending = await rowFor("Pending Access");
     expect(pending.getByText("Pending").closest(".st")?.querySelector("svg")).toBeTruthy();
+    expect(
+      pending.getByText("Pending").closest(".st")?.querySelector("path")?.getAttribute("d"),
+    ).toBe(clockIcon);
     expect(pending.getByRole("link", { name: "Open request" }).getAttribute("href")).toBe(
       "/requests/44",
     );
@@ -135,6 +182,7 @@ describe("@dopusk/web infinite lists pagination (#61)", () => {
     expect(
       extension.getByText("Extension pending").closest(".st")?.querySelector("svg"),
     ).toBeTruthy();
+    expect(extension.getByText("Extension pending").closest(".st.warn")).toBeNull();
     expect(extension.getByRole("link", { name: "Open request" }).getAttribute("href")).toBe(
       "/requests/45",
     );
@@ -147,6 +195,38 @@ describe("@dopusk/web infinite lists pagination (#61)", () => {
     expect(
       available.getByRole("button", { name: "Remove from request: Available" }).textContent?.trim(),
     ).toBe("In request");
+  });
+
+  it("does not offer to extend another person's expiring access", async () => {
+    const expiresAt = new Date(Date.now() + 8 * 86_400_000).toISOString();
+    let loadedRecipient = false;
+    mockServer.use(
+      ...mockAdminContext(),
+      http.get("*/api/people/72", () =>
+        HttpResponse.json({ person: createPersonDirectoryItem({ id: 72 }) }),
+      ),
+      http.get("*/api/catalog", ({ request }) => {
+        const forRecipient = new URL(request.url).searchParams.get("for") === "72";
+        if (forRecipient) loadedRecipient = true;
+        return HttpResponse.json({
+          items: [
+            createCatalogItem({
+              id: 7,
+              name: "Other Person Access",
+              mine: forRecipient ? { grantId: 77, expiresAt } : undefined,
+            }),
+          ],
+          nextCursor: null,
+        });
+      }),
+    );
+    renderRoute("/catalog?for=72");
+    await waitFor(() => expect(loadedRecipient).toBe(true));
+    const row = (await screen.findByRole("link", { name: "Other Person Access" })).closest("tr");
+    if (!(row instanceof HTMLElement)) throw new Error("Missing catalog row");
+    await waitFor(() => expect(within(row).queryByRole("button", { name: "Request" })).toBeNull());
+    expect(within(row).queryByRole("link", { name: "Extend" })).toBeNull();
+    expect(within(row).getByText(/^Expires /)).toBeTruthy();
   });
 
   it("waits for the full recipient catalog before proceeding and retries a failed page", async () => {
@@ -567,11 +647,12 @@ describe("@dopusk/web infinite lists pagination (#61)", () => {
     expect(screen.queryByText("Owned Page One")).toBeNull();
   });
 
-  it("shows two owner names and identifies additional owners", async () => {
+  it("shows compact owner avatars and identifies additional owners", async () => {
     const owners = [
       createPersonSummary({ id: 1, login: "first", fullName: "First Owner" }),
       createPersonSummary({ id: 2, login: "second", fullName: "Second Owner" }),
       createPersonSummary({ id: 3, login: "third", fullName: "Third Owner" }),
+      createPersonSummary({ id: 4, login: "fourth", fullName: "Fourth Owner" }),
     ];
     mockServer.use(
       ...mockAdminContext(),
@@ -587,8 +668,11 @@ describe("@dopusk/web infinite lists pagination (#61)", () => {
     const ownerCell = document.querySelector("td.catalog-owners");
     if (!(ownerCell instanceof HTMLElement)) throw new Error("Missing owners cell");
     expect(within(ownerCell).getByText("First Owner")).toBeDefined();
-    expect(within(ownerCell).getByText("Second Owner")).toBeDefined();
-    expect(within(ownerCell).getByText("+1 more").getAttribute("title")).toContain("Third Owner");
+    expect(ownerCell.querySelectorAll(".avs.overlap .av").length).toBe(3);
+    expect(ownerCell.querySelector("[title]")?.getAttribute("title")).toContain("Second Owner");
+    expect(within(ownerCell).getByText("+1 more").closest("a")?.getAttribute("title")).toContain(
+      "Fourth Owner",
+    );
   });
 
   it("finds requests for the current person on later pages", async () => {

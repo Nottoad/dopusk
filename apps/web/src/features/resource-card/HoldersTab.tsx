@@ -23,8 +23,8 @@ import { useCallback, useMemo, useState } from "react";
 import { ApiError, getErrorDisplay } from "../../lib/errors";
 import { useI18n } from "../../lib/i18n";
 import { entitlementHoldersQueryOptions } from "../../services";
-import { InlineTableMeta } from "../lists/InlineTableMeta";
 import { ShowMoreButton } from "../lists/ShowMoreButton";
+import { TableMeta } from "../lists/TableMeta";
 import { useInfiniteList } from "../lists/useInfiniteList";
 import "../lists/row-link.css";
 import {
@@ -222,8 +222,8 @@ export function HoldersTab({ detail, canRevoke, accessVisibility }: HoldersTabPr
   const columnMeta: Record<string, { label?: string; priorityClass?: string }> = {
     origin: { label: t("resourceCard.holders.colOrigin"), priorityClass: "col-p-low" },
     granted: { label: t("resourceCard.holders.colGranted"), priorityClass: "col-p-low" },
-    expires: { label: t("resourceCard.holders.colExpires"), priorityClass: "col-p-med" },
-    status: { label: t("resourceCard.holders.colStatus") },
+    expires: { label: t("resourceCard.holders.colExpires"), priorityClass: "col-fit" },
+    status: { label: t("resourceCard.holders.colStatus"), priorityClass: "col-fit" },
   };
 
   return (
@@ -258,7 +258,14 @@ export function HoldersTab({ detail, canRevoke, accessVisibility }: HoldersTabPr
                   {table.getHeaderGroups().map((headerGroup) => (
                     <tr key={headerGroup.id}>
                       {headerGroup.headers.map((header) => (
-                        <th key={header.id} className={columnMeta[header.column.id]?.priorityClass}>
+                        <th
+                          key={header.id}
+                          className={
+                            header.column.id === "actions"
+                              ? "act col-fit"
+                              : columnMeta[header.column.id]?.priorityClass
+                          }
+                        >
                           {header.isPlaceholder ? null : <table.FlexRender header={header} />}
                         </th>
                       ))}
@@ -272,19 +279,30 @@ export function HoldersTab({ detail, canRevoke, accessVisibility }: HoldersTabPr
                         const meta = columnMeta[cell.column.id];
                         const cls =
                           cell.column.id === "actions"
-                            ? "act"
+                            ? "act col-fit"
                             : meta?.priorityClass
                               ? meta.priorityClass
                               : undefined;
                         return (
-                          <td key={cell.id} className={cls} data-label={meta?.label}>
+                          <td
+                            key={cell.id}
+                            className={cell.column.id === "person" ? "col-main" : cls}
+                            data-label={meta?.label}
+                          >
                             <table.FlexRender cell={cell} />
                             {cell.column.id === "person" ? (
-                              <InlineTableMeta
-                                cells={row.getAllCells()}
-                                classFor={(id) => columnMeta[id]?.priorityClass}
-                                labelFor={(id) => columnMeta[id]?.label}
-                                render={(item) => <table.FlexRender cell={item} />}
+                              <TableMeta
+                                low={[
+                                  t(getOriginLabelKey(row.original.origin)),
+                                  t("common.grantedDate", {
+                                    date: formatDate(
+                                      utcCalendarDateForFormat(row.original.validFrom) ??
+                                        row.original.validFrom,
+                                      locale,
+                                      "short",
+                                    ),
+                                  }),
+                                ]}
                               />
                             ) : null}
                           </td>

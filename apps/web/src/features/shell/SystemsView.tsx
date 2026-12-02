@@ -20,7 +20,7 @@ import { createColumnHelper, tableFeatures, useTable } from "@tanstack/react-tab
 import { useMemo, useState } from "react";
 import { ApiError, getErrorDisplay } from "../../lib/errors";
 import { useI18n } from "../../lib/i18n";
-import { InlineTableMeta } from "../lists/InlineTableMeta";
+import { TableMeta } from "../lists/TableMeta";
 import "../lists/row-link.css";
 import {
   adminSystemsQueryOptions,
@@ -170,6 +170,16 @@ export function SystemsView({ queryText = "", onQueryChange }: SystemsViewProps)
         setRefreshErrors((prev) => ({ ...prev, [sys.code]: { code: "unknown" } }));
       },
     });
+  };
+
+  const compactCheck = (sys: AdminSystemSummary) => {
+    if (checkTaskIds[sys.code]) return t("systems.checking");
+    const result = checkResults[sys.code] ?? sys.lastCheck;
+    if (!result) return t("systems.notChecked");
+    const status = t(result.ok ? "systems.connected" : "systems.notConnected");
+    return result.ok && result.checkedAt
+      ? `${status} ${formatTime(result.checkedAt, locale)}`
+      : status;
   };
 
   const columns = [
@@ -448,7 +458,7 @@ export function SystemsView({ queryText = "", onQueryChange }: SystemsViewProps)
                           key={header.id}
                           className={
                             header.column.id === "actions"
-                              ? "num"
+                              ? "act col-fit"
                               : header.column.id === "ceiling" || header.column.id === "check"
                                 ? "col-p-med"
                                 : undefined
@@ -466,11 +476,13 @@ export function SystemsView({ queryText = "", onQueryChange }: SystemsViewProps)
                       {row.getAllCells().map((cell) => {
                         const colId = cell.column.id;
                         const cls =
-                          colId === "actions"
-                            ? "act"
-                            : colId === "ceiling" || colId === "check"
-                              ? "col-p-med"
-                              : undefined;
+                          colId === "system"
+                            ? "col-main"
+                            : colId === "actions"
+                              ? "act col-fit"
+                              : colId === "ceiling" || colId === "check"
+                                ? "col-p-med"
+                                : undefined;
                         const label =
                           colId === "ceiling"
                             ? t("systems.colCeiling")
@@ -483,19 +495,13 @@ export function SystemsView({ queryText = "", onQueryChange }: SystemsViewProps)
                           <td key={cell.id} className={cls} data-label={label}>
                             <table.FlexRender cell={cell} />
                             {colId === "system" ? (
-                              <InlineTableMeta
-                                cells={row.getAllCells()}
-                                classFor={(id) =>
-                                  id === "ceiling" || id === "check" ? "col-p-med" : undefined
-                                }
-                                labelFor={(id) =>
-                                  id === "ceiling"
-                                    ? t("systems.colCeiling")
-                                    : id === "check"
-                                      ? t("systems.colCheck")
-                                      : undefined
-                                }
-                                render={(item) => <table.FlexRender cell={item} />}
+                              <TableMeta
+                                med={[
+                                  t("common.reconciliationMode", {
+                                    mode: modeLabel(row.original.reconcileCeiling),
+                                  }),
+                                  compactCheck(row.original),
+                                ]}
                               />
                             ) : null}
                           </td>

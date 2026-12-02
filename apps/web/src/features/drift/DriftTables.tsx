@@ -20,7 +20,7 @@ import { Link } from "@tanstack/react-router";
 import { createColumnHelper, tableFeatures, useTable } from "@tanstack/react-table";
 import { Fragment, useMemo } from "react";
 import { useI18n } from "../../lib/i18n";
-import { InlineTableMeta } from "../lists/InlineTableMeta";
+import { TableMeta } from "../lists/TableMeta";
 import "../lists/row-link.css";
 import {
   getAccountLabel,
@@ -311,8 +311,13 @@ export function DriftItemsTable({
               return (
                 <span>
                   {item.account ? (
-                    <Button variant="secondary" size="sm" onClick={() => onLink(item)}>
-                      {t("drift.action.link")}
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => onLink(item)}
+                      aria-label={t("drift.action.link")}
+                    >
+                      {t("common.linkShort")}
                     </Button>
                   ) : null}
                   <PopoverMenu
@@ -376,7 +381,7 @@ export function DriftItemsTable({
   const showGroupHeaders = groupByKind && items.length >= GROUP_THRESHOLD && groups.length > 1;
 
   const driftColumnMeta: Record<string, { label?: string; priorityClass?: string }> = {
-    mode: { label: t("drift.col.mode"), priorityClass: "col-p-med" },
+    mode: { label: t("drift.col.mode"), priorityClass: "col-p-low" },
     account: { label: t("drift.col.account") },
     kind: { label: t("drift.col.kind") },
     detected: { label: t("drift.col.detected"), priorityClass: "col-p-low" },
@@ -384,12 +389,13 @@ export function DriftItemsTable({
   };
 
   const getDriftHeaderClass = (columnId: string) => {
-    if (columnId === "actions") return "num";
+    if (columnId === "actions") return "act col-fit";
     return driftColumnMeta[columnId]?.priorityClass;
   };
 
   const getDriftCellClass = (columnId: string) => {
-    if (columnId === "actions") return "act";
+    if (columnId === "actions") return "act col-fit";
+    if (columnId === "access") return "col-main";
     return driftColumnMeta[columnId]?.priorityClass;
   };
 
@@ -433,11 +439,11 @@ export function DriftItemsTable({
                           >
                             <table.FlexRender cell={cell} />
                             {cell.column.id === "access" ? (
-                              <InlineTableMeta
-                                cells={tableRow.getAllCells()}
-                                classFor={getDriftCellClass}
-                                labelFor={(id) => driftColumnMeta[id]?.label}
-                                render={(item) => <table.FlexRender cell={item} />}
+                              <TableMeta
+                                low={[
+                                  t(getModeLabelKey(tableRow.original.effectiveMode)),
+                                  formatDateTime(tableRow.original.detectedAt, locale),
+                                ]}
                               />
                             ) : null}
                           </td>
@@ -457,11 +463,11 @@ export function DriftItemsTable({
                     >
                       <table.FlexRender cell={cell} />
                       {cell.column.id === "access" ? (
-                        <InlineTableMeta
-                          cells={row.getAllCells()}
-                          classFor={getDriftCellClass}
-                          labelFor={(id) => driftColumnMeta[id]?.label}
-                          render={(item) => <table.FlexRender cell={item} />}
+                        <TableMeta
+                          low={[
+                            t(getModeLabelKey(row.original.effectiveMode)),
+                            formatDateTime(row.original.detectedAt, locale),
+                          ]}
                         />
                       ) : null}
                     </td>
@@ -502,30 +508,17 @@ export function ReconcileRunsTable({ runs }: ReconcileRunsTableProps) {
                   iconAt={run.system.iconAt}
                   size={32}
                 />
-                <Link
-                  to="/systems/$code"
-                  params={{ code: run.system.code }}
-                  className="b cut row-link"
-                  title={run.system.name}
-                >
-                  {run.system.name}
-                </Link>
+                <div className="col min-w-0">
+                  <Link
+                    to="/systems/$code"
+                    params={{ code: run.system.code }}
+                    className="b cut row-link"
+                  >
+                    {run.system.name}
+                  </Link>
+                  <span className="sm mu mono">{formatDateTime(run.startedAt, locale)}</span>
+                </div>
               </div>
-            </div>
-          );
-        },
-      }),
-      runColumnHelper.display({
-        id: "time",
-        header: () => t("drift.runs.colTime"),
-        cell: ({ row }) => {
-          const run = row.original;
-          return (
-            <div className="col" style={{ gap: 4 }}>
-              <span className="mono">{formatDateTime(run.startedAt, locale)}</span>
-              {run.finishedAt ? (
-                <span className="sm mu mono">{formatDateTime(run.finishedAt, locale)}</span>
-              ) : null}
             </div>
           );
         },
@@ -594,13 +587,12 @@ export function ReconcileRunsTable({ runs }: ReconcileRunsTableProps) {
   });
 
   const runColumnMeta: Record<string, { label?: string; className?: string }> = {
-    time: { label: t("drift.runs.colTime"), className: "col-p-low" },
-    ceiling: { label: t("drift.runs.colCeiling"), className: "col-p-med" },
+    ceiling: { label: t("drift.runs.colCeiling"), className: "col-p-low" },
     checked: { label: t("drift.runs.colChecked"), className: "num col-p-low" },
-    extra: { label: t("drift.runs.colExtra"), className: "num col-p-med" },
-    missing: { label: t("drift.runs.colMissing"), className: "num col-p-med" },
+    extra: { label: t("drift.runs.colExtra"), className: "num col-fit" },
+    missing: { label: t("drift.runs.colMissing"), className: "num col-fit" },
     enforced: { label: t("drift.runs.colEnforced"), className: "num col-p-low" },
-    status: { label: t("drift.runs.colStatus") },
+    status: { label: t("drift.runs.colStatus"), className: "col-fit" },
   };
 
   return (
@@ -623,16 +615,25 @@ export function ReconcileRunsTable({ runs }: ReconcileRunsTableProps) {
               {row.getAllCells().map((cell) => (
                 <td
                   key={cell.id}
-                  className={runColumnMeta[cell.column.id]?.className}
+                  className={
+                    cell.column.id === "system"
+                      ? "col-main"
+                      : runColumnMeta[cell.column.id]?.className
+                  }
                   data-label={runColumnMeta[cell.column.id]?.label}
                 >
                   <table.FlexRender cell={cell} />
                   {cell.column.id === "system" ? (
-                    <InlineTableMeta
-                      cells={row.getAllCells()}
-                      classFor={(id) => runColumnMeta[id]?.className}
-                      labelFor={(id) => runColumnMeta[id]?.label}
-                      render={(item) => <table.FlexRender cell={item} />}
+                    <TableMeta
+                      low={[
+                        t(getModeLabelKey(row.original.ceiling)),
+                        t("common.checkedCount", {
+                          count: formatNumber(row.original.entitlementsChecked, locale),
+                        }),
+                        t("common.enforcedCount", {
+                          count: formatNumber(row.original.enforced, locale),
+                        }),
+                      ]}
                     />
                   ) : null}
                 </td>

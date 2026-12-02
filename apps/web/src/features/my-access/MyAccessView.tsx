@@ -28,8 +28,8 @@ import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { getErrorDisplay } from "../../lib/errors";
 import { useI18n } from "../../lib/i18n";
 import { grantsMineQueryOptions, useEffectiveSettings } from "../../services";
-import { InlineTableMeta } from "../lists/InlineTableMeta";
 import { formatCountWithMore, ShowMoreButton } from "../lists/ShowMoreButton";
+import { TableMeta } from "../lists/TableMeta";
 import { useInfiniteList } from "../lists/useInfiniteList";
 import "../lists/row-link.css";
 import { BlockErrorState, LostConnectionBanner } from "../shell/StateScreens";
@@ -247,6 +247,21 @@ export function MyAccessView({
     if (daysLeft < 0) return t("myAccess.remaining.expired");
     if (daysLeft === 0) return t("myAccess.remaining.todayUntil");
     return formatRelativeTime(daysLeft, "day", locale);
+  };
+
+  const renderGrantMeta = (grant: MyGrant, history: boolean) => {
+    const validFrom = utcCalendarDateForFormat(grant.validFrom) ?? grant.validFrom;
+    const revokedAt = grant.revokedAt ?? grant.expiresAt ?? grant.validFrom;
+    const revoked = utcCalendarDateForFormat(revokedAt) ?? revokedAt;
+    return (
+      <TableMeta
+        low={[t("common.grantedDate", { date: formatDate(validFrom, locale, "short") })]}
+        med={
+          history ? [t("common.revokedDate", { date: formatDate(revoked, locale, "short") })] : []
+        }
+        lowFirst
+      />
+    );
   };
 
   const activeColumns = [
@@ -559,8 +574,8 @@ export function MyAccessView({
 
   const activeColMeta: Record<string, { label?: string; priorityClass?: string }> = {
     granted: { label: t("myAccess.col.granted"), priorityClass: "col-p-low" },
-    expires: { label: t("myAccess.col.expires"), priorityClass: "col-p-med" },
-    status: { label: t("myAccess.col.status") },
+    expires: { label: t("myAccess.col.expires"), priorityClass: "col-fit" },
+    status: { label: t("myAccess.col.status"), priorityClass: "col-fit" },
   };
 
   const historyColMeta: Record<string, { label?: string; priorityClass?: string }> = {
@@ -740,7 +755,7 @@ export function MyAccessView({
                             key={header.id}
                             className={
                               header.column.id === "actions"
-                                ? "num"
+                                ? "act col-fit"
                                 : activeColMeta[header.column.id]?.priorityClass
                             }
                           >
@@ -777,23 +792,20 @@ export function MyAccessView({
                                       const meta = activeColMeta[cell.column.id];
                                       const cls =
                                         cell.column.id === "actions"
-                                          ? "act"
+                                          ? "act col-fit"
                                           : meta?.priorityClass
                                             ? meta.priorityClass
                                             : undefined;
                                       return (
-                                        <td key={cell.id} className={cls} data-label={meta?.label}>
+                                        <td
+                                          key={cell.id}
+                                          className={cell.column.id === "access" ? "col-main" : cls}
+                                          data-label={meta?.label}
+                                        >
                                           <activeTable.FlexRender cell={cell} />
-                                          {cell.column.id === "access" ? (
-                                            <InlineTableMeta
-                                              cells={tableRow.getAllCells()}
-                                              classFor={(id) => activeColMeta[id]?.priorityClass}
-                                              labelFor={(id) => activeColMeta[id]?.label}
-                                              render={(item) => (
-                                                <activeTable.FlexRender cell={item} />
-                                              )}
-                                            />
-                                          ) : null}
+                                          {cell.column.id === "access"
+                                            ? renderGrantMeta(tableRow.original, false)
+                                            : null}
                                         </td>
                                       );
                                     })}
@@ -808,21 +820,20 @@ export function MyAccessView({
                               const meta = activeColMeta[cell.column.id];
                               const cls =
                                 cell.column.id === "actions"
-                                  ? "act"
+                                  ? "act col-fit"
                                   : meta?.priorityClass
                                     ? meta.priorityClass
                                     : undefined;
                               return (
-                                <td key={cell.id} className={cls} data-label={meta?.label}>
+                                <td
+                                  key={cell.id}
+                                  className={cell.column.id === "access" ? "col-main" : cls}
+                                  data-label={meta?.label}
+                                >
                                   <activeTable.FlexRender cell={cell} />
-                                  {cell.column.id === "access" ? (
-                                    <InlineTableMeta
-                                      cells={row.getAllCells()}
-                                      classFor={(id) => activeColMeta[id]?.priorityClass}
-                                      labelFor={(id) => activeColMeta[id]?.label}
-                                      render={(item) => <activeTable.FlexRender cell={item} />}
-                                    />
-                                  ) : null}
+                                  {cell.column.id === "access"
+                                    ? renderGrantMeta(row.original, false)
+                                    : null}
                                 </td>
                               );
                             })}
@@ -878,7 +889,7 @@ export function MyAccessView({
                           key={header.id}
                           className={
                             header.column.id === "actions"
-                              ? "num"
+                              ? "act col-fit"
                               : historyColMeta[header.column.id]?.priorityClass
                           }
                         >
@@ -897,21 +908,20 @@ export function MyAccessView({
                         const meta = historyColMeta[cell.column.id];
                         const cls =
                           cell.column.id === "actions"
-                            ? "act"
+                            ? "act col-fit"
                             : meta?.priorityClass
                               ? meta.priorityClass
                               : undefined;
                         return (
-                          <td key={cell.id} className={cls} data-label={meta?.label}>
+                          <td
+                            key={cell.id}
+                            className={cell.column.id === "access" ? "col-main" : cls}
+                            data-label={meta?.label}
+                          >
                             <historyTable.FlexRender cell={cell} />
-                            {cell.column.id === "access" ? (
-                              <InlineTableMeta
-                                cells={row.getAllCells()}
-                                classFor={(id) => historyColMeta[id]?.priorityClass}
-                                labelFor={(id) => historyColMeta[id]?.label}
-                                render={(item) => <historyTable.FlexRender cell={item} />}
-                              />
-                            ) : null}
+                            {cell.column.id === "access"
+                              ? renderGrantMeta(row.original, true)
+                              : null}
                           </td>
                         );
                       })}

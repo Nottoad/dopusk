@@ -33,7 +33,6 @@ import {
   personDetailQueryOptions,
   systemsQueryOptions,
 } from "../../services";
-import { InlineTableMeta } from "../lists/InlineTableMeta";
 import { OwnerNames } from "../lists/OwnerNames";
 import { formatCountWithMore, ShowMoreButton } from "../lists/ShowMoreButton";
 import "../lists/row-link.css";
@@ -74,10 +73,10 @@ const columnHelper = createColumnHelper<typeof catalogTableFeatures, CatalogItem
 
 function getCatalogCellClass(columnId: string): string | undefined {
   if (columnId === "anchor") return "tbl-anchor";
-  if (columnId === "owners") return "col-p-med catalog-owners";
-  if (columnId === "duration") return "col-p-med";
-  if (columnId === "holders") return "num col-p-low";
-  if (columnId === "actions") return "act";
+  if (columnId === "access") return "col-main";
+  if (columnId === "owners") return "catalog-owners";
+  if (columnId === "holders") return "num col-p-low col-fit";
+  if (columnId === "actions") return "act col-fit";
   return undefined;
 }
 
@@ -86,11 +85,13 @@ function getCatalogColClass(columnId: string): string | undefined {
     case "anchor":
       return "tbl-anchor";
     case "owners":
-      return "col-p-med catalog-owners";
-    case "duration":
-      return "col-p-med";
+      return "catalog-owners";
     case "holders":
-      return "num col-p-low";
+      return "num col-p-low col-fit";
+    case "access":
+      return "col-main";
+    case "actions":
+      return "act col-fit";
     default:
       return undefined;
   }
@@ -457,6 +458,7 @@ export function CatalogView({
                   {item.description}
                 </span>
               ) : null}
+              <span className="tbl-meta tbl-meta-med" aria-hidden="true" />
             </div>
           </div>
         );
@@ -1098,14 +1100,6 @@ export function CatalogView({
                                   data-label={catalogColLabels[cell.column.id]}
                                 >
                                   <table.FlexRender cell={cell} />
-                                  {cell.column.id === "access" ? (
-                                    <InlineTableMeta
-                                      cells={row.getAllCells()}
-                                      classFor={getCatalogCellClass}
-                                      labelFor={(id) => catalogColLabels[id]}
-                                      render={(item) => <table.FlexRender cell={item} />}
-                                    />
-                                  ) : null}
                                 </td>
                               ))}
                             </tr>
@@ -1121,14 +1115,6 @@ export function CatalogView({
                               data-label={catalogColLabels[cell.column.id]}
                             >
                               <table.FlexRender cell={cell} />
-                              {cell.column.id === "access" ? (
-                                <InlineTableMeta
-                                  cells={row.getAllCells()}
-                                  classFor={getCatalogCellClass}
-                                  labelFor={(id) => catalogColLabels[id]}
-                                  render={(item) => <table.FlexRender cell={item} />}
-                                />
-                              ) : null}
                             </td>
                           ))}
                         </tr>

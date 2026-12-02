@@ -3,7 +3,7 @@ import { Avatar, StatusBadge, SystemMark, Tag } from "@dopusk/ui";
 import { Link } from "@tanstack/react-router";
 import { createColumnHelper, tableFeatures, useTable } from "@tanstack/react-table";
 import { useI18n } from "../../lib/i18n";
-import { InlineTableMeta } from "../lists/InlineTableMeta";
+import { TableMeta } from "../lists/TableMeta";
 import "../lists/row-link.css";
 import { formatElapsedDuration, formatRequestNumber, mapPersonKindToAvatar } from "./utils";
 
@@ -125,7 +125,7 @@ export function NoApproverTable({ items }: NoApproverTableProps) {
             ? t("approvals.noApproverStep2")
             : t("approvals.noApproverNoOwner");
         return (
-          <div className="col">
+          <div className="col cell-wrap">
             <StatusBadge label={reasonLabel} tone="warn" shape="clock" />
             <span className="sm mu">{t("approvals.waitingDuration", { duration: waiting })}</span>
           </div>
@@ -153,8 +153,8 @@ export function NoApproverTable({ items }: NoApproverTableProps) {
   });
 
   const columnMeta: Record<string, { label?: string; priorityClass?: string }> = {
-    requester: { label: t("approvals.colRequester") },
-    reason: { label: t("approvals.colReason"), priorityClass: "col-p-med" },
+    requester: { label: t("approvals.colRequester"), priorityClass: "col-p-med" },
+    reason: { label: t("approvals.colReason") },
   };
 
   return (
@@ -168,7 +168,7 @@ export function NoApproverTable({ items }: NoApproverTableProps) {
                   key={header.id}
                   className={
                     header.column.id === "actions"
-                      ? "num"
+                      ? "act col-fit"
                       : columnMeta[header.column.id]?.priorityClass
                   }
                 >
@@ -185,19 +185,20 @@ export function NoApproverTable({ items }: NoApproverTableProps) {
                 const meta = columnMeta[cell.column.id];
                 const cls =
                   cell.column.id === "actions"
-                    ? "act"
+                    ? "act col-fit"
                     : meta?.priorityClass
                       ? meta.priorityClass
                       : undefined;
                 return (
-                  <td key={cell.id} className={cls} data-label={meta?.label}>
+                  <td
+                    key={cell.id}
+                    className={cell.column.id === "access" ? "col-main" : cls}
+                    data-label={meta?.label}
+                  >
                     <table.FlexRender cell={cell} />
                     {cell.column.id === "access" ? (
-                      <InlineTableMeta
-                        cells={row.getAllCells()}
-                        classFor={(id) => columnMeta[id]?.priorityClass}
-                        labelFor={(id) => columnMeta[id]?.label}
-                        render={(item) => <table.FlexRender cell={item} />}
+                      <TableMeta
+                        med={[t("common.requestedByName", { name: row.original.author.fullName })]}
                       />
                     ) : null}
                   </td>

@@ -22,7 +22,7 @@ import {
 import { createColumnHelper, tableFeatures, useTable } from "@tanstack/react-table";
 import { type ReactElement, useMemo } from "react";
 import { useI18n } from "../../lib/i18n";
-import { InlineTableMeta } from "../lists/InlineTableMeta";
+import { TableMeta } from "../lists/TableMeta";
 
 export type ImportGroupState = ImportGroupPreviewItem["state"];
 type ImportOrphanReason = ImportMemberOrphan["reason"];
@@ -351,14 +351,17 @@ export function OrphansPanel({
                             ? t("catalogImport.step2.colReason")
                             : undefined;
                       return (
-                        <td key={cell.id} className={cls} data-label={label}>
+                        <td
+                          key={cell.id}
+                          className={colId === "account" ? "col-main" : cls}
+                          data-label={label}
+                        >
                           <table.FlexRender cell={cell} />
                           {colId === "account" ? (
-                            <InlineTableMeta
-                              cells={row.getAllCells()}
-                              classFor={(id) => (id === "reason" ? "col-p-med" : undefined)}
-                              labelFor={() => t("catalogImport.step2.colReason")}
-                              render={(item) => <table.FlexRender cell={item} />}
+                            <TableMeta
+                              med={[
+                                `${t("catalogImport.step2.colReason")}: ${t(row.original.reason === "disabled" ? "catalogImport.orphanReason.disabled" : row.original.reason === "no_email" ? "catalogImport.orphanReason.no_email" : "catalogImport.orphanReason.different_level")}`,
+                              ]}
                             />
                           ) : null}
                         </td>

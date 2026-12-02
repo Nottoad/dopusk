@@ -5,7 +5,7 @@ import type {
   ImportGroupsApplyResponse,
   OutboxStatus,
 } from "@dopusk/contract";
-import { formatNumber } from "@dopusk/i18n";
+import { formatNumber, selectPlural } from "@dopusk/i18n";
 import {
   Button,
   Checkbox,
@@ -36,7 +36,7 @@ import {
   importGroupsApplyMutationOptions,
   importGroupsPreviewQueryOptions,
 } from "../../services";
-import { InlineTableMeta } from "../lists/InlineTableMeta";
+import { TableMeta } from "../lists/TableMeta";
 import { BlockErrorState, LostConnectionBanner } from "../shell/StateScreens";
 import { SnapshotData } from "../snapshot/SnapshotData";
 import {
@@ -414,10 +414,10 @@ function GroupsStepInner({
         cell: ({ row }) => {
           const item = row.original;
           if (!item.skipReason) {
-            return renderGroupState(item.state, t);
+            return <div className="cell-wrap">{renderGroupState(item.state, t)}</div>;
           }
           return (
-            <div className="col" style={{ gap: 4 }}>
+            <div className="col cell-wrap" style={{ gap: 4 }}>
               {renderGroupState(item.state, t)}
               {renderGroupSkipReason(item.skipReason, t)}
             </div>
@@ -745,24 +745,32 @@ function GroupsStepInner({
                                           ? t("catalogImport.step1.colMembers")
                                           : undefined;
                                   return (
-                                    <td key={cell.id} className={cls} data-label={label}>
+                                    <td
+                                      key={cell.id}
+                                      className={colId === "group" ? "col-main" : cls}
+                                      data-label={label}
+                                    >
                                       <table.FlexRender cell={cell} />
                                       {colId === "group" ? (
-                                        <InlineTableMeta
-                                          cells={row.getAllCells()}
-                                          classFor={(id) =>
-                                            id === "roles"
-                                              ? "col-p-med"
-                                              : id === "members"
-                                                ? "col-p-low"
-                                                : undefined
+                                        <TableMeta
+                                          low={[
+                                            selectPlural(row.original.members, locale, {
+                                              one: t("common.membersOne", {
+                                                count: row.original.members,
+                                              }),
+                                              few: t("common.membersFew", {
+                                                count: row.original.members,
+                                              }),
+                                              other: t("common.membersOther", {
+                                                count: row.original.members,
+                                              }),
+                                            }),
+                                          ]}
+                                          med={
+                                            row.original.roles.length
+                                              ? [row.original.roles.join(", ")]
+                                              : []
                                           }
-                                          labelFor={(id) =>
-                                            id === "roles"
-                                              ? t("catalogImport.step1.colRoles")
-                                              : t("catalogImport.step1.colMembers")
-                                          }
-                                          render={(item) => <table.FlexRender cell={item} />}
                                         />
                                       ) : null}
                                     </td>
@@ -792,24 +800,32 @@ function GroupsStepInner({
                                     ? t("catalogImport.step1.colMembers")
                                     : undefined;
                             return (
-                              <td key={cell.id} className={cls} data-label={label}>
+                              <td
+                                key={cell.id}
+                                className={colId === "group" ? "col-main" : cls}
+                                data-label={label}
+                              >
                                 <table.FlexRender cell={cell} />
                                 {colId === "group" ? (
-                                  <InlineTableMeta
-                                    cells={row.getAllCells()}
-                                    classFor={(id) =>
-                                      id === "roles"
-                                        ? "col-p-med"
-                                        : id === "members"
-                                          ? "col-p-low"
-                                          : undefined
+                                  <TableMeta
+                                    low={[
+                                      selectPlural(row.original.members, locale, {
+                                        one: t("common.membersOne", {
+                                          count: row.original.members,
+                                        }),
+                                        few: t("common.membersFew", {
+                                          count: row.original.members,
+                                        }),
+                                        other: t("common.membersOther", {
+                                          count: row.original.members,
+                                        }),
+                                      }),
+                                    ]}
+                                    med={
+                                      row.original.roles.length
+                                        ? [row.original.roles.join(", ")]
+                                        : []
                                     }
-                                    labelFor={(id) =>
-                                      id === "roles"
-                                        ? t("catalogImport.step1.colRoles")
-                                        : t("catalogImport.step1.colMembers")
-                                    }
-                                    render={(item) => <table.FlexRender cell={item} />}
                                   />
                                 ) : null}
                               </td>

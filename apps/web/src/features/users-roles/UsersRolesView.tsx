@@ -27,8 +27,8 @@ import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { ApiError, getErrorDisplay } from "../../lib/errors";
 import { useI18n } from "../../lib/i18n";
 import { adminUsersQueryOptions, meQueryOptions } from "../../services";
-import { InlineTableMeta } from "../lists/InlineTableMeta";
 import { formatCountWithMore, ShowMoreButton } from "../lists/ShowMoreButton";
+import { TableMeta } from "../lists/TableMeta";
 import { useInfiniteList } from "../lists/useInfiniteList";
 import "../lists/row-link.css";
 import { BlockErrorState, LostConnectionBanner, NoAccessState } from "../shell/StateScreens";
@@ -385,9 +385,9 @@ export function UsersRolesView({
   const regularRows = showGroups ? allTableRows.filter((row) => row.original.role === "user") : [];
 
   const userColumnMeta: Record<string, { label?: string; priorityClass?: string }> = {
-    person: { label: t("users.colPerson"), priorityClass: "col-p-med" },
+    person: { label: t("users.colPerson"), priorityClass: "col-p-low" },
     role: { label: t("users.colRole"), priorityClass: "col-p-med" },
-    status: { label: t("users.colStatus") },
+    status: { label: t("users.colStatus"), priorityClass: "col-fit" },
     lastSignIn: { label: t("users.colLastSignIn"), priorityClass: "col-p-low" },
   };
 
@@ -397,19 +397,28 @@ export function UsersRolesView({
         const meta = userColumnMeta[cell.column.id];
         const cls =
           cell.column.id === "actions"
-            ? "act"
+            ? "act col-fit"
             : meta?.priorityClass
               ? meta.priorityClass
               : undefined;
         return (
-          <td key={cell.id} className={cls} data-label={meta?.label}>
+          <td
+            key={cell.id}
+            className={cell.column.id === "user" ? "col-main" : cls}
+            data-label={meta?.label}
+          >
             <table.FlexRender cell={cell} />
             {cell.column.id === "user" ? (
-              <InlineTableMeta
-                cells={row.getAllCells()}
-                classFor={(id) => userColumnMeta[id]?.priorityClass}
-                labelFor={(id) => userColumnMeta[id]?.label}
-                render={(item) => <table.FlexRender cell={item} />}
+              <TableMeta
+                low={[
+                  row.original.lastSignInAt
+                    ? t("common.signedInDate", {
+                        date: formatDateTime(row.original.lastSignInAt, locale),
+                      })
+                    : t("users.neverSignedIn"),
+                  ...(!row.original.person ? [t("users.notLinked")] : []),
+                ]}
+                med={[t(row.original.role === "admin" ? "users.role.admin" : "users.role.user")]}
               />
             ) : null}
           </td>
@@ -553,7 +562,14 @@ export function UsersRolesView({
                   {table.getHeaderGroups().map((headerGroup) => (
                     <tr key={headerGroup.id}>
                       {headerGroup.headers.map((header) => (
-                        <th key={header.id} className={userColumnMeta[header.id]?.priorityClass}>
+                        <th
+                          key={header.id}
+                          className={
+                            header.id === "actions"
+                              ? "act col-fit"
+                              : userColumnMeta[header.id]?.priorityClass
+                          }
+                        >
                           {header.isPlaceholder ? null : <table.FlexRender header={header} />}
                         </th>
                       ))}

@@ -26,8 +26,8 @@ import { Fragment, useCallback, useMemo } from "react";
 import { ApiError, getErrorDisplay } from "../../lib/errors";
 import { useI18n } from "../../lib/i18n";
 import { meQueryOptions, requestsListQueryOptions, useEffectiveSettings } from "../../services";
-import { InlineTableMeta } from "../lists/InlineTableMeta";
 import { formatCountWithMore, ShowMoreButton } from "../lists/ShowMoreButton";
+import { TableMeta } from "../lists/TableMeta";
 import { useInfiniteList } from "../lists/useInfiniteList";
 import "../lists/row-link.css";
 import { BlockErrorState, LostConnectionBanner, NoAccessState } from "../shell/StateScreens";
@@ -245,7 +245,7 @@ function RequestListTable({
     type: { label: t("requests.colType"), priorityClass: "col-p-med" },
     person: { label: tab === "forMe" ? t("requests.colRequestedBy") : t("requests.colRecipient") },
     items: { label: t("requests.colItems"), priorityClass: "col-p-low" },
-    status: { label: t("requests.colStatus") },
+    status: { label: t("requests.colStatus"), priorityClass: "col-fit" },
   };
 
   return (
@@ -259,7 +259,7 @@ function RequestListTable({
                   key={header.id}
                   className={
                     header.column.id === "actions"
-                      ? "num"
+                      ? "act col-fit"
                       : columnMeta[header.column.id]?.priorityClass
                   }
                 >
@@ -289,19 +289,27 @@ function RequestListTable({
                         const meta = columnMeta[cell.column.id];
                         const cls =
                           cell.column.id === "actions"
-                            ? "act"
+                            ? "act col-fit"
                             : meta?.priorityClass
                               ? meta.priorityClass
                               : undefined;
                         return (
-                          <td key={cell.id} className={cls} data-label={meta?.label}>
+                          <td
+                            key={cell.id}
+                            className={cell.column.id === "request" ? "col-main" : cls}
+                            data-label={meta?.label}
+                          >
                             <table.FlexRender cell={cell} />
                             {cell.column.id === "request" ? (
-                              <InlineTableMeta
-                                cells={row.getAllCells()}
-                                classFor={(id) => columnMeta[id]?.priorityClass}
-                                labelFor={(id) => columnMeta[id]?.label}
-                                render={(item) => <table.FlexRender cell={item} />}
+                              <TableMeta
+                                low={[formatItemsCountLabel(row.original.itemsCount, locale, t)]}
+                                med={[
+                                  getRequestTypeLabel(
+                                    row.original.kind,
+                                    row.original.hasExtensions,
+                                    t,
+                                  ),
+                                ]}
                               />
                             ) : null}
                           </td>
@@ -317,19 +325,23 @@ function RequestListTable({
                     const meta = columnMeta[cell.column.id];
                     const cls =
                       cell.column.id === "actions"
-                        ? "act"
+                        ? "act col-fit"
                         : meta?.priorityClass
                           ? meta.priorityClass
                           : undefined;
                     return (
-                      <td key={cell.id} className={cls} data-label={meta?.label}>
+                      <td
+                        key={cell.id}
+                        className={cell.column.id === "request" ? "col-main" : cls}
+                        data-label={meta?.label}
+                      >
                         <table.FlexRender cell={cell} />
                         {cell.column.id === "request" ? (
-                          <InlineTableMeta
-                            cells={row.getAllCells()}
-                            classFor={(id) => columnMeta[id]?.priorityClass}
-                            labelFor={(id) => columnMeta[id]?.label}
-                            render={(item) => <table.FlexRender cell={item} />}
+                          <TableMeta
+                            low={[formatItemsCountLabel(row.original.itemsCount, locale, t)]}
+                            med={[
+                              getRequestTypeLabel(row.original.kind, row.original.hasExtensions, t),
+                            ]}
                           />
                         ) : null}
                       </td>

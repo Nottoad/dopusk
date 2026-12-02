@@ -7,7 +7,7 @@ import {
 import { ThemeProvider, ToastProvider } from "@dopusk/ui";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { SnapshotData } from "../../src/features/snapshot/SnapshotData";
@@ -70,45 +70,58 @@ function renderWithBrowserMocks(initialPath: string) {
 }
 
 describe("@dopusk/web dev mocks pagination and #45 table markup", () => {
-  it("keeps user role and last sign-in in the primary cell for narrower tables", async () => {
-    const resize: { emit?: (width: number) => void } = {};
-    vi.stubGlobal(
-      "ResizeObserver",
-      class {
-        private readonly callback: ResizeObserverCallback;
-        constructor(callback: ResizeObserverCallback) {
-          this.callback = callback;
-        }
-        observe(target: Element) {
-          resize.emit = (width) =>
-            this.callback(
-              [{ target, contentRect: { width } } as ResizeObserverEntry],
-              this as ResizeObserver,
-            );
-          resize.emit(900);
-        }
-        unobserve() {}
-        disconnect() {}
-      },
+  it("keeps catalog owners and duration visible and marks the main column", async () => {
+    const { container } = renderWithBrowserMocks("/catalog");
+    await screen.findByRole("link", { name: "Grafana Editor" });
+    const row = container.querySelector("tbody tr:not(.grp-row)");
+    const owners = row?.querySelector("td[data-label='Owners']");
+    const duration = row?.querySelector("td[data-label='Duration']");
+    expect(owners?.classList.contains("col-p-med")).toBe(false);
+    expect(duration?.classList.contains("col-p-med")).toBe(false);
+    expect(row?.querySelector("td.col-main")).not.toBeNull();
+    expect(row?.querySelector("td[data-label='Holders']")?.classList.contains("col-p-low")).toBe(
+      true,
     );
+  });
+  it("keeps audit time visible and moves only the actor into compact metadata", async () => {
+    const { container } = renderWithBrowserMocks("/audit");
+    await screen.findByRole("columnheader", { name: "Time" });
+    const row = container.querySelector("tbody tr:not(.grp-row)");
+    expect(row?.querySelector("td[data-label='Time']")?.classList.contains("col-p-med")).toBe(
+      false,
+    );
+    expect(row?.querySelector("td[data-label='Actor']")?.classList.contains("col-p-med")).toBe(
+      true,
+    );
+    const compact = row?.querySelector("td.col-main .tbl-meta-med");
+    expect(compact?.textContent?.trim().length).toBeGreaterThan(0);
+    const details = row?.querySelector("td[data-label='Details']")?.textContent?.trim();
+    if (details) expect(compact?.textContent).not.toContain(details);
+  });
+
+  it("keeps decided approval comments with their decision", async () => {
+    const { container } = renderWithBrowserMocks("/approvals?tab=decided");
+    await screen.findByRole("columnheader", { name: "Decision" });
+    expect(screen.queryByRole("columnheader", { name: "Comment" })).toBeNull();
+    const comment = screen.getByText(
+      "Use Maintainer role for CI variables instead of Group Admin.",
+    );
+    expect(comment.closest("td")?.getAttribute("data-label")).toBe("Decision");
+    const row = container.querySelector("tbody tr:not(.grp-row)");
+    expect(row?.querySelector("td.col-main .tbl-meta-med")).not.toBeNull();
+    expect(row?.querySelector("td[data-label='Decision']")).not.toBeNull();
+  });
+  it("keeps role and sign-in in compact table metadata", async () => {
     const { container } = renderWithBrowserMocks("/admin/users");
     await screen.findByRole("columnheader", { name: "Last sign-in" });
-    const row = container.querySelector("tbody tr:not(.grp-row)");
-    expect(row).not.toBeNull();
-    const primary = row?.querySelector("td:first-child");
-    await waitFor(() =>
-      expect(primary?.querySelectorAll('.tbl-meta-inline[data-priority="med"]').length).toBe(2),
+    const primary = container.querySelector("tbody tr:not(.grp-row) td.col-main");
+    expect(primary?.querySelector(".tbl-meta-low")?.textContent).toMatch(
+      /Signed in|Never signed in/,
     );
-    expect(
-      primary?.querySelector('.tbl-meta-inline[data-priority="low"]')?.textContent ?? "",
-    ).toContain("Last sign-in");
-    resize.emit?.(1100);
-    await waitFor(() =>
-      expect(primary?.querySelectorAll('.tbl-meta-inline[data-priority="med"]').length).toBe(0),
+    expect(primary?.querySelector(".tbl-meta-med")?.textContent).toMatch(/Admin|User/);
+    expect(primary?.querySelector(".tbl-meta-med")?.textContent).toMatch(
+      /Signed in|Never signed in/,
     );
-    expect(primary?.querySelectorAll('.tbl-meta-inline[data-priority="low"]').length).toBe(1);
-    resize.emit?.(390);
-    await waitFor(() => expect(primary?.querySelectorAll(".tbl-meta-inline").length).toBe(0));
   });
   it("offers approval as the primary action and rejection in the row menu", async () => {
     const { container } = renderWithBrowserMocks("/approvals");
@@ -198,7 +211,6 @@ describe("@dopusk/web dev mocks pagination and #45 table markup", () => {
     const tbl = container.querySelector("table.tbl");
     expect(tbl).not.toBeNull();
     expect(tbl?.classList.contains("tbl-fixed")).toBe(false);
-    expect(container.querySelector("th.col-p-med")).not.toBeNull();
     expect(container.querySelector("th.col-p-low")).not.toBeNull();
     expect(container.querySelector("td[data-label='Owners']")).not.toBeNull();
     expect(container.querySelector("td[data-label='Duration']")).not.toBeNull();

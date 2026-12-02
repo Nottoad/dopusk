@@ -14,7 +14,7 @@ import { Link } from "@tanstack/react-router";
 import { createColumnHelper, tableFeatures, useTable } from "@tanstack/react-table";
 import { Fragment, useMemo } from "react";
 import { useI18n } from "../../lib/i18n";
-import { InlineTableMeta } from "../lists/InlineTableMeta";
+import { TableMeta } from "../lists/TableMeta";
 import "../lists/row-link.css";
 import {
   formatElapsedDuration,
@@ -281,7 +281,7 @@ export function ApprovalsQueueTable({
                   key={header.id}
                   className={
                     header.column.id === "actions"
-                      ? "num"
+                      ? "act col-fit"
                       : columnMeta[header.column.id]?.priorityClass
                   }
                 >
@@ -400,19 +400,41 @@ export function ApprovalsQueueTable({
                         const meta = columnMeta[cell.column.id];
                         const cls =
                           cell.column.id === "actions" && !own
-                            ? "act"
+                            ? "act col-fit"
                             : meta?.priorityClass
                               ? meta.priorityClass
                               : undefined;
                         return (
-                          <td key={cell.id} className={cls} data-label={meta?.label}>
+                          <td
+                            key={cell.id}
+                            className={cell.column.id === "access" ? "col-main" : cls}
+                            data-label={meta?.label}
+                          >
                             <table.FlexRender cell={cell} />
                             {cell.column.id === "access" ? (
-                              <InlineTableMeta
-                                cells={tableRow.getAllCells()}
-                                classFor={(id) => columnMeta[id]?.priorityClass}
-                                labelFor={(id) => columnMeta[id]?.label}
-                                render={(item) => <table.FlexRender cell={item} />}
+                              <TableMeta
+                                low={[
+                                  ...(tableRow.original.stepsTotal === 2
+                                    ? [
+                                        t("status.approvalStep", {
+                                          step: tableRow.original.step,
+                                          total: tableRow.original.stepsTotal,
+                                        }),
+                                      ]
+                                    : []),
+                                  t("approvals.waitingDuration", {
+                                    duration: formatElapsedDuration(
+                                      tableRow.original.requestCreatedAt,
+                                      locale,
+                                      t,
+                                    ),
+                                  }),
+                                ]}
+                                med={[
+                                  tableRow.original.requestedUntil
+                                    ? `${t("approvals.untilPrefix")} ${formatDate(tableRow.original.requestedUntil, locale, "short")}`
+                                    : t("common.noExpiry"),
+                                ]}
                               />
                             ) : null}
                           </td>

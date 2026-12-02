@@ -25,8 +25,8 @@ import { Fragment, useEffect, useMemo, useState } from "react";
 import { ApiError, getErrorDisplay } from "../../lib/errors";
 import { useI18n } from "../../lib/i18n";
 import { auditListQueryOptions, meQueryOptions } from "../../services";
-import { InlineTableMeta } from "../lists/InlineTableMeta";
 import { ShowMoreButton } from "../lists/ShowMoreButton";
+import { TableMeta } from "../lists/TableMeta";
 import "../lists/row-link.css";
 import { BlockErrorState, LostConnectionBanner, NoAccessState } from "../shell/StateScreens";
 import { AuditExpandedDetails } from "./AuditExpandedDetails";
@@ -366,12 +366,14 @@ export function AuditView({ search, onSearchChange, onReset }: AuditViewProps) {
                           key={header.id}
                           className={
                             header.column.id === "expand"
-                              ? "num"
-                              : header.column.id === "time" || header.column.id === "actor"
-                                ? "col-p-med"
-                                : header.column.id === "details"
-                                  ? "col-p-low"
-                                  : undefined
+                              ? "act col-fit"
+                              : header.column.id === "time"
+                                ? "col-fit"
+                                : header.column.id === "actor"
+                                  ? "col-p-med"
+                                  : header.column.id === "details"
+                                    ? "col-p-low"
+                                    : undefined
                           }
                         >
                           {header.isPlaceholder ? null : <table.FlexRender header={header} />}
@@ -390,12 +392,16 @@ export function AuditView({ search, onSearchChange, onReset }: AuditViewProps) {
                             const colId = cell.column.id;
                             const cls =
                               colId === "expand"
-                                ? "act"
-                                : colId === "time" || colId === "actor"
-                                  ? "col-p-med"
-                                  : colId === "details"
-                                    ? "col-p-low"
-                                    : undefined;
+                                ? "act col-fit"
+                                : colId === "action"
+                                  ? "col-main"
+                                  : colId === "time"
+                                    ? "col-fit"
+                                    : colId === "actor"
+                                      ? "col-p-med"
+                                      : colId === "details"
+                                        ? "col-p-low"
+                                        : undefined;
                             const label =
                               colId === "time"
                                 ? t("audit.col.time")
@@ -410,25 +416,12 @@ export function AuditView({ search, onSearchChange, onReset }: AuditViewProps) {
                               <td key={cell.id} className={cls} data-label={label}>
                                 <table.FlexRender cell={cell} />
                                 {colId === "action" ? (
-                                  <InlineTableMeta
-                                    cells={row.getAllCells()}
-                                    classFor={(id) =>
-                                      id === "time" || id === "actor"
-                                        ? "col-p-med"
-                                        : id === "details"
-                                          ? "col-p-low"
-                                          : undefined
-                                    }
-                                    labelFor={(id) =>
-                                      id === "time"
-                                        ? t("audit.col.time")
-                                        : id === "actor"
-                                          ? t("audit.col.actor")
-                                          : id === "details"
-                                            ? t("audit.col.details")
-                                            : undefined
-                                    }
-                                    render={(item) => <table.FlexRender cell={item} />}
+                                  <TableMeta
+                                    med={[
+                                      row.original.actorKind === "system"
+                                        ? t("audit.actor.automatically")
+                                        : row.original.actorLogin,
+                                    ]}
                                   />
                                 ) : null}
                               </td>

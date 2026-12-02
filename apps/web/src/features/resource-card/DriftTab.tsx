@@ -17,7 +17,7 @@ import { createColumnHelper, tableFeatures, useTable } from "@tanstack/react-tab
 import { useMemo } from "react";
 import { ApiError, getErrorDisplay } from "../../lib/errors";
 import { useI18n } from "../../lib/i18n";
-import { InlineTableMeta } from "../lists/InlineTableMeta";
+import { TableMeta } from "../lists/TableMeta";
 import "../lists/row-link.css";
 import { driftListQueryOptions } from "../../services";
 import { BlockErrorState } from "../shell/StateScreens";
@@ -38,6 +38,18 @@ export function DriftTab({ entitlementId, isAdmin }: DriftTabProps) {
   });
 
   const items = driftQuery.data?.items ?? [];
+
+  const compactDetail = (item: DriftItem) => {
+    if (item.level)
+      return getReasonText(locale, "drift", "level_differs", {
+        actual: item.level.actual,
+        expected: item.level.expected,
+      });
+    if (item.lastError) return getReasonText(locale, "connector", item.lastError);
+    if (item.effectiveMode === "enforce")
+      return getReasonText(locale, "drift", item.kind === "extra" ? "will_remove" : "will_grant");
+    return "—";
+  };
 
   const columns = useMemo(
     () => [
@@ -202,14 +214,16 @@ export function DriftTab({ entitlementId, isAdmin }: DriftTabProps) {
                     {row.getAllCells().map((cell) => {
                       const meta = columnMeta[cell.column.id];
                       return (
-                        <td key={cell.id} className={meta?.priorityClass} data-label={meta?.label}>
+                        <td
+                          key={cell.id}
+                          className={cell.column.id === "person" ? "col-main" : meta?.priorityClass}
+                          data-label={meta?.label}
+                        >
                           <table.FlexRender cell={cell} />
                           {cell.column.id === "person" ? (
-                            <InlineTableMeta
-                              cells={row.getAllCells()}
-                              classFor={(id) => columnMeta[id]?.priorityClass}
-                              labelFor={(id) => columnMeta[id]?.label}
-                              render={(item) => <table.FlexRender cell={item} />}
+                            <TableMeta
+                              low={[formatDateTime(row.original.detectedAt, locale)]}
+                              med={[compactDetail(row.original)]}
                             />
                           ) : null}
                         </td>

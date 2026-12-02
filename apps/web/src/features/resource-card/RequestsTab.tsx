@@ -16,7 +16,7 @@ import { createColumnHelper, tableFeatures, useTable } from "@tanstack/react-tab
 import { useMemo } from "react";
 import { getErrorDisplay } from "../../lib/errors";
 import { useI18n } from "../../lib/i18n";
-import { InlineTableMeta } from "../lists/InlineTableMeta";
+import { TableMeta } from "../lists/TableMeta";
 import "../lists/row-link.css";
 import { requestsListQueryOptions } from "../../services";
 import { BlockErrorState } from "../shell/StateScreens";
@@ -142,7 +142,7 @@ export function RequestsTab({ entitlementId }: RequestsTabProps) {
   const columnMeta: Record<string, { label?: string; priorityClass?: string }> = {
     recipient: { label: t("resourceCard.requests.colRecipient") },
     author: { label: t("resourceCard.requests.colAuthor"), priorityClass: "col-p-low" },
-    status: { label: t("resourceCard.requests.colStatus") },
+    status: { label: t("resourceCard.requests.colStatus"), priorityClass: "col-fit" },
     created: { label: t("resourceCard.requests.colCreated"), priorityClass: "col-p-med" },
   };
 
@@ -182,14 +182,24 @@ export function RequestsTab({ entitlementId }: RequestsTabProps) {
                     {row.getAllCells().map((cell) => {
                       const meta = columnMeta[cell.column.id];
                       return (
-                        <td key={cell.id} className={meta?.priorityClass} data-label={meta?.label}>
+                        <td
+                          key={cell.id}
+                          className={
+                            cell.column.id === "recipient" ? "col-main" : meta?.priorityClass
+                          }
+                          data-label={meta?.label}
+                        >
                           <table.FlexRender cell={cell} />
-                          {cell.column.id === "number" ? (
-                            <InlineTableMeta
-                              cells={row.getAllCells()}
-                              classFor={(id) => columnMeta[id]?.priorityClass}
-                              labelFor={(id) => columnMeta[id]?.label}
-                              render={(item) => <table.FlexRender cell={item} />}
+                          {cell.column.id === "recipient" ? (
+                            <TableMeta
+                              low={[
+                                t("common.requestedByName", { name: row.original.author.fullName }),
+                              ]}
+                              med={[
+                                t("common.createdDate", {
+                                  date: formatDateTime(row.original.createdAt, locale),
+                                }),
+                              ]}
                             />
                           ) : null}
                         </td>

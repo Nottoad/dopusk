@@ -4,7 +4,7 @@ import { Avatar, StatusBadge, SystemMark, Tag } from "@dopusk/ui";
 import { Link } from "@tanstack/react-router";
 import { createColumnHelper, tableFeatures, useTable } from "@tanstack/react-table";
 import { useI18n } from "../../lib/i18n";
-import { InlineTableMeta } from "../lists/InlineTableMeta";
+import { TableMeta } from "../lists/TableMeta";
 import "../lists/row-link.css";
 import { formatRequestNumber, mapPersonKindToAvatar } from "./utils";
 
@@ -90,30 +90,21 @@ export function DecidedTable({ items }: DecidedTableProps) {
       header: () => t("approvals.colDecision"),
       cell: ({ row }) => {
         const { decision, item } = row.original;
-        if (decision === "rejected") {
-          return <StatusBadge label={t("status.rejected")} tone="err" shape="cross" />;
-        }
-        if (item.stepsTotal === 2 && item.step === 1) {
-          return (
-            <StatusBadge label={t("approvals.decidedAwaitingSecond")} tone="now" shape="clock" />
-          );
-        }
-        return <StatusBadge label={t("approvals.decidedGranting")} tone="default" shape="check" />;
-      },
-    }),
-    columnHelper.display({
-      id: "comment",
-      header: () => t("approvals.colComment"),
-      cell: ({ row }) => {
         const comment = row.original.comment?.trim();
-        if (!comment) {
-          return <span className="mu">—</span>;
-        }
         return (
-          <div className="cell-cut">
-            <span className="cut" title={comment}>
-              {comment}
-            </span>
+          <div className="cell-cut cell-wrap">
+            {decision === "rejected" ? (
+              <StatusBadge label={t("status.rejected")} tone="err" shape="cross" />
+            ) : item.stepsTotal === 2 && item.step === 1 ? (
+              <StatusBadge label={t("approvals.decidedAwaitingSecond")} tone="now" shape="clock" />
+            ) : (
+              <StatusBadge label={t("approvals.decidedGranting")} tone="default" shape="check" />
+            )}
+            {comment ? (
+              <span className="sm mu cut" title={comment}>
+                {comment}
+              </span>
+            ) : null}
           </div>
         );
       },
@@ -136,8 +127,7 @@ export function DecidedTable({ items }: DecidedTableProps) {
 
   const columnMeta: Record<string, { label?: string; priorityClass?: string }> = {
     recipient: { label: t("approvals.colRecipient"), priorityClass: "col-p-med" },
-    decision: { label: t("approvals.colDecision") },
-    comment: { label: t("approvals.colComment"), priorityClass: "col-p-low" },
+    decision: { label: t("approvals.colDecision"), priorityClass: "col-fit" },
     decidedAt: { label: t("approvals.colTime"), priorityClass: "col-p-low" },
   };
 
@@ -161,14 +151,16 @@ export function DecidedTable({ items }: DecidedTableProps) {
               {row.getAllCells().map((cell) => {
                 const meta = columnMeta[cell.column.id];
                 return (
-                  <td key={cell.id} className={meta?.priorityClass} data-label={meta?.label}>
+                  <td
+                    key={cell.id}
+                    className={cell.column.id === "access" ? "col-main" : meta?.priorityClass}
+                    data-label={meta?.label}
+                  >
                     <table.FlexRender cell={cell} />
                     {cell.column.id === "access" ? (
-                      <InlineTableMeta
-                        cells={row.getAllCells()}
-                        classFor={(id) => columnMeta[id]?.priorityClass}
-                        labelFor={(id) => columnMeta[id]?.label}
-                        render={(item) => <table.FlexRender cell={item} />}
+                      <TableMeta
+                        low={[formatDateTime(row.original.decidedAt, locale)]}
+                        med={[row.original.item.beneficiary.fullName]}
                       />
                     ) : null}
                   </td>
