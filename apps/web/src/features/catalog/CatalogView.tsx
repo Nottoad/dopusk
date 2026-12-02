@@ -35,7 +35,6 @@ import {
 } from "../../services";
 import { OwnerNames } from "../lists/OwnerNames";
 import { formatCountWithMore, ShowMoreButton } from "../lists/ShowMoreButton";
-import "../lists/row-link.css";
 import { useInfiniteList } from "../lists/useInfiniteList";
 import { isExpiringSoon } from "../my-access/grantDates";
 import { BlockErrorState, LostConnectionBanner } from "../shell/StateScreens";

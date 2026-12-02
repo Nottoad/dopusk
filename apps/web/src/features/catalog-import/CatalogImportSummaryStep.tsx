@@ -6,7 +6,6 @@ import { createColumnHelper, tableFeatures, useTable } from "@tanstack/react-tab
 import { useMemo } from "react";
 import { useI18n } from "../../lib/i18n";
 import { TableMeta } from "../lists/TableMeta";
-import "../lists/row-link.css";
 import {
   buildMembersReportCsv,
   NumericCell,

@@ -27,7 +27,6 @@ import { useI18n } from "../../lib/i18n";
 import { auditListQueryOptions, meQueryOptions } from "../../services";
 import { ShowMoreButton } from "../lists/ShowMoreButton";
 import { TableMeta } from "../lists/TableMeta";
-import "../lists/row-link.css";
 import { BlockErrorState, LostConnectionBanner, NoAccessState } from "../shell/StateScreens";
 import { AuditExpandedDetails } from "./AuditExpandedDetails";
 import { AuditFilterForm } from "./AuditFilterForm";

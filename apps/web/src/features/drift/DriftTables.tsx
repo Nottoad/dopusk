@@ -22,7 +22,6 @@ import { Fragment, useMemo } from "react";
 import { useI18n } from "../../lib/i18n";
 import { ActionHint } from "../lists/ActionHint";
 import { TableMeta } from "../lists/TableMeta";
-import "../lists/row-link.css";
 import {
   getAccountLabel,
   getClosedResolutionText,

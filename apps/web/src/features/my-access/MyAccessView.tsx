@@ -38,7 +38,6 @@ import { grantsMineQueryOptions, meQueryOptions, useEffectiveSettings } from "..
 import { formatCountWithMore, ShowMoreButton } from "../lists/ShowMoreButton";
 import { TableMeta } from "../lists/TableMeta";
 import { useInfiniteList } from "../lists/useInfiniteList";
-import "../lists/row-link.css";
 import { RetryRevokeButton } from "../resource-card/RetryRevokeButton";
 import { BlockErrorState, LostConnectionBanner } from "../shell/StateScreens";
 import { ExtendGrantDialog } from "./ExtendGrantDialog";
