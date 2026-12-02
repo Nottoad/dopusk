@@ -375,7 +375,7 @@ export function MyAccessView({
         }
         if (grant.status === "revoking") {
           return grant.lastRevokeError ? (
-            <span className="cell-wrap">
+            <div className="cell-wrap [&_svg]:shrink-0">
               <StatusBadge
                 label={t("status.notRevoked", {
                   reason: getReasonText(locale, "connector", grant.lastRevokeError),
@@ -383,7 +383,7 @@ export function MyAccessView({
                 tone="err"
                 shape="cross"
               />
-            </span>
+            </div>
           ) : (
             <StatusBadge label={t("status.revoking")} tone="now" shape="progress" />
           );
