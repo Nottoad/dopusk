@@ -1,0 +1,608 @@
+[English](../INSTALL.md) | Русский
+
+# Установка dopusk
+
+dopusk поставляется как один образ контейнера, один Helm chart и одна база данных PostgreSQL. Инсталляция хранит свои values (в своём GitOps-репозитории) и свои секреты (в своём хранилище секретов): по умолчанию chart не принимает значений секретов, только ссылки на существующие Secret; `secrets.create` — исключение для пробного запуска ([шаг 4](#4-секреты)).
+
+Примеры в [`deploy/examples/`](../../deploy/examples/) — отправная точка:
+
+| Файл | Что даёт |
+|---|---|
+| `values.example.yaml` | Values chart с плейсхолдерами: то, что задаёт инсталляция. |
+| `argocd-application.example.yaml` | Application Argo CD: chart из GHCR, values из репозитория инсталляции. |
+| `externalsecret.example.yaml` | Три Secret Kubernetes, по одному на процесс, которые доставляет External Secrets из хранилища секретов инсталляции. |
+
+CI рендерит и валидирует все три файла вместе с chart; `bun run neutral:check` не даёт им содержать имена, адреса и секреты реальной инсталляции.
+
+Без Kubernetes [`deploy/compose/minimal`](../../deploy/compose/minimal/README.md) запускает те же три процесса на одном хосте в Docker Compose — PostgreSQL, одноразовый `migrate`, `api` и `worker` — с адресами и секретами инсталляции в одном файле `.env`. Шаги [2](#2-realm-keycloak), [3](#3-токен-gitlab) и [8](#8-первый-вход) подходят для обоих вариантов; всё остальное на этой странице описывает chart. [`deploy/compose/full`](../../deploy/compose/full/README.md) добавляет Keycloak с демо-realm, Mailpit, Prometheus и Grafana, чтобы попробовать всё на одном хосте; это демо, не для продакшена.
+
+## Что понадобится
+
+- **Kubernetes** с CNI, который обеспечивает NetworkPolicy: chart поставляет NetworkPolicy на каждый процесс и включает их по умолчанию. Панель публикуется по HTTPS через Ingress или `HTTPRoute` Gateway API (см. [Публикация панели](#публикация-панели)).
+- **Argo CD** или **Helm** для установки из командной строки (chart проверен с Helm 4.3.1).
+- **External Secrets Operator** или любой другой способ создать три Secret, которые читает chart; для пробы chart может создать их из values (шаг 4).
+- **PostgreSQL 18**: одна база и две роли (шаг 1).
+- **Keycloak 26.8.2 или новее**: realm для входа (шаг 2).
+- **GitLab**: выделенная учётная запись администратора и токен (шаг 3).
+- **Образ и chart** на GHCR: `ghcr.io/nottoad/dopusk` и `oci://ghcr.io/nottoad/charts/dopusk`, напрямую или через pull-through cache реестра инсталляции (шаг 6). Образ публикуется для `linux/amd64` и `linux/arm64`: один тег — мультиархитектурный индекс, а container runtime подтягивает вариант, соответствующий узлу.
+
+## Процессы и их секреты
+
+| Процесс | Команда | Что делает | Секреты |
+|---|---|---|---|
+| `api` | `dopusk api` | HTTP API, вход через OIDC, отдача веб-панели | строка подключения роли приложения, секрет сессии, секрет клиента входа |
+| `worker` | `dopusk worker` | очередь заданий, расписания, сверка, уведомления, вызовы коннекторов | строка подключения роли приложения, секреты коннекторов, webhook каналов уведомлений, пароль SMTP |
+| `migrate` | `dopusk migrate` | миграции, очереди, системные строки, первый администратор; запускается перед установкой и обновлением | строка подключения владельца схемы |
+
+Только `worker` держит секреты коннекторов. `api` покидает кластер только ради входа: его NetworkPolicy разрешает исходящий трафик к базе, IdP и DNS. Аварийные команды выполняются в поде `api`.
+
+### Секреты
+
+| Secret | Ключ | Процесс | Содержимое |
+|---|---|---|---|
+| `dopusk-api-secrets` | `DOPUSK_DATABASE_URL` | `api` | Строка подключения роли приложения |
+| | `DOPUSK_AUTH_SECRET` | `api` | Секрет сессии: случайный, 32 символа и более (`openssl rand -base64 32`) |
+| | `DOPUSK_OIDC_CLIENT_SECRET` | `api` | Секрет клиента входа OIDC |
+| `dopusk-worker-secrets` | `DOPUSK_DATABASE_URL` | `worker` | Та же строка подключения роли приложения |
+| | `DOPUSK_KEYCLOAK_CLIENT_SECRET` | `worker` | Секрет служебного клиента Keycloak |
+| | `GITLAB_ADMIN_TOKEN` | `worker` | Токен выделенной учётной записи администратора GitLab |
+| | `DOPUSK_NOTIFY_WEBHOOK_URL` | `worker` | Входящий webhook мессенджера или webhook-канала; только когда канал в `notify.channels` называет эту переменную. Без каналов Secret не нуждается в webhook |
+| | `DOPUSK_SMTP_PASSWORD` | `worker` | Пароль учётной записи SMTP-релея; только с `notify.email.enabled`, SMTP `user` и `secrets.worker.smtp.enabled`. Релей без аутентификации не нуждается в ключе |
+| `dopusk-migrate-secrets` | `DOPUSK_DATABASE_URL` | `migrate` | Строка подключения владельца схемы |
+
+Имена Secret, их ключей и переменных коннекторов — это values (`secrets.*`, `systems[].secrets`); в таблице — значения по умолчанию, которые сохраняют примеры. База не хранит секретов.
+
+## Порядок установки
+
+### 1. База данных
+
+Создайте базу и две роли входа:
+
+- **владелец схемы** (schema owner): владеет схемой; под ним подключается `dopusk migrate`;
+- **роль приложения** с именем `dopusk_app`: под ней подключаются `api` и `worker`. Имя зафиксировано в коде.
+
+При каждом запуске `dopusk migrate` выдаёт роли приложения то, что ей нужно: чтение и запись в таблицах приложения, вставку и чтение в журнале аудита, использование схемы `pgboss`, доступ только для чтения к таблицам миграций. Создайте роль до первой установки; созданная позже роль получит права при следующем обновлении.
+
+База внешняя для chart; резервные копии — на стороне инсталляции: ежедневно и с одной проверенной процедурой восстановления. `db.maxConnections` (10) задаёт размер пула приложения каждого процесса; `api` и `worker` открывают ещё и отдельный пул `pg-boss`, размер которого не переопределяется (по умолчанию 10 подключений в `node-postgres`, то есть до `db.maxConnections + 10` на под `api` или `worker`; `migrate` на время миграций тоже открывает оба пула). Держите сумму по всем репликам `api`, `worker` и `migrate` меньше `max_connections` сервера PostgreSQL. Подключайтесь к PostgreSQL напрямую (или через pooler в режиме session), а не через pooler в режиме transaction: `pg-boss` и advisory locks опираются на состояние сессии.
+
+TLS к PostgreSQL настраивается в строке подключения `DOPUSK_DATABASE_URL` через `sslmode` (например, `?sslmode=verify-full` или `?sslmode=require`). Для частного CA смонтируйте сертификат CA через `*.extraVolumes` и `*.extraVolumeMounts` и передайте его либо через `sslrootcert` в строке подключения (`PGSSLROOTCERT`), либо через `NODE_EXTRA_CA_CERTS` в `*.extraEnv`.
+
+### 2. Realm Keycloak
+
+Keycloak 26.8.2 или новее: служебный клиент настраивается через fine-grained admin permissions v2, а 26.8.2 — версия, в которой закрыты их известные уязвимости.
+
+**Настройки realm**
+
+1. Admin permissions: включено (Realm settings, General).
+2. Self-registration: выключено.
+3. User profile: атрибут `email` доступен пользователям только для чтения; редактируют его только администраторы.
+4. SMTP: настроен. Новая учётная запись получает пароль письмом realm «set password»; без SMTP онбординг завершается ошибкой.
+
+**Клиент входа.** Конфиденциальный клиент (например, `dopusk-web`) с включённым standard flow и redirect URI `{app.baseUrl}/api/auth/callback/keycloak`. Его ID идёт в `auth.clientId`, секрет — в `DOPUSK_OIDC_CLIENT_SECRET`, issuer realm — в `auth.issuer`.
+
+**Служебный клиент коннектора.** Рецепт со всеми политиками и разрешениями — в [`adr/0002-keycloak-service-client.md`](../adr/0002-keycloak-service-client.md); коротко:
+
+- Конфиденциальный клиент (например, `dopusk-service`) с включёнными service accounts, без standard flow и без direct access grants, с выключенным full scope, клиентским scope по умолчанию `kc-admin-api` и только `realm-management:view-realm` на его служебной учётной записи.
+  Его секрет идёт в `DOPUSK_KEYCLOAK_CLIENT_SECRET` и попадает только в `worker`.
+  В values это система типа `keycloak`: `connection.baseUrl`, `connection.realm`, `connection.clientId`; её `code` — `auth.identitySystem`.
+- **Разрешено**: все пользователи realm (создание, добавление в группы, отключение, завершение сессий, отправка письма «set password»), все группы (создание, управление участниками), назначение ролей группам, просмотр клиентов.
+- **Точечный запрет на защищённых учётных записях**: администраторы dopusk и аварийная (break-glass) учётная запись realm. Служебный клиент не может читать, изменять, отключать эти учётные записи, перемещать их между группами или сбрасывать их пароль. Эти учётные записи также перечислите в `systems[].connection.protectedAccounts`, чтобы dopusk никогда их не отключал и пропускал при приведении drift. Также запрещено: назначение ролей `realm-management`, привилегированных ролей realm и составных ролей, которые их содержат.
+- **Составные роли в каталоге**: при создании или изменении доступа каталог сразу отклоняет запрещённые роли по имени (встроенный список запретов и `connection.forbiddenRoles`). Составная роль, содержащая запрещённую на любой глубине, распознаётся по снимку: при каждом снимке коннектор помечает такие роли, и каталог отклоняет помеченные. Обе проверки сравнивают имена ролей без окружающих пробелов: роль, отличающаяся от запрещённой только такими пробелами, тоже запрещена; регистр сохраняется. Это работает только после первого успешного обновления снимка, следующего за изменением ролей в realm; до этого проверяются только имена. `snapshot.interval` (по умолчанию 15 минут) задаёт, как часто планируется обновление, а не верхнюю границу этой задержки: обновление, которое ждёт в очереди, завершилось ошибкой или не достучалось до Keycloak, отодвигает защиту. Составная роль, созданная или изменённая после последнего снимка или в realm, где снимка ещё нет, поймана не будет, а сохранённый ранее доступ не проверяется снова, пока его не изменят. Запрещающее разрешение служебного клиента — защита, которая держится в самом Keycloak: перезапускайте его настройку после каждого изменения ролей.
+- **Принятые остаточные риски**: в Keycloak 26.8.2 на незащищённых учётных записях нельзя отделить смену почты (и отправку письма «set password» на новый адрес) и сброс пароля от отключения учётной записи, поэтому служебный клиент может и то и другое; полный список — в ADR.
+  Меры: запрет на защищённых учётных записях, почта только для чтения в профиле, секрет только у `worker`, аудит каждой операции и предупреждения об истечении секрета. Пересмотрите эти риски после обновления Keycloak.
+
+**Применение рецепта.** Образ несёт команду, которая его применяет: `dopusk keycloak-setup` (в checkout — `bun run keycloak:setup`). Она входит в realm `master` как администратор Keycloak, записывает политики и разрешения служебного клиента, затем входит как служебный клиент и проверяет, что ему разрешено. Команда отказывает до первой записи, пока на служебной учётной записи есть роль `realm-management` кроме `view-realm`. `--dry-run` печатает план и ничего не пишет; `--protect-only` повторно синхронизирует только защищённые учётные записи. Код выхода: `0` — готово и проверено, `1` — вызов завершился ошибкой, `2` — отказ и ничего не записано, `3` — записано, но проверка показала, что служебный клиент ограничен слабее, чем требуется. Команда читает YAML-файл и три переменные:
+
+| Переменная | Значение |
+|---|---|
+| `DOPUSK_KC_SETUP_CONFIG` | Путь к YAML-файлу: `realm`, `serviceClientId`, `protectedUsernames` (администраторы dopusk и аварийная (break-glass) учётная запись), `forbiddenRealmRoles`, `forbiddenClientRoles` |
+| `DOPUSK_KC_SETUP_BASE_URL` | Адрес Keycloak, без `/realms` |
+| `DOPUSK_KC_SETUP_ADMIN_USER`, `DOPUSK_KC_SETUP_ADMIN_PASSWORD` | Администратор realm `master` |
+
+Chart эту команду не запускает. В Kubernetes запустите её разовым Job в namespace релиза, когда realm и служебный клиент уже существуют. Учётные данные администратора идут в отдельный Secret, никогда — в Secret `api`, `worker` или `migrate`; создайте его из файла, как в [шаге 4](#4-секреты), и удалите после запуска:
+
+```sh
+kubectl -n dopusk create secret generic dopusk-keycloak-setup --from-env-file=keycloak-setup.env
+```
+
+```yaml
+# keycloak-setup.yaml: kubectl -n dopusk apply -f keycloak-setup.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: dopusk-keycloak-setup
+data:
+  keycloak-setup.yaml: |
+    realm: main
+    serviceClientId: dopusk-service
+    protectedUsernames: [dopusk-admin, second-admin, break-glass]
+    forbiddenRealmRoles: [platform-admin]
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: dopusk-keycloak-setup
+spec:
+  backoffLimit: 0
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: keycloak-setup
+          image: ghcr.io/nottoad/dopusk:<appVersion of the chart>
+          args: ["keycloak-setup"]    # ["keycloak-setup", "--dry-run"] — только план
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          env:
+            - name: DOPUSK_KC_SETUP_CONFIG
+              value: /etc/dopusk/keycloak-setup.yaml
+            - name: DOPUSK_KC_SETUP_BASE_URL
+              value: https://idp.example.com
+          envFrom:
+            - secretRef:
+                name: dopusk-keycloak-setup    # DOPUSK_KC_SETUP_ADMIN_USER, DOPUSK_KC_SETUP_ADMIN_PASSWORD
+          volumeMounts:
+            - name: config
+              mountPath: /etc/dopusk
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: config
+          configMap:
+            name: dopusk-keycloak-setup
+        - name: tmp
+          emptyDir: {}
+```
+
+`kubectl -n dopusk logs job/dopusk-keycloak-setup` заканчивается строкой `Verified: the service client can do what dopusk needs and none of what the setup denies.` Чтобы запустить снова, удалите Job и примените файл заново. NetworkPolicy chart не выбирают этот Job; если в namespace исходящий трафик запрещён по умолчанию, разрешите ему доступ к Keycloak. Если образ берётся из частного зеркала, добавьте `imagePullSecrets`, как в [шаге 6](#6-образ).
+
+Когда администратор dopusk добавляется или удаляется, добавьте или удалите его учётную запись в `protectedUsernames` и запустите Job снова с `--protect-only`. Проверяйте разрешения только на тестовом realm, с проверкой запретов из раздела [Проверка коннекторов](#проверка-коннекторов).
+
+### 3. Токен GitLab
+
+- **Выделенная учётная запись администратора** инстанса: токен никогда не принадлежит учётной записи работающего человека.
+- Personal access token со scope `api`; если на инстансе включён Admin Mode, токен несёт ещё и `admin_mode`. Проверка подключения в панели назовёт недостающий scope.
+- Срок действия — один год. Он живёт в хранилище секретов, попадает только в `worker` и ротируется по истечении или при компрометации. Запишите день истечения в `secretExpiresAt` системы GitLab: dopusk предупредит за 30 и 7 дней.
+- Токен действует на весь инстанс. Ограничьте коннектор через `connection.scope`: группы и проекты, которые он может перечислять и менять (`groups`, `projects`), и `usernamePrefix` при онбординге или отключении пользователей. На рабочем инстансе начните с нескольких действительно нужных групп.
+- **Защищённые учётные записи**: без настройки dopusk при сверке, приведении и отключении учётных записей пропускает активные учётные записи администраторов dopusk, `root` и собственную учётную запись токена GitLab (её определяет коннектор через `GET /user`, при ошибках — отказ); в GitLab `disableAccount`, `grant` и `revoke` в коннекторе также отказывают (`protected_account`) для `root`, учётной записи токена и `systems[].connection.protectedAccounts`. Отключённые или заблокированные администраторы не защищены, чтобы оффбординг мог отключить их и отозвать их доступы. Добавьте дополнительных ботов, служебные или аварийные учётные записи в `systems[].connection.protectedAccounts` (логины, почта или внешние ID).
+- Задайте `connection.oidcProvider` (и `connection.createAccounts: true`, если dopusk должен создавать недостающие учётные записи GitLab).
+
+### 4. Секреты
+
+Три Secret из таблицы выше должны существовать в namespace релиза до первой установки или синхронизации: Job `migrate` — это pre-install-хук, он стартует раньше каждого обычного ресурса релиза и ждал бы Secret, которого ещё нет. Есть два способа; используйте один из них.
+
+**A. Существующие Secret (по умолчанию, для любой постоянной инсталляции).** Chart только ссылается на них через `secrets.*.existingSecret`.
+
+1. Соберите значения из таблицы выше (webhook — только когда он нужен каналу, пароль SMTP — только когда релей требует входа) и поместите их в хранилище секретов инсталляции.
+2. Скопируйте `deploy/examples/externalsecret.example.yaml` (`external-secrets.io/v1`), укажите имя SecretStore и удалённые ключи, примените. External Secrets создаст `dopusk-api-secrets`, `dopusk-worker-secrets` и `dopusk-migrate-secrets` в namespace релиза.
+3. Любой другой инструмент работает так же: до первой синхронизации три Secret существуют в namespace релиза с ключами из таблицы.
+
+Для пробы без External Secrets создайте те же три Secret из файлов, чтобы ни одно значение не попало в командную строку или историю оболочки. Каждый файл содержит строки `KEY=value` с ключами из таблицы; не коммитьте их, ставьте `chmod 600` и удаляйте после:
+
+```sh
+kubectl create namespace dopusk
+kubectl -n dopusk create secret generic dopusk-api-secrets --from-env-file=api.env
+kubectl -n dopusk create secret generic dopusk-worker-secrets --from-env-file=worker.env
+kubectl -n dopusk create secret generic dopusk-migrate-secrets --from-env-file=migrate.env
+```
+
+**B. Secret, создаваемые chart (только для пробы).** С `secrets.create: true` chart сам рендерит три Secret под именами `secrets.*.existingSecret` из `secrets.api.stringData`, `secrets.worker.stringData` и `secrets.migrate.stringData`: ключи — из таблицы (или заданные в `secrets.*`), значения — строки. Держите их в отдельном файле values, который не коммитится:
+
+```yaml
+# secrets.values.yaml: никогда не коммитить
+secrets:
+  create: true
+  api:
+    stringData:
+      DOPUSK_DATABASE_URL: "<строка подключения роли приложения>"
+      DOPUSK_AUTH_SECRET: "<случайная строка, 32 символа и более>"
+      DOPUSK_OIDC_CLIENT_SECRET: "<секрет клиента входа>"
+  worker:
+    stringData:
+      DOPUSK_DATABASE_URL: "<строка подключения роли приложения>"
+      DOPUSK_KEYCLOAK_CLIENT_SECRET: "<секрет служебного клиента Keycloak>"
+      GITLAB_ADMIN_TOKEN: "<токен учётной записи администратора GitLab>"
+  migrate:
+    stringData:
+      DOPUSK_DATABASE_URL: "<строка подключения владельца схемы>"
+```
+
+```sh
+helm upgrade --install dopusk oci://ghcr.io/nottoad/charts/dopusk --version <chart version> \
+  --namespace dopusk --create-namespace -f values.yaml -f secrets.values.yaml
+```
+
+- Рендер завершается ошибкой и называет ключ, когда отсутствует или пуст один из читаемых процессами ключей: три ключа `api`, URL базы `worker` с каждой переменной коннектора, webhook канала и, с почтой и `secrets.worker.smtp.enabled`, пароль SMTP, URL базы `migrate`. Ключ из `connectorKeys`, указывающий на другой Secret, здесь не требуется.
+- `stringData` принимается только с `create: true`: при `false` схема отклоняет секретное значение в values.
+- Secret `migrate` — это хук, созданный перед миграцией и удалённый после её успеха: учётные данные владельца схемы не остаются в кластере. Поды `api` и `worker` перезапускаются при изменении созданного Secret.
+- Значения попадают в запись релиза Helm и в вывод `helm get manifest`, а с Argo CD — в любой репозиторий, где лежат values. Именно поэтому способ годится только для пробы: не используйте его с Argo CD и values в git и не храните `secrets.values.yaml` в каком-либо общем месте.
+- Chart владеет созданными Secret. Применение Secret или ExternalSecret с тем же именем конфликтует с релизом или борется с ним; чтобы перейти к способу A, создайте постоянные Secret под новыми именами, направьте на них `secrets.*.existingSecret` и установите `create: false` в том же обновлении. Одно только выключение `create` удаляет два обычных Secret.
+
+### 5. Values
+
+Скопируйте `deploy/examples/values.example.yaml` в репозиторий инсталляции и замените каждый плейсхолдер:
+
+| Плейсхолдер | Замените на | Ключи |
+|---|---|---|
+| `dopusk.example.com` | Публичный HTTPS-адрес панели | `app.baseUrl`, `ingress.hosts[].host`, `ingress.tls[].hosts[]` |
+| `dopusk-tls` | Secret с TLS-сертификатом панели | `ingress.tls[].secretName` |
+| `admin@example.com` | Почта первого администратора | `bootstrapAdmin` |
+| `idp.example.com`, `main` | Хост и realm Keycloak | `auth.issuer`, `connection.baseUrl` и `connection.realm` системы Keycloak |
+| `dopusk-web`, `dopusk-service` | ID клиента входа и служебного клиента | `auth.clientId`, `connection.clientId` системы Keycloak |
+| `git.example.com` | Хост GitLab | `connection.baseUrl` системы GitLab |
+| `keycloak` | Имя OIDC-провайдера в учётных записях GitLab | `connection.oidcProvider` системы GitLab |
+| `example/tooling` | Группы, которыми может управлять коннектор | `connection.scope.groups` системы GitLab |
+| `break-glass`, `dopusk-admin`, `ci-bot` | Учётные записи, защищённые от отключения и приведения drift | `connection.protectedAccounts` каждой системы |
+| `2027-06-01` | Дни истечения секрета служебного клиента и токена GitLab | `secretExpiresAt` каждой системы |
+| `nginx`, `ingress-nginx` | Класс и namespace ingress-контроллера инсталляции | `ingress.className`, `networkPolicy.api.ingress.from` |
+| `database`, `postgres` | Namespace и поды кластера PostgreSQL | `networkPolicy.*.database` |
+| `198.51.100.10/32`, `198.51.100.0/24` | Сети IdP, GitLab и мессенджера | `networkPolicy.api.idp`, `networkPolicy.worker.egress` |
+| `smtp.example.com`, `587`, `starttls`, `dopusk` | Хост, порт, режим TLS и учётная запись SMTP-релея | `notify.email.smtp` (см. [Почта](#почта)) |
+| `noreply@example.com` | Адрес отправителя писем | `notify.email.from` |
+| `203.0.113.25/32`, `587` | Адрес и порт SMTP-релея | вторая запись `networkPolicy.worker.egress` |
+
+Перед коммитом отрендерите локально. Chart валидирует values по своей схеме и отклоняет неизвестный ключ, ключ, похожий на секрет, где-либо внутри connection, сдвиг часов и `reconcileCeiling: enforce`:
+
+```sh
+helm template dopusk oci://ghcr.io/nottoad/charts/dopusk --version <chart version> -f values.yaml
+```
+
+NetworkPolicy должна знать базу и IdP: `networkPolicy.api.database`, `networkPolicy.api.idp`, `networkPolicy.worker.database` и `networkPolicy.migrate.database` принимают `podSelector`, `namespaceSelector` или `ipBlock` (для IdP `ipBlock.cidr: 198.51.100.10/32`, для базы — метки подов PostgreSQL, как в `deploy/examples/values.example.yaml`). Без любого из них `helm template` завершается ошибкой и называет ключ: chart не откатывается к «любому адресу на этом порту». Запись `ipBlock.cidr: 0.0.0.0/0` явно фиксирует этот выбор.
+
+`networkPolicy.api.ingress.from` решает, кто добирается до панели: ограничьте его ingress-контроллером (или data plane Gateway) и публикуйте панель только во внутренней сети. Как панель публикуется — в разделе [Публикация панели](#публикация-панели).
+
+### 6. Образ
+
+- Chart запускает `ghcr.io/nottoad/dopusk` с тегом, равным `appVersion` chart (`image.tag` пуст): один релиз содержит chart и образ одной версии.
+- Версии — CalVer `YYYY.M.MICRO` без `v`, например `2026.12.1`; они перечислены в GitHub Releases. Убедитесь, что образ и chart собраны этим репозиторием: `gh attestation verify oci://ghcr.io/nottoad/dopusk:<version> --repo Nottoad/dopusk --signer-workflow Nottoad/dopusk/.github/workflows/image.yml` и `gh attestation verify oci://ghcr.io/nottoad/charts/dopusk:<version> --repo Nottoad/dopusk --signer-workflow Nottoad/dopusk/.github/workflows/release.yml`.
+- Через pull-through cache реестра: задайте `image.repository` как путь образа в кэше.
+- Когда для скачивания через кэш или другое частное зеркало нужен вход, создайте Secret типа `kubernetes.io/dockerconfigjson` в namespace релиза и укажите его в `imagePullSecrets`.
+
+### 7. Развёртывание
+
+**Argo CD.** Скопируйте `deploy/examples/argocd-application.example.yaml`: chart `dopusk` берётся из OCI-репозитория `ghcr.io/nottoad/charts` на `targetRevision`, values — из репозитория инсталляции через ссылку `$values`. В Argo CD репозиторий OCI Helm chart записывается без схемы `oci://`, в отличие от CLI `helm`. Укажите версию chart, URL и ветку репозитория и путь к файлу values.
+
+При способе A шага 4 Secret должны существовать до первой синхронизации. Держите их в отдельном Application или примените заранее и не добавляйте их в это Application как обычные ресурсы: Job миграции — pre-sync-хук, он стартует раньше каждого обычного ресурса Application и ждал бы ещё не синхронизированные Secret.
+
+**Helm.**
+
+```sh
+kubectl apply -f externalsecret.yaml    # шаг 4; дождитесь, пока появятся три Secret
+helm upgrade --install dopusk oci://ghcr.io/nottoad/charts/dopusk --version <chart version> \
+  --namespace dopusk --create-namespace -f values.yaml
+```
+
+В обоих случаях Job `migrate` выполняется до `api` и `worker` при установке и при каждом обновлении: новые поды стартуют только после миграций.
+
+### 8. Первый вход
+
+1. Откройте панель и войдите через Keycloak как пользователь, чья подтверждённая почта совпадает с `bootstrapAdmin`. Пока в системе нет администратора, эта почта впускается независимо от режима регистрации и получает роль `admin`. `dopusk migrate` выдаёт ту же роль, если пользователь с этой почтой уже существует. Неподтверждённая почта ничего не получает.
+2. Назначьте второго администратора в панели.
+3. Добавьте обоих администраторов в разрешение запрета служебного клиента (шаг 2). `bootstrapAdmin` не действует, когда администратор уже есть.
+4. Откройте **«Настройки» → «Вход»** и выберите, кто ещё может войти впервые. Выбор не в values: это настройка администратора, она хранится в базе, применяется со следующей попытки входа без перезапуска и записывается в журнал аудита.
+
+| Режим | Кто получает учётную запись | Применение |
+|---|---|---|
+| «Только по приглашению» (`closed`) | Только люди, созданные заранее — онбордингом или импортом. По умолчанию, пока администратор не сменит | Строгий контроль того, кто входит в панель |
+| «По приглашению и по домену почты» (`domain`) | Также любой с подтверждённой почтой из списка доменов: сотрудник без доступов. Поддомен указывается отдельно | Организация со своим почтовым доменом |
+| «Все, кого пускает служба входа» (`open`) | Все, кого пускает IdP, включая неподтверждённую почту | Тестовые окружения |
+
+Язык по умолчанию и окно продления — тоже настройки администратора (**«Настройки»**): `app.language`, `auth.registration`, `auth.allowedDomains` и `lifecycle.extensionWindow` прежних версий больше не существуют. Их отклоняют и схема chart, и схема конфигурации приложения (`helm upgrade` и старт процесса завершаются ошибкой). После обновления режим — «Только по приглашению», пока администратор не сохранит его в разделе **«Настройки»**; на тех, кто уже входил, это не влияет.
+
+Вход доверяет подтверждённой почте IdP. Не включайте «Trust email» у identity provider, подключённого в realm входа (brokering), если этот провайдер не владеет указанными доменами.
+
+### 9. Проверка
+
+- `GET /readyz` возвращает `200` на `api` (проба готовности); в Argo CD Application в состояниях Synced и Healthy.
+- Job `migrate` завершён.
+- В панели проверка связи («Проверить связь») для Keycloak и GitLab успешна и снимок приходит.
+- Администраторов двое.
+- С включённой почтой: `worker` в состоянии Ready, и тестовая заявка даёт письмо «Заявка подана» ([Почта](#почта)).
+
+## Публикация панели
+
+Chart публикует Service `api` (`service.port`, по умолчанию 80). Встроены два способа, оба выключены по умолчанию и не зависят друг от друга: включите тот, что есть в кластере, или ни один, если инсталляция приносит свой объект.
+
+**Ingress** (`ingress.enabled: true`): `ingress.className`, `ingress.hosts[]`, `ingress.tls[]` как в `deploy/examples/values.example.yaml`. TLS Secret находится в namespace релиза.
+
+**Gateway API** (`httpRoute.enabled: true`): chart рендерит один `HTTPRoute` (`gateway.networking.k8s.io/v1`) в namespace релиза, который направляет `httpRoute.pathPrefix` (по умолчанию `/`) в Service `api`.
+
+```yaml
+httpRoute:
+  enabled: true
+  parentRefs:
+    - name: shared-gateway
+      namespace: gateway-system
+      sectionName: https
+  hostnames:
+    - dopusk.example.com
+```
+
+- Chart не создаёт Gateway, GatewayClass и сертификат. `parentRefs` (обязателен) называет существующий Gateway; listener, его TLS и сертификат принадлежат этому Gateway.
+- CRD Gateway API должны быть установлены, а listener должен допускать маршруты из namespace релиза (`allowedRoutes.namespaces`: значение по умолчанию `Same` допускает только namespace самого Gateway) и hostname маршрута.
+- Gateway терминирует TLS и общается с `api` открытым HTTP. `app.baseUrl` остаётся публичным адресом `https://`: ссылки в уведомлениях и redirect URI OIDC строятся из него.
+- NetworkPolicy `api` должна допускать поды data plane Gateway — именно они открывают соединения к `api`: укажите namespace, где они работают, в `networkPolicy.api.ingress.from`. Для Envoy Gateway это `envoy-gateway-system`, если инсталляция не запускает прокси в другом месте:
+
+```yaml
+networkPolicy:
+  api:
+    ingress:
+      from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: envoy-gateway-system
+```
+
+## Каналы уведомлений
+
+Каналы — это values (`notify.channels`, `notify.routes`): chart рендерит их в секцию `notify` конфигурации и добавляет каждую переменную `webhookUrlEnv` только в `worker`. По умолчанию каналов нет: ничего не отправляется, и Secret `worker` не нуждается в webhook.
+
+```yaml
+notify:
+  channels:
+    - name: team-chat
+      adapter: pachka            # pachka, webhook (универсальный JSON), log или none
+      webhookUrlEnv: DOPUSK_NOTIFY_WEBHOOK_URL
+  routes:
+    "*": team-chat               # маршрут по умолчанию; имя события маршрутизирует это событие
+    "drift.detected": team-chat
+```
+
+- URL webhook — секрет: положите его под ключ `webhookUrlEnv` в Secret `worker` (или укажите `secrets.worker.connectorKeys.<VARIABLE>` на другой Secret и ключ). `api` и `migrate` его никогда не получают.
+- При ровно одном канале и отсутствии маршрутов каждое событие идёт в этот канал; с маршрутами событие без маршрута (и без `"*"`) не отправляется. Неизвестное имя канала в `routes` останавливает процессы на старте, неизвестное имя события в `routes` останавливает на старте `worker`.
+- `log` и `none` не требуют webhook. Добавление или удаление канала меняет конфигурацию, и поды перезапускаются при следующем обновлении; изменённый URL webhook требует перезапуска `worker` ([Операции](#операции)).
+
+Допустимые имена событий для `notify.routes` (помимо `"*"`):
+
+| Событие | Описание |
+|---|---|
+| `request.awaiting_approval` | Позиция заявки ждёт решения согласующего |
+| `item.approved` | Позиция заявки согласована |
+| `item.rejected` | Позиция заявки отклонена |
+| `grant.active` | Доступ выдан и действует в целевой системе |
+| `grant.failed` | Выдача доступа не удалась |
+| `revoke.failed` | Отзыв доступа не удался |
+| `grant.expiry_reminder` | Срок доступа подходит к концу |
+| `grant.revoked` | Доступ отозван |
+| `request.auto_cancelled` | Ожидающая заявка автоматически отменена по тайм-ауту |
+| `request.auto_cancel_warning` | Ожидающая заявка скоро будет автоматически отменена |
+| `offboarding.completed` | Оффбординг сотрудника завершён |
+| `drift.detected` | Обнаружен drift между ожидаемым и фактическим доступом |
+| `drift.extra_removed` | Лишний внешний доступ снят приведением (`enforce`) |
+| `drift.regrant_failed` | Не удалось восстановить отсутствующий ожидаемый доступ при приведении (`enforce`) |
+| `secret.expiring` | Секрет коннектора системы скоро истечёт |
+| `secret.rejected` | Секрет коннектора системы отклонён целевой системой |
+| `role.granted` | Роль администратора выдана в панели |
+| `role.removed` | Роль администратора снята в панели |
+| `role.first_admin` | Первый администратор создан при входе |
+| `cli.role_changed` | Роль пользователя изменена через CLI |
+| `cli.person_reactivated` | Сотрудник повторно активирован через CLI |
+| `account.linked` | Внешняя учётная запись привязана к сотруднику |
+| `account.failed` | Создание учётной записи при онбординге не удалось |
+| `drift.accepted` | Drift принят как ожидаемое состояние |
+| `entitlement.apply_failed` | Не удалось применить изменения доступа к существующим выдачам |
+| `entitlement.roles_changed` | Внешние роли доступа обновлены |
+| `settings.changed` | Настройки администратора обновлены |
+| `request.for_recipient` | Заявка на доступ подана от имени другого сотрудника |
+| `item.cancelled_by_requester` | Позиция заявки отменена автором |
+| `item.cancelled_retired` | Ожидающая позиция заявки отменена, потому что доступ выведен из оборота |
+| `extension.cancelled_retired` | Ожидающее продление отменено, потому что доступ выведен из оборота |
+| `extension.cancelled_grant_revoked` | Ожидающее продление отменено, потому что доступ отозван |
+| `request.submitted` | Подтверждение отправки заявки (только письмо; никогда не маршрутизируется в канал уведомлений) |
+
+## Почта
+
+Участники (автор, получатель, согласующие) получают служебные письма на своём языке в дополнение к уведомлениям в канале. Почта по умолчанию выключена: при `notify.email.enabled: false` chart не рендерит ничего, связанного с SMTP. `api` никогда не общается с релеем; письма отправляет `worker`.
+
+```yaml
+notify:
+  email:
+    enabled: true
+    from: "dopusk <noreply@example.com>"
+    smtp:
+      host: smtp.example.com
+      port: 587
+      security: starttls         # starttls, tls или none
+      user: dopusk               # опустите для релея без аутентификации
+secrets:
+  worker:
+    smtp:
+      enabled: true              # передаёт пароль только в worker
+networkPolicy:
+  worker:
+    egress:
+      - ports:
+          - 443
+        ipBlock:
+          cidr: 198.51.100.0/24
+      - ports:                   # SMTP-релей
+          - 587
+        ipBlock:
+          cidr: 203.0.113.25/32
+```
+
+- **Релей, порт и режим TLS.** Используйте релей инсталляции (или корпоративный), который принимает почту из кластера. Режим следует порту: `starttls` на 587, `tls` (неявный TLS) на 465, `none` — только для доверенного релея внутри сети на 25 или локальном порту. Сертификат релея должен быть доверенным для образа; для частного CA смонтируйте его через `worker.extraVolumes` и задайте `NODE_EXTRA_CA_CERTS` через `worker.extraEnv`, как в [Дополнительных переменных и томах](#дополнительные-переменные-и-тома).
+- **Пароль.** Ключ `DOPUSK_SMTP_PASSWORD` идёт в Secret `worker` (см. [секреты](#секреты) и `externalsecret.example.yaml`); `secrets.worker.smtp.existingSecret`, `key` и `envName` указывают на другой Secret, ключ или имя переменной. При SMTP `user` без пароля `worker` останавливается на старте и пишет в лог имя недостающей переменной; `api` только предупреждает, когда видит переменную. Без `user` релей используется без аутентификации и ключ не нужен.
+- **Отправитель.** `from` — адрес с необязательным отображаемым именем. Домен адреса принадлежит инсталляции: опубликуйте SPF-запись, разрешающую релей, подписывайте почту DKIM на релее и добавьте политику DMARC; без этого почтовые клиенты относят письма в спам. dopusk отправляет от адреса как есть и ставит `Auto-Submitted: auto-generated` и `Message-ID` вида `<notification.<id>@<domain of from>>`.
+- **Исходящий трафик.** NetworkPolicy `worker` разрешает только перечисленных пиров: добавьте адрес и порт релея в `networkPolicy.worker.egress`. Без правила письма остаются в состоянии `failed` после окна повторов. NetworkPolicy не знает имён хостов: укажите CIDR адреса релея.
+- **Язык.** Письмо следует языку получателя, а при его отсутствии — языку по умолчанию (**«Настройки»**).
+- **Проверка.** После обновления подайте заявку от тестового пользователя; автор получает «Заявка подана». Если письмо не пришло, следуйте [emails-do-not-arrive](../runbooks/emails-do-not-arrive.md).
+
+## Дополнительные переменные и тома
+
+`api`, `worker` и `migrate` принимают `extraEnv`, `extraEnvFrom`, `extraVolumes` и `extraVolumeMounts` в формате Kubernetes (`EnvVar`, `EnvFromSource`, `Volume`, `VolumeMount`). То, что задано для одного процесса, попадает только в этот процесс: `extraEnvFrom` `api` никогда не доходит до `worker` или `migrate`, что разделяет секреты процессов.
+
+```yaml
+worker:
+  extraEnv:
+    - name: HTTPS_PROXY
+      value: "http://proxy.example.com:3128"
+    - name: NODE_EXTRA_CA_CERTS
+      value: /etc/ssl/extra/ca.crt
+  extraVolumes:
+    - name: extra-ca
+      configMap:
+        name: corporate-ca
+  extraVolumeMounts:
+    - name: extra-ca
+      mountPath: /etc/ssl/extra
+      readOnly: true
+```
+
+- `extraEnvFrom` отдаёт каждый ключ указанного Secret или ConfigMap этому процессу как переменную. Называйте только объекты, ключи которых процесс может видеть: Secret с токенами коннекторов никогда не принадлежит `api`.
+- Chart сам рендерит `DOPUSK_ENV`, `DOPUSK_CONFIG` и `DOPUSK_CLOCK_FILE` и отклоняет их в `extraEnv`: инсталляция всегда работает в продакшене без сдвига часов. Chart не видит ключи за `extraEnvFrom`; не помещайте эти три и туда.
+- Имена томов `config` и `tmp` заняты chart.
+- Переменная `DOPUSK_*` переопределяет ту же настройку файла конфигурации для процесса, который её получает. Такая переменная есть только у скалярных настроек; у списка `systems` её нет. Задавайте переменную каждому процессу, который читает настройку: `DOPUSK_APP_BASE_URL`, `DOPUSK_DB_MAX_CONNECTIONS`, `DOPUSK_AUTH_ISSUER`, `DOPUSK_AUTH_CLIENT_ID`, `DOPUSK_AUTH_IDENTITY_SYSTEM`, `DOPUSK_AUTH_SESSION_LIFETIME`, `DOPUSK_LIFECYCLE_EXPIRY_EVERY`, `DOPUSK_SNAPSHOT_INTERVAL`, `DOPUSK_OTLP_ENDPOINT`, `DOPUSK_METRICS_PORT`, `DOPUSK_BOOTSTRAP_ADMIN`, `DOPUSK_RECONCILE_CEILING`. У большинства есть соответствующий ключ в values chart; предпочитайте его.
+- Четыре runtime-переменные процесса настраивают привязку HTTP и статические файлы вне YAML-конфигурации: `DOPUSK_HOST` (адрес привязки, по умолчанию `0.0.0.0`, откатывается к `HOST`), `DOPUSK_PORT` (HTTP-порт `api`, по умолчанию `3000`, откатывается к `PORT`; образ контейнера задаёт `DOPUSK_PORT=3000`), `DOPUSK_WORKER_PORT` (HTTP-порт проб `worker`, по умолчанию `3001`, откатывается к `DOPUSK_PORT`, затем к `PORT` — задайте `DOPUSK_WORKER_PORT` явно, когда запускаете `worker` из образа контейнера, чтобы он не привязывался к `3000`) и `DOPUSK_STATIC_DIR` (каталог с собранными веб-файлами, которые отдаёт `api`; в образе контейнера задан `/app/apps/web/dist`).
+- `extraVolumes` и `extraVolumeMounts` не проверяются дальше имён; ошибка в источнике тома проявится при допуске пода Kubernetes.
+
+## Проверка коннекторов
+
+До пилота один раз убедитесь, что служебный клиент Keycloak и токен GitLab делают то, что нужно dopusk, и ничего сверх: `bun run verify:connectors` прогоняет коннекторы против **тестового realm** Keycloak и **тестовой группы** GitLab и печатает таблицу «проверка → результат». Развёрнутый dopusk не нужен; команда запускается из checkout репозитория. Она отказывается запускаться и не делает ни одного вызова, пока realm не помечен как тестовый и в GitLab нет тестовой группы и префикса входа.
+
+1. Установите зависимости checkout: `bun install`.
+2. Напишите конфигурацию проверки, например `verify-connectors.yaml`, и храните её вне checkout: файл по умолчанию ищется в текущем каталоге, а Git его не игнорирует. В нём только имена; адреса и секреты приходят из окружения.
+
+   ```yaml
+   keycloak:
+     realm: test          # только имя; адрес приходит из окружения
+     clientId: dopusk-service
+     testRealm: true      # набор отказывается от чего-либо иного
+     group: dopusk-verify # группа верхнего уровня: создаётся, если её нет; существующая должна быть выделена под прогон
+     role: app-viewer     # существующая роль realm, назначается тестовой группе
+     checkPerms:
+       protectedUsers: [dopusk-admin, break-glass] # учётные записи, к которым служебный клиент не должен прикасаться
+       forbiddenRealmRoles: [app-admin]            # привилегированные роли realm, которые должны остаться неназначаемыми
+       forbiddenCompositeRoles: [ops-lead]         # составные роли, включающие одну из них
+       benignCompositeRoles: [app-reader]          # составные роли без привилегий
+   gitlab:
+     testGroup: sandbox/dopusk-verify # существующая группа: единственная, которую меняет прогон
+     usernamePrefix: dopusk-verify-   # единственные пользователи, которых прогон создаёт или блокирует
+     oidcProvider: keycloak           # identity provider системы GitLab из values
+   emailDomain: example.com           # тестовые учётные записи получают письмо "set password" на <login>@<domain>
+   ```
+
+   Каждое имя под `checkPerms` должно существовать в тестовом realm; проверка падает на отсутствующем.
+3. Экспортируйте четыре переменные: `DOPUSK_VERIFY_KEYCLOAK_BASE_URL`, `DOPUSK_VERIFY_KEYCLOAK_CLIENT_SECRET`, `DOPUSK_VERIFY_GITLAB_BASE_URL`, `DOPUSK_VERIFY_GITLAB_TOKEN`. Файл конфигурации задаётся через `DOPUSK_VERIFY_CONFIG` (по умолчанию `verify-connectors.yaml` в текущем каталоге).
+4. Сначала посмотрите план: `bun run verify:connectors --dry-run` печатает вызовы и ничего не меняет. Затем запустите `bun run verify:connectors`.
+
+Выберите для прогона выделенную группу Keycloak: прогон оставляет группе ровно одну роль `keycloak.role`, заменяя остальные, и `kc:check-perms` назначает роли на ней. Существующая группа отклоняется, без изменений, если в ней есть участники, подгруппы или роль, отличная от `keycloak.role`.
+
+`kc:check-perms` отправляет запросы, которые должны быть отклонены: изменение служебного клиента и realm, создание клиента и identity provider, назначение ролей на тестовой группе и, по каждой учётной записи из `protectedUsers`, её чтение, отключение, завершение сессий, добавление в тестовую группу, отправка письма «set password» и сброс пароля на известное значение. Если одна из проверок падает, запрос был принят: проверьте realm, учётные записи и группу и откатите изменение вручную.
+
+Что остаётся после прогона: тестовая группа Keycloak с её ролью, одна отключённая учётная запись Keycloak и один заблокированный пользователь GitLab на прогон с именами `<prefix>kc-<id>` и `<prefix>gl-<id>`; членство отзывается, пользователи GitLab никогда не удаляются. Только неудачный `check` системы останавливает её изменяющие шаги: когда `read objects` падает, тестовая учётная запись этой системы всё равно создаётся. Вывод не содержит адресов и значений секретов, но называет realm, клиент, роли, группы и префикс входа: проверьте его перед вставкой в задачу. Код выхода `0` — все проверки пройдены, `1` — одна упала, `2` — набор отказался запускаться.
+
+## Аварийные команды
+
+Команды выполняются в поде Deployment `api` (релиз `dopusk`), и каждая пишет событие аудита:
+
+```sh
+kubectl -n dopusk exec deploy/dopusk-api -- dopusk admin list
+kubectl -n dopusk exec deploy/dopusk-api -- dopusk admin set-role <email> admin
+kubectl -n dopusk exec deploy/dopusk-api -- dopusk admin set-role <email> user
+kubectl -n dopusk exec deploy/dopusk-api -- dopusk admin reactivate <login>
+```
+
+- `set-role` выдаёт или снимает роль администратора, когда сделать это в панели некому: первый администратор, когда вход невозможен, или когда администраторов не осталось.
+- `reactivate` возвращает сотрудника, отключённого по ошибке: он снова активен, вход разблокирован, а учётные записи больше не помечены как отключённые. Доступы не восстанавливаются: включите учётные записи в Keycloak и GitLab вручную и запросите доступ заново.
+
+## Справочник настроек
+
+Поведение и ключи секретов [`deploy/chart/values.yaml`](../../deploy/chart/values.yaml) со значениями по умолчанию; остальные ключи — в [README chart](../../deploy/chart/README.md#values). Длительности записываются как `30s`, `10m`, `12h`, `14d`.
+
+### Поведение
+
+| Ключ | По умолчанию | Задаёт |
+|---|---|---|
+| `app.baseUrl` | `https://dopusk.example.com` | Публичный URL панели: база ссылок в уведомлениях и redirect URI OIDC `{app.baseUrl}/api/auth/callback/keycloak` |
+| `bootstrapAdmin` | пусто | Почта первого администратора; пусто или адрес почты |
+| `reconcileCeiling` | пусто | Аварийный выключатель сверки: понижает каждую систему максимум до этого режима. `observe` или `off`; пусто сохраняет потолки систем. `enforce` отклоняется: он задаётся на систему |
+| `auth.issuer` | `https://idp.example.com/realms/main` | OIDC issuer realm для входа |
+| `auth.clientId` | `dopusk-web` | Клиент входа OIDC |
+| `auth.clientSecretEnv` | `DOPUSK_OIDC_CLIENT_SECRET` | Имя переменной, которая держит секрет клиента входа |
+| `auth.sessionSecretEnv` | `DOPUSK_AUTH_SECRET` | Имя переменной, которая держит секрет сессии |
+| `auth.identitySystem` | `keycloak` | Код системы, учётные записи которой несут идентификатор входа; должен совпадать с одним из `systems[].code` |
+| `auth.sessionLifetime` | `12h` | Время жизни сессии |
+| `systems[].code` | — | Код системы, уникальный среди систем |
+| `systems[].name` | — | Имя системы в панели |
+| `systems[].type` | — | Коннектор: `keycloak` или `gitlab` |
+| `systems[].connection` | — | Адрес и настройки системы, без секретов. Оба коннектора принимают `protectedAccounts` (список логинов, почт или внешних ID, которые никогда не меняются сверкой, приведением или отключением учётных записей — а в GitLab ещё и `grant` или `revoke` коннектора — сверх встроенных значений по умолчанию: активные администраторы dopusk плюс `root` и собственная учётная запись токена через `GET /user` в GitLab; отключённые или заблокированные администраторы больше не защищены). Keycloak: `baseUrl`, `realm`, `clientId` служебного клиента, `forbiddenRoles` (`realm`, `clients`) с ролями, которые коннектор никогда не назначает, сверх встроенного списка запретов (составные роли, которые их содержат, распознаются по снимку, см. раздел 2), `personAttributes` (`title`, `team`) с атрибутами пользователя, которые копируются в должность и команду сотрудника, `actionLifespanSeconds` (время жизни ссылки письма «set password» в секундах, по умолчанию `86400`), `nameFormat` (`lastFirst` по умолчанию или `firstLast`), `import` (`excludeGroups`, `excludeAccounts`, `serviceAccounts`, `legacyAccounts`, `externalAccounts`). GitLab: `baseUrl`, `oidcProvider` (имя identity provider в учётных записях GitLab; обязательно, когда `createAccounts` — `true`), `createAccounts` (`true` — создавать недостающие учётные записи GitLab), `scope` (`groups`, `projects`, `usernamePrefix`), `import` (`excludeGroups`, `excludeAccounts`, `serviceAccounts`, `legacyAccounts`, `externalAccounts`) |
+| `systems[].secrets` | — | Имена переменных, которые держат секреты: Keycloak `clientSecretEnv`, GitLab `tokenEnv` |
+| `systems[].secretExpiresAt` | — | День истечения секретов; предупреждения за 30 и 7 дней |
+| `systems[].mark` | — | Номер глифа системы, от 0 до 11; выбирается, если не задан |
+| `systems[].reconcileCeiling` | `observe` | Потолок режима сверки системы: `off`, `observe` или `enforce` |
+| `lifecycle.expiryEvery` | `5m` | Как часто отзываются доступы с истёкшим сроком; должен нацело делить минуту, час или день (`1s`–`30s`, `1m`–`30m`, `1h`–`12h`, `1d`) |
+| `snapshot.interval` | `15m` | Как часто обновляется снимок внешних систем; сверка выполняется после него. Должен нацело делить минуту, час или день (`1s`–`30s`, `1m`–`30m`, `1h`–`12h`, `1d`) |
+| `outbox.retryLimit` | `10` | Максимальное число попыток |
+| `outbox.retryDelay` | `30s` | Задержка перед первым повтором |
+| `outbox.retryDelayMax` | `10m` | Верхняя граница растущей задержки повтора |
+| `notify.channels[]` | `[]` | Каналы уведомлений: `name`, `adapter` (`pachka`, `webhook`, `log`, `none`) и `webhookUrlEnv` — имя переменной, которая держит URL webhook (обязательно для `pachka` и `webhook`); см. [Каналы уведомлений](#каналы-уведомлений) |
+| `notify.routes` | `{}` | Событие → имя канала; `"*"` — маршрут по умолчанию |
+| `notify.email.enabled` | `false` | Письма участникам; см. [Почта](#почта). Выключено — не рендерится ничего, связанного с SMTP |
+| `notify.email.from` | пусто | Отправитель с необязательным отображаемым именем; обязателен, когда включено |
+| `notify.email.smtp.host`, `.port`, `.security`, `.user` | пусто, `587`, `starttls`, пусто | SMTP-релей: хост (обязателен, когда включено), порт, `starttls`, `tls` или `none` и учётная запись (пусто — без аутентификации) |
+| `observability.otlpEndpoint` | пусто | OTLP-эндпоинт для трейсов; пусто выключает экспорт |
+| `observability.metricsPort` | `9464` | Порт `/metrics` на `api` и `worker` |
+
+### Секреты
+
+| Ключ | По умолчанию | Задаёт |
+|---|---|---|
+| `db.urlEnv` | `DOPUSK_DATABASE_URL` | Имя переменной, которая держит строку подключения |
+| `db.maxConnections` | `10` | Размер пула приложения на процесс (`api` и `worker` открывают ещё отдельный пул `pg-boss` до 10 подключений) |
+| `secrets.create` | `false` | Chart создаёт три Secret из `stringData`, только для пробы (шаг 4, способ B) |
+| `secrets.api.existingSecret` | `dopusk-api-secrets` | Secret `api`; имя Secret, который chart создаёт с `secrets.create` |
+| `secrets.api.databaseUrlKey` | `DOPUSK_DATABASE_URL` | Ключ со строкой подключения роли приложения |
+| `secrets.api.sessionSecretKey` | `DOPUSK_AUTH_SECRET` | Ключ с секретом сессии |
+| `secrets.api.oidcClientSecretKey` | `DOPUSK_OIDC_CLIENT_SECRET` | Ключ с секретом клиента входа |
+| `secrets.api.stringData` | `{}` | Ключ → значение Secret `api`; только с `secrets.create: true` |
+| `secrets.worker.existingSecret` | `dopusk-worker-secrets` | Secret `worker` |
+| `secrets.worker.databaseUrlKey` | `DOPUSK_DATABASE_URL` | Ключ со строкой подключения роли приложения |
+| `secrets.worker.stringData` | `{}` | Ключ → значение Secret `worker`; только с `secrets.create: true` |
+| `secrets.worker.connectorKeys` | `{}` | На переменную (`existingSecret`, `key`), когда секрет коннектора или webhook канала лежит в другом Secret или под другим ключом |
+| `secrets.worker.smtp` | выключено | `enabled`, `existingSecret` (пусто — Secret `worker`), `key` и `envName` (оба `DOPUSK_SMTP_PASSWORD`): пароль SMTP для `worker`, используется при `notify.email.enabled` |
+| `secrets.migrate.existingSecret` | `dopusk-migrate-secrets` | Secret `migrate` |
+| `secrets.migrate.databaseUrlKey` | `DOPUSK_DATABASE_URL` | Ключ со строкой подключения владельца схемы |
+| `secrets.migrate.stringData` | `{}` | Ключ → значение Secret `migrate`; только с `secrets.create: true` |
+
+### Образ, рабочие нагрузки, сеть и метрики
+
+Ключи образа, ServiceAccount, рабочих нагрузок (реплики, порты, пробы, ресурсы, планирование, `extraEnv`), публикации (Service, Ingress, `HTTPRoute`), PodDisruptionBudget, NetworkPolicy и объектов метрик перечислены со значениями по умолчанию в [README chart](../../deploy/chart/README.md#values). Поведение заметных из них описано в разделах [Публикация панели](#публикация-панели) и [Дополнительные переменные и тома](#дополнительные-переменные-и-тома).
+
+### Имена
+
+| Ключ | По умолчанию | Задаёт |
+|---|---|---|
+| `nameOverride` | пусто | Заменяет имя chart в именах ресурсов |
+| `fullnameOverride` | пусто | Заменяет полное имя ресурсов |
+
+## Операции
+
+### Обновление
+
+1. **Сначала сделайте резервную копию базы.** Перед каждым обновлением снимайте копию PostgreSQL; ежедневные копии и проверенное восстановление обязательны ([runbooks](../runbooks/README.md#requirements)).
+2. **Валидируйте values.** Проверьте в примечаниях к релизу удалённые и переименованные ключи (шаг 8) и отрендерите локально с целевой версией chart (`helm template ... -f values.yaml`, шаг 5).
+3. **Обновите chart.** Поднимите версию chart (`helm upgrade dopusk oci://ghcr.io/nottoad/charts/dopusk --version <chart version> --namespace dopusk -f values.yaml` или обновите `targetRevision` в Argo CD и синхронизируйте). Job `migrate` выполняется первым как хук `pre-upgrade`; новые поды `api` и `worker` раскатываются только после успеха `migrate`. Поскольку новые миграции остаются совместимы с предыдущей версией кода, работающие поды остаются здоровыми во время `migrate`. Если `migrate` падает, обновление останавливается до замены `api` и `worker`; если под `worker` когда-либо стартует против схемы старше его миграций, он отказывается стартовать и выходит до обслуживания проб, а `/readyz` `api` возвращает `503`. На работающем `worker` `/healthz` возвращает `503`, если очередь `pg-boss` остановилась.
+4. **Проверьте.** Убедитесь, что Job `migrate` завершён, `kubectl -n dopusk rollout status deploy/dopusk-api deploy/dopusk-worker` выполняется успешно и `GET /readyz` возвращает `200`.
+
+### Откат
+
+- **Откат chart без восстановления базы** (когда `migrate` упал до изменения схемы или когда применённые миграции нового релиза обратно совместимы и несовместимых данных не записано): откатите chart (`helm rollback dopusk <revision> --namespace dopusk` или верните `targetRevision` в Argo CD и синхронизируйте). `job-migrate.yaml` выполняется только на `pre-install` и `pre-upgrade`, не на `helm rollback`, и dopusk не запускает миграции `down` в продакшене. Поскольку `/readyz` `api` и `worker` проверяют только наличие требуемых ими миграций, предыдущая версия кода может работать против обратно совместимой более новой схемы.
+- **Откат с восстановлением базы** (всякий раз, когда упавшая миграция изменила схему или изменения, записанные новым релизом, нужно отменить): восстановите копию, сделанную до обновления, по [database-restore.md](../runbooks/database-restore.md). Коротко: установите `worker.replicas: 0` и `reconcileCeiling: observe`, восстановите PostgreSQL из копии, откатите chart на версию, соответствующую схеме этой копии, разберите незавершённые строки `outbox_task` и истёкшие доступы по runbook, запустите `worker` в режиме `observe`, просмотрите drift и только затем снимите ограничение. Иначе `worker` выполнит старые выдачи и отзывы из копии, а сверка может вернуть доступы отключённым людям.
+
+### Регулярное обслуживание
+
+- **Ротация секрета**: измените значение в хранилище секретов и перезапустите `api` и `worker`, например через изменение `podAnnotations`: работающие поды сохраняют окружение, с которым стартовали. С `secrets.create` изменённый `stringData` перезапускает их сам при обновлении. Запишите новый день истечения в `secretExpiresAt`.
+- **Резервные копии**: обязательны ежедневные копии базы и проверенное восстановление; см. [runbooks](../runbooks/README.md#requirements).
+- **Восстановление из копии**: следуйте [database-restore.md](../runbooks/database-restore.md).
