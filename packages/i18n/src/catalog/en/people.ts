@@ -136,4 +136,30 @@ export const people = {
   "people.admin.revoke.commentHint": "Required. Recorded in the audit log.",
   "people.admin.revoke.commentRequired": "Enter a comment",
   "people.admin.revoke.toast": "Access revoking · {resource}",
+  "people.admin.edit.action": "Edit",
+  "people.admin.edit.title": "Edit person",
+  "people.admin.edit.fullNameLabel": "Full name",
+  "people.admin.edit.fullNameRequired": "Enter full name",
+  "people.admin.edit.titleLabel": "Title",
+  "people.admin.edit.teamLabel": "Department",
+  "people.admin.edit.busy": "Saving…",
+  "people.admin.edit.toast": "Saved · {person}",
+  "people.admin.reactivate.action": "Reactivate",
+  "people.admin.reactivate.title": "Reactivate {person}?",
+  "people.admin.reactivate.description":
+    "Status becomes active and sign-in to dopusk is unblocked. Previous access is not restored automatically.",
+  "people.admin.reactivate.statusActive": "Person status becomes active",
+  "people.admin.reactivate.signInUnblocked": "Sign-in to dopusk will be allowed",
+  "people.admin.reactivate.noSignIn": "No dopusk sign-in account",
+  "people.admin.reactivate.accountsClearedOne":
+    "{count} external account will be marked active in dopusk — enable it in the system if needed",
+  "people.admin.reactivate.accountsClearedFew":
+    "{count} external accounts will be marked active in dopusk — enable them in the systems if needed",
+  "people.admin.reactivate.accountsClearedOther":
+    "{count} external accounts will be marked active in dopusk — enable them in the systems if needed",
+  "people.admin.reactivate.accessNotRestored":
+    "Access is not restored automatically — request needed access anew",
+  "people.admin.reactivate.confirm": "Reactivate person",
+  "people.admin.reactivate.busy": "Reactivating…",
+  "people.admin.reactivate.toast": "Person reactivated · {person}",
 } as const;

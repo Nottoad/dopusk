@@ -140,4 +140,30 @@ export const people = {
   "people.admin.revoke.commentHint": "Обязательно. Записывается в\u00a0журнал аудита.",
   "people.admin.revoke.commentRequired": "Укажите комментарий",
   "people.admin.revoke.toast": "Доступ отзывается\u00a0· {resource}",
+  "people.admin.edit.action": "Изменить",
+  "people.admin.edit.title": "Изменить данные",
+  "people.admin.edit.fullNameLabel": "ФИО",
+  "people.admin.edit.fullNameRequired": "Укажите ФИО",
+  "people.admin.edit.titleLabel": "Должность",
+  "people.admin.edit.teamLabel": "Подразделение",
+  "people.admin.edit.busy": "Сохраняем…",
+  "people.admin.edit.toast": "Сохранено\u00a0· {person}",
+  "people.admin.reactivate.action": "Вернуть",
+  "people.admin.reactivate.title": "Вернуть {person}?",
+  "people.admin.reactivate.description":
+    "Статус станет «активен», вход в\u00a0dopusk будет разрешён. Прежние доступы автоматически не\u00a0вернутся.",
+  "people.admin.reactivate.statusActive": "Статус человека станет «активен»",
+  "people.admin.reactivate.signInUnblocked": "Вход в\u00a0dopusk будет разрешён",
+  "people.admin.reactivate.noSignIn": "Пользователя входа в\u00a0dopusk нет",
+  "people.admin.reactivate.accountsClearedOne":
+    "{count}\u00a0учётная запись станет активной в\u00a0dopusk\u00a0— при необходимости включите её в\u00a0системе",
+  "people.admin.reactivate.accountsClearedFew":
+    "{count}\u00a0учётные записи станут активными в\u00a0dopusk\u00a0— при необходимости включите их в\u00a0системах",
+  "people.admin.reactivate.accountsClearedOther":
+    "{count}\u00a0учётных записей станут активными в\u00a0dopusk\u00a0— при необходимости включите их в\u00a0системах",
+  "people.admin.reactivate.accessNotRestored":
+    "Доступы автоматически не\u00a0возвращаются\u00a0— нужные доступы запросите заново",
+  "people.admin.reactivate.confirm": "Вернуть сотрудника",
+  "people.admin.reactivate.busy": "Возвращаем…",
+  "people.admin.reactivate.toast": "Сотрудник возвращён\u00a0· {person}",
 } as const;

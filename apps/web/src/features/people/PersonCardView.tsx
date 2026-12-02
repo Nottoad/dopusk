@@ -58,7 +58,12 @@ import {
   NoAccessState,
   NotFoundState,
 } from "../shell/StateScreens";
-import { PersonAdminActions, RevokeGrantDialog } from "./admin";
+import {
+  EditPersonDialog,
+  PersonAdminActions,
+  ReactivatePersonDialog,
+  RevokeGrantDialog,
+} from "./admin";
 import {
   calcTermProgress,
   getAccessFooterNoteKey,
@@ -288,6 +293,9 @@ function GrantsTable({
                   {"\u00a0· "}
                   <span className="mono">{grant.entitlement.code}</span>
                 </span>
+                <span className="tbl-meta tbl-meta-low tbl-meta-med">
+                  {t(getGrantOriginLabelKey(grant.origin))}
+                </span>
               </div>
             </div>
           );
@@ -401,14 +409,57 @@ function GrantsTable({
     data: [...grants],
   });
 
+  const getGrantHeaderClass = (columnId: string): string | undefined => {
+    switch (columnId) {
+      case "expires":
+      case "status":
+        return "col-fit";
+      case "origin":
+        return "col-p-low";
+      case "actions":
+        return "act col-fit";
+      default:
+        return undefined;
+    }
+  };
+
+  const getGrantCellClass = (columnId: string): string | undefined => {
+    switch (columnId) {
+      case "access":
+        return "col-main";
+      case "expires":
+      case "status":
+        return "col-fit";
+      case "origin":
+        return "col-p-low";
+      case "actions":
+        return "act col-fit";
+      default:
+        return undefined;
+    }
+  };
+
+  const getGrantDataLabel = (columnId: string): string | undefined => {
+    switch (columnId) {
+      case "expires":
+        return t("people.colExpires");
+      case "origin":
+        return t("people.colOrigin");
+      case "status":
+        return t("people.colStatus");
+      default:
+        return undefined;
+    }
+  };
+
   return (
-    <div className="overflow-x-auto">
+    <div className="tbl-scroll">
       <table className="tbl">
         <thead>
           {table.getHeaderGroups().map((headerGroup) => (
             <tr key={headerGroup.id}>
               {headerGroup.headers.map((header) => (
-                <th key={header.id} className={header.column.id === "actions" ? "num" : undefined}>
+                <th key={header.id} className={getGrantHeaderClass(header.column.id)}>
                   {header.isPlaceholder ? null : <table.FlexRender header={header} />}
                 </th>
               ))}
@@ -419,7 +470,11 @@ function GrantsTable({
           {table.getCoreRowModel().rows.map((row) => (
             <tr key={row.id}>
               {row.getAllCells().map((cell) => (
-                <td key={cell.id} className={cell.column.id === "actions" ? "act" : undefined}>
+                <td
+                  key={cell.id}
+                  className={getGrantCellClass(cell.column.id)}
+                  data-label={getGrantDataLabel(cell.column.id)}
+                >
                   <table.FlexRender cell={cell} />
                 </td>
               ))}
@@ -486,13 +541,16 @@ function OwnsTable({ items }: { items: readonly OwnedResource[] }) {
   });
 
   return (
-    <div className="overflow-x-auto">
+    <div className="tbl-scroll">
       <table className="tbl">
         <thead>
           {table.getHeaderGroups().map((headerGroup) => (
             <tr key={headerGroup.id}>
               {headerGroup.headers.map((header) => (
-                <th key={header.id}>
+                <th
+                  key={header.id}
+                  className={header.column.id === "ownership" ? "col-fit" : undefined}
+                >
                   {header.isPlaceholder ? null : <table.FlexRender header={header} />}
                 </th>
               ))}
@@ -503,7 +561,11 @@ function OwnsTable({ items }: { items: readonly OwnedResource[] }) {
           {table.getCoreRowModel().rows.map((row) => (
             <tr key={row.id}>
               {row.getAllCells().map((cell) => (
-                <td key={cell.id}>
+                <td
+                  key={cell.id}
+                  className={cell.column.id === "access" ? "col-main" : "col-fit"}
+                  data-label={cell.column.id === "ownership" ? t("people.colOwnership") : undefined}
+                >
                   <table.FlexRender cell={cell} />
                 </td>
               ))}
@@ -541,6 +603,11 @@ function AccountsTable({ accounts }: { accounts: readonly ExternalAccount[] }) {
                 <span className="sm mu mono cut" title={account.externalId}>
                   {account.externalId}
                 </span>
+                <span className="tbl-meta tbl-meta-low tbl-meta-med">
+                  {account.createdByDopusk
+                    ? t("people.accountCreatedByDopusk")
+                    : t("people.accountExisting")}
+                </span>
               </div>
             </div>
           );
@@ -551,9 +618,11 @@ function AccountsTable({ accounts }: { accounts: readonly ExternalAccount[] }) {
         header: () => t("people.colLogin"),
         cell: ({ row }) =>
           row.original.login ? (
-            <span className="mono cut" title={row.original.login}>
-              {row.original.login}
-            </span>
+            <div className="cell-cut">
+              <span className="mono cut" title={row.original.login}>
+                {row.original.login}
+              </span>
+            </div>
           ) : (
             <span className="mu">{"\u2014"}</span>
           ),
@@ -563,9 +632,11 @@ function AccountsTable({ accounts }: { accounts: readonly ExternalAccount[] }) {
         header: () => t("people.colEmail"),
         cell: ({ row }) =>
           row.original.email ? (
-            <span className="mono cut" title={row.original.email}>
-              {row.original.email}
-            </span>
+            <div className="cell-cut">
+              <span className="mono cut" title={row.original.email}>
+                {row.original.email}
+              </span>
+            </div>
           ) : (
             <span className="mu">{"\u2014"}</span>
           ),
@@ -601,14 +672,55 @@ function AccountsTable({ accounts }: { accounts: readonly ExternalAccount[] }) {
     data: [...accounts],
   });
 
+  const getAccountHeaderClass = (columnId: string): string | undefined => {
+    switch (columnId) {
+      case "email":
+      case "origin":
+        return "col-p-low";
+      case "status":
+        return "col-fit";
+      default:
+        return undefined;
+    }
+  };
+
+  const getAccountCellClass = (columnId: string): string | undefined => {
+    switch (columnId) {
+      case "system":
+        return "col-main";
+      case "email":
+      case "origin":
+        return "col-p-low";
+      case "status":
+        return "col-fit";
+      default:
+        return undefined;
+    }
+  };
+
+  const getAccountDataLabel = (columnId: string): string | undefined => {
+    switch (columnId) {
+      case "login":
+        return t("people.colLogin");
+      case "email":
+        return t("people.colEmail");
+      case "origin":
+        return t("people.colAccountOrigin");
+      case "status":
+        return t("people.colStatus");
+      default:
+        return undefined;
+    }
+  };
+
   return (
-    <div className="overflow-x-auto">
+    <div className="tbl-scroll">
       <table className="tbl">
         <thead>
           {table.getHeaderGroups().map((headerGroup) => (
             <tr key={headerGroup.id}>
               {headerGroup.headers.map((header) => (
-                <th key={header.id}>
+                <th key={header.id} className={getAccountHeaderClass(header.column.id)}>
                   {header.isPlaceholder ? null : <table.FlexRender header={header} />}
                 </th>
               ))}
@@ -619,7 +731,11 @@ function AccountsTable({ accounts }: { accounts: readonly ExternalAccount[] }) {
           {table.getCoreRowModel().rows.map((row) => (
             <tr key={row.id}>
               {row.getAllCells().map((cell) => (
-                <td key={cell.id}>
+                <td
+                  key={cell.id}
+                  className={getAccountCellClass(cell.column.id)}
+                  data-label={getAccountDataLabel(cell.column.id)}
+                >
                   <table.FlexRender cell={cell} />
                 </td>
               ))}
@@ -639,6 +755,8 @@ export function PersonCardView({ personId, tab, onTabChange }: PersonCardViewPro
   const isCompact = useIsCompactViewport();
   const isValidId = Number.isInteger(personId) && personId > 0;
   const [revokeTarget, setRevokeTarget] = useState<PersonGrant | null>(null);
+  const [editOpen, setEditOpen] = useState(false);
+  const [reactivateOpen, setReactivateOpen] = useState(false);
   const [offboardOpen, setOffboardOpen] = useState(false);
   const pollMetaRef = useRef<{ personId: number; startedAt: number; baseCount: number } | null>(
     null,
@@ -803,8 +921,7 @@ export function PersonCardView({ personId, tab, onTabChange }: PersonCardViewPro
   ];
 
   const activeTab: PersonTab = tab;
-  const showAdminActionSlot =
-    isAdmin && (card.offboarding ? activeTab !== "offboarding" : person.status !== "disabled");
+  const showAdminActionSlot = isAdmin;
   const headerActions =
     showAdminActionSlot || canRequestForPerson ? (
       <>
@@ -813,6 +930,8 @@ export function PersonCardView({ personId, tab, onTabChange }: PersonCardViewPro
             card={card}
             me={meQuery.data}
             isOwnPage={isOwnPage}
+            onEditClick={() => setEditOpen(true)}
+            onReactivateClick={() => setReactivateOpen(true)}
             onOffboardClick={() => setOffboardOpen(true)}
             onOpenOffboardingTab={() => onTabChange("offboarding")}
             showProgressShortcut={activeTab !== "offboarding"}
@@ -1140,6 +1259,8 @@ export function PersonCardView({ personId, tab, onTabChange }: PersonCardViewPro
                 card={card}
                 canStartOffboard={!isOwnPage && !isLastAdminTarget(card, meQuery.data)}
                 onOpenOffboardDialog={() => setOffboardOpen(true)}
+                canReactivate={!isOwnPage}
+                onOpenReactivateDialog={() => setReactivateOpen(true)}
               />
             )
           ) : null}
@@ -1207,6 +1328,17 @@ export function PersonCardView({ personId, tab, onTabChange }: PersonCardViewPro
 
       {isAdmin ? (
         <>
+          <EditPersonDialog
+            open={editOpen}
+            person={person}
+            isOwnPage={isOwnPage}
+            onOpenChange={setEditOpen}
+          />
+          <ReactivatePersonDialog
+            open={reactivateOpen}
+            card={card}
+            onOpenChange={setReactivateOpen}
+          />
           <RevokeGrantDialog
             personName={person.fullName}
             grant={revokeTarget}

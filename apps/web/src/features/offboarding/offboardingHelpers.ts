@@ -1,7 +1,5 @@
 import type { MeResponse, OffboardingProgress, PersonCard } from "@dopusk/contract";
 
-export const REACTIVATE_CLI_COMMAND = "dopusk admin reactivate";
-
 export interface OffboardingSummary {
   totalSteps: number;
   doneSteps: number;
