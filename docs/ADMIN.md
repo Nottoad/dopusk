@@ -147,6 +147,10 @@ Use **Import groups and memberships** (`/admin/catalog` -> **Import groups**, or
 
 1. **Step 1 — Groups:** select a system and refresh the snapshot if needed. Review groups marked `New`, `Already in catalog`, or `Excluded` (groups carrying a `forbidden_role` are skipped automatically). Select groups and click **Import** to create catalog drafts (`isRequestable: false`, `reconcileMode: observe`).
 2. **Step 2 — Members:** review the grant preview for each imported resource (duration defaults to `No expiry` when the class or item is perpetual, otherwise the default duration) and inspect **Unlinked accounts** (accounts disabled in the source, missing an email, or holding a different GitLab access level than the catalog item cannot be imported automatically). Click **Import members** to create active grants with origin `imported`.
+
+For GitLab, configure an explicit `connection.scope.groups` or `connection.scope.projects` list before importing. Only the listed groups and projects are included; descendants are not discovered automatically. Each object has one catalog access level: the preview suggests the most frequent supported level among its direct members, and the administrator selects the level. An object without a supported member level needs an explicit selection. When `connection.scope.usernamePrefix` is set, only matching member logins are imported. Planner and Security Manager are not supported.
+
+Keep the GitLab system ceiling at `observe`: team leads can grant access within their groups and projects themselves, and dopusk reports those changes as discrepancies. Members whose level differs from the catalog item are not imported as grants and can appear as extra access during reconciliation.
 3. **Step 3 — Summary:** review counts (`Drafts created`, `Groups skipped`, `Disappeared from snapshot`, `Grants created`, `Grants skipped`, `Unlinked accounts`) and optionally download the CSV report.
 
 After importing: open the drafts in **Catalog management**, assign owners and durations, enable **Can be requested in the catalog**, and observe drift in `observe` mode before enabling `enforce`.
