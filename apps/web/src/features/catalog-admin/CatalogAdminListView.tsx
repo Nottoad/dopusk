@@ -68,6 +68,7 @@ import {
   ApprovalClassBadge,
   formatTermSummary,
   getModeLabel,
+  isApplyPending,
   renderEntitlementState,
 } from "./CatalogAdminShared";
 
@@ -77,6 +78,7 @@ export interface CatalogAdminFilters {
   draft?: boolean;
   notRequestable?: boolean;
   noOwners?: boolean;
+  noDescription?: boolean;
   notApplied?: boolean;
   retired?: boolean;
 }
@@ -86,7 +88,14 @@ export interface CatalogAdminListViewProps {
   onFiltersChange: (next: CatalogAdminFilters, replace?: boolean) => void;
 }
 
-type QuickFilterKey = "all" | "draft" | "notRequestable" | "noOwners" | "notApplied";
+const QUICK_FILTER_KEYS = [
+  "draft",
+  "notRequestable",
+  "noOwners",
+  "noDescription",
+  "notApplied",
+] as const;
+type QuickFilterKey = "all" | (typeof QUICK_FILTER_KEYS)[number];
 
 interface PendingDialogState {
   kind: "retire" | "restore" | "delete";
@@ -168,6 +177,7 @@ export function CatalogAdminListView({ filters, onFiltersChange }: CatalogAdminL
       draft: filters.draft ? true : undefined,
       requestable: filters.notRequestable ? false : undefined,
       noOwners: filters.noOwners ? true : undefined,
+      noDescription: filters.noDescription ? true : undefined,
       notApplied: filters.notApplied ? true : undefined,
       retired: filters.retired ? undefined : false,
     }),
@@ -193,7 +203,7 @@ export function CatalogAdminListView({ filters, onFiltersChange }: CatalogAdminL
       }
       const hasPending = Boolean(
         q.state.data?.pages.some((page) =>
-          page.items.some((item) => !item.retired && item.applyState === "pending"),
+          page.items.some((item) => !item.retired && isApplyPending(item.applyState)),
         ),
       );
       if (!hasPending) {
@@ -260,7 +270,7 @@ export function CatalogAdminListView({ filters, onFiltersChange }: CatalogAdminL
     const nextPending = new Set<number>();
     let becameApplied = false;
     for (const item of items) {
-      if (!item.retired && item.applyState === "pending") {
+      if (!item.retired && isApplyPending(item.applyState)) {
         nextPending.add(item.id);
       } else if (
         prevPendingIdsRef.current.has(item.id) &&
@@ -283,19 +293,12 @@ export function CatalogAdminListView({ filters, onFiltersChange }: CatalogAdminL
       filters.draft ||
       filters.notRequestable ||
       filters.noOwners ||
+      filters.noDescription ||
       filters.notApplied ||
       filters.retired,
   );
 
-  const quickFilter: QuickFilterKey = filters.draft
-    ? "draft"
-    : filters.notRequestable
-      ? "notRequestable"
-      : filters.noOwners
-        ? "noOwners"
-        : filters.notApplied
-          ? "notApplied"
-          : "all";
+  const quickFilter = QUICK_FILTER_KEYS.find((key) => filters[key]) ?? "all";
 
   const handleQuickFilterChange = (next: QuickFilterKey) => {
     onFiltersChange({
@@ -303,6 +306,7 @@ export function CatalogAdminListView({ filters, onFiltersChange }: CatalogAdminL
       draft: next === "draft" ? true : undefined,
       notRequestable: next === "notRequestable" ? true : undefined,
       noOwners: next === "noOwners" ? true : undefined,
+      noDescription: next === "noDescription" ? true : undefined,
       notApplied: next === "notApplied" ? true : undefined,
     });
   };
@@ -466,9 +470,16 @@ export function CatalogAdminListView({ filters, onFiltersChange }: CatalogAdminL
     );
   };
 
-  const appliedCount = items.filter((i) => !i.retired && i.applyState === "applied").length;
+  const readyCount = items.filter(
+    (item) =>
+      !item.retired &&
+      !applyTaskIds[item.id] &&
+      (item.applyState === "applied" ||
+        item.applyState === "imported" ||
+        item.applyState === "not_needed"),
+  ).length;
   const pendingCount = items.filter(
-    (i) => !i.retired && (i.applyState === "pending" || Boolean(applyTaskIds[i.id])),
+    (i) => !i.retired && (isApplyPending(i.applyState) || Boolean(applyTaskIds[i.id])),
   ).length;
   const failedCount = items.filter(
     (i) => !i.retired && i.applyState === "failed" && !applyTaskIds[i.id],
@@ -524,7 +535,7 @@ export function CatalogAdminListView({ filters, onFiltersChange }: CatalogAdminL
                   size={32}
                 />
                 <div className="cell-cut catalog-admin-cut catalog-admin-name flex-1 min-w-0">
-                  <div className="row flex-wrap" style={{ gap: 8 }}>
+                  <div className="row flex-wrap gap-2">
                     <Link to={`/catalog/${item.id}` as "/"} className="b cut row-link">
                       {item.name}
                     </Link>
@@ -643,14 +654,14 @@ export function CatalogAdminListView({ filters, onFiltersChange }: CatalogAdminL
           }
           const isPolling = Boolean(applyTaskIds[item.id]);
           const pollError = applyErrors[item.id];
-          if (isPolling) {
+          if (isPolling && item.applyState !== "retrying") {
             return renderEntitlementState(
               { ...item, applyState: "pending", lastApplyError: undefined },
               locale,
               t,
             );
           }
-          if (pollError) {
+          if (pollError && item.applyState === "failed") {
             return renderEntitlementState(
               { ...item, applyState: "failed", lastApplyError: pollError },
               locale,
@@ -830,8 +841,8 @@ export function CatalogAdminListView({ filters, onFiltersChange }: CatalogAdminL
                   : [
                       {
                         tone: "ink" as const,
-                        value: appliedCount,
-                        label: t("catalogAdmin.summaryApplied"),
+                        value: readyCount,
+                        label: t("catalogAdmin.summaryReady"),
                       },
                       {
                         tone: "now" as const,
@@ -935,6 +946,7 @@ export function CatalogAdminListView({ filters, onFiltersChange }: CatalogAdminL
               { value: "draft", label: t("catalogAdmin.filterDrafts") },
               { value: "notRequestable", label: t("catalogAdmin.filterNotRequestable") },
               { value: "noOwners", label: t("catalogAdmin.filterNoOwners") },
+              { value: "noDescription", label: t("catalogAdmin.filterNoDescription") },
               { value: "notApplied", label: t("catalogAdmin.filterNotApplied") },
             ]}
           />
@@ -947,7 +959,7 @@ export function CatalogAdminListView({ filters, onFiltersChange }: CatalogAdminL
             }
           />
           <span className="sp" />
-          <div className="row catalog-group-ctl" style={{ gap: 8 }}>
+          <div className="row catalog-group-ctl">
             <span className="sm mu catalog-group-ctl-label">{t("catalogAdmin.groupBy")}</span>
             <PillGroup
               label={t("catalogAdmin.groupBy")}
@@ -1127,7 +1139,7 @@ export function CatalogAdminListView({ filters, onFiltersChange }: CatalogAdminL
         busyLabel={t("common.sending")}
         onConfirm={() => void handleBulkOpen()}
       >
-        <div className="col" style={{ gap: 8 }}>
+        <div className="col gap-2">
           {withoutOwners.length > 0 ? (
             <>
               <span className="sm mu">

@@ -14,7 +14,7 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { createColumnHelper, tableFeatures, useTable } from "@tanstack/react-table";
-import { useMemo } from "react";
+import { useCallback, useMemo } from "react";
 import { ApiError, getErrorDisplay } from "../../lib/errors";
 import { useI18n } from "../../lib/i18n";
 import { TableMeta } from "../lists/TableMeta";
@@ -39,17 +39,26 @@ export function DriftTab({ entitlementId, isAdmin }: DriftTabProps) {
 
   const items = driftQuery.data?.items ?? [];
 
-  const compactDetail = (item: DriftItem) => {
-    if (item.level)
-      return getReasonText(locale, "drift", "level_differs", {
-        actual: item.level.actual,
-        expected: item.level.expected,
-      });
-    if (item.lastError) return getReasonText(locale, "connector", item.lastError);
-    if (item.effectiveMode === "enforce")
-      return getReasonText(locale, "drift", item.kind === "extra" ? "will_remove" : "will_grant");
-    return "—";
-  };
+  const compactDetail = useCallback(
+    (item: DriftItem) => {
+      if (item.lastError) return getReasonText(locale, "connector", item.lastError);
+      const level = item.level
+        ? getReasonText(locale, "drift", "level_differs", {
+            actual: item.level.actual,
+            expected: item.level.expected,
+          })
+        : undefined;
+      if (item.effectiveMode === "observe") {
+        return [level, t("resourceCard.drift.observeOnly")].filter(Boolean).join(" · ");
+      }
+      if (level) return level;
+      if (item.effectiveMode === "enforce") {
+        return getReasonText(locale, "drift", item.kind === "extra" ? "will_remove" : "will_grant");
+      }
+      return "—";
+    },
+    [locale, t],
+  );
 
   const columns = useMemo(
     () => [
@@ -113,35 +122,9 @@ export function DriftTab({ entitlementId, isAdmin }: DriftTabProps) {
         header: () => t("resourceCard.drift.colDetails"),
         cell: ({ row }) => {
           const item = row.original;
-          if (item.level) {
-            return (
-              <span className="sm">
-                {getReasonText(locale, "drift", "level_differs", {
-                  actual: item.level.actual,
-                  expected: item.level.expected,
-                })}
-              </span>
-            );
-          }
-          if (item.lastError) {
-            return (
-              <span className="sm err-tx">
-                {getReasonText(locale, "connector", item.lastError)}
-              </span>
-            );
-          }
-          if (item.effectiveMode === "enforce") {
-            return (
-              <span className="sm mu">
-                {getReasonText(
-                  locale,
-                  "drift",
-                  item.kind === "extra" ? "will_remove" : "will_grant",
-                )}
-              </span>
-            );
-          }
-          return <span className="sm mu">—</span>;
+          return (
+            <span className={item.lastError ? "sm err-tx" : "sm mu"}>{compactDetail(item)}</span>
+          );
         },
       }),
       columnHelper.display({
@@ -152,7 +135,7 @@ export function DriftTab({ entitlementId, isAdmin }: DriftTabProps) {
         ),
       }),
     ],
-    [locale, t],
+    [compactDetail, locale, t],
   );
 
   const table = useTable({

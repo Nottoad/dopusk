@@ -1,4 +1,5 @@
 import type {
+  AdminEntitlementDetail,
   CatalogItem,
   EntitlementHolder,
   PersonDirectoryItem,
@@ -269,7 +270,9 @@ function enrichCatalogForPerson(item: CatalogItem, personId: number): CatalogIte
   };
 }
 
-export const catalogMockHandlers = [
+export const createCatalogMockHandlers = (
+  getAdminEntitlement: (id: number) => AdminEntitlementDetail | undefined,
+) => [
   http.get("*/api/systems", () => {
     if (getMockScenario() !== "default") return undefined;
     return HttpResponse.json({
@@ -315,17 +318,19 @@ export const catalogMockHandlers = [
     if (getMockScenario() !== "default") return undefined;
     const id = Number(params.id);
     const found = BASE_CATALOG_ITEMS.find((item) => item.id === id);
-    if (!found) {
-      return HttpResponse.json(
-        { code: "not_found", message: "Entitlement not found" },
-        { status: 404 },
-      );
-    }
+    if (!found) return undefined;
+    const adminDetail = getAdminEntitlement(id);
     return HttpResponse.json(
       createCatalogDetail({
         ...found,
         holdersCount: found.holdersCount ?? 0,
         holdersVisible: true,
+        ...(adminDetail && {
+          description: adminDetail.description,
+          details: adminDetail.details,
+          applyState: adminDetail.applyState,
+          lastApplyError: adminDetail.lastApplyError,
+        }),
       }),
     );
   }),
@@ -360,6 +365,7 @@ export const catalogMockHandlers = [
         grantId: 103,
         origin: "request",
         expiresAt: "2027-03-12T00:00:00Z",
+        ...(id === 11 && { status: "revoking", lastRevokeError: "system_denied" }),
       }),
       ...Array.from({ length: 53 }, (_, index) => {
         const grantId = 1001 + index;

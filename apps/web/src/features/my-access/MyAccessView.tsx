@@ -1,5 +1,11 @@
 import type { MyGrant, RevokeReason } from "@dopusk/contract";
-import { formatDate, formatRelativeTime, formatUnitDays, selectPlural } from "@dopusk/i18n";
+import {
+  formatDate,
+  formatRelativeTime,
+  formatUnitDays,
+  getReasonText,
+  selectPlural,
+} from "@dopusk/i18n";
 import {
   Button,
   EmptyState,
@@ -22,16 +28,18 @@ import {
   Tag,
   TermBar,
 } from "@dopusk/ui";
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { createColumnHelper, tableFeatures, useTable } from "@tanstack/react-table";
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { getErrorDisplay } from "../../lib/errors";
 import { useI18n } from "../../lib/i18n";
-import { grantsMineQueryOptions, useEffectiveSettings } from "../../services";
+import { grantsMineQueryOptions, meQueryOptions, useEffectiveSettings } from "../../services";
 import { formatCountWithMore, ShowMoreButton } from "../lists/ShowMoreButton";
 import { TableMeta } from "../lists/TableMeta";
 import { useInfiniteList } from "../lists/useInfiniteList";
 import "../lists/row-link.css";
+import { RetryRevokeButton } from "../resource-card/RetryRevokeButton";
 import { BlockErrorState, LostConnectionBanner } from "../shell/StateScreens";
 import { ExtendGrantDialog } from "./ExtendGrantDialog";
 import { GiveUpGrantDialog } from "./GiveUpGrantDialog";
@@ -112,6 +120,7 @@ export function MyAccessView({
   onExtendGrantIdChange,
 }: MyAccessViewProps) {
   const { t, locale } = useI18n();
+  const canRetryRevoke = useQuery(meQueryOptions()).data?.role === "admin";
 
   const getGrantKey = useCallback((grant: MyGrant) => grant.id, []);
 
@@ -340,12 +349,19 @@ export function MyAccessView({
               });
         const expiresDate = utcCalendarDateForFormat(grant.expiresAt) ?? grant.expiresAt;
         return (
-          <TermBar
-            dateLabel={formatDate(expiresDate, locale, "short")}
-            remainingLabel={remainingLabel}
-            ratio={ratio}
-            tone={tone}
-          />
+          <div className="col gap-1">
+            <TermBar
+              dateLabel={formatDate(expiresDate, locale, "short")}
+              remainingLabel={remainingLabel}
+              ratio={ratio}
+              tone={tone}
+            />
+            {grant.origin === "import" && grant.status === "active" && daysLeft >= 0 ? (
+              <span className="sm mu">
+                {t("status.autoRevokeOn", { date: formatDate(expiresDate, locale, "short") })}
+              </span>
+            ) : null}
+          </div>
         );
       },
     }),
@@ -358,7 +374,19 @@ export function MyAccessView({
           return <StatusBadge label={t("status.granting")} tone="now" shape="progress" />;
         }
         if (grant.status === "revoking") {
-          return <StatusBadge label={t("status.revoking")} tone="warn" shape="progress" />;
+          return grant.lastRevokeError ? (
+            <div className="cell-wrap [&_svg]:shrink-0">
+              <StatusBadge
+                label={t("status.notRevoked", {
+                  reason: getReasonText(locale, "connector", grant.lastRevokeError),
+                })}
+                tone="err"
+                shape="cross"
+              />
+            </div>
+          ) : (
+            <StatusBadge label={t("status.revoking")} tone="now" shape="progress" />
+          );
         }
         if (grant.status === "failed") {
           return <StatusBadge label={t("status.notGranted")} tone="err" shape="cross" />;
@@ -388,6 +416,9 @@ export function MyAccessView({
       header: () => t("myAccess.col.actions"),
       cell: ({ row }) => {
         const grant = row.original;
+        if (canRetryRevoke && grant.status === "revoking") {
+          return <RetryRevokeButton grantId={grant.id} failed={Boolean(grant.lastRevokeError)} />;
+        }
         if (grant.status !== "active") {
           return null;
         }
