@@ -28,7 +28,7 @@ function normalizeDump(raw: string): string {
     .trimEnd()}\n`;
 }
 
-function runGit(args: readonly string[]): { ok: boolean; stdout: string } {
+function runGit(args: readonly string[]): { ok: boolean; stdout: string; stderr: string } {
   const proc = Bun.spawnSync(["git", ...args], {
     cwd: REPO_ROOT,
     stdout: "pipe",
@@ -37,33 +37,26 @@ function runGit(args: readonly string[]): { ok: boolean; stdout: string } {
   return {
     ok: proc.exitCode === 0,
     stdout: proc.stdout.toString("utf8").trim(),
+    stderr: proc.stderr.toString("utf8").trim(),
   };
 }
 
-function resolvePreviousRelease(): PreviousReleaseBaseline | null {
-  const tagsResult = runGit(["tag", "--list", "v*", "--sort=-v:refname", "--merged", "HEAD"]);
-  if (!tagsResult.ok || tagsResult.stdout.length === 0) {
-    return null;
+function readReleaseBaselineFromGitRef(ref: string): PreviousReleaseBaseline {
+  const dumpResult = runGit(["show", `${ref}:packages/db/schema.dump.sql`]);
+  if (!dumpResult.ok) {
+    throw new Error(
+      `Failed to load packages/db/schema.dump.sql from git ref "${ref}": ${dumpResult.stderr || "unknown error"}`,
+    );
+  }
+  if (dumpResult.stdout.length === 0) {
+    throw new Error(`Loaded empty packages/db/schema.dump.sql from git ref "${ref}"`);
   }
 
-  const headTagsResult = runGit(["tag", "--points-at", "HEAD"]);
-  const headTags = new Set(
-    headTagsResult.ok && headTagsResult.stdout.length > 0
-      ? headTagsResult.stdout.split(/\r?\n/)
-      : [],
-  );
-
-  const prevTag = tagsResult.stdout
-    .split(/\r?\n/)
-    .find((tag) => tag.length > 0 && !headTags.has(tag));
-  if (!prevTag) {
-    return null;
-  }
-
-  const dumpResult = runGit(["show", `${prevTag}:packages/db/schema.dump.sql`]);
-  const treeResult = runGit(["ls-tree", "--name-only", prevTag, "packages/db/src/migrations"]);
-  if (!dumpResult.ok || !treeResult.ok) {
-    return null;
+  const treeResult = runGit(["ls-tree", "--name-only", ref, "packages/db/src/migrations/"]);
+  if (!treeResult.ok) {
+    throw new Error(
+      `Failed to list migrations from git ref "${ref}": ${treeResult.stderr || "unknown error"}`,
+    );
   }
 
   const migrationNames = treeResult.stdout
@@ -74,14 +67,43 @@ function resolvePreviousRelease(): PreviousReleaseBaseline | null {
     .sort();
 
   if (migrationNames.length === 0) {
-    return null;
+    throw new Error(
+      `No migration files found in git ref "${ref}" under packages/db/src/migrations/`,
+    );
   }
 
   return {
-    tag: prevTag,
+    tag: ref,
     schemaSql: dumpResult.stdout,
     migrationNames,
   };
+}
+
+function resolvePreviousRelease(): PreviousReleaseBaseline | null {
+  const tagsResult = runGit(["tag", "--list", "v*", "--sort=-v:refname", "--merged", "HEAD"]);
+  if (!tagsResult.ok) {
+    throw new Error(`Failed to list git release tags: ${tagsResult.stderr || "unknown error"}`);
+  }
+  if (tagsResult.stdout.length === 0) {
+    return null;
+  }
+
+  const headTagsResult = runGit(["tag", "--points-at", "HEAD"]);
+  if (!headTagsResult.ok) {
+    throw new Error(`Failed to inspect HEAD git tags: ${headTagsResult.stderr || "unknown error"}`);
+  }
+  const headTags = new Set(
+    headTagsResult.stdout.length > 0 ? headTagsResult.stdout.split(/\r?\n/) : [],
+  );
+
+  const prevTag = tagsResult.stdout
+    .split(/\r?\n/)
+    .find((tag) => tag.length > 0 && !headTags.has(tag));
+  if (!prevTag) {
+    return null;
+  }
+
+  return readReleaseBaselineFromGitRef(prevTag);
 }
 
 function assertMatchesCommittedDump(actualRaw: string, committedRaw: string): void {
@@ -119,6 +141,21 @@ async function dumpSchemaOnly(pg: StartedPostgres, connectionUrl: string): Promi
   }
   return execResult.output;
 }
+
+describe("git release baseline lookup", () => {
+  it("extracts non-empty migrations and schema dump from a git ref and fails on missing refs", () => {
+    const baseline = readReleaseBaselineFromGitRef("HEAD");
+    expect(baseline.migrationNames.length).toBeGreaterThan(0);
+    for (const name of baseline.migrationNames) {
+      expect(MIGRATION_NAMES).toContain(name);
+    }
+    expect(baseline.schemaSql).toContain("CREATE TABLE public.kysely_migration");
+
+    expect(() => readReleaseBaselineFromGitRef("refs/tags/nonexistent-release-for-test")).toThrow(
+      /Failed to load packages\/db\/schema\.dump\.sql/,
+    );
+  });
+});
 
 describe("schema upgrade compatibility", () => {
   let pg: StartedPostgres;
