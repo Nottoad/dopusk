@@ -209,6 +209,7 @@ jobs:
           name: release-notes
           path: ${{ runner.temp }}
 
+      # The release app's token, not GITHUB_TOKEN: only its release event starts site.yml.
       - name: Publish the GitHub Release
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}

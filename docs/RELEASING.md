@@ -1,6 +1,6 @@
 # Releasing dopusk
 
-For the maintainer. A release is cut only by the maintainer, with the **Release** workflow (`.github/workflows/release.yml`). Nothing else publishes versions: pushes to `main` publish snapshot images, and tags never trigger a publish.
+For the maintainer. A release is cut only by the maintainer, with the **Release** workflow (`.github/workflows/release.yml`). Nothing else publishes versions: pushes to `main` publish snapshot images, and tags never trigger a publish. A published release from `main` also publishes the site dopusk.dev: see [The site](#the-site).
 
 ## Versions
 
@@ -44,7 +44,8 @@ The change log is the list of GitHub Releases: no `CHANGELOG.md`, no release com
    - creates the annotated tag with the token of the release app;
    - tags the verified image digest with the version (and `latest` from `main`) without rebuilding it, then checks the digest;
    - packages the chart from the same commit, pushes it to `oci://ghcr.io/nottoad/charts` and attests its provenance;
-   - publishes the GitHub Release with the notes, the digests and the verification commands. A release from `main` is marked Latest; a fix of a past series is not.
+   - publishes the GitHub Release with the notes, the digests and the verification commands. A release from `main` is marked Latest; a fix of a past series is not;
+   - the published release starts **Site**, which builds dopusk.dev from the tag and deploys it to GitHub Pages; a fix of a past series leaves the site alone.
 
 Release runs are serialized; cancelling a run that waits for approval is safe.
 
@@ -97,12 +98,27 @@ Supported series: the latest release. A fix to a past series is the maintainer's
   - the chart is packaged and pushed again under the same version.
 - A version taken by a tag without a published release is not reused: the next run takes the next `MICRO`. A gap in the numbers is fine.
 
+## The site
+
+**Site** (`.github/workflows/site.yml`) builds and checks dopusk.dev on every pull request and publishes it to GitHub Pages in three cases:
+
+- a release from `main` is published: the site is built from the tag. A fix of a past series leaves the site alone;
+- a push to `main` changes one of the files the site is built from; the `paths` filter of the workflow lists them (see [apps/site/README.md](../apps/site/README.md)). Other pushes to `main` do not start the workflow;
+- a manual run: Actions → **Site** → **Run workflow**, from `main` or from a tag.
+
+So dopusk.dev is the latest release plus the site changes merged into `main` since, and it may show copy for changes that are not released yet.
+
+- A new build input joins the `paths` filter in the same pull request.
+- Back to the site of a release: **Run workflow** from its tag. The run uses the workflow file of that tag, so a tag cut without the manual trigger cannot be run.
+- A failed deploy does not touch the release: **Re-run failed jobs** of the Site run.
+
 ## One-time setup
 
 The maintainer configures this in the organization and repository settings:
 
 - **Release app.** An organization GitHub App with one repository permission, Contents: Read and write, and no webhook, installed on this repository only. In the `release` environment, its App ID goes to the variable `RELEASE_APP_ID` and its private key to the secret `RELEASE_APP_PRIVATE_KEY`.
 - **`release` environment.** Required reviewer: the maintainer. Deployment branches: `main` and `release/*`.
+- **`github-pages` environment.** Deployment branches and tags: branch `main` (push and manual runs) and tag `v*` (release runs). No required reviewers: a release is already approved, and a push to `main` is a merged pull request.
 - **Tag rulesets.**
   - Creation of `v*`: bypass for the release app only, with no administrator bypass, so a release tag has one path.
   - Update, deletion and non-fast-forward of `v*`: no bypass.
