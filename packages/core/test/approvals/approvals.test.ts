@@ -870,13 +870,14 @@ describe("core approvals", () => {
         });
         const itemId = request.itemIds[0] ?? 0;
         const first = withSystemOwner ? owner2 : admin1;
-        await decideRequestItem(
+        const firstResult = await decideRequestItem(
           db,
           first,
           itemId,
           { decision: "approved" },
           { clock, outbox, notify: async () => {} },
         );
+        expect(firstResult.item.currentApprovers?.escalationReason).toBe("no_other_owner");
         const pool = await approversOf(db, itemId, { clock });
         expect(pool.eligiblePersonIds).toContain(admin2.personId);
         expect(pool.eligiblePersonIds).not.toContain(first.personId);

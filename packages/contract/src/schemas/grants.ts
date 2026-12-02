@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   approvalClassSchema,
+  connectorErrorReasonSchema,
   createListQuerySchema,
   grantOriginSchema,
   grantStatusSchema,
@@ -37,6 +38,7 @@ const myGrantSchema = z.object({
   approvedBy: z.array(personSummarySchema),
   origin: grantOriginSchema,
   revokeReason: revokeReasonSchema.optional(),
+  lastRevokeError: connectorErrorReasonSchema.optional(),
   revokedAt: isoDatetimeSchema.optional(),
   pendingExtensionItemId: positiveIdSchema.optional(),
   pendingExtensionRequestId: positiveIdSchema.optional(),

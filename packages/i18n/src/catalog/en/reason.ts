@@ -1,4 +1,5 @@
 export const reason = {
+  "reason.approval.no_other_owner": "no other resource owner can decide",
   // Section 4 reason catalog (docs/WRITING.md)
   "reason.cancel.author_cancelled": "cancelled by requester",
   "reason.cancel.retired": "access retired",

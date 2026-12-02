@@ -1240,6 +1240,9 @@
                           "description": {
                             "type": "string"
                           },
+                          "details": {
+                            "type": "string"
+                          },
                           "owners": {
                             "type": "array",
                             "items": {
@@ -1506,6 +1509,9 @@
                     "description": {
                       "type": "string"
                     },
+                    "details": {
+                      "type": "string"
+                    },
                     "owners": {
                       "type": "array",
                       "items": {
@@ -1620,7 +1626,7 @@
                     },
                     "applyState": {
                       "type": "string",
-                      "enum": ["pending", "applied", "failed"]
+                      "enum": ["imported", "pending", "retrying", "applied", "not_needed", "failed"]
                     },
                     "lastApplyError": {
                       "type": "string",
@@ -1859,6 +1865,21 @@
                           "status": {
                             "type": "string",
                             "enum": ["pending", "active", "revoking", "revoked", "failed"]
+                          },
+                          "lastRevokeError": {
+                            "type": "string",
+                            "enum": [
+                              "account_missing",
+                              "group_missing",
+                              "role_missing",
+                              "system_denied",
+                              "protected_account",
+                              "email_missing",
+                              "email_mismatch",
+                              "mail_not_configured",
+                              "system_unavailable",
+                              "unknown"
+                            ]
                           }
                         },
                         "required": ["person", "grantId", "origin", "validFrom", "status"],
@@ -2024,6 +2045,14 @@
             }
           },
           {
+            "name": "noDescription",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "name": "notApplied",
             "in": "query",
             "required": false,
@@ -2093,6 +2122,9 @@
                             "minLength": 1
                           },
                           "description": {
+                            "type": "string"
+                          },
+                          "details": {
                             "type": "string"
                           },
                           "externalObject": {
@@ -2185,7 +2217,14 @@
                           },
                           "applyState": {
                             "type": "string",
-                            "enum": ["pending", "applied", "failed"]
+                            "enum": [
+                              "imported",
+                              "pending",
+                              "retrying",
+                              "applied",
+                              "not_needed",
+                              "failed"
+                            ]
                           },
                           "lastApplyError": {
                             "type": "string",
@@ -2397,6 +2436,9 @@
                     "description": {
                       "type": "string"
                     },
+                    "details": {
+                      "type": "string"
+                    },
                     "externalObject": {
                       "type": "string",
                       "minLength": 1
@@ -2487,7 +2529,7 @@
                     },
                     "applyState": {
                       "type": "string",
-                      "enum": ["pending", "applied", "failed"]
+                      "enum": ["imported", "pending", "retrying", "applied", "not_needed", "failed"]
                     },
                     "lastApplyError": {
                       "type": "string",
@@ -2717,7 +2759,12 @@
                     "minLength": 1
                   },
                   "description": {
-                    "type": ["string", "null"]
+                    "type": ["string", "null"],
+                    "maxLength": 200
+                  },
+                  "details": {
+                    "type": ["string", "null"],
+                    "maxLength": 4000
                   },
                   "externalRef": {
                     "type": "object",
@@ -2818,7 +2865,12 @@
                     "minLength": 1
                   },
                   "description": {
-                    "type": ["string", "null"]
+                    "type": ["string", "null"],
+                    "maxLength": 200
+                  },
+                  "details": {
+                    "type": ["string", "null"],
+                    "maxLength": 4000
                   },
                   "externalRef": {
                     "type": "object",
@@ -2919,7 +2971,12 @@
                     "minLength": 1
                   },
                   "description": {
-                    "type": ["string", "null"]
+                    "type": ["string", "null"],
+                    "maxLength": 200
+                  },
+                  "details": {
+                    "type": ["string", "null"],
+                    "maxLength": 4000
                   },
                   "externalRef": {
                     "type": "object",
@@ -3062,6 +3119,9 @@
                     "description": {
                       "type": "string"
                     },
+                    "details": {
+                      "type": "string"
+                    },
                     "externalObject": {
                       "type": "string",
                       "minLength": 1
@@ -3152,7 +3212,7 @@
                     },
                     "applyState": {
                       "type": "string",
-                      "enum": ["pending", "applied", "failed"]
+                      "enum": ["imported", "pending", "retrying", "applied", "not_needed", "failed"]
                     },
                     "lastApplyError": {
                       "type": "string",
@@ -3501,7 +3561,12 @@
                     "minLength": 1
                   },
                   "description": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "details": {
+                    "type": "string",
+                    "maxLength": 4000
                   },
                   "externalRef": {
                     "type": "object",
@@ -3604,7 +3669,12 @@
                     "minLength": 1
                   },
                   "description": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "details": {
+                    "type": "string",
+                    "maxLength": 4000
                   },
                   "externalRef": {
                     "type": "object",
@@ -3707,7 +3777,12 @@
                     "minLength": 1
                   },
                   "description": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "details": {
+                    "type": "string",
+                    "maxLength": 4000
                   },
                   "externalRef": {
                     "type": "object",
@@ -3844,6 +3919,9 @@
                     "description": {
                       "type": "string"
                     },
+                    "details": {
+                      "type": "string"
+                    },
                     "externalObject": {
                       "type": "string",
                       "minLength": 1
@@ -3934,7 +4012,7 @@
                     },
                     "applyState": {
                       "type": "string",
-                      "enum": ["pending", "applied", "failed"]
+                      "enum": ["imported", "pending", "retrying", "applied", "not_needed", "failed"]
                     },
                     "lastApplyError": {
                       "type": "string",
@@ -4253,6 +4331,9 @@
                     "description": {
                       "type": "string"
                     },
+                    "details": {
+                      "type": "string"
+                    },
                     "externalObject": {
                       "type": "string",
                       "minLength": 1
@@ -4343,7 +4424,7 @@
                     },
                     "applyState": {
                       "type": "string",
-                      "enum": ["pending", "applied", "failed"]
+                      "enum": ["imported", "pending", "retrying", "applied", "not_needed", "failed"]
                     },
                     "lastApplyError": {
                       "type": "string",
@@ -4668,6 +4749,9 @@
                     "description": {
                       "type": "string"
                     },
+                    "details": {
+                      "type": "string"
+                    },
                     "externalObject": {
                       "type": "string",
                       "minLength": 1
@@ -4758,7 +4842,7 @@
                     },
                     "applyState": {
                       "type": "string",
-                      "enum": ["pending", "applied", "failed"]
+                      "enum": ["imported", "pending", "retrying", "applied", "not_needed", "failed"]
                     },
                     "lastApplyError": {
                       "type": "string",
@@ -6183,6 +6267,10 @@
                               },
                               "noApprover": {
                                 "type": "boolean"
+                              },
+                              "escalationReason": {
+                                "type": "string",
+                                "const": "no_other_owner"
                               }
                             },
                             "required": ["kind"],
@@ -6399,6 +6487,10 @@
                                         },
                                         "noApprover": {
                                           "type": "boolean"
+                                        },
+                                        "escalationReason": {
+                                          "type": "string",
+                                          "const": "no_other_owner"
                                         }
                                       },
                                       "required": ["kind"],
@@ -7410,6 +7502,10 @@
                               },
                               "noApprover": {
                                 "type": "boolean"
+                              },
+                              "escalationReason": {
+                                "type": "string",
+                                "const": "no_other_owner"
                               }
                             },
                             "required": ["kind"],
@@ -7626,6 +7722,10 @@
                                         },
                                         "noApprover": {
                                           "type": "boolean"
+                                        },
+                                        "escalationReason": {
+                                          "type": "string",
+                                          "const": "no_other_owner"
                                         }
                                       },
                                       "required": ["kind"],
@@ -8367,6 +8467,10 @@
                               },
                               "noApprover": {
                                 "type": "boolean"
+                              },
+                              "escalationReason": {
+                                "type": "string",
+                                "const": "no_other_owner"
                               }
                             },
                             "required": ["kind"],
@@ -8583,6 +8687,10 @@
                                         },
                                         "noApprover": {
                                           "type": "boolean"
+                                        },
+                                        "escalationReason": {
+                                          "type": "string",
+                                          "const": "no_other_owner"
                                         }
                                       },
                                       "required": ["kind"],
@@ -9179,6 +9287,10 @@
                         },
                         "noApprover": {
                           "type": "boolean"
+                        },
+                        "escalationReason": {
+                          "type": "string",
+                          "const": "no_other_owner"
                         }
                       },
                       "required": ["kind"],
@@ -9389,6 +9501,10 @@
                                   },
                                   "noApprover": {
                                     "type": "boolean"
+                                  },
+                                  "escalationReason": {
+                                    "type": "string",
+                                    "const": "no_other_owner"
                                   }
                                 },
                                 "required": ["kind"],
@@ -10865,6 +10981,10 @@
                             },
                             "noApprover": {
                               "type": "boolean"
+                            },
+                            "escalationReason": {
+                              "type": "string",
+                              "const": "no_other_owner"
                             }
                           },
                           "required": ["kind"],
@@ -11075,6 +11195,10 @@
                                       },
                                       "noApprover": {
                                         "type": "boolean"
+                                      },
+                                      "escalationReason": {
+                                        "type": "string",
+                                        "const": "no_other_owner"
                                       }
                                     },
                                     "required": ["kind"],
@@ -11605,6 +11729,21 @@
                           "revokeReason": {
                             "type": "string",
                             "enum": ["expired", "manual", "given_up", "offboarding"]
+                          },
+                          "lastRevokeError": {
+                            "type": "string",
+                            "enum": [
+                              "account_missing",
+                              "group_missing",
+                              "role_missing",
+                              "system_denied",
+                              "protected_account",
+                              "email_missing",
+                              "email_mismatch",
+                              "mail_not_configured",
+                              "system_unavailable",
+                              "unknown"
+                            ]
                           },
                           "revokedAt": {
                             "type": "string",
@@ -12321,6 +12460,10 @@
                               },
                               "noApprover": {
                                 "type": "boolean"
+                              },
+                              "escalationReason": {
+                                "type": "string",
+                                "const": "no_other_owner"
                               }
                             },
                             "required": ["kind"],
@@ -12537,6 +12680,10 @@
                                         },
                                         "noApprover": {
                                           "type": "boolean"
+                                        },
+                                        "escalationReason": {
+                                          "type": "string",
+                                          "const": "no_other_owner"
                                         }
                                       },
                                       "required": ["kind"],
@@ -13718,6 +13865,21 @@
                             "type": "string",
                             "enum": ["pending", "active", "revoking", "revoked", "failed"]
                           },
+                          "lastRevokeError": {
+                            "type": "string",
+                            "enum": [
+                              "account_missing",
+                              "group_missing",
+                              "role_missing",
+                              "system_denied",
+                              "protected_account",
+                              "email_missing",
+                              "email_mismatch",
+                              "mail_not_configured",
+                              "system_unavailable",
+                              "unknown"
+                            ]
+                          },
                           "origin": {
                             "type": "string",
                             "enum": ["request", "import", "bootstrap"]
@@ -14790,6 +14952,10 @@
                               },
                               "noApprover": {
                                 "type": "boolean"
+                              },
+                              "escalationReason": {
+                                "type": "string",
+                                "const": "no_other_owner"
                               }
                             },
                             "required": ["kind"],
@@ -15006,6 +15172,10 @@
                                         },
                                         "noApprover": {
                                           "type": "boolean"
+                                        },
+                                        "escalationReason": {
+                                          "type": "string",
+                                          "const": "no_other_owner"
                                         }
                                       },
                                       "required": ["kind"],
@@ -16266,6 +16436,10 @@
                               },
                               "noApprover": {
                                 "type": "boolean"
+                              },
+                              "escalationReason": {
+                                "type": "string",
+                                "const": "no_other_owner"
                               }
                             },
                             "required": ["kind"],
@@ -16482,6 +16656,10 @@
                                         },
                                         "noApprover": {
                                           "type": "boolean"
+                                        },
+                                        "escalationReason": {
+                                          "type": "string",
+                                          "const": "no_other_owner"
                                         }
                                       },
                                       "required": ["kind"],

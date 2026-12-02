@@ -95,6 +95,9 @@ function toCurrentApprovers(approvers: StepApprovers): CurrentApprovers {
     kind: approvers.kind,
     ...(approvers.people !== undefined ? { people: approvers.people } : {}),
     ...(approvers.noApprover !== undefined ? { noApprover: approvers.noApprover } : {}),
+    ...(approvers.escalationReason !== undefined
+      ? { escalationReason: approvers.escalationReason }
+      : {}),
   };
 }
 
