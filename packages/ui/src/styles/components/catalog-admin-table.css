@@ -39,7 +39,7 @@
   }
 
   @container app (max-width: 767px) {
-    .tbl.tbl-catalog-admin:not(:has(.tbl-meta)) .catalog-admin-ext-line {
+    .tbl.tbl-catalog-admin:has(.col-p-low):not(:has(.tbl-meta)) .catalog-admin-ext-line {
       display: none;
     }
   }

@@ -48,7 +48,7 @@
 }
 
 @layer base {
-  html {
+  html:has(.app-top) {
     scroll-padding-top: calc(52px + env(safe-area-inset-top, 0px));
   }
 
@@ -695,9 +695,8 @@
     flex: none;
     height: 20px;
     padding: 0 6px;
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
+    display: inline-block;
+    vertical-align: middle;
     border: 1px solid var(--line);
     border-radius: 4px;
     font-size: 12px;
@@ -705,13 +704,6 @@
     font-weight: 500;
     color: var(--ink2);
     max-width: 100%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .tag > span {
-    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;

@@ -74,8 +74,10 @@
   }
 
   @container tbl (max-width: 1040px) {
-    .tbl:has(.tbl-meta) th.col-p-low,
-    .tbl:has(.tbl-meta) td.col-p-low {
+    .tbl:has(.tbl-meta):not(.people-card-accounts) th.col-p-low,
+    .tbl:has(.tbl-meta):not(.people-card-accounts) td.col-p-low,
+    .tbl.people-card-accounts th.col-p-low.col-fit,
+    .tbl.people-card-accounts td.col-p-low.col-fit {
       display: none;
     }
     .tbl-meta-low {
@@ -141,15 +143,21 @@
     .tbl td:empty {
       display: none;
     }
-    .tbl:has(.tbl-meta) tbody td.col-p-low,
-    .tbl:has(.tbl-meta) tbody td.col-p-med,
-    .tbl:has(.tbl-meta) tbody td.col-p-low[data-label]:not(:empty),
-    .tbl:has(.tbl-meta) tbody td.col-p-med[data-label]:not(:empty) {
+    .tbl:has(.tbl-meta):not(.people-card-table) tbody td.col-p-low,
+    .tbl:has(.tbl-meta):not(.people-card-table) tbody td.col-p-med,
+    .tbl:has(.tbl-meta):not(.people-card-table) tbody td.col-p-low[data-label]:not(:empty),
+    .tbl:has(.tbl-meta):not(.people-card-table) tbody td.col-p-med[data-label]:not(:empty) {
       display: none;
+    }
+    .tbl.people-card-table:has(.tbl-meta) tbody td.col-p-low[data-label]:not(:empty) {
+      display: flex;
     }
     .tbl-meta-med {
       display: block;
       white-space: normal;
+    }
+    .tbl.people-card-table .tbl-meta {
+      display: none;
     }
     .tbl td.col-fit {
       width: auto;
