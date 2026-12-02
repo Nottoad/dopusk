@@ -8,7 +8,7 @@ function defaultBaseUrl(): string {
   return "http://localhost";
 }
 
-export function createApiClient(baseUrl: string = defaultBaseUrl()) {
+function createApiClient(baseUrl: string = defaultBaseUrl()) {
   return treaty<App>(baseUrl);
 }
 

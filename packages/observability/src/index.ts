@@ -11,65 +11,34 @@ import {
 import {
   createPrometheusMetrics,
   getMeter,
-  normalizeMetricPrefix,
-  type PoolStatsSnapshot,
-  type PrometheusMetricsHandle,
-  type PrometheusMetricsOptions,
-  type RegisterTechnicalMetricsOptions,
   registerTechnicalMetrics,
   type TechnicalMetrics,
 } from "./metrics";
-import { isSensitiveLogKey, sanitizeLogValue, scrubString } from "./redact";
+import { isSensitiveLogKey, scrubString } from "./redact";
 import {
   createTracingSdk,
   getTracer,
   instrumentPgPool,
   isOtlpExporterConfigured,
-  NOOP_SPAN_PROCESSOR,
-  type PgClientLike,
   type PgPoolLike,
   resolveOtlpTracesUrl,
   type SpanProcessorLike,
-  type TraceHttpRequestOptions,
   traceConnectorCall,
   traceHttpRequest,
-  withSpan,
 } from "./tracing";
 
-export type {
-  AppLogger,
-  LogContextFields,
-  LogLevel,
-  PgClientLike,
-  PgPoolLike,
-  PoolStatsSnapshot,
-  PrometheusMetricsHandle,
-  PrometheusMetricsOptions,
-  RegisterTechnicalMetricsOptions,
-  SpanProcessorLike,
-  TechnicalMetrics,
-  TraceHttpRequestOptions,
-};
+export type { AppLogger, PgPoolLike, SpanProcessorLike };
 
 export {
   configureLogging,
-  createPrometheusMetrics,
-  createTracingSdk,
   getAppLogger,
   getMeter,
-  getTracer,
-  instrumentPgPool,
   isSensitiveLogKey,
-  NOOP_SPAN_PROCESSOR,
-  normalizeMetricPrefix,
-  registerTechnicalMetrics,
   resolveOtlpTracesUrl,
   runWithLogContext,
-  sanitizeLogValue,
   scrubString,
   traceConnectorCall,
   traceHttpRequest,
-  withSpan,
 };
 
 export interface InitObservabilityOptions {

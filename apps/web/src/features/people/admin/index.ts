@@ -1,2 +1,2 @@
-export { PersonAdminActions, type PersonAdminActionsProps } from "./PersonAdminActions";
-export { RevokeGrantDialog, type RevokeGrantDialogProps } from "./RevokeGrantDialog";
+export { PersonAdminActions } from "./PersonAdminActions";
+export { RevokeGrantDialog } from "./RevokeGrantDialog";

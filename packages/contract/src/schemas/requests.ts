@@ -46,7 +46,7 @@ export const requestsListQuerySchema = createListQuerySchema({
 });
 export type RequestsListQuery = z.infer<typeof requestsListQuerySchema>;
 
-export const requestListItemSchema = z.object({
+const requestListItemSchema = z.object({
   id: positiveIdSchema,
   kind: requestKindSchema,
   hasExtensions: z.boolean(),
@@ -71,7 +71,7 @@ export const requestItemIdParamsSchema = z.object({
   id: paramIdSchema,
 });
 
-export const itemDecisionEntrySchema = z.object({
+const itemDecisionEntrySchema = z.object({
   step: z.union([z.literal(1), z.literal(2)]),
   approver: personSummarySchema,
   decision: approvalDecisionSchema,
@@ -80,14 +80,14 @@ export const itemDecisionEntrySchema = z.object({
 });
 export type ItemDecisionEntry = z.infer<typeof itemDecisionEntrySchema>;
 
-export const currentApproversSchema = z.object({
+const currentApproversSchema = z.object({
   kind: z.enum(["owners", "admins", "owners_or_admins"]),
   people: z.array(personSummarySchema).optional(),
   noApprover: z.boolean().optional(),
 });
 export type CurrentApprovers = z.infer<typeof currentApproversSchema>;
 
-export const timelineStepSchema = z.discriminatedUnion("stage", [
+const timelineStepSchema = z.discriminatedUnion("stage", [
   z.object({
     stage: z.literal("submitted"),
     at: isoDatetimeSchema,
@@ -160,7 +160,7 @@ export const requestItemDetailSchema = z.object({
 });
 export type RequestItemDetail = z.infer<typeof requestItemDetailSchema>;
 
-export const onboardingAccountStepSchema = z.object({
+const onboardingAccountStepSchema = z.object({
   status: z.enum(["awaiting_approval", "creating", "created", "failed"]),
   taskId: positiveIdSchema.optional(),
   error: connectorErrorReasonSchema.optional(),
@@ -188,7 +188,7 @@ export const cancelCommentBodySchema = z.object({
 });
 export type CancelCommentBody = z.infer<typeof cancelCommentBodySchema>;
 
-export const approvalQueueItemSchema = z.object({
+const approvalQueueItemSchema = z.object({
   itemId: positiveIdSchema,
   requestId: positiveIdSchema,
   requestKind: requestKindSchema,
@@ -221,7 +221,7 @@ export const approvalsListResponseSchema = z.object({
 });
 export type ApprovalsListResponse = z.infer<typeof approvalsListResponseSchema>;
 
-export const decidedApprovalItemSchema = z.object({
+const decidedApprovalItemSchema = z.object({
   item: approvalQueueItemSchema,
   decision: approvalDecisionSchema,
   comment: z.string().optional(),

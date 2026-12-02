@@ -4,7 +4,7 @@ import type { Transaction } from "kysely";
 import { resolveApproversForItems } from "../approvals/pool";
 import type { Clock } from "../clock";
 
-export type OnboardingNotifierEvent =
+type OnboardingNotifierEvent =
   | {
       event: "request.awaiting_approval";
       dedupeKey: string;

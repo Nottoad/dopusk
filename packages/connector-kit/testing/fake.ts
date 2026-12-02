@@ -12,7 +12,7 @@ import type {
 import { ConnectorError } from "../src/error";
 import type { ConnectorFixture, ConnectorFixtureOptions } from "./contract";
 
-export const fakeExternalRefSchema = z.object({ object: z.string().min(1) });
+const fakeExternalRefSchema = z.object({ object: z.string().min(1) });
 
 export type FakeExternalRef = z.output<typeof fakeExternalRefSchema>;
 

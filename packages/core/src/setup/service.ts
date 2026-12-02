@@ -16,7 +16,7 @@ import { AppError } from "../errors";
 import { countActiveAdmins } from "../roles";
 import { listAdminSystems } from "../snapshot";
 
-export const SETUP_KEY = "setup";
+const SETUP_KEY = "setup";
 
 const MIN_ADMINS = 2;
 

@@ -227,7 +227,7 @@ export function mergeAuditPages(pages: readonly (AuditListResponse | undefined)[
   return merged;
 }
 
-export function readPositiveInt(value: unknown): number | undefined {
+function readPositiveInt(value: unknown): number | undefined {
   if (typeof value === "number" && Number.isInteger(value) && value > 0) {
     return value;
   }

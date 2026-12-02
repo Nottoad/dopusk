@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const ERROR_CODES = [
+const ERROR_CODES = [
   "unauthenticated",
   "forbidden",
   "not_found",
@@ -76,8 +76,8 @@ export const REJECTION_REASONS = [
 
 export type RejectionReason = (typeof REJECTION_REASONS)[number];
 
-export const errorCodeSchema = z.enum(ERROR_CODES);
-export const rejectionReasonSchema = z.enum(REJECTION_REASONS);
+const errorCodeSchema = z.enum(ERROR_CODES);
+const rejectionReasonSchema = z.enum(REJECTION_REASONS);
 
 export const validationIssueSchema = z.object({
   path: z.string(),
@@ -128,12 +128,12 @@ export const paramIdSchema = z.coerce.number().int().positive();
 export const paramCodeSchema = z.string().min(1);
 export const paramUserIdSchema = z.string().min(1);
 
-export const listLimitSchema = z.preprocess(
+const listLimitSchema = z.preprocess(
   emptyToUndefined,
   z.coerce.number().int().min(1).max(MAX_LIST_LIMIT).optional(),
 );
 
-export const listCursorSchema = optionalQueryString;
+const listCursorSchema = optionalQueryString;
 
 export const listQuerySchema = z.object({
   limit: listLimitSchema,
@@ -270,9 +270,6 @@ export type OutboxOperation = z.infer<typeof outboxOperationSchema>;
 
 export const outboxStatusSchema = z.enum(["queued", "done", "failed"]);
 export type OutboxStatus = z.infer<typeof outboxStatusSchema>;
-
-export const externalObjectKindSchema = z.enum(["group", "role", "account", "membership"]);
-export type ExternalObjectKind = z.infer<typeof externalObjectKindSchema>;
 
 export const reconcileRunStatusSchema = z.enum(["running", "done", "failed"]);
 export type ReconcileRunStatus = z.infer<typeof reconcileRunStatusSchema>;

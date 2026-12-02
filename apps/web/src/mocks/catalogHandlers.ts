@@ -29,13 +29,13 @@ const SONAR_SYSTEM: SystemSummaryRef = {
 const KEYCLOAK_SYSTEM = createSystemSummaryRef();
 const GITLAB_SYSTEM = createGitLabSystemRef();
 
-export const MOCK_CATALOG_SYSTEMS: readonly SystemSummaryRef[] = [
+const MOCK_CATALOG_SYSTEMS: readonly SystemSummaryRef[] = [
   KEYCLOAK_SYSTEM,
   GITLAB_SYSTEM,
   SONAR_SYSTEM,
 ];
 
-export const MOCK_PEOPLE: readonly PersonDirectoryItem[] = [
+const MOCK_PEOPLE: readonly PersonDirectoryItem[] = [
   createPersonDirectoryItem({
     id: 1,
     login: "elena.sokolova",

@@ -68,7 +68,7 @@ import type {
 
 export const MOCK_NOW = "2026-11-27T12:40:00Z";
 export const MOCK_EXPIRES_AT = "2027-02-25T00:00:00Z";
-export const MOCK_CORRELATION_ID = "00000000-0000-4000-8000-000000000001";
+const MOCK_CORRELATION_ID = "00000000-0000-4000-8000-000000000001";
 
 export function createSystemSummaryRef(
   overrides: Partial<SystemSummaryRef> = {},
@@ -138,7 +138,7 @@ export function createPersonDirectoryItem(
   };
 }
 
-export function createCatalogTerm(overrides: Partial<CatalogTerm> = {}): CatalogTerm {
+function createCatalogTerm(overrides: Partial<CatalogTerm> = {}): CatalogTerm {
   return {
     perpetual: false,
     defaultDays: 90,
@@ -274,9 +274,7 @@ export function createSystemOwnersResponse(
   };
 }
 
-export function createCurrentApprovers(
-  overrides: Partial<CurrentApprovers> = {},
-): CurrentApprovers {
+function createCurrentApprovers(overrides: Partial<CurrentApprovers> = {}): CurrentApprovers {
   return {
     kind: "owners",
     people: [createSecondPersonSummary()],
@@ -285,9 +283,7 @@ export function createCurrentApprovers(
   };
 }
 
-export function createItemDecisionEntry(
-  overrides: Partial<ItemDecisionEntry> = {},
-): ItemDecisionEntry {
+function createItemDecisionEntry(overrides: Partial<ItemDecisionEntry> = {}): ItemDecisionEntry {
   return {
     step: 1,
     approver: createSecondPersonSummary(),
@@ -298,7 +294,7 @@ export function createItemDecisionEntry(
   };
 }
 
-export function createTimelineStep(): TimelineStep {
+function createTimelineStep(): TimelineStep {
   return {
     stage: "submitted",
     at: "2026-11-27T12:30:00Z",
@@ -775,9 +771,7 @@ export function createImportGroupsApplyResponse(
   };
 }
 
-export function createImportMemberOrphan(
-  overrides: Partial<ImportMemberOrphan> = {},
-): ImportMemberOrphan {
+function createImportMemberOrphan(overrides: Partial<ImportMemberOrphan> = {}): ImportMemberOrphan {
   return {
     entitlementId: 10,
     externalId: "kc-orphan-1",
@@ -962,7 +956,7 @@ export function createAdminSettings(overrides: Partial<AdminSettings> = {}): Adm
   };
 }
 
-export function createReadonlyConfigSummary(
+function createReadonlyConfigSummary(
   overrides: Partial<ReadonlyConfigSummary> = {},
 ): ReadonlyConfigSummary {
   return {

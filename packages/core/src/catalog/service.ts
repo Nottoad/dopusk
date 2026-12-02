@@ -57,7 +57,7 @@ export interface CatalogOptions {
   notify: CatalogNotifier;
 }
 
-export type CatalogNotifierEvent =
+type CatalogNotifierEvent =
   | {
       event: "item.cancelled_retired";
       dedupeKey: string;
@@ -73,10 +73,7 @@ export type CatalogNotifierEvent =
       payload: { requestId: number; resource: string; retiredAt: string; expiresAt: string };
     };
 
-export type CatalogNotifier = (
-  trx: Transaction<DB>,
-  event: CatalogNotifierEvent,
-) => Promise<unknown>;
+type CatalogNotifier = (trx: Transaction<DB>, event: CatalogNotifierEvent) => Promise<unknown>;
 
 const MODE_RANK: Record<ReconcileMode, number> = { off: 0, observe: 1, enforce: 2 };
 const UNIQUE_CODE_CONSTRAINT = "entitlement_system_id_code_key";

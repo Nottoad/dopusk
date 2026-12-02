@@ -2,11 +2,11 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { ForbiddenClientRole } from "./setup-permissions";
 
-export const SETUP_CONFIG_FILE_ENV = "DOPUSK_KC_SETUP_CONFIG";
+const SETUP_CONFIG_FILE_ENV = "DOPUSK_KC_SETUP_CONFIG";
 export const BASE_URL_ENV = "DOPUSK_KC_SETUP_BASE_URL";
 export const ADMIN_USER_ENV = "DOPUSK_KC_SETUP_ADMIN_USER";
 export const ADMIN_PASSWORD_ENV = "DOPUSK_KC_SETUP_ADMIN_PASSWORD";
-export const DEFAULT_SETUP_CONFIG_FILE = "keycloak-setup.yaml";
+const DEFAULT_SETUP_CONFIG_FILE = "keycloak-setup.yaml";
 
 export type Env = Readonly<Record<string, string | undefined>>;
 

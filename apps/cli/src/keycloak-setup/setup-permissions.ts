@@ -28,7 +28,7 @@ export interface SetupRunOptions {
 }
 
 // "refuse" appears only in a dry run: a real run stops on it before its first write.
-export type StepAction = "create" | "update" | "unchanged" | "refuse";
+type StepAction = "create" | "update" | "unchanged" | "refuse";
 
 export interface SetupStep {
   name: string;
@@ -36,9 +36,9 @@ export interface SetupStep {
   detail: string;
 }
 
-export const ALLOW_POLICY = "dopusk-allow-service-account";
-export const DENY_POLICY = "dopusk-deny-service-account";
-export const PROTECTED_PERMISSION = "dopusk-users-deny-protected";
+const ALLOW_POLICY = "dopusk-allow-service-account";
+const DENY_POLICY = "dopusk-deny-service-account";
+const PROTECTED_PERMISSION = "dopusk-users-deny-protected";
 
 // The realm is not in a state the recipe may take over; nothing was written.
 export class RealmRefusedError extends Error {
@@ -56,7 +56,7 @@ export interface ClientRepresentation {
 // The only realm-management role ADR-0002 allows the service account.
 const ALLOWED_MANAGEMENT_ROLE = "view-realm";
 
-export interface RoleRepresentation {
+interface RoleRepresentation {
   id: string;
   name: string;
   composite?: boolean;

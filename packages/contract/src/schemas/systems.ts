@@ -8,7 +8,7 @@ import {
   systemMarkSchema,
 } from "../common";
 
-export const adminSystemSummarySchema = z.object({
+const adminSystemSummarySchema = z.object({
   code: z.string().min(1),
   name: z.string().min(1),
   type: z.string().min(1),
@@ -43,7 +43,7 @@ export const systemObjectsQuerySchema = createListQuerySchema({
 });
 export type SystemObjectsQuery = z.infer<typeof systemObjectsQuerySchema>;
 
-export const snapshotObjectSchema = z.object({
+const snapshotObjectSchema = z.object({
   externalId: z.string().min(1),
   kind: z.enum(["group", "role", "account"]),
   name: z.string().optional(),

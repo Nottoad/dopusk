@@ -1,6 +1,6 @@
 import type { ReconcileMode, ReconcileOverride } from "@dopusk/config";
 
-export type ReconcileModeLimitReason = "entitlement_mode" | "system_ceiling" | "global_ceiling";
+type ReconcileModeLimitReason = "entitlement_mode" | "system_ceiling" | "global_ceiling";
 
 export interface ResolveEffectiveReconcileModeInput {
   readonly entitlementMode: string;

@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-export type ActivityMarkerTone = "human" | "system" | "error";
+type ActivityMarkerTone = "human" | "system" | "error";
 
 export interface ActivityLogEntry {
   id: string;

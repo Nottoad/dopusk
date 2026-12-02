@@ -47,7 +47,7 @@ export interface CatalogViewSearchState {
   cursor?: string;
 }
 
-export interface CatalogPickerProps {
+interface CatalogPickerProps {
   selectedIds: ReadonlySet<number>;
   onToggleItem: (item: CatalogItem) => void;
 }

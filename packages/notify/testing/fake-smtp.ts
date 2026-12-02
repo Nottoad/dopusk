@@ -161,7 +161,7 @@ export async function startFakeSmtp(options: FakeSmtpOptions = {}): Promise<Fake
   });
 }
 
-export interface MimePart {
+interface MimePart {
   readonly contentType: string;
   readonly text: string;
 }
@@ -207,7 +207,7 @@ function decodeQuotedPrintable(value: string): Buffer {
   return Buffer.from(bytes);
 }
 
-export function decodeEncodedWords(value: string): string {
+function decodeEncodedWords(value: string): string {
   return value
     .replace(/(\?=)\s+(=\?)/g, "$1$2")
     .replace(/=\?utf-8\?([bq])\?([^?]*)\?=/gi, (_, kind: string, payload: string) =>

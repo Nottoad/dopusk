@@ -1,7 +1,7 @@
 import type { ConnectorSchema } from "@dopusk/connector-kit";
 import { z } from "zod";
 
-export const GITLAB_ACCESS_LEVELS = {
+const GITLAB_ACCESS_LEVELS = {
   guest: 10,
   reporter: 20,
   developer: 30,
@@ -9,7 +9,7 @@ export const GITLAB_ACCESS_LEVELS = {
   owner: 50,
 } as const;
 
-export const GITLAB_ACCESS_LEVEL_NAMES = [
+const GITLAB_ACCESS_LEVEL_NAMES = [
   "guest",
   "reporter",
   "developer",
@@ -69,7 +69,7 @@ export function parseGitLabObject(raw: string): ParsedGitLabObject | null {
   return { kind, path, canonical: `${kind}:${path}` };
 }
 
-export const gitlabObjectRefSchema = z
+const gitlabObjectRefSchema = z
   .string()
   .min(1, "GitLab object is required")
   .refine((value) => parseGitLabObject(value) !== null, {
@@ -85,7 +85,7 @@ export type GitLabExternalRef = z.output<typeof gitlabExternalRefSchema>;
 
 export const GITLAB_CONNECTOR_TYPE = "gitlab";
 
-export const GITLAB_CONNECTOR_CAPABILITIES = ["ensureAccount", "disableAccount"] as const;
+const GITLAB_CONNECTOR_CAPABILITIES = ["ensureAccount", "disableAccount"] as const;
 
 export const DEFAULT_GITLAB_PROTECTED_ACCOUNTS = ["root"] as const;
 
@@ -115,7 +115,7 @@ function makeScopePathSchema(kind: GitLabObjectKind) {
     });
 }
 
-export const gitlabScopeSchema = z
+const gitlabScopeSchema = z
   .object({
     groups: z.array(makeScopePathSchema("group")).optional(),
     projects: z.array(makeScopePathSchema("project")).optional(),
@@ -126,7 +126,7 @@ export const gitlabScopeSchema = z
 
 export type GitLabScope = z.output<typeof gitlabScopeSchema>;
 
-export const gitlabImportSchema = z
+const gitlabImportSchema = z
   .object({
     excludeGroups: z.array(z.string().trim().min(1)).optional(),
     excludeAccounts: z.array(z.string().trim().min(1)).optional(),

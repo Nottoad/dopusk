@@ -30,7 +30,7 @@ import { loadOffboardingProgress } from "../offboarding";
 import { canReadRequest } from "../requests/read";
 import { getSettings } from "../settings";
 
-export type PeopleDb = DopuskDatabase | Transaction<DB>;
+type PeopleDb = DopuskDatabase | Transaction<DB>;
 
 export interface PersonCardOptions {
   clock?: Clock;

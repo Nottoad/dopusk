@@ -28,7 +28,7 @@ import { isUserBanned, requireAdmin } from "../auth";
 import type { Clock } from "../clock";
 import { AppError } from "../errors";
 
-export type RoleNotifierEvent =
+type RoleNotifierEvent =
   | {
       event: "role.granted";
       dedupeKey: string;
@@ -144,7 +144,7 @@ function decodeUsersCursor(raw: string): UsersCursorPayload {
   };
 }
 
-export function mapAuthUserRow(row: JoinedAuthUserRow, now: Date): AdminUser {
+function mapAuthUserRow(row: JoinedAuthUserRow, now: Date): AdminUser {
   const banned = isUserBanned(row.banned, row.ban_expires, now);
   return {
     id: row.id,

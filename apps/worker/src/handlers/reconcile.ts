@@ -30,7 +30,7 @@ export interface ReconcileHandlerDeps {
   logger?: WorkerLogger;
 }
 
-export function isSnapshotTokenAccount(attrs: Json | null | undefined): boolean {
+function isSnapshotTokenAccount(attrs: Json | null | undefined): boolean {
   return (
     attrs !== null &&
     attrs !== undefined &&

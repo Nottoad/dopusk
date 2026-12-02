@@ -28,7 +28,7 @@ export const driftListQuerySchema = createListQuerySchema({
 });
 export type DriftListQuery = z.infer<typeof driftListQuerySchema>;
 
-export const driftItemSchema = z.object({
+const driftItemSchema = z.object({
   id: positiveIdSchema,
   kind: driftKindSchema,
   entitlement: z.object({
@@ -74,7 +74,7 @@ export const reconcileRunsQuerySchema = createListQuerySchema({
 });
 export type ReconcileRunsQuery = z.infer<typeof reconcileRunsQuerySchema>;
 
-export const reconcileRunSchema = z.object({
+const reconcileRunSchema = z.object({
   id: positiveIdSchema,
   system: systemSummaryRefSchema,
   startedAt: isoDatetimeSchema,

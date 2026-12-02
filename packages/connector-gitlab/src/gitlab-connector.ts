@@ -133,7 +133,7 @@ function generateRandomPassword(): string {
   return `${Buffer.from(bytes).toString("base64url")}!A1a`;
 }
 
-export function parseRetryAfterMs(headerValue: string | null, nowMs: number): number | undefined {
+function parseRetryAfterMs(headerValue: string | null, nowMs: number): number | undefined {
   if (!headerValue) {
     return undefined;
   }

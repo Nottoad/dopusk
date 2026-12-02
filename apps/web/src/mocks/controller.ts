@@ -46,7 +46,7 @@ function writeStoredScenario(scenario: MockScenario): void {
   }
 }
 
-export function createWebMocks(options: ContractMockOptions = {}): ContractMockController {
+function createWebMocks(options: ContractMockOptions = {}): ContractMockController {
   const controller = createContractMocks(options);
   assertAllRoutesMocked(controller.handlerMap);
   return controller;

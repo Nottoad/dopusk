@@ -30,7 +30,7 @@ const PG_DEADLOCK_SQLSTATE = "40P01";
 const CONNECTOR_ERROR_REASON_SET: ReadonlySet<string> = new Set(connectorErrorReasonSchema.options);
 const OFFBOARDING_DURATION_BUCKETS_SECONDS = [0.5, 1, 2.5, 5, 10, 30, 60, 120, 300, 600];
 
-export interface OffboardingCompletedNotifyEvent {
+interface OffboardingCompletedNotifyEvent {
   event: "offboarding.completed";
   dedupeKey: string;
   payload: {

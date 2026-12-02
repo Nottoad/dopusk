@@ -10,7 +10,7 @@ import {
   type UserRepresentation,
 } from "./setup-permissions";
 
-export const PROBE_PREFIX = "dopusk-setup-probe";
+const PROBE_PREFIX = "dopusk-setup-probe";
 
 export interface ProbeResult {
   name: string;

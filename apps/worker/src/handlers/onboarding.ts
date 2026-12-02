@@ -26,7 +26,7 @@ export interface OnboardingHandlerDeps {
   logger?: WorkerLogger;
 }
 
-export async function onOnboardingEnsureAccountFailure(
+async function onOnboardingEnsureAccountFailure(
   trx: DbTransaction,
   task: OutboxTaskFor<"ensure_account">,
   error: OutboxFailureInfo,
@@ -52,7 +52,7 @@ export async function onOnboardingEnsureAccountFailure(
   );
 }
 
-export async function onOnboardingEnsureAccountSuccess(
+async function onOnboardingEnsureAccountSuccess(
   trx: DbTransaction,
   task: OutboxTaskFor<"ensure_account">,
   deps: Pick<OnboardingHandlerDeps, "config">,

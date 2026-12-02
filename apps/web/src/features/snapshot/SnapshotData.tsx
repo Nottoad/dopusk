@@ -4,7 +4,7 @@ import { Button, StatusBadge, Tag } from "@dopusk/ui";
 import { useI18n } from "../../lib/i18n";
 import { toIsoStringOrNull } from "../drift/driftHelpers";
 
-export const DEFAULT_SNAPSHOT_STALE_MS = 60 * 60 * 1000;
+const DEFAULT_SNAPSHOT_STALE_MS = 60 * 60 * 1000;
 
 export interface SnapshotDataProps {
   snapshotAt: string | Date | null | undefined;

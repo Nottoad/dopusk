@@ -1,4 +1,4 @@
-export type RouteMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "*";
+type RouteMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "*";
 
 export type RouteAccess =
   | "public"

@@ -21,7 +21,7 @@ export const grantsMineQuerySchema = createListQuerySchema({
 });
 export type GrantsMineQuery = z.infer<typeof grantsMineQuerySchema>;
 
-export const myGrantSchema = z.object({
+const myGrantSchema = z.object({
   id: positiveIdSchema,
   entitlement: z.object({
     id: positiveIdSchema,

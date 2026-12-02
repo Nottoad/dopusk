@@ -13,7 +13,7 @@ export interface ApplySystemSnapshotInput {
   clock: Clock;
 }
 
-export interface SnapshotApplyCounts {
+interface SnapshotApplyCounts {
   groups: number;
   roles: number;
   accounts: number;

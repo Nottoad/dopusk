@@ -6,7 +6,7 @@ export interface ConnectorContext {
   readonly secrets: Readonly<Record<string, string>>;
 }
 
-export type ConnectorFactory = (context: ConnectorContext) => Connector;
+type ConnectorFactory = (context: ConnectorContext) => Connector;
 
 export type ConnectorRegistry = Readonly<Record<string, ConnectorFactory>>;
 

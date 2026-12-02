@@ -18,7 +18,7 @@ import {
 } from "@dopusk/contract";
 import { z } from "zod";
 
-export interface ClassTermFormValues {
+interface ClassTermFormValues {
   perpetualDefault: boolean;
   defaultDays: string;
   maxDays: string;
@@ -232,7 +232,7 @@ export interface SettingsDiffEntry {
   willBe: string;
 }
 
-export type SettingsWarningKey =
+type SettingsWarningKey =
   | "accessVisibilityTightened"
   | "requestVisibilityTightened"
   | "twoApprovalsEnabled"

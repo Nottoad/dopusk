@@ -1081,7 +1081,7 @@ export function createContractMocks(options: ContractMockOptions = {}): Contract
   };
 }
 
-export function createContractHandlerMap(
+function createContractHandlerMap(
   options: ContractMockOptions = {},
 ): Record<RouteKey, HttpHandler> {
   return createContractMocks(options).handlerMap;

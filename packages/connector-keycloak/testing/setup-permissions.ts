@@ -25,12 +25,12 @@ interface RoleRepresentation {
   composite?: boolean;
 }
 
-export interface RoleCompositeNode {
+interface RoleCompositeNode {
   id: string;
   compositeIds: readonly string[];
 }
 
-export function computeForbiddenRoleClosure(
+function computeForbiddenRoleClosure(
   roles: readonly RoleCompositeNode[],
   seedForbiddenRoleIds: readonly string[],
 ): string[] {

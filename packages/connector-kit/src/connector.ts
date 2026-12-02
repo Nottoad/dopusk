@@ -1,6 +1,6 @@
 import type { z } from "zod";
 
-export type ConnectorCapability = "ensureAccount" | "disableAccount" | "ensureEntitlement";
+type ConnectorCapability = "ensureAccount" | "disableAccount" | "ensureEntitlement";
 
 // Canonical identifier of an external object; `entitlement.external_ref` of every connector has it.
 export interface ExternalRef {
@@ -32,7 +32,7 @@ export interface ConnectionCheck {
   readonly warnings: readonly string[];
 }
 
-export type ExternalObjectKind = "group" | "role" | "account";
+type ExternalObjectKind = "group" | "role" | "account";
 
 export interface ExternalObject {
   readonly kind: ExternalObjectKind;

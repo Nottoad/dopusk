@@ -2,7 +2,7 @@ import { type Mailbox, parseMailbox, type SmtpSecurity } from "@dopusk/config";
 import { TaskError } from "@dopusk/core";
 import nodemailer, { type Transporter } from "nodemailer";
 
-export interface EmailMessage {
+interface EmailMessage {
   readonly to: Mailbox;
   readonly subject: string;
   readonly text: string;
@@ -56,7 +56,7 @@ function readResponseCode(error: unknown): number | undefined {
     : undefined;
 }
 
-export function classifySmtpError(error: unknown): SmtpFailure {
+function classifySmtpError(error: unknown): SmtpFailure {
   const code = readStringField(error, "code");
   const message = error instanceof Error ? error.message : "";
   const responseCode = readResponseCode(error);

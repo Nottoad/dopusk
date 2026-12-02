@@ -148,7 +148,7 @@ function renderArtSvg(markup: string, className?: string): ReactNode {
   return stack[0]?.children[0] ?? null;
 }
 
-export type StateIllustrationName = Extract<
+type StateIllustrationName = Extract<
   StateName,
   "empty" | "search" | "forbidden" | "notfound" | "done" | "clear"
 >;

@@ -129,7 +129,7 @@ function resolveActorFields(actor: Actor): {
   };
 }
 
-export function emitAuditLogEntry(event: AuditEvent, logger?: AuditLogger): void {
+function emitAuditLogEntry(event: AuditEvent, logger?: AuditLogger): void {
   const targetLogger = logger ?? getAppLogger("audit");
   const contextActor = {
     kind: event.actorKind,

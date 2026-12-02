@@ -24,7 +24,7 @@ import { type ReactElement, useMemo } from "react";
 import { useI18n } from "../../lib/i18n";
 
 export type ImportGroupState = ImportGroupPreviewItem["state"];
-export type ImportOrphanReason = ImportMemberOrphan["reason"];
+type ImportOrphanReason = ImportMemberOrphan["reason"];
 
 export type TranslateFn = ReturnType<typeof useI18n>["t"];
 
@@ -78,7 +78,7 @@ export function renderGroupSkipReason(reason: ImportGroupSkipReason, t: Translat
   }
 }
 
-export function renderOrphanReason(reason: ImportOrphanReason, t: TranslateFn): ReactElement {
+function renderOrphanReason(reason: ImportOrphanReason, t: TranslateFn): ReactElement {
   switch (reason) {
     case "disabled":
       return (

@@ -39,7 +39,7 @@ export const catalogListQuerySchema = createListQuerySchema({
 });
 export type CatalogListQuery = z.infer<typeof catalogListQuerySchema>;
 
-export const catalogItemSchema = z.object({
+const catalogItemSchema = z.object({
   id: positiveIdSchema,
   system: systemSummaryRefSchema,
   code: z.string().min(1),
@@ -90,7 +90,7 @@ export const entitlementHoldersParamsSchema = z.object({
 
 export const entitlementHoldersQuerySchema = listQuerySchema;
 
-export const entitlementHolderSchema = z.object({
+const entitlementHolderSchema = z.object({
   person: personSummarySchema,
   grantId: positiveIdSchema,
   origin: grantOriginSchema,
@@ -116,7 +116,7 @@ export const adminCatalogListQuerySchema = createListQuerySchema({
 });
 export type AdminCatalogListQuery = z.infer<typeof adminCatalogListQuerySchema>;
 
-export const adminCatalogItemSchema = z.object({
+const adminCatalogItemSchema = z.object({
   id: positiveIdSchema,
   system: systemSummaryRefSchema,
   code: z.string().min(1),

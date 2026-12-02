@@ -495,7 +495,7 @@ function buildItemTimeline(
   }
 }
 
-export async function buildRequestTimelineDetail(
+async function buildRequestTimelineDetail(
   db: RequestsDb,
   request: RequestRow,
   caller: Caller,

@@ -27,7 +27,7 @@ import {
 
 export type SettingsDb = DopuskDatabase | Transaction<DB>;
 
-export interface SettingsChangedEvent {
+interface SettingsChangedEvent {
   event: "settings.changed";
   dedupeKey: string;
   payload: {

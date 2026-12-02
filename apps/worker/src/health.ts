@@ -1,4 +1,4 @@
-export type WorkerHealthPayload =
+type WorkerHealthPayload =
   | { readonly status: "ok" }
   | { readonly status: "stopped"; readonly queue: "stopped" };
 
