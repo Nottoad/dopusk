@@ -37,17 +37,13 @@ jobs:
           TAG: ${{ github.event.release.tag_name }}
         run: |
           set -euo pipefail
-          # The demo shows the latest release: a release run has it checked out, a push or manual run fetches it.
-          demo_tag=""
           case "$GITHUB_EVENT_NAME" in
-            push|workflow_dispatch) publish=true
-                                    demo_tag=$(gh release list --repo "$GITHUB_REPOSITORY" --json tagName,isLatest --jq '.[] | select(.isLatest) | .tagName') ;;
+            push|workflow_dispatch) publish=true ;;
             release) latest=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
                      publish=$([ "$latest" = "$TAG" ] && echo true || echo false) ;;
             *) publish=false ;;
           esac
           echo "publish=${publish}" >> "$GITHUB_OUTPUT"
-          echo "demo_tag=${demo_tag}" >> "$GITHUB_OUTPUT"
 
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -70,20 +66,9 @@ jobs:
       - name: Build site
         run: bun run site:build
 
-      # Before the first release the demo is built from the checked-out commit.
+      # The demo comes from the same commit as the landing page: the release tag when a release publishes.
       - name: Build demo
-        env:
-          DEMO_TAG: ${{ steps.target.outputs.demo_tag }}
-        run: |
-          set -euo pipefail
-          src="$GITHUB_WORKSPACE"
-          if [ -n "$DEMO_TAG" ]; then
-            git fetch --depth 1 origin "refs/tags/${DEMO_TAG}"
-            src="$RUNNER_TEMP/demo-src"
-            git worktree add --detach "$src" FETCH_HEAD
-            (cd "$src" && bun install --frozen-lockfile)
-          fi
-          bun run --cwd "$src/apps/web" build --mode demo --outDir "$GITHUB_WORKSPACE/apps/site/dist/demo" --emptyOutDir
+        run: bun run --cwd apps/web build --mode demo --outDir ../site/dist/demo --emptyOutDir
 
       - name: Check links and resources
         run: bun run site:check

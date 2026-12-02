@@ -148,16 +148,56 @@ async function scanPage(
   return { ids, refs, jsonLdErrors, seoErrors };
 }
 
+/**
+ * A commit without the demo mode still builds `demo/index.html`, but as the regular panel loading
+ * from `/assets/`: everything the page loads, and the mock worker, has to exist under the demo.
+ */
+async function demoErrors(): Promise<string[]> {
+  const page = `${DEMO_DIR}/index.html`;
+  if (!existsSync(join(distDir, page))) {
+    return [
+      `apps/site/dist/${page} is missing: run \`bun run --cwd apps/web build --mode demo --outDir ../site/dist/${DEMO_DIR}\``,
+    ];
+  }
+  const loads: string[] = [];
+  let entries = 0;
+  await new HTMLRewriter()
+    .on("script[src]", {
+      element(el) {
+        loads.push(el.getAttribute("src") ?? "");
+        if (el.getAttribute("type") === "module") entries += 1;
+      },
+    })
+    .on("link[href]", {
+      element(el) {
+        if (/\b(?:stylesheet|modulepreload|icon)\b/.test(el.getAttribute("rel") ?? "")) {
+          loads.push(el.getAttribute("href") ?? "");
+        }
+      },
+    })
+    .transform(new Response(readFileSync(join(distDir, page), "utf8")))
+    .text();
+
+  const errors: string[] = [];
+  if (entries === 0) errors.push(`dist/${page}: no module script, the demo cannot start`);
+  for (const url of loads) {
+    if (!url.startsWith(`/${DEMO_DIR}/`)) {
+      errors.push(`dist/${page}: ${url} loads from outside /${DEMO_DIR}/`);
+    } else if (!existsSync(join(distDir, distFile(url)))) {
+      errors.push(`dist/${page}: ${url} points to dist${url}, which was not built`);
+    }
+  }
+  if (!existsSync(join(distDir, DEMO_DIR, "mockServiceWorker.js"))) {
+    errors.push(`dist/${DEMO_DIR}/mockServiceWorker.js is missing: the demo has no mock worker`);
+  }
+  return errors;
+}
+
 async function main(): Promise<string[]> {
   if (!existsSync(join(distDir, "index.html"))) {
     return ["apps/site/dist/index.html is missing: run `bun run site:build` first"];
   }
-  const errors: string[] = [];
-  if (!existsSync(join(distDir, DEMO_DIR, "index.html"))) {
-    errors.push(
-      `apps/site/dist/${DEMO_DIR}/index.html is missing: run \`bun run --cwd apps/web build --mode demo --outDir ../site/dist/${DEMO_DIR}\``,
-    );
-  }
+  const errors = await demoErrors();
   const files = listFiles(distDir)
     .map((f) => relative(distDir, f).replaceAll("\\", "/"))
     .filter((f) => !f.startsWith(`${DEMO_DIR}/`));
