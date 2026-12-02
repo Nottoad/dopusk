@@ -63,7 +63,7 @@ const ENTITIES: Record<string, string> = {
 const decodeEntities = (value: string) =>
   value.replace(/&(?:amp|quot|lt|gt);/g, (match) => ENTITIES[match] ?? match);
 
-function parseSvgAttributes(rawAttrs: string): Record<string, unknown> {
+export function parseSvgAttributes(rawAttrs: string): Record<string, unknown> {
   const props: Record<string, unknown> = {};
   const attrRe = /(?:^|\s)([a-zA-Z0-9_-]+)="([^"]*)"/g;
   for (const match of rawAttrs.matchAll(attrRe)) {
