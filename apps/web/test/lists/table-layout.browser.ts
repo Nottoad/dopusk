@@ -34,6 +34,22 @@ try {
     const page = await browser.newPage({ viewport: { width: 1700, height: 900 } });
     page.setDefaultTimeout(8000);
     await page.goto(`${origin}/admin/users`);
+    for (const width of [1440, 1024]) {
+      await page.setViewportSize({ width, height: 900 });
+      const blockedRow = page.getByRole("row").filter({ hasText: "Pavel Zaitsev" });
+      const status = blockedRow.getByText("Sign-in blocked");
+      const action = blockedRow.getByRole("button", { name: "Unblock" });
+      await expect(status).toBeVisible();
+      await expect(action).toBeVisible();
+      for (const neighbor of [blockedRow.locator('td[data-label="Last sign-in"]'), action]) {
+        if (!(await neighbor.isVisible())) continue;
+        const statusBox = await status.boundingBox();
+        const neighborBox = await neighbor.boundingBox();
+        if (!statusBox || !neighborBox) throw new Error("Missing status or neighboring bounds");
+        expect(statusBox.x + statusBox.width).toBeLessThanOrEqual(neighborBox.x);
+      }
+    }
+    await page.setViewportSize({ width: 1700, height: 900 });
     const scroll = page.locator(".tbl-scroll").first();
     const row = scroll.locator("tbody tr:not(.grp-row)").first();
     await expect(row.locator("td.col-main")).toBeVisible();

@@ -387,7 +387,7 @@ export function UsersRolesView({
   const userColumnMeta: Record<string, { label?: string; priorityClass?: string }> = {
     person: { label: t("users.colPerson"), priorityClass: "col-p-low" },
     role: { label: t("users.colRole"), priorityClass: "col-p-med" },
-    status: { label: t("users.colStatus"), priorityClass: "col-fit" },
+    status: { label: t("users.colStatus") },
     lastSignIn: { label: t("users.colLastSignIn"), priorityClass: "col-p-low" },
   };
 
