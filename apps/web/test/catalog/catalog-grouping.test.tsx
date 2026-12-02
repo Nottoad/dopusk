@@ -143,30 +143,30 @@ describe("@dopusk/web catalog application grouping (#80)", () => {
     const kc = createSystemSummaryRef();
     const gl = createGitLabSystemRef();
     const page1 = [
-      createAdminCatalogItem({ id: 101, system: kc, code: "airflow-admin", name: "airflow-admin" }),
-      createAdminCatalogItem({ id: 102, system: kc, code: "airflow-user", name: "airflow-user" }),
-      createAdminCatalogItem({ id: 103, system: kc, code: "grafana-admin", name: "grafana-admin" }),
+      createAdminCatalogItem({ id: 101, system: kc, code: "airflow-admin", name: "Airflow Admin" }),
+      createAdminCatalogItem({ id: 102, system: kc, code: "airflow-user", name: "Airflow User" }),
+      createAdminCatalogItem({ id: 106, system: gl, code: "gitlab-core", name: "Core Repository" }),
+      createAdminCatalogItem({ id: 107, system: kc, code: "vpn", name: "Corporate VPN" }),
+      createAdminCatalogItem({ id: 103, system: kc, code: "grafana-admin", name: "Grafana Admin" }),
       createAdminCatalogItem({
         id: 104,
         system: kc,
         code: "grafana-editor",
-        name: "grafana-editor",
+        name: "Grafana Editor",
       }),
       createAdminCatalogItem({
         id: 105,
         system: kc,
         code: "grafana-viewer",
-        name: "grafana-viewer",
+        name: "Grafana Viewer",
       }),
-      createAdminCatalogItem({ id: 106, system: gl, code: "gitlab-core", name: "Core Repository" }),
-      createAdminCatalogItem({ id: 107, system: kc, code: "vpn", name: "Corporate VPN" }),
     ];
     const page2 = [
       createAdminCatalogItem({
         id: 108,
         system: kc,
         code: "airflow-viewer",
-        name: "airflow-viewer",
+        name: "Read-only Airflow",
       }),
     ];
 
@@ -185,7 +185,7 @@ describe("@dopusk/web catalog application grouping (#80)", () => {
     );
 
     const { container } = renderRoute("/admin/catalog", "ru");
-    await screen.findByRole("link", { name: "airflow-admin" });
+    await screen.findByRole("link", { name: "Airflow Admin" });
 
     expect(getGroupHeaders(container)).toEqual([
       { title: "airflow", count: "2" },
@@ -194,7 +194,7 @@ describe("@dopusk/web catalog application grouping (#80)", () => {
     ]);
 
     fireEvent.click(screen.getByRole("button", { name: "Показать ещё" }));
-    await screen.findByRole("link", { name: "airflow-viewer" });
+    await screen.findByRole("link", { name: "Read-only Airflow" });
 
     expect(getGroupHeaders(container)).toEqual([
       { title: "airflow", count: "3" },
@@ -202,9 +202,9 @@ describe("@dopusk/web catalog application grouping (#80)", () => {
       { title: "Другое", count: "2" },
     ]);
     expect(getRowNames(container).slice(0, 3)).toEqual([
-      "airflow-viewer",
-      "airflow-user",
-      "airflow-admin",
+      "Read-only Airflow",
+      "Airflow User",
+      "Airflow Admin",
     ]);
 
     const groupFieldset = screen.getByRole("group", { name: "Группировка" });

@@ -2,7 +2,7 @@
   .catalog-group-ctl {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
+    gap: calc(var(--spacing) * 2);
     flex-wrap: wrap;
   }
 
@@ -12,6 +12,15 @@
 
   .catalog-grp-row .grp {
     flex-wrap: wrap;
-    row-gap: 4px;
+    row-gap: var(--spacing);
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .catalog-grp-row .grp b,
+  .catalog-grp-row .grp .gn {
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
   }
 }

@@ -169,6 +169,34 @@ describe("groupCatalogRows", () => {
     expect(groups[1]?.rows.map((item) => item.code)).toEqual(["standalone-single"]);
   });
 
+  it("groups items with a shared prefix when suffixes are non-ASCII letters", () => {
+    const items = [
+      makeItem("billing-поддержка"),
+      makeItem("billing-аудит"),
+      makeItem("standalone-single"),
+    ];
+
+    expect(parseAccessCode("billing-аудит")).toMatchObject({
+      prefix: "billing",
+      suffix: "аудит",
+      app: null,
+      role: null,
+      knownRole: false,
+    });
+
+    const groups = groupCatalogRows(items, (item) => item, {
+      mode: "app",
+      otherLabel: "Другое",
+    });
+
+    expect(groups.map((g) => g.title)).toEqual(["billing", "Другое"]);
+    expect(groups[0]?.rows.map((item) => item.code)).toEqual([
+      "billing-аудит",
+      "billing-поддержка",
+    ]);
+    expect(groups[1]?.rows.map((item) => item.code)).toEqual(["standalone-single"]);
+  });
+
   it("restores system grouping in first-seen order without note in system mode", () => {
     const items = [
       makeItem("grafana-admin", { systemCode: "keycloak", systemName: "Keycloak" }),

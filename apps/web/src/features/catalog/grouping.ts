@@ -73,7 +73,7 @@ export function parseAccessCode(code: string): ParsedAccessCode {
 
   const prefix = trimmed.slice(0, lastDash);
   const suffix = trimmed.slice(lastDash + 1);
-  if (!/[a-z]/i.test(suffix)) {
+  if (!/\p{L}/u.test(suffix)) {
     return {
       prefix: null,
       suffix: null,
