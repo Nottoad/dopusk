@@ -7,7 +7,7 @@ import {
 } from "@dopusk/contract/testing";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { I18nProvider } from "../src/lib/i18n";
@@ -93,17 +93,21 @@ describe("RequestDetailView approver pool display", () => {
   it("shows both owners and admins for owners_or_admins in EN and RU", async () => {
     await renderRequestWithApprovers({ kind: "owners_or_admins", people: [OWNER] }, "en");
     await screen.findByText(/Decides: Alice Owner or admins/);
-    fireEvent.click(screen.getByRole("button", { name: "Expand: Grafana Editor" }));
-    expect(screen.getAllByText(/Decides: Alice Owner or admins/).length).toBeGreaterThanOrEqual(2);
+    expect(
+      within(screen.getByRole("list", { name: "Item stages" })).getByText(
+        /Waiting for access owners or admins · Alice Owner/,
+      ),
+    ).toBeDefined();
 
     cleanup();
 
     await renderRequestWithApprovers({ kind: "owners_or_admins", people: [OWNER] }, "ru");
     await screen.findByText(/Решает: Alice Owner или администраторы/);
-    fireEvent.click(screen.getByRole("button", { name: "Раскрыть: Grafana Editor" }));
     expect(
-      screen.getAllByText(/Решает: Alice Owner или администраторы/).length,
-    ).toBeGreaterThanOrEqual(2);
+      within(screen.getByRole("list", { name: "Этапы позиции" })).getByText(
+        /Ждёт владельцев доступа или администраторов · Alice Owner/,
+      ),
+    ).toBeDefined();
   });
 
   it("keeps owners-only and admins-only captions distinct", async () => {
