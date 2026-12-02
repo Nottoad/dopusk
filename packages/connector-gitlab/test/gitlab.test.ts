@@ -28,6 +28,14 @@ function makeStub(options: Parameters<typeof createGitLabStub>[0] = {}): GitLabS
 }
 
 describe("GitLab connector schema", () => {
+  it("normalizes the connection base URL while preserving its path prefix", () => {
+    const connection = gitlabConnectionSchema.parse({
+      baseUrl: "https://git.example.test/gitlab///",
+    });
+
+    expect(connection.baseUrl).toBe("https://git.example.test/gitlab");
+  });
+
   it("validates group and project external_ref values and rejects invalid ones with field paths", () => {
     const schemas = { gitlab: GITLAB_CONNECTOR_SCHEMA };
 

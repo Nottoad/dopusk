@@ -34,6 +34,16 @@ const REAL_KEYCLOAK_SERVERINFO = {
 };
 
 describe("Keycloak connector schema", () => {
+  it("normalizes the connection base URL while preserving its path prefix", () => {
+    const connection = keycloakConnectionSchema.parse({
+      baseUrl: "https://idp.example.test/keycloak///",
+      realm: "main",
+      clientId: "dopusk-worker",
+    });
+
+    expect(connection.baseUrl).toBe("https://idp.example.test/keycloak");
+  });
+
   it("exports schema subpath without network dependencies and rejects invalid object paths", () => {
     expect(SUBPATH_SCHEMA).toBe(KEYCLOAK_CONNECTOR_SCHEMA);
     expect(KEYCLOAK_CONNECTOR_SCHEMA.type).toBe(KEYCLOAK_CONNECTOR_TYPE);

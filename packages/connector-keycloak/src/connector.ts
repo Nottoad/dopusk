@@ -294,7 +294,7 @@ export class KeycloakConnector implements Connector<KeycloakExternalRef> {
     }
 
     const conn: KeycloakConnectionConfig = parsedConn.data;
-    this.baseUrl = conn.baseUrl.replace(/\/+$/, "");
+    this.baseUrl = conn.baseUrl;
     this.realm = conn.realm;
     this.clientId = conn.clientId;
     this.forbiddenRoles = conn.forbiddenRoles ?? { realm: [], clients: {} };

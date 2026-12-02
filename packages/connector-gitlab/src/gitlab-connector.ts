@@ -259,7 +259,7 @@ export class GitLabConnector implements Connector<GitLabExternalRef> {
     }
 
     this.connection = parsedConn.data;
-    this.baseUrl = parsedConn.data.baseUrl.replace(/\/+$/, "");
+    this.baseUrl = parsedConn.data.baseUrl;
     this.token = resolveToken(context.secrets);
     this.allowedScope = resolveGitLabAllowedScope(parsedConn.data.scope);
     this.protectedAccounts = resolveGitLabProtectedAccounts(parsedConn.data.protectedAccounts);

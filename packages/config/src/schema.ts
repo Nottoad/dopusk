@@ -145,6 +145,14 @@ const httpUrlSchema = z
     message: "Expected an http or https URL",
   });
 
+export const httpBaseUrlSchema = httpUrlSchema.transform((url) => {
+  let end = url.length;
+  while (url[end - 1] === "/") {
+    end -= 1;
+  }
+  return url.slice(0, end);
+});
+
 const isoDateOrDatetimeSchema = z.union([
   z.iso.date({ message: "Expected an ISO date (YYYY-MM-DD) or ISO datetime" }),
   z.iso.datetime({ offset: true, message: "Expected an ISO date (YYYY-MM-DD) or ISO datetime" }),
@@ -403,7 +411,7 @@ export const rawConfigSchema = z
       }),
     auth: z
       .object({
-        issuer: httpUrlSchema,
+        issuer: httpBaseUrlSchema,
         clientId: z.string().trim().min(1, "OIDC clientId is required"),
         clientSecretEnv: envVarNameSchema.default(`${ENV_PREFIX}OIDC_CLIENT_SECRET`),
         sessionSecretEnv: envVarNameSchema.default(`${ENV_PREFIX}AUTH_SECRET`),
