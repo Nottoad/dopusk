@@ -135,6 +135,7 @@ export function renderHome(m: Messages, all: readonly Messages[], asset: AssetUr
     label: m.hero.artLabel,
     stations: m.hero.stations,
   });
+  const dialStripHtml = m.hero.stations.map((s) => `<li>${esc(s)}</li>`).join("");
 
   const screenRadios = m.panel.screens
     .map(
@@ -244,7 +245,7 @@ ${wordmark(asset, m.path)}
 </div>
 <p class="site-status">${esc(m.hero.status)}</p>
 </div>
-<div class="site-art-stage">${heroGraphic}</div>
+<div class="site-art-stage">${heroGraphic}<ol class="site-dial-strip" aria-hidden="true">${dialStripHtml}</ol></div>
 </div>
 </section>
 

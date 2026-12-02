@@ -255,6 +255,11 @@
     fill: var(--ink2);
   }
 
+  .site-dial-strip {
+    display: none;
+    list-style: none;
+  }
+
   /* Landing hero dial (heroArt): the markup is the static frame; motion only when the user allows it. */
   @media (prefers-reduced-motion: no-preference) {
     .hero-art .hero-hand,
@@ -1318,6 +1323,44 @@
 
     .site-inst-panel {
       padding: 16px;
+    }
+  }
+
+  /* Compact dial stage strip on narrow viewports where SVG station labels shrink below body size */
+  @media (max-width: 639px) {
+    .site-art-stage {
+      flex-direction: column;
+      gap: 8px;
+      padding: 12px 12px 14px;
+    }
+
+    .hero-art .hero-station-label {
+      display: none;
+    }
+
+    .site-dial-strip {
+      width: 100%;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      align-items: center;
+      gap: 4px 6px;
+      font-size: 13px;
+      line-height: 20px;
+      font-weight: 500;
+      color: var(--ink2);
+    }
+
+    .site-dial-strip li {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      white-space: nowrap;
+    }
+
+    .site-dial-strip li + li::before {
+      content: "→";
+      color: var(--muted);
     }
   }
 }
