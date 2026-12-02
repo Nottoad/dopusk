@@ -26,11 +26,18 @@ function esc(text: string): string {
   return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 }
 
-function lightPalette(): string {
+/** The dark theme: `.dk` carries the font stacks, `.dk.dark` the colors. */
+function darkPalette(): string {
   const css = read("packages/ui/src/styles/tokens.css").toString("utf8");
-  const block = css.match(/\.dk\s*\{([^}]*)\}/)?.[1];
-  if (!block) throw new Error("tokens.css: the .dk block was not found");
-  return `.dk{${block}}`;
+  return [".dk", ".dk.dark"]
+    .map((selector) => {
+      const block = css.match(
+        new RegExp(`${selector.replaceAll(".", "\\.")}\\s*\\{([^}]*)\\}`),
+      )?.[1];
+      if (!block) throw new Error(`tokens.css: the ${selector} block was not found`);
+      return `${selector}{${block}}`;
+    })
+    .join("");
 }
 
 function font(family: string, weight: number, file: string): string {
@@ -39,10 +46,10 @@ function font(family: string, weight: number, file: string): string {
 }
 
 export function renderCard({ width, height, messages: m }: Card): string {
-  const wordmark = read("docs/design/logo/wordmark.svg")
+  const wordmark = read("docs/design/logo/wordmark-dark.svg")
     .toString("utf8")
     .replace(' width="71" height="24"', ' class="wordmark"');
-  const shot = dataUrl(`apps/site/public/screens/${m.locale}/light/${SHOT.file}`, "image/png");
+  const shot = dataUrl(`apps/site/public/screens/${m.locale}/dark/${SHOT.file}`, "image/png");
   const steps = m.hero.stations
     .map((s, i) => `<span class="step">${i > 0 ? "<i>→</i>" : ""}${esc(s)}</span>`)
     .join("");
@@ -51,14 +58,14 @@ export function renderCard({ width, height, messages: m }: Card): string {
   const shotLeft = Math.round(width / 2);
   const scale = (width - shotLeft) / (SHOT.right - SHOT.left);
   return `<!doctype html>
-<html lang="${m.locale}" class="dk">
+<html lang="${m.locale}" class="dk dark">
 <head>
 <meta charset="utf-8">
 <style>
 ${font("IBM Plex Sans", 400, "IBMPlexSans-Regular.woff2")}
 ${font("IBM Plex Sans", 600, "IBMPlexSans-SemiBold.woff2")}
 ${font("IBM Plex Mono", 500, "IBMPlexMono-Medium.woff2")}
-${lightPalette()}
+${darkPalette()}
 html, body { margin: 0; width: ${width}px; height: ${height}px; overflow: hidden; }
 body { position: relative; background: var(--bg); color: var(--ink); font-family: var(--fs); }
 .copy { position: absolute; left: 72px; top: 0; bottom: 0; width: ${shotLeft - 120}px; display: flex; flex-direction: column; justify-content: center; gap: 26px; }
