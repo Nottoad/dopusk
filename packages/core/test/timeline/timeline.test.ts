@@ -672,8 +672,15 @@ describe("core request timeline", () => {
       expect(ownerDetail.items[0]?.currentApprovers).toMatchObject({
         kind: "admins",
         noApprover: false,
+        escalationReason: "no_other_owner",
         people: [{ id: admin1.personId }, { id: admin2.personId }],
       });
+      expect(ownerDetail.items[0]?.timeline).toContainEqual(
+        expect.objectContaining({
+          stage: "awaiting_approval",
+          approvers: expect.objectContaining({ escalationReason: "no_other_owner" }),
+        }),
+      );
       const adminDetail = requestDetailSchema.parse(
         await getRequestTimelineDetail(db, admin1, Number(req.id), { clock }),
       );

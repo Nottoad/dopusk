@@ -1,4 +1,5 @@
 export const WRITING_REASON_CODES = {
+  approval: ["no_other_owner"],
   cancel: [
     "author_cancelled",
     "retired",

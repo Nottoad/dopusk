@@ -127,6 +127,7 @@ async function run(
   const options: SetupPermissionsOptions = {
     serviceClientId: config.serviceClientId,
     protectedUsernames: config.protectedUsernames,
+    protectedGroups: config.protectedGroups,
     forbiddenRealmRoleNames: config.forbiddenRealmRoles,
     forbiddenClientRoles: config.forbiddenClientRoles,
   };

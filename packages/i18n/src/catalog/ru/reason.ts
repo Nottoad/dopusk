@@ -1,4 +1,5 @@
 export const reason = {
+  "reason.approval.no_other_owner": "нет другого владельца ресурса для решения",
   // Каталог системных причин, раздел 4 (docs/WRITING.md)
   "reason.cancel.author_cancelled": "отменена автором",
   "reason.cancel.retired": "доступ выведен из\u00a0оборота",
