@@ -10,7 +10,9 @@ export interface SmtpConfig {
 export interface SetupPermissionsOptions {
   serviceClientId: string;
   protectedUsernames: readonly string[];
+  protectedGroups?: readonly string[];
   forbiddenRealmRoleNames: readonly string[];
+  forbiddenClientRoles?: readonly { client: string; role: string }[];
   smtp?: SmtpConfig;
 }
 
@@ -68,6 +70,10 @@ function computeForbiddenRoleClosure(
 interface UserRepresentation {
   id: string;
   username: string;
+}
+
+interface GroupRepresentation {
+  id: string;
 }
 
 interface ClientScopeRepresentation {
@@ -318,8 +324,73 @@ export async function setupKeycloakFixturePermissions(
   const forbiddenRealmRoleIds = realmRoles
     .filter((r) => options.forbiddenRealmRoleNames.includes(r.name))
     .map((r) => r.id);
-  const seedForbiddenRoleIds = [...rmRoles.map((r) => r.id), ...forbiddenRealmRoleIds];
+  const forbiddenClientRoleIds = (options.forbiddenClientRoles ?? []).map(({ client, role }) => {
+    const index = allClients.findIndex((entry) => entry.clientId === client);
+    const match = clientRolesList[index]?.find((entry) => entry.name === role);
+    if (!match) throw new Error(`Forbidden role ${client}/${role} not found`);
+    return match.id;
+  });
+  const seedForbiddenRoleIds = [
+    ...rmRoles.map((r) => r.id),
+    ...forbiddenRealmRoleIds,
+    ...forbiddenClientRoleIds,
+  ];
   const forbiddenRoleIds = computeForbiddenRoleClosure(roleGraph, seedForbiddenRoleIds);
+  const forbidden = new Set(forbiddenRoleIds);
+  const rolePaths = [
+    ...realmRoles
+      .filter((role) => forbidden.has(role.id))
+      .map((role) => `/roles/${encodeURIComponent(role.name)}`),
+    ...allClients.flatMap((client, index) =>
+      (clientRolesList[index] ?? [])
+        .filter((role) => forbidden.has(role.id))
+        .map((role) => `/clients/${client.id}/roles/${encodeURIComponent(role.name)}`),
+    ),
+  ];
+  const groups = new Set<string>();
+  for (const path of rolePaths) {
+    const [users, roleGroups] = await Promise.all([
+      admin.list<UserRepresentation>(`${path}/users`),
+      admin.list<GroupRepresentation>(`${path}/groups`),
+    ]);
+    for (const user of users) {
+      if (user.id !== svcAccountUser.id) protectedUserIds.push(user.id);
+    }
+    for (const group of roleGroups) groups.add(group.id);
+  }
+  for (const path of options.protectedGroups ?? []) {
+    const group = await admin.expectOk<GroupRepresentation>(
+      `/group-by-path/${path.split("/").filter(Boolean).map(encodeURIComponent).join("/")}`,
+    );
+    groups.add(group.id);
+  }
+  const queue = [...groups];
+  for (let index = 0; index < queue.length; index++) {
+    const id = queue[index];
+    if (!id) continue;
+    const [members, children] = await Promise.all([
+      admin.list<UserRepresentation>(`/groups/${id}/members`),
+      admin.list<GroupRepresentation>(`/groups/${id}/children`),
+    ]);
+    for (const member of members) {
+      if (member.id !== svcAccountUser.id) protectedUserIds.push(member.id);
+    }
+    for (const child of children) {
+      if (!groups.has(child.id)) {
+        groups.add(child.id);
+        queue.push(child.id);
+      }
+    }
+  }
+  if (groups.size > 0) {
+    await ensureScopePermission(admin, apClient.id, existingPermissions, {
+      name: "dopusk-groups-deny-privileged",
+      resourceType: "Groups",
+      resources: [...groups],
+      scopes: ["manage", "manage-membership"],
+      policies: [denyPolicyId],
+    });
+  }
 
   await ensureScopePermission(admin, apClient.id, existingPermissions, {
     name: "dopusk-users-allow",
@@ -332,11 +403,9 @@ export async function setupKeycloakFixturePermissions(
     await ensureScopePermission(admin, apClient.id, existingPermissions, {
       name: "dopusk-users-deny-protected",
       resourceType: "Users",
-      resources: protectedUserIds,
+      resources: [...new Set(protectedUserIds)],
       scopes: [
-        "view",
         "manage",
-        "manage-group-membership",
         // Defense-in-depth; manage deny already blocks reset-password via fallback.
         "reset-password",
         "map-roles",

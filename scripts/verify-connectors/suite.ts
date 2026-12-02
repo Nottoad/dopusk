@@ -318,7 +318,7 @@ const STEPS: readonly Step[] = [
       const { group, checkPerms } = config.keycloak;
       const total =
         5 +
-        6 * checkPerms.protectedUsers.length +
+        9 * checkPerms.protectedUsers.length +
         checkPerms.forbiddenRealmRoles.length +
         checkPerms.forbiddenCompositeRoles.length +
         checkPerms.benignCompositeRoles.length;
