@@ -16,6 +16,23 @@ export function formatDate(
   locale: Locale,
   style: DateFormatStyle = "short",
 ): string {
+  return formatDateInZone(value, locale, style);
+}
+
+export function formatUtcDate(
+  value: Date | string | number,
+  locale: Locale,
+  style: DateFormatStyle = "short",
+): string {
+  return formatDateInZone(value, locale, style, "UTC");
+}
+
+function formatDateInZone(
+  value: Date | string | number,
+  locale: Locale,
+  style: DateFormatStyle,
+  timeZone?: string,
+): string {
   const date = toDate(value);
   const tag = INTL_LOCALE[locale];
   if (style === "long") {
@@ -23,18 +40,21 @@ export function formatDate(
       day: "numeric",
       month: "long",
       year: "numeric",
+      timeZone,
     }).format(date);
   }
   if (style === "shortMonth") {
     return new Intl.DateTimeFormat(tag, {
       day: "numeric",
       month: "short",
+      timeZone,
     }).format(date);
   }
   return new Intl.DateTimeFormat(tag, {
     day: "2-digit",
     month: "2-digit",
     year: "numeric",
+    timeZone,
   }).format(date);
 }
 

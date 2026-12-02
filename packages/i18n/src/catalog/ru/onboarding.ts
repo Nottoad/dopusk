@@ -75,7 +75,8 @@ export const onboarding = {
     "Учётная запись не\u00a0создана\u00a0— нужно Ваше решение. Согласованный доступ ждёт учётную запись.",
   "onboarding.accountFailedHint":
     "Keycloak не\u00a0ответил вовремя, автоматические попытки исчерпаны. Согласования сохранены, повторять их не\u00a0нужно.",
-  "onboarding.allGrantedSummaryOne": "Учётная запись создана, доступ выдан. Сотрудник активен.",
+  "onboarding.allGrantedSummaryOne":
+    "Учётная запись создана, выдан {count}\u00a0доступ. Сотрудник активен.",
   "onboarding.allGrantedSummaryFew":
     "Учётная запись создана, все {count}\u00a0доступа выданы. Сотрудник активен.",
   "onboarding.allGrantedSummaryOther":

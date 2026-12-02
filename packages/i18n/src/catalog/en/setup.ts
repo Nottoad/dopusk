@@ -62,7 +62,7 @@ export const setup = {
   "setup.summary.signInFacts": "{rule} · {language}",
   "setup.summary.systemsFacts": "{ready} of {total}: connection works, snapshot received",
   "setup.summary.systemsNone": "No systems configured",
-  "setup.summary.importFacts": "In the catalog: {count} access items",
+  "setup.summary.importFacts": "In the catalog: {items}",
   "setup.summary.importNone": "The catalog is empty",
   "setup.summary.peopleFacts": "Admins: {admins} · access items without an owner: {count}",
   "setup.summary.finish": "Finish setup",

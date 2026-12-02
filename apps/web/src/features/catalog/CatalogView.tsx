@@ -1,5 +1,5 @@
 import type { CatalogItem } from "@dopusk/contract";
-import { formatDate, formatUnitDays, selectPlural } from "@dopusk/i18n";
+import { formatUnitDays, formatUtcDate, selectPlural } from "@dopusk/i18n";
 import {
   Button,
   Checkbox,
@@ -450,7 +450,7 @@ export function CatalogView({
                 ) : item.mine && expiring && item.mine.expiresAt ? (
                   <StatusBadge
                     label={t("catalog.mine.expires", {
-                      date: formatDate(item.mine.expiresAt, locale, "short"),
+                      date: formatUtcDate(item.mine.expiresAt, locale),
                     })}
                     shape="clock"
                     tone="warn"
@@ -460,7 +460,7 @@ export function CatalogView({
                     label={
                       item.mine.expiresAt
                         ? t("catalog.alreadyGrantedUntil", {
-                            date: formatDate(item.mine.expiresAt, locale, "short"),
+                            date: formatUtcDate(item.mine.expiresAt, locale),
                           })
                         : t("common.alreadyGranted")
                     }
@@ -818,12 +818,18 @@ export function CatalogView({
     return content;
   };
 
+  const visibleCount = filteredItems.length;
+  const footerCount = canLoadMore
+    ? t("catalog.footerMore", { count: formatCountWithMore(visibleCount, canLoadMore, t) })
+    : selectPlural(visibleCount, locale, {
+        one: t("catalog.footerCountOne", { count: visibleCount }),
+        few: t("catalog.footerCountFew", { count: visibleCount }),
+        other: t("catalog.footerCountOther", { count: visibleCount }),
+      });
   const footerNode =
     rawItems.length > 0 || canLoadMore ? (
       <PanelFooter
-        count={t("catalog.footerMore", {
-          count: formatCountWithMore(filteredItems.length, canLoadMore, t),
-        })}
+        count={footerCount}
         note={
           catalogQuery.isFetchNextPageError ? (
             <span className="err-tx">

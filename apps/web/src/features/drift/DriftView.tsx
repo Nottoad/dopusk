@@ -5,7 +5,7 @@ import type {
   ReconcileRun,
   ReconcileRunsQuery,
 } from "@dopusk/contract";
-import { formatDateTime } from "@dopusk/i18n";
+import { formatDateTime, selectPlural } from "@dopusk/i18n";
 import {
   Banner,
   Button,
@@ -732,9 +732,17 @@ export function DriftView({ filters, onFiltersChange }: DriftViewProps) {
 
         {activeRowCount > 0 || activeCanLoadMore ? (
           <PanelFooter
-            count={t("drift.footerCount", {
-              count: formatCountWithMore(activeRowCount, activeCanLoadMore, t),
-            })}
+            count={
+              activeCanLoadMore
+                ? t("drift.footerCountMore", {
+                    count: formatCountWithMore(activeRowCount, true, t),
+                  })
+                : selectPlural(activeRowCount, locale, {
+                    one: t("drift.footerCountOne", { count: activeRowCount }),
+                    few: t("drift.footerCountFew", { count: activeRowCount }),
+                    other: t("drift.footerCountOther", { count: activeRowCount }),
+                  })
+            }
             note={
               activeTabQuery.isFetchNextPageError ? (
                 <span className="err-tx">

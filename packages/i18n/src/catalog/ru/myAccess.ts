@@ -63,8 +63,12 @@ export const myAccess = {
   "myAccess.extend.batchTitleOther": "Продлить {count}\u00a0доступов?",
   "myAccess.extend.currentExpiry":
     "Сейчас действует до\u00a0{date}\u00a0— {remaining}. Пока продление не\u00a0согласовано, срок остаётся прежним.",
-  "myAccess.extend.batchDesc":
-    "Будут созданы заявки ({count})\u00a0— по\u00a0одной на\u00a0доступ. Пока они не\u00a0согласованы, сроки остаются прежними.",
+  "myAccess.extend.batchDescOne":
+    "Будет создана {count}\u00a0заявка\u00a0— по\u00a0одной на\u00a0доступ. Сроки останутся прежними до\u00a0согласования.",
+  "myAccess.extend.batchDescFew":
+    "Будут созданы {count}\u00a0заявки\u00a0— по\u00a0одной на\u00a0доступ. Сроки останутся прежними до\u00a0согласования.",
+  "myAccess.extend.batchDescOther":
+    "Будет создано {count}\u00a0заявок\u00a0— по\u00a0одной на\u00a0доступ. Сроки останутся прежними до\u00a0согласования.",
   "myAccess.extend.durationLabel": "Продлить на",
   "myAccess.extend.untilDate": "До\u00a0даты",
   "myAccess.extend.untilDateAria": "Срок: до\u00a0даты",
