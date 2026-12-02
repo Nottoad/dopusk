@@ -99,8 +99,8 @@ const LATEST_APPLY_STATUS = sql<string>`SELECT t.status FROM outbox_task t
   ORDER BY t.id DESC LIMIT 1`;
 
 const SEARCH_BY_NAME_AND_OBJECT = [
-  sql<string>`lower(${sql.ref("entitlement.name")})`,
-  sql<string>`lower(${sql.ref("entitlement.external_ref")}->>'object')`,
+  sql<string>`${sql.ref("entitlement.name")}`,
+  sql<string>`(${sql.ref("entitlement.external_ref")}->>'object')`,
 ] as const;
 
 interface Caller {
@@ -168,8 +168,8 @@ function searchExpression(q: string, targets: readonly RawBuilder<string>[]): Ra
       issues: [{ path: "q", message: "Must not contain NUL bytes" }],
     });
   }
-  const pattern = `%${q.toLowerCase().replace(/[\\%_]/g, "\\$&")}%`;
-  const conditions = targets.map((target) => sql`${target} like ${pattern}`);
+  const pattern = `%${q.replace(/[\\%_]/g, "\\$&")}%`;
+  const conditions = targets.map((target) => sql`${target} collate "und-x-icu" ilike ${pattern}`);
   return sql<boolean>`(${sql.join(conditions, sql` or `)})`;
 }
 
@@ -557,7 +557,7 @@ export async function listAdminCatalog(
     builder = builder.where(
       searchExpression(q, [
         ...SEARCH_BY_NAME_AND_OBJECT,
-        sql<string>`lower(${sql.ref("entitlement.code")})`,
+        sql<string>`${sql.ref("entitlement.code")}`,
       ]),
     );
   }

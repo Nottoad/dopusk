@@ -282,10 +282,26 @@ export async function queryAllUsers(
       const pattern = `%${escapeLikePattern(trimmed)}%`;
       builder = builder.where((eb) =>
         eb.or([
-          eb(sql<boolean>`${sql.ref("auth_user.name")} ILIKE ${pattern} ESCAPE '\\'`, "=", true),
-          eb(sql<boolean>`${sql.ref("auth_user.email")} ILIKE ${pattern} ESCAPE '\\'`, "=", true),
-          eb(sql<boolean>`${sql.ref("person.login")} ILIKE ${pattern} ESCAPE '\\'`, "=", true),
-          eb(sql<boolean>`${sql.ref("person.full_name")} ILIKE ${pattern} ESCAPE '\\'`, "=", true),
+          eb(
+            sql<boolean>`${sql.ref("auth_user.name")} COLLATE "und-x-icu" ILIKE ${pattern} ESCAPE '\\'`,
+            "=",
+            true,
+          ),
+          eb(
+            sql<boolean>`${sql.ref("auth_user.email")} COLLATE "und-x-icu" ILIKE ${pattern} ESCAPE '\\'`,
+            "=",
+            true,
+          ),
+          eb(
+            sql<boolean>`${sql.ref("person.login")} COLLATE "und-x-icu" ILIKE ${pattern} ESCAPE '\\'`,
+            "=",
+            true,
+          ),
+          eb(
+            sql<boolean>`${sql.ref("person.full_name")} COLLATE "und-x-icu" ILIKE ${pattern} ESCAPE '\\'`,
+            "=",
+            true,
+          ),
         ]),
       );
     }

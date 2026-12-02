@@ -431,10 +431,10 @@ function searchExpression(q: string): RawBuilder<boolean> {
       issues: [{ path: "q", message: "Must not contain NUL bytes" }],
     });
   }
-  const pattern = `%${q.toLowerCase().replace(/[\\%_]/g, "\\$&")}%`;
+  const pattern = `%${q.replace(/[\\%_]/g, "\\$&")}%`;
   const personMatches = (column: string) =>
     sql<boolean>`exists (select 1 from person p where p.id = ${sql.ref(column)}
-      and (lower(p.login) like ${pattern} or lower(p.full_name) like ${pattern}))`;
+      and (p.login collate "und-x-icu" ilike ${pattern} or p.full_name collate "und-x-icu" ilike ${pattern}))`;
   const byName = sql<boolean>`(${sql.join(
     [personMatches("request.author_id"), personMatches("request.beneficiary_id")],
     sql` or `,
