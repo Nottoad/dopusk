@@ -82,6 +82,7 @@ const personGrantSchema = z.object({
     system: systemSummaryRefSchema,
   }),
   status: grantStatusSchema,
+  lastRevokeError: connectorErrorReasonSchema.optional(),
   origin: grantOriginSchema,
   validFrom: isoDatetimeSchema,
   expiresAt: isoDatetimeSchema.optional(),

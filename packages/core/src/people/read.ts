@@ -26,6 +26,7 @@ import { isUserBanned, requireAuth } from "../auth";
 import { isResourceOwner, ownersByEntitlement } from "../catalog/owners";
 import type { Clock } from "../clock";
 import { AppError } from "../errors";
+import { lastRevokeErrors } from "../grants/revoke-errors";
 import { loadOffboardingProgress } from "../offboarding";
 import { canReadRequest } from "../requests/read";
 import { getSettings } from "../settings";
@@ -363,7 +364,7 @@ async function loadPersonGrants(
       "target_system.icon_at as system_icon_at",
     ])
     .where("access_grant.person_id", "=", personId)
-    .where("access_grant.status", "=", "active");
+    .where("access_grant.status", "in", ["active", "revoking"]);
 
   if (ownerScopePersonId !== null) {
     const ownerId = String(ownerScopePersonId);
@@ -387,6 +388,10 @@ async function loadPersonGrants(
     row.request_item_id !== null ? [row.request_item_id] : [],
   );
   const approversByItem = await loadApproversByItemId(db, itemIds);
+  const revokeErrors = await lastRevokeErrors(
+    db,
+    rows.filter((row) => row.status === "revoking").map((row) => row.id),
+  );
 
   return rows.map((row) => ({
     id: Number(row.id),
@@ -397,6 +402,7 @@ async function loadPersonGrants(
       system: toSystemRef(row),
     },
     status: row.status as GrantStatus,
+    ...(revokeErrors.has(row.id) ? { lastRevokeError: revokeErrors.get(row.id) } : {}),
     origin: row.origin as GrantOrigin,
     validFrom: row.valid_from.toISOString(),
     ...(row.expires_at !== null ? { expiresAt: row.expires_at.toISOString() } : {}),
@@ -841,11 +847,11 @@ export async function listEntitlementHolders(
       "access_grant.origin",
       "access_grant.valid_from",
       "access_grant.expires_at",
-      "access_grant.status",
+      "access_grant.status as grant_status",
       ...PERSON_SUMMARY_COLUMNS,
     ])
     .where("access_grant.entitlement_id", "=", entitlement.id)
-    .where("access_grant.status", "=", "active");
+    .where("access_grant.status", "in", ["active", "revoking"]);
 
   if (cursor) {
     builder = builder.where(
@@ -862,6 +868,10 @@ export async function listEntitlementHolders(
   const hasMore = rows.length > limit;
   const page = hasMore ? rows.slice(0, limit) : rows;
   const last = page[page.length - 1];
+  const revokeErrors = await lastRevokeErrors(
+    db,
+    page.filter((row) => row.grant_status === "revoking").map((row) => row.grant_id),
+  );
 
   const items: EntitlementHolder[] = page.map((row) => ({
     person: toPersonSummary(row),
@@ -869,7 +879,8 @@ export async function listEntitlementHolders(
     origin: row.origin as GrantOrigin,
     validFrom: row.valid_from.toISOString(),
     ...(row.expires_at !== null ? { expiresAt: row.expires_at.toISOString() } : {}),
-    status: row.status as GrantStatus,
+    status: row.grant_status as GrantStatus,
+    ...(revokeErrors.has(row.grant_id) ? { lastRevokeError: revokeErrors.get(row.grant_id) } : {}),
   }));
 
   return {

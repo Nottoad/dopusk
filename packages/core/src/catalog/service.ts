@@ -28,6 +28,7 @@ import type { Clock } from "../clock";
 import { AppError, type ValidationIssue } from "../errors";
 import type { OutboxService } from "../outbox";
 import { getSettings } from "../settings";
+import { applyStateOf } from "./apply-state";
 import {
   assertSnapshotRolesAllowed,
   externalObject,
@@ -353,7 +354,7 @@ export async function loadDetail(
       .executeTakeFirst(),
     db
       .selectFrom("outbox_task")
-      .select("status")
+      .select(["status", "last_error", "result"])
       .where("entitlement_id", "=", row.id)
       .where("operation", "=", "apply_entitlement")
       .orderBy("id", "desc")
@@ -393,12 +394,7 @@ export async function loadDetail(
     reconcileMode,
     effectiveMode: capMode(reconcileMode, ceiling),
     ceiling,
-    applyState:
-      latestTask?.status === "done"
-        ? "applied"
-        : latestTask?.status === "failed"
-          ? "failed"
-          : "pending",
+    ...applyStateOf(latestTask),
     revision: row.revision,
     retired: row.retired_at !== null,
     ...(row.retired_at !== null ? { retiredAt: row.retired_at.toISOString() } : {}),

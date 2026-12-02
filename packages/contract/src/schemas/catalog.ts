@@ -97,6 +97,7 @@ const entitlementHolderSchema = z.object({
   validFrom: isoDatetimeSchema,
   expiresAt: isoDatetimeSchema.optional(),
   status: grantStatusSchema,
+  lastRevokeError: connectorErrorReasonSchema.optional(),
 });
 export type EntitlementHolder = z.infer<typeof entitlementHolderSchema>;
 
