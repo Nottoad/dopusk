@@ -1,0 +1,155 @@
+import {
+  createCatalogDetail,
+  createMeResponse,
+  createSetupCompletion,
+  createSetupState,
+} from "@dopusk/contract/testing";
+import { ThemeProvider, ToastProvider } from "@dopusk/ui";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
+import { cleanup, render, screen } from "@testing-library/react";
+import { HttpResponse, http } from "msw";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { SnapshotData } from "../../src/features/snapshot/SnapshotData";
+import { I18nProvider } from "../../src/lib/i18n";
+import { createQueryClient } from "../../src/lib/query";
+import { resetMockState } from "../../src/mocks/controller";
+import { browserMockHandlers } from "../../src/mocks/registry";
+import { mockServer } from "../../src/mocks/server";
+import { routeTree } from "../../src/routeTree.gen";
+
+beforeAll(() => {
+  mockServer.listen({ onUnhandledFrame: "error" });
+});
+
+afterEach(() => {
+  cleanup();
+  mockServer.resetHandlers();
+  resetMockState();
+  window.localStorage.clear();
+  window.sessionStorage.clear();
+});
+
+afterAll(() => {
+  mockServer.close();
+});
+
+function renderWithBrowserMocks(initialPath: string) {
+  mockServer.use(
+    ...browserMockHandlers,
+    http.get("*/api/me", () =>
+      HttpResponse.json(createMeResponse({ role: "admin", adminCount: 2 })),
+    ),
+    http.get("*/api/admin/setup", () =>
+      HttpResponse.json({ ...createSetupState({ openSteps: 0 }), ...createSetupCompletion() }),
+    ),
+  );
+
+  const history = createMemoryHistory({ initialEntries: [initialPath] });
+  const router = createRouter({
+    routeTree,
+    history,
+    context: { productName: "dopusk" },
+  });
+  const queryClient = createQueryClient({ retry: false });
+
+  const rendered = render(
+    <QueryClientProvider client={queryClient}>
+      <I18nProvider initialLocale="en">
+        <ThemeProvider>
+          <ToastProvider closeLabel="Close">
+            <RouterProvider router={router} />
+          </ToastProvider>
+        </ThemeProvider>
+      </I18nProvider>
+    </QueryClientProvider>,
+  );
+
+  return { ...rendered, router, queryClient };
+}
+
+describe("@dopusk/web dev mocks pagination and #45 table markup", () => {
+  it("dev mock handlers return >50 rows and nextCursor across the 8 paginated lists", async () => {
+    mockServer.use(...browserMockHandlers);
+
+    const endpoints = [
+      "/api/admin/users",
+      "/api/admin/catalog",
+      "/api/drift?open=true",
+      "/api/drift?open=false",
+      "/api/reconcile/runs",
+      "/api/entitlements/10/holders",
+      "/api/grants/mine?history=true",
+      "/api/approvals",
+      "/api/approvals/decided",
+    ];
+
+    for (const path of endpoints) {
+      const res1 = await fetch(`http://localhost:3000${path}`);
+      expect(res1.status).toBe(200);
+      const page1 = (await res1.json()) as { items: unknown[]; nextCursor: string | null };
+      expect(page1.items.length, `${path} page 1 length`).toBe(50);
+      expect(page1.nextCursor, `${path} page 1 nextCursor`).not.toBeNull();
+
+      const sep = path.includes("?") ? "&" : "?";
+      const res2 = await fetch(
+        `http://localhost:3000${path}${sep}cursor=${encodeURIComponent(page1.nextCursor ?? "")}`,
+      );
+      expect(res2.status).toBe(200);
+      const page2 = (await res2.json()) as { items: unknown[]; nextCursor: string | null };
+      expect(page2.items.length, `${path} page 2 length`).toBeGreaterThan(0);
+    }
+  });
+
+  it("renders responsive data-label, cell-cut, priority classes, and removes md: in ApprovalsQueueTable", async () => {
+    const { container } = renderWithBrowserMocks("/approvals");
+    await screen.findByText("Grafana Editor");
+
+    const scrollWrap = container.querySelector(".tbl-scroll");
+    expect(scrollWrap).not.toBeNull();
+    expect(container.querySelector(".cell-cut")).not.toBeNull();
+    expect(container.querySelector("th.col-p-med")).not.toBeNull();
+    expect(container.querySelector("th.col-p-low")).not.toBeNull();
+    expect(container.querySelector("td[data-label='Duration']")).not.toBeNull();
+    expect(container.querySelector("td[data-label='Approval']")).not.toBeNull();
+    expect(container.querySelector("td.act[data-label]")).toBeNull();
+
+    const html = container.innerHTML;
+    expect(html).not.toMatch(/\bmd:/);
+  });
+
+  it("renders SnapshotData in two rows with inline tertiary Refresh button", () => {
+    const { container } = render(
+      <I18nProvider initialLocale="en">
+        <ThemeProvider>
+          <SnapshotData snapshotAt="2026-11-27T12:40:00Z" onRefresh={() => {}} />
+        </ThemeProvider>
+      </I18nProvider>,
+    );
+    const root = container.querySelector(".col");
+    expect(root?.children.length).toBe(2);
+    const refreshBtn = screen.getByRole("button", { name: "Refresh" });
+    expect(refreshBtn.className).toContain("btn");
+    expect(refreshBtn.className).toContain("t");
+    expect(refreshBtn.className).toContain("inline");
+  });
+
+  it("renders CatalogView without tbl-fixed and with priority classes + data-label", async () => {
+    mockServer.use(
+      http.get("*/api/catalog/10", () =>
+        HttpResponse.json(createCatalogDetail({ id: 10, holdersCount: 56 })),
+      ),
+    );
+    const { container } = renderWithBrowserMocks("/catalog");
+    await screen.findByText("Grafana Editor");
+
+    const tbl = container.querySelector("table.tbl");
+    expect(tbl).not.toBeNull();
+    expect(tbl?.classList.contains("tbl-fixed")).toBe(false);
+    expect(container.querySelector("th.col-p-med")).not.toBeNull();
+    expect(container.querySelector("th.col-p-low")).not.toBeNull();
+    expect(container.querySelector("td[data-label='Owners']")).not.toBeNull();
+    expect(container.querySelector("td[data-label='Duration']")).not.toBeNull();
+    expect(container.querySelector("td[data-label='Holders']")).not.toBeNull();
+  });
+});

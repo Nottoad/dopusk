@@ -33,7 +33,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { createColumnHelper, tableFeatures, useTable } from "@tanstack/react-table";
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, getErrorDisplay } from "../../lib/errors";
 import { useI18n } from "../../lib/i18n";
 import {
@@ -48,6 +48,8 @@ import {
   systemsQueryOptions,
   updateEntitlementMutationOptions,
 } from "../../services";
+import { formatCountWithMore, ShowMoreButton } from "../lists/ShowMoreButton";
+import { useInfiniteList } from "../lists/useInfiniteList";
 import { BlockErrorState, LostConnectionBanner, NoAccessState } from "../shell/StateScreens";
 import { useJobPoll } from "../tasks/useJobPoll";
 import { openItemsForRequests } from "./bulkOpen";
@@ -91,10 +93,24 @@ const MAX_APPLY_POLL_MS = 2 * 60 * 1000;
 const catalogTableFeatures = tableFeatures({});
 const columnHelper = createColumnHelper<typeof catalogTableFeatures, AdminCatalogItem>();
 
+function getHeaderClass(columnId: string): string | undefined {
+  switch (columnId) {
+    case "externalObject":
+      return "col-p-low catalog-admin-ext";
+    case "classDuration":
+    case "owners":
+    case "reconciliation":
+      return "col-p-med";
+    case "requestable":
+      return "col-p-low";
+    default:
+      return undefined;
+  }
+}
+
 function getCellClass(columnId: string): string | undefined {
   if (columnId === "actions") return "act";
-  if (columnId === "externalObject") return "catalog-admin-ext";
-  return undefined;
+  return getHeaderClass(columnId);
 }
 
 function ApplyTaskPoller({
@@ -143,18 +159,25 @@ export function CatalogAdminListView({ filters, onFiltersChange }: CatalogAdminL
 
   const pendingPollMetaRef = useRef<{ startedAt: number; baseCount: number } | null>(null);
   const prevPendingIdsRef = useRef<Set<number>>(new Set());
+  const getCatalogItemKey = useCallback((item: AdminCatalogItem) => item.id, []);
 
-  const catalogQuery = useQuery({
-    ...adminCatalogQueryOptions(apiQuery),
+  const {
+    query: catalogQuery,
+    items,
+    canLoadMore,
+  } = useInfiniteList({
+    getOptions: (cursor) => adminCatalogQueryOptions(cursor ? { ...apiQuery, cursor } : apiQuery),
+    getItemKey: getCatalogItemKey,
     enabled: canViewSection,
     refetchInterval: (q) => {
       if (q.state.status === "error") {
         pendingPollMetaRef.current = null;
         return false;
       }
-      const list = q.state.data?.items;
       const hasPending = Boolean(
-        list?.some((item) => !item.retired && item.applyState === "pending"),
+        q.state.data?.pages.some((page) =>
+          page.items.some((item) => !item.retired && item.applyState === "pending"),
+        ),
       );
       if (!hasPending) {
         pendingPollMetaRef.current = null;
@@ -196,7 +219,6 @@ export function CatalogAdminListView({ filters, onFiltersChange }: CatalogAdminL
   const [applyErrors, setApplyErrors] = useState<Record<number, ConnectorErrorReason | null>>({});
   const [dialog, setDialog] = useState<PendingDialogState | null>(null);
 
-  const items = catalogQuery.data?.items ?? [];
   const systems = systemsQuery.data?.items ?? [];
 
   const selectableItems = useMemo(
@@ -467,24 +489,29 @@ export function CatalogAdminListView({ filters, onFiltersChange }: CatalogAdminL
         cell: ({ row }) => {
           const item = row.original;
           return (
-            <div className="row" style={{ gap: 12 }}>
-              <SystemMark
-                name={item.system.name}
-                code={item.system.code}
-                mark={item.system.mark}
-                iconAt={item.system.iconAt}
-                size={32}
-              />
-              <div className="catalog-admin-cut catalog-admin-name">
-                <Link to={`/catalog/${item.id}` as "/"} className="b cut" title={item.name}>
-                  {item.name}
-                </Link>
-                <span className="sm mu mono cut" title={`${item.system.name} · ${item.code}`}>
-                  {item.system.name} · {item.code}
-                </span>
-                <span className="sm mu mono cut catalog-admin-ext-line" title={item.externalObject}>
-                  {item.externalObject}
-                </span>
+            <div className="cell-cut">
+              <div className="row" style={{ gap: 12, minWidth: 0 }}>
+                <SystemMark
+                  name={item.system.name}
+                  code={item.system.code}
+                  mark={item.system.mark}
+                  iconAt={item.system.iconAt}
+                  size={32}
+                />
+                <div className="cell-cut catalog-admin-cut catalog-admin-name flex-1 min-w-0">
+                  <Link to={`/catalog/${item.id}` as "/"} className="b cut" title={item.name}>
+                    {item.name}
+                  </Link>
+                  <span className="sm mu mono cut" title={`${item.system.name} · ${item.code}`}>
+                    {item.system.name} · {item.code}
+                  </span>
+                  <span
+                    className="sm mu mono cut catalog-admin-ext-line"
+                    title={item.externalObject}
+                  >
+                    {item.externalObject}
+                  </span>
+                </div>
               </div>
             </div>
           );
@@ -494,7 +521,7 @@ export function CatalogAdminListView({ filters, onFiltersChange }: CatalogAdminL
         id: "externalObject",
         header: () => t("catalogAdmin.colExternalObject"),
         cell: ({ row }) => (
-          <div className="catalog-admin-cut">
+          <div className="cell-cut catalog-admin-cut">
             <span className="mono cut" title={row.original.externalObject}>
               {row.original.externalObject}
             </span>
@@ -732,6 +759,15 @@ export function CatalogAdminListView({ filters, onFiltersChange }: CatalogAdminL
     return map;
   }, [items, table]);
 
+  const columnLabels: Record<string, string | undefined> = {
+    externalObject: t("catalogAdmin.colExternalObject"),
+    classDuration: t("catalogAdmin.colClassDuration"),
+    owners: t("catalogAdmin.colOwners"),
+    requestable: t("catalogAdmin.colRequestable"),
+    reconciliation: t("catalogAdmin.colReconciliation"),
+    state: t("catalogAdmin.colState"),
+  };
+
   if (me && !canViewSection) {
     return <NoAccessState requiredAccess="owner_or_admin" />;
   }
@@ -753,7 +789,7 @@ export function CatalogAdminListView({ filters, onFiltersChange }: CatalogAdminL
         summary={
           isAdmin && items.length > 0 ? (
             <Summary
-              figure={items.length}
+              figure={formatCountWithMore(items.length, canLoadMore, t)}
               unit={t("catalogAdmin.summaryUnit")}
               tone={failedCount > 0 ? "err" : "default"}
               ariaLabel={t("catalogAdmin.summaryUnit")}
@@ -794,7 +830,11 @@ export function CatalogAdminListView({ filters, onFiltersChange }: CatalogAdminL
       {catalogQuery.isError && catalogQuery.data ? (
         <LostConnectionBanner
           lastDataAt={catalogQuery.dataUpdatedAt}
-          onRetry={() => void catalogQuery.refetch()}
+          onRetry={() =>
+            void (catalogQuery.isFetchNextPageError
+              ? catalogQuery.fetchNextPage()
+              : catalogQuery.refetch())
+          }
         />
       ) : null}
 
@@ -918,12 +958,7 @@ export function CatalogAdminListView({ filters, onFiltersChange }: CatalogAdminL
                   {table.getHeaderGroups().map((headerGroup) => (
                     <tr key={headerGroup.id}>
                       {headerGroup.headers.map((header) => (
-                        <th
-                          key={header.id}
-                          className={
-                            header.column.id === "externalObject" ? "catalog-admin-ext" : undefined
-                          }
-                        >
+                        <th key={header.id} className={getHeaderClass(header.column.id)}>
                           {header.isPlaceholder ? null : <table.FlexRender header={header} />}
                         </th>
                       ))}
@@ -949,7 +984,11 @@ export function CatalogAdminListView({ filters, onFiltersChange }: CatalogAdminL
                             .map((row) => (
                               <tr key={row.id}>
                                 {row.getAllCells().map((cell) => (
-                                  <td key={cell.id} className={getCellClass(cell.column.id)}>
+                                  <td
+                                    key={cell.id}
+                                    className={getCellClass(cell.column.id)}
+                                    data-label={columnLabels[cell.column.id]}
+                                  >
                                     <table.FlexRender cell={cell} />
                                   </td>
                                 ))}
@@ -960,7 +999,11 @@ export function CatalogAdminListView({ filters, onFiltersChange }: CatalogAdminL
                     : table.getCoreRowModel().rows.map((row) => (
                         <tr key={row.id}>
                           {row.getAllCells().map((cell) => (
-                            <td key={cell.id} className={getCellClass(cell.column.id)}>
+                            <td
+                              key={cell.id}
+                              className={getCellClass(cell.column.id)}
+                              data-label={columnLabels[cell.column.id]}
+                            >
                               <table.FlexRender cell={cell} />
                             </td>
                           ))}
@@ -974,8 +1017,28 @@ export function CatalogAdminListView({ filters, onFiltersChange }: CatalogAdminL
 
         {items.length > 0 ? (
           <PanelFooter
-            count={t("catalogAdmin.footerCount", { count: items.length })}
-            note={t("catalogAdmin.footerNote")}
+            count={t("catalogAdmin.footerCount", {
+              count: formatCountWithMore(items.length, canLoadMore, t),
+            })}
+            note={
+              catalogQuery.isFetchNextPageError ? (
+                <span className="err-tx">
+                  {getErrorDisplay(catalogQuery.error, locale).description}
+                </span>
+              ) : (
+                t("catalogAdmin.footerNote")
+              )
+            }
+            actions={
+              canLoadMore ? (
+                <ShowMoreButton
+                  hasMore={canLoadMore}
+                  isFetchingNextPage={catalogQuery.isFetchingNextPage}
+                  isFetchNextPageError={catalogQuery.isFetchNextPageError}
+                  onLoadMore={() => void catalogQuery.fetchNextPage()}
+                />
+              ) : undefined
+            }
           />
         ) : null}
       </Panel>

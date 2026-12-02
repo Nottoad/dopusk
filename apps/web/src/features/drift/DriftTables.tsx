@@ -68,26 +68,28 @@ export function DriftItemsTable({
           const item = row.original;
           const subtitle = `${item.entitlement.system.name} · ${item.entitlement.code}`;
           return (
-            <div className="row" style={{ gap: 12 }}>
-              <SystemMark
-                name={item.entitlement.system.name}
-                code={item.entitlement.system.code}
-                mark={item.entitlement.system.mark}
-                iconAt={item.entitlement.system.iconAt}
-                size={32}
-              />
-              <div className="col" style={{ minWidth: 0 }}>
-                <Link
-                  to="/admin/catalog/$id"
-                  params={{ id: String(item.entitlement.id) }}
-                  className="b cut"
-                  title={item.entitlement.name}
-                >
-                  {item.entitlement.name}
-                </Link>
-                <span className="sm mu mono cut" title={subtitle}>
-                  {subtitle}
-                </span>
+            <div className="cell-cut">
+              <div className="row" style={{ gap: 12, minWidth: 0 }}>
+                <SystemMark
+                  name={item.entitlement.system.name}
+                  code={item.entitlement.system.code}
+                  mark={item.entitlement.system.mark}
+                  iconAt={item.entitlement.system.iconAt}
+                  size={32}
+                />
+                <div className="col flex-1 min-w-0">
+                  <Link
+                    to="/admin/catalog/$id"
+                    params={{ id: String(item.entitlement.id) }}
+                    className="b cut"
+                    title={item.entitlement.name}
+                  >
+                    {item.entitlement.name}
+                  </Link>
+                  <span className="sm mu mono cut" title={subtitle}>
+                    {subtitle}
+                  </span>
+                </div>
               </div>
             </div>
           );
@@ -125,25 +127,27 @@ export function DriftItemsTable({
           const accountLabel = getAccountLabel(item);
           const accountSub = item.account?.email ?? accountLabel;
           return (
-            <div className="col" style={{ minWidth: 0, gap: 4 }}>
-              {item.person ? (
-                <div className="row" style={{ gap: 8, minWidth: 0 }}>
-                  <Avatar seed={item.person.login} size={24} />
-                  <span className="b cut" title={item.person.fullName}>
-                    {item.person.fullName}
-                  </span>
-                </div>
-              ) : (
-                <div>
-                  <Tag tone="warn">{t("drift.unlinkedAccount")}</Tag>
-                </div>
-              )}
-              <span className="sm mu mono cut" title={accountSub}>
-                {accountLabel}
-              </span>
-              {!item.person && item.kind === "extra" && mode === "open" ? (
-                <span className="sm mu">{t("drift.unlinkedHint")}</span>
-              ) : null}
+            <div className="cell-cut">
+              <div className="col" style={{ minWidth: 0, gap: 4 }}>
+                {item.person ? (
+                  <div className="row" style={{ gap: 8, minWidth: 0 }}>
+                    <Avatar seed={item.person.login} size={24} />
+                    <span className="b cut" title={item.person.fullName}>
+                      {item.person.fullName}
+                    </span>
+                  </div>
+                ) : (
+                  <div>
+                    <Tag tone="warn">{t("drift.unlinkedAccount")}</Tag>
+                  </div>
+                )}
+                <span className="sm mu mono cut" title={accountSub}>
+                  {accountLabel}
+                </span>
+                {!item.person && item.kind === "extra" && mode === "open" ? (
+                  <span className="sm mu">{t("drift.unlinkedHint")}</span>
+                ) : null}
+              </div>
             </div>
           );
         },
@@ -369,71 +373,91 @@ export function DriftItemsTable({
 
   const showGroupHeaders = groupByKind && items.length >= GROUP_THRESHOLD && groups.length > 1;
 
+  const driftColumnMeta: Record<string, { label?: string; priorityClass?: string }> = {
+    mode: { label: t("drift.col.mode"), priorityClass: "col-p-med" },
+    account: { label: t("drift.col.account") },
+    kind: { label: t("drift.col.kind") },
+    detected: { label: t("drift.col.detected"), priorityClass: "col-p-low" },
+    resolution: { label: t("drift.col.resolution") },
+  };
+
+  const getDriftHeaderClass = (columnId: string) => {
+    if (columnId === "actions") return "num";
+    return driftColumnMeta[columnId]?.priorityClass;
+  };
+
+  const getDriftCellClass = (columnId: string) => {
+    if (columnId === "actions") return "act";
+    return driftColumnMeta[columnId]?.priorityClass;
+  };
+
   return (
-    <table className="tbl">
-      <thead>
-        {table.getHeaderGroups().map((headerGroup) => (
-          <tr key={headerGroup.id}>
-            {headerGroup.headers.map((header) => (
-              <th key={header.id} className={header.column.id === "actions" ? "num" : undefined}>
-                {header.isPlaceholder ? null : <table.FlexRender header={header} />}
-              </th>
-            ))}
-          </tr>
-        ))}
-      </thead>
-      <tbody>
-        {showGroupHeaders
-          ? groups.map((group, gIdx) => (
-              <Fragment key={group.id}>
-                <tr className="grp-row">
-                  <td colSpan={columns.length}>
-                    <GroupHeader title={group.title} count={group.rows.length} first={gIdx === 0} />
-                  </td>
+    <div className="tbl-scroll">
+      <table className="tbl">
+        <thead>
+          {table.getHeaderGroups().map((headerGroup) => (
+            <tr key={headerGroup.id}>
+              {headerGroup.headers.map((header) => (
+                <th key={header.id} className={getDriftHeaderClass(header.column.id)}>
+                  {header.isPlaceholder ? null : <table.FlexRender header={header} />}
+                </th>
+              ))}
+            </tr>
+          ))}
+        </thead>
+        <tbody>
+          {showGroupHeaders
+            ? groups.map((group, gIdx) => (
+                <Fragment key={group.id}>
+                  <tr className="grp-row">
+                    <td colSpan={columns.length}>
+                      <GroupHeader
+                        title={group.title}
+                        count={group.rows.length}
+                        first={gIdx === 0}
+                      />
+                    </td>
+                  </tr>
+                  {group.rows.map((item) => {
+                    const tableRow = rowMap.get(item.id);
+                    if (!tableRow) return null;
+                    return (
+                      <tr key={tableRow.id}>
+                        {tableRow.getAllCells().map((cell) => (
+                          <td
+                            key={cell.id}
+                            className={getDriftCellClass(cell.column.id)}
+                            data-label={driftColumnMeta[cell.column.id]?.label}
+                          >
+                            <table.FlexRender cell={cell} />
+                          </td>
+                        ))}
+                      </tr>
+                    );
+                  })}
+                </Fragment>
+              ))
+            : table.getCoreRowModel().rows.map((row) => (
+                <tr key={row.id}>
+                  {row.getAllCells().map((cell) => (
+                    <td
+                      key={cell.id}
+                      className={getDriftCellClass(cell.column.id)}
+                      data-label={driftColumnMeta[cell.column.id]?.label}
+                    >
+                      <table.FlexRender cell={cell} />
+                    </td>
+                  ))}
                 </tr>
-                {group.rows.map((item) => {
-                  const tableRow = rowMap.get(item.id);
-                  if (!tableRow) return null;
-                  return (
-                    <tr key={tableRow.id}>
-                      {tableRow.getAllCells().map((cell) => (
-                        <td
-                          key={cell.id}
-                          className={cell.column.id === "actions" ? "act" : undefined}
-                        >
-                          <table.FlexRender cell={cell} />
-                        </td>
-                      ))}
-                    </tr>
-                  );
-                })}
-              </Fragment>
-            ))
-          : table.getCoreRowModel().rows.map((row) => (
-              <tr key={row.id}>
-                {row.getAllCells().map((cell) => (
-                  <td key={cell.id} className={cell.column.id === "actions" ? "act" : undefined}>
-                    <table.FlexRender cell={cell} />
-                  </td>
-                ))}
-              </tr>
-            ))}
-      </tbody>
-    </table>
+              ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
-function renderRunMetric(label: string, value: number, locale: Locale) {
-  const formatted = formatNumber(value, locale);
-  return (
-    <>
-      <span className="d-only mono">{formatted}</span>
-      <span className="m-flex" style={{ alignItems: "baseline", gap: 8 }}>
-        <span className="sm mu">{label}</span>
-        <span className="mono">{formatted}</span>
-      </span>
-    </>
-  );
+function renderRunMetric(value: number, locale: Locale) {
+  return <span className="mono">{formatNumber(value, locale)}</span>;
 }
 
 export interface ReconcileRunsTableProps {
@@ -451,17 +475,19 @@ export function ReconcileRunsTable({ runs }: ReconcileRunsTableProps) {
         cell: ({ row }) => {
           const run = row.original;
           return (
-            <div className="row" style={{ gap: 12 }}>
-              <SystemMark
-                name={run.system.name}
-                code={run.system.code}
-                mark={run.system.mark}
-                iconAt={run.system.iconAt}
-                size={32}
-              />
-              <span className="b cut" title={run.system.name}>
-                {run.system.name}
-              </span>
+            <div className="cell-cut">
+              <div className="row" style={{ gap: 12, minWidth: 0 }}>
+                <SystemMark
+                  name={run.system.name}
+                  code={run.system.code}
+                  mark={run.system.mark}
+                  iconAt={run.system.iconAt}
+                  size={32}
+                />
+                <span className="b cut" title={run.system.name}>
+                  {run.system.name}
+                </span>
+              </div>
             </div>
           );
         },
@@ -489,26 +515,22 @@ export function ReconcileRunsTable({ runs }: ReconcileRunsTableProps) {
       runColumnHelper.display({
         id: "checked",
         header: () => t("drift.runs.colChecked"),
-        cell: ({ row }) =>
-          renderRunMetric(t("drift.runs.colChecked"), row.original.entitlementsChecked, locale),
+        cell: ({ row }) => renderRunMetric(row.original.entitlementsChecked, locale),
       }),
       runColumnHelper.display({
         id: "extra",
         header: () => t("drift.runs.colExtra"),
-        cell: ({ row }) =>
-          renderRunMetric(t("drift.runs.colExtra"), row.original.extraFound, locale),
+        cell: ({ row }) => renderRunMetric(row.original.extraFound, locale),
       }),
       runColumnHelper.display({
         id: "missing",
         header: () => t("drift.runs.colMissing"),
-        cell: ({ row }) =>
-          renderRunMetric(t("drift.runs.colMissing"), row.original.missingFound, locale),
+        cell: ({ row }) => renderRunMetric(row.original.missingFound, locale),
       }),
       runColumnHelper.display({
         id: "enforced",
         header: () => t("drift.runs.colEnforced"),
-        cell: ({ row }) =>
-          renderRunMetric(t("drift.runs.colEnforced"), row.original.enforced, locale),
+        cell: ({ row }) => renderRunMetric(row.original.enforced, locale),
       }),
       runColumnHelper.display({
         id: "status",
@@ -522,9 +544,15 @@ export function ReconcileRunsTable({ runs }: ReconcileRunsTableProps) {
           }
           if (run.status === "failed") {
             return (
-              <div className="col" style={{ gap: 4 }}>
-                <StatusBadge tone="err" shape="cross" label={t("drift.runs.statusFailed")} />
-                {run.error ? <span className="sm hint err-tx">{run.error}</span> : null}
+              <div className="cell-cut">
+                <div className="col" style={{ gap: 4 }}>
+                  <StatusBadge tone="err" shape="cross" label={t("drift.runs.statusFailed")} />
+                  {run.error ? (
+                    <span className="sm hint err-tx cut" title={run.error}>
+                      {run.error}
+                    </span>
+                  ) : null}
+                </div>
               </div>
             );
           }
@@ -542,32 +570,46 @@ export function ReconcileRunsTable({ runs }: ReconcileRunsTableProps) {
     getRowId: (row) => String(row.id),
   });
 
-  const numericCols = new Set(["checked", "extra", "missing", "enforced"]);
+  const runColumnMeta: Record<string, { label?: string; className?: string }> = {
+    time: { label: t("drift.runs.colTime"), className: "col-p-low" },
+    ceiling: { label: t("drift.runs.colCeiling"), className: "col-p-med" },
+    checked: { label: t("drift.runs.colChecked"), className: "num col-p-low" },
+    extra: { label: t("drift.runs.colExtra"), className: "num col-p-med" },
+    missing: { label: t("drift.runs.colMissing"), className: "num col-p-med" },
+    enforced: { label: t("drift.runs.colEnforced"), className: "num col-p-low" },
+    status: { label: t("drift.runs.colStatus") },
+  };
 
   return (
-    <table className="tbl">
-      <thead>
-        {table.getHeaderGroups().map((headerGroup) => (
-          <tr key={headerGroup.id}>
-            {headerGroup.headers.map((header) => (
-              <th key={header.id} className={numericCols.has(header.column.id) ? "num" : undefined}>
-                {header.isPlaceholder ? null : <table.FlexRender header={header} />}
-              </th>
-            ))}
-          </tr>
-        ))}
-      </thead>
-      <tbody>
-        {table.getCoreRowModel().rows.map((row) => (
-          <tr key={row.id}>
-            {row.getAllCells().map((cell) => (
-              <td key={cell.id} className={numericCols.has(cell.column.id) ? "num" : undefined}>
-                <table.FlexRender cell={cell} />
-              </td>
-            ))}
-          </tr>
-        ))}
-      </tbody>
-    </table>
+    <div className="tbl-scroll">
+      <table className="tbl">
+        <thead>
+          {table.getHeaderGroups().map((headerGroup) => (
+            <tr key={headerGroup.id}>
+              {headerGroup.headers.map((header) => (
+                <th key={header.id} className={runColumnMeta[header.column.id]?.className}>
+                  {header.isPlaceholder ? null : <table.FlexRender header={header} />}
+                </th>
+              ))}
+            </tr>
+          ))}
+        </thead>
+        <tbody>
+          {table.getCoreRowModel().rows.map((row) => (
+            <tr key={row.id}>
+              {row.getAllCells().map((cell) => (
+                <td
+                  key={cell.id}
+                  className={runColumnMeta[cell.column.id]?.className}
+                  data-label={runColumnMeta[cell.column.id]?.label}
+                >
+                  <table.FlexRender cell={cell} />
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }

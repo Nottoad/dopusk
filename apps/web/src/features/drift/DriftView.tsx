@@ -2,6 +2,7 @@ import type {
   ConnectorErrorReason,
   DriftItem,
   DriftListQuery,
+  ReconcileRun,
   ReconcileRunsQuery,
 } from "@dopusk/contract";
 import { formatDateTime } from "@dopusk/i18n";
@@ -23,7 +24,7 @@ import {
 } from "@dopusk/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { ApiError, getErrorDisplay } from "../../lib/errors";
 import { useI18n } from "../../lib/i18n";
 import {
@@ -35,6 +36,8 @@ import {
   refreshSystemSnapshotMutationOptions,
   systemKeys,
 } from "../../services";
+import { formatCountWithMore, ShowMoreButton } from "../lists/ShowMoreButton";
+import { useInfiniteList } from "../lists/useInfiniteList";
 import { BlockErrorState, LostConnectionBanner, NoAccessState } from "../shell/StateScreens";
 import { useJobPoll } from "../tasks/useJobPoll";
 import { AcceptDriftDialog, EnforceDriftDialog, LinkPersonDialog } from "./DriftDialogs";
@@ -143,18 +146,39 @@ export function DriftView({ filters, onFiltersChange }: DriftViewProps) {
     enabled: isAdmin,
   });
 
-  const openDriftQuery = useQuery({
-    ...driftListQueryOptions(openApiQuery),
+  const getDriftItemKey = useCallback((item: DriftItem) => item.id, []);
+  const getRunItemKey = useCallback((run: ReconcileRun) => run.id, []);
+
+  const {
+    query: openDriftQuery,
+    items: rawOpenItems,
+    canLoadMore: openCanLoadMore,
+  } = useInfiniteList({
+    getOptions: (cursor) =>
+      driftListQueryOptions(cursor ? { ...openApiQuery, cursor } : openApiQuery),
+    getItemKey: getDriftItemKey,
     enabled: isAdmin && filters.tab === "drift",
   });
 
-  const closedDriftQuery = useQuery({
-    ...driftListQueryOptions(closedApiQuery),
+  const {
+    query: closedDriftQuery,
+    items: rawClosedItems,
+    canLoadMore: closedCanLoadMore,
+  } = useInfiniteList({
+    getOptions: (cursor) =>
+      driftListQueryOptions(cursor ? { ...closedApiQuery, cursor } : closedApiQuery),
+    getItemKey: getDriftItemKey,
     enabled: isAdmin && filters.tab === "closed",
   });
 
-  const runsQuery = useQuery({
-    ...reconcileRunsQueryOptions(runsApiQuery),
+  const {
+    query: runsQuery,
+    items: rawRuns,
+    canLoadMore: runsCanLoadMore,
+  } = useInfiniteList({
+    getOptions: (cursor) =>
+      reconcileRunsQueryOptions(cursor ? { ...runsApiQuery, cursor } : runsApiQuery),
+    getItemKey: getRunItemKey,
     enabled: isAdmin && filters.tab === "runs",
   });
 
@@ -174,9 +198,6 @@ export function DriftView({ filters, onFiltersChange }: DriftViewProps) {
 
   const summary = summaryQuery.data;
   const openUnfilteredItems = openUnfilteredQuery.data?.items ?? [];
-  const rawOpenItems = openDriftQuery.data?.items ?? [];
-  const rawClosedItems = closedDriftQuery.data?.items ?? [];
-  const rawRuns = runsQuery.data?.items ?? [];
 
   const normalizedQuery = (filters.q ?? "").trim().toLowerCase();
 
@@ -320,7 +341,11 @@ export function DriftView({ filters, onFiltersChange }: DriftViewProps) {
     ? summary.systems.reduce((sum, s) => sum + s.openDriftCount, 0)
     : undefined;
   const totalOpenCount =
-    openUnfilteredQuery.data !== undefined ? openUnfilteredItems.length : totalOpenFromSummary;
+    totalOpenFromSummary !== undefined
+      ? totalOpenFromSummary
+      : openUnfilteredQuery.data !== undefined
+        ? openUnfilteredItems.length
+        : undefined;
 
   const extraOpenCount = openUnfilteredItems.filter((i) => i.kind === "extra").length;
   const missingOpenCount = openUnfilteredItems.filter((i) => i.kind === "missing").length;
@@ -352,6 +377,13 @@ export function DriftView({ filters, onFiltersChange }: DriftViewProps) {
         ? closedDriftQuery
         : runsQuery;
 
+  const activeCanLoadMore =
+    filters.tab === "drift"
+      ? openCanLoadMore
+      : filters.tab === "closed"
+        ? closedCanLoadMore
+        : runsCanLoadMore;
+
   const lostConnectionQuery =
     summaryQuery.isError && summaryQuery.data
       ? summaryQuery
@@ -362,7 +394,11 @@ export function DriftView({ filters, onFiltersChange }: DriftViewProps) {
   const activeBanner = lostConnectionQuery ? (
     <LostConnectionBanner
       lastDataAt={lostConnectionQuery.dataUpdatedAt}
-      onRetry={() => void lostConnectionQuery.refetch()}
+      onRetry={() =>
+        void (lostConnectionQuery === activeTabQuery && activeTabQuery.isFetchNextPageError
+          ? activeTabQuery.fetchNextPage()
+          : lostConnectionQuery.refetch())
+      }
     />
   ) : summary?.globalCeiling ? (
     <Banner tone={summary.globalCeiling === "off" ? "err" : "warn"}>
@@ -478,12 +514,13 @@ export function DriftView({ filters, onFiltersChange }: DriftViewProps) {
               {
                 value: "closed",
                 label: t("drift.tabs.closed"),
-                count: closedDriftQuery.data ? rawClosedItems.length : undefined,
+                count:
+                  closedDriftQuery.data && !closedCanLoadMore ? rawClosedItems.length : undefined,
               },
               {
                 value: "runs",
                 label: t("drift.tabs.runs"),
-                count: runsQuery.data ? rawRuns.length : undefined,
+                count: runsQuery.data && !runsCanLoadMore ? rawRuns.length : undefined,
               },
             ]}
           />
@@ -678,17 +715,35 @@ export function DriftView({ filters, onFiltersChange }: DriftViewProps) {
 
         {activeRowCount > 0 ? (
           <PanelFooter
-            count={t("drift.footerCount", { count: activeRowCount })}
+            count={t("drift.footerCount", {
+              count: formatCountWithMore(activeRowCount, activeCanLoadMore, t),
+            })}
             note={
-              <>
-                {t("drift.footerNotePrefix")}
-                <Link to={"/people" as "/"}>{t("drift.footerPersonLink")}</Link>
-                {t("drift.footerOr")}
-                <Link to={"/catalog" as "/"}>{t("drift.footerCatalogLink")}</Link>
-                {t("drift.footerNoteMiddle")}
-                <Link to="/admin/catalog">{t("drift.footerCatalogAdminLink")}</Link>
-                {t("drift.footerNoteSuffix")}
-              </>
+              activeTabQuery.isFetchNextPageError ? (
+                <span className="err-tx">
+                  {getErrorDisplay(activeTabQuery.error, locale).description}
+                </span>
+              ) : (
+                <>
+                  {t("drift.footerNotePrefix")}
+                  <Link to={"/people" as "/"}>{t("drift.footerPersonLink")}</Link>
+                  {t("drift.footerOr")}
+                  <Link to={"/catalog" as "/"}>{t("drift.footerCatalogLink")}</Link>
+                  {t("drift.footerNoteMiddle")}
+                  <Link to="/admin/catalog">{t("drift.footerCatalogAdminLink")}</Link>
+                  {t("drift.footerNoteSuffix")}
+                </>
+              )
+            }
+            actions={
+              activeCanLoadMore ? (
+                <ShowMoreButton
+                  hasMore={activeCanLoadMore}
+                  isFetchingNextPage={activeTabQuery.isFetchingNextPage}
+                  isFetchNextPageError={activeTabQuery.isFetchNextPageError}
+                  onLoadMore={() => void activeTabQuery.fetchNextPage()}
+                />
+              ) : undefined
             }
           />
         ) : null}

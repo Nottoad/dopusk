@@ -1,0 +1,680 @@
+import {
+  createAdminCatalogItem,
+  createAdminSystemSummary,
+  createAdminUser,
+  createApprovalQueueItem,
+  createCatalogDetail,
+  createCatalogItem,
+  createDecidedApprovalItem,
+  createDriftItem,
+  createEntitlementHolder,
+  createMeResponse,
+  createMyGrant,
+  createPersonSummary,
+  createReconcileRun,
+  createReconcileSummaryResponse,
+  createSetupCompletion,
+  createSetupState,
+  createSystemSummaryRef,
+} from "@dopusk/contract/testing";
+import { ThemeProvider, ToastProvider } from "@dopusk/ui";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { HttpResponse, http } from "msw";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { I18nProvider } from "../../src/lib/i18n";
+import { createQueryClient } from "../../src/lib/query";
+import { resetMockState } from "../../src/mocks/controller";
+import { mockServer } from "../../src/mocks/server";
+import { routeTree } from "../../src/routeTree.gen";
+
+beforeAll(() => {
+  mockServer.listen({ onUnhandledFrame: "error" });
+});
+
+afterEach(() => {
+  cleanup();
+  mockServer.resetHandlers();
+  resetMockState();
+  window.localStorage.clear();
+  window.sessionStorage.clear();
+});
+
+afterAll(() => {
+  mockServer.close();
+});
+
+function renderRoute(initialPath: string) {
+  const history = createMemoryHistory({ initialEntries: [initialPath] });
+  const router = createRouter({
+    routeTree,
+    history,
+    context: { productName: "dopusk" },
+  });
+  const queryClient = createQueryClient({ retry: false });
+
+  const rendered = render(
+    <QueryClientProvider client={queryClient}>
+      <I18nProvider initialLocale="en">
+        <ThemeProvider>
+          <ToastProvider closeLabel="Close">
+            <RouterProvider router={router} />
+          </ToastProvider>
+        </ThemeProvider>
+      </I18nProvider>
+    </QueryClientProvider>,
+  );
+
+  return { ...rendered, router, queryClient };
+}
+
+function mockAdminContext() {
+  return [
+    http.get("*/api/me", () =>
+      HttpResponse.json(createMeResponse({ role: "admin", adminCount: 2 })),
+    ),
+    http.get("*/api/admin/setup", () =>
+      HttpResponse.json({ ...createSetupState({ openSteps: 0 }), ...createSetupCompletion() }),
+    ),
+  ];
+}
+
+describe("@dopusk/web infinite lists pagination (#61)", () => {
+  it("loads the second page in UsersRolesView and shows N+ count while truncated", async () => {
+    const requestedCursors: Array<string | null> = [];
+    mockServer.use(
+      ...mockAdminContext(),
+      http.get("*/api/admin/users", ({ request }) => {
+        const cursor = new URL(request.url).searchParams.get("cursor");
+        requestedCursors.push(cursor);
+        if (cursor === "u-page-2") {
+          return HttpResponse.json({
+            items: [
+              createAdminUser({
+                id: "user-3",
+                name: "User Page Two",
+                email: "page2@example.com",
+                role: "user",
+              }),
+            ],
+            nextCursor: null,
+          });
+        }
+        return HttpResponse.json({
+          items: [
+            createAdminUser({
+              id: "user-1",
+              name: "User One",
+              email: "u1@example.com",
+              role: "admin",
+            }),
+            createAdminUser({
+              id: "user-2",
+              name: "User Two",
+              email: "u2@example.com",
+              role: "user",
+            }),
+          ],
+          nextCursor: "u-page-2",
+        });
+      }),
+    );
+
+    renderRoute("/admin/users");
+
+    await screen.findByText("User One");
+    expect(screen.getByText("Users: 2+")).toBeDefined();
+    expect(screen.queryByText("User Page Two")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Show more" }));
+
+    await screen.findByText("User Page Two");
+    expect(screen.getByText("Users: 3")).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
+    expect(requestedCursors).toEqual([null, "u-page-2"]);
+  });
+
+  it("loads the second page in CatalogAdminListView and shows N+ count while truncated", async () => {
+    const requestedCursors: Array<string | null> = [];
+    mockServer.use(
+      ...mockAdminContext(),
+      http.get("*/api/admin/systems", () =>
+        HttpResponse.json({ items: [createAdminSystemSummary()] }),
+      ),
+      http.get("*/api/admin/catalog", ({ request }) => {
+        const cursor = new URL(request.url).searchParams.get("cursor");
+        requestedCursors.push(cursor);
+        if (cursor === "ca-page-2") {
+          return HttpResponse.json({
+            items: [
+              createAdminCatalogItem({ id: 203, code: "res-3", name: "Catalog Item Page Two" }),
+            ],
+            nextCursor: null,
+          });
+        }
+        return HttpResponse.json({
+          items: [
+            createAdminCatalogItem({ id: 201, code: "res-1", name: "Catalog Item One" }),
+            createAdminCatalogItem({ id: 202, code: "res-2", name: "Catalog Item Two" }),
+          ],
+          nextCursor: "ca-page-2",
+        });
+      }),
+    );
+
+    renderRoute("/admin/catalog");
+
+    await screen.findByText("Catalog Item One");
+    expect(screen.getByText("Showing 2+")).toBeDefined();
+    expect(screen.queryByText("Catalog Item Page Two")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Show more" }));
+
+    await screen.findByText("Catalog Item Page Two");
+    expect(screen.getByText("Showing 3")).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
+    expect(requestedCursors).toEqual([null, "ca-page-2"]);
+  });
+
+  it("loads the second page in DriftView for open drift, closed drift, and runs", async () => {
+    const openCursors: Array<string | null> = [];
+    const closedCursors: Array<string | null> = [];
+    const runCursors: Array<string | null> = [];
+    const sys = createSystemSummaryRef();
+
+    mockServer.use(
+      ...mockAdminContext(),
+      http.get("*/api/reconcile/summary", () =>
+        HttpResponse.json(
+          createReconcileSummaryResponse({
+            systems: [
+              {
+                system: sys,
+                ceiling: "observe",
+                snapshotAt: "2026-11-27T12:00:00Z",
+                snapshotMissing: false,
+                openDriftCount: 3,
+              },
+            ],
+          }),
+        ),
+      ),
+      http.get("*/api/drift", ({ request }) => {
+        const sp = new URL(request.url).searchParams;
+        const openParam = sp.get("open");
+        const cursor = sp.get("cursor");
+        if (openParam === "false") {
+          closedCursors.push(cursor);
+          if (cursor === "closed-p2") {
+            return HttpResponse.json({
+              items: [
+                createDriftItem({
+                  id: 903,
+                  resolution: "accepted",
+                  entitlement: { id: 33, code: "c-3", name: "Closed Page Two", system: sys },
+                }),
+              ],
+              nextCursor: null,
+            });
+          }
+          return HttpResponse.json({
+            items: [
+              createDriftItem({
+                id: 901,
+                resolution: "accepted",
+                entitlement: { id: 31, code: "c-1", name: "Closed Item One", system: sys },
+              }),
+              createDriftItem({
+                id: 902,
+                resolution: "enforced",
+                entitlement: { id: 32, code: "c-2", name: "Closed Item Two", system: sys },
+              }),
+            ],
+            nextCursor: "closed-p2",
+          });
+        }
+        openCursors.push(cursor);
+        if (cursor === "open-p2") {
+          return HttpResponse.json({
+            items: [
+              createDriftItem({
+                id: 803,
+                entitlement: { id: 23, code: "o-3", name: "Open Page Two", system: sys },
+              }),
+            ],
+            nextCursor: null,
+          });
+        }
+        return HttpResponse.json({
+          items: [
+            createDriftItem({
+              id: 801,
+              entitlement: { id: 21, code: "o-1", name: "Open Item One", system: sys },
+            }),
+            createDriftItem({
+              id: 802,
+              entitlement: { id: 22, code: "o-2", name: "Open Item Two", system: sys },
+            }),
+          ],
+          nextCursor: "open-p2",
+        });
+      }),
+      http.get("*/api/reconcile/runs", ({ request }) => {
+        const cursor = new URL(request.url).searchParams.get("cursor");
+        runCursors.push(cursor);
+        if (cursor === "runs-p2") {
+          return HttpResponse.json({
+            items: [
+              createReconcileRun({
+                id: 703,
+                system: createSystemSummaryRef({ code: "runs-p2", name: "Run System Page Two" }),
+              }),
+            ],
+            nextCursor: null,
+          });
+        }
+        return HttpResponse.json({
+          items: [
+            createReconcileRun({
+              id: 701,
+              system: createSystemSummaryRef({ code: "runs-1", name: "Run System One" }),
+            }),
+            createReconcileRun({
+              id: 702,
+              system: createSystemSummaryRef({ code: "runs-2", name: "Run System Two" }),
+            }),
+          ],
+          nextCursor: "runs-p2",
+        });
+      }),
+    );
+
+    // 1. Open drift tab
+    renderRoute("/drift");
+    await screen.findByText("Open Item One");
+    // Exact open count comes from reconcile summary (3) rather than loaded page length (2).
+    await waitFor(() => {
+      expect(screen.getByText("2+ items")).toBeDefined();
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Show more" }));
+    await screen.findByText("Open Page Two");
+    expect(openCursors).toContain("open-p2");
+
+    // 2. Closed drift tab
+    cleanup();
+    renderRoute("/drift?tab=closed");
+    await screen.findByText("Closed Item One");
+    expect(screen.getByText("2+ items")).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "Show more" }));
+    await screen.findByText("Closed Page Two");
+    expect(screen.getByText("3 items")).toBeDefined();
+    expect(closedCursors).toEqual([null, "closed-p2"]);
+
+    // 3. Runs tab
+    cleanup();
+    renderRoute("/drift?tab=runs");
+    await screen.findByText("Run System One");
+    expect(screen.getByText("2+ items")).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "Show more" }));
+    await screen.findByText("Run System Page Two");
+    expect(screen.getByText("3 items")).toBeDefined();
+    expect(runCursors).toEqual([null, "runs-p2"]);
+  });
+
+  it("loads the second page in resource-card HoldersTab and shows detail.holdersCount", async () => {
+    const requestedCursors: Array<string | null> = [];
+    mockServer.use(
+      ...mockAdminContext(),
+      http.get("*/api/catalog/10", () =>
+        HttpResponse.json(
+          createCatalogDetail({
+            id: 10,
+            name: "Grafana Editor",
+            holdersCount: 3,
+            holdersVisible: true,
+          }),
+        ),
+      ),
+      http.get("*/api/entitlements/10/holders", ({ request }) => {
+        const cursor = new URL(request.url).searchParams.get("cursor");
+        requestedCursors.push(cursor);
+        if (cursor === "h-p2") {
+          return HttpResponse.json({
+            items: [
+              createEntitlementHolder({
+                grantId: 303,
+                person: createPersonSummary({
+                  id: 303,
+                  login: "holder.p2",
+                  fullName: "Holder Page Two",
+                }),
+              }),
+            ],
+            nextCursor: null,
+          });
+        }
+        return HttpResponse.json({
+          items: [
+            createEntitlementHolder({
+              grantId: 301,
+              person: createPersonSummary({ id: 301, login: "holder.1", fullName: "Holder One" }),
+            }),
+            createEntitlementHolder({
+              grantId: 302,
+              person: createPersonSummary({ id: 302, login: "holder.2", fullName: "Holder Two" }),
+            }),
+          ],
+          nextCursor: "h-p2",
+        });
+      }),
+    );
+
+    renderRoute("/catalog/10");
+
+    await screen.findByText("Holder One");
+    expect(screen.queryByText("Holder Page Two")).toBeNull();
+    // Panel header subtitle reflects total holdersCount (3), not page size (2).
+    const panelHeading = screen.getByRole("heading", { name: "Holders" }).parentElement;
+    expect(panelHeading?.textContent).toContain("3");
+
+    fireEvent.click(screen.getByRole("button", { name: "Show more" }));
+
+    await screen.findByText("Holder Page Two");
+    expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
+    expect(requestedCursors).toEqual([null, "h-p2"]);
+  });
+
+  it("loads the second page in catalog HoldersPanel", async () => {
+    const requestedCursors: Array<string | null> = [];
+    mockServer.use(
+      ...mockAdminContext(),
+      http.get("*/api/systems", () => HttpResponse.json({ items: [createSystemSummaryRef()] })),
+      http.get("*/api/catalog", () =>
+        HttpResponse.json({
+          items: [createCatalogItem({ id: 10, name: "Grafana Editor", holdersCount: 3 })],
+          nextCursor: null,
+        }),
+      ),
+      http.get("*/api/catalog/10", () =>
+        HttpResponse.json(
+          createCatalogDetail({
+            id: 10,
+            name: "Grafana Editor",
+            holdersCount: 3,
+            holdersVisible: true,
+          }),
+        ),
+      ),
+      http.get("*/api/entitlements/10/holders", ({ request }) => {
+        const cursor = new URL(request.url).searchParams.get("cursor");
+        requestedCursors.push(cursor);
+        if (cursor === "hp-p2") {
+          return HttpResponse.json({
+            items: [
+              createEntitlementHolder({
+                grantId: 403,
+                person: createPersonSummary({
+                  id: 403,
+                  login: "panel.p2",
+                  fullName: "Panel Holder Page Two",
+                }),
+              }),
+            ],
+            nextCursor: null,
+          });
+        }
+        return HttpResponse.json({
+          items: [
+            createEntitlementHolder({
+              grantId: 401,
+              person: createPersonSummary({
+                id: 401,
+                login: "panel.1",
+                fullName: "Panel Holder One",
+              }),
+            }),
+            createEntitlementHolder({
+              grantId: 402,
+              person: createPersonSummary({
+                id: 402,
+                login: "panel.2",
+                fullName: "Panel Holder Two",
+              }),
+            }),
+          ],
+          nextCursor: "hp-p2",
+        });
+      }),
+    );
+
+    renderRoute("/catalog?panel=holders&holdersId=10");
+
+    await screen.findByText("Panel Holder One");
+    expect(screen.queryByText("Panel Holder Page Two")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Show more" }));
+
+    await screen.findByText("Panel Holder Page Two");
+    expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
+    expect(requestedCursors).toEqual([null, "hp-p2"]);
+  });
+
+  it("loads the second page in MyAccessView history tab", async () => {
+    const requestedCursors: Array<string | null> = [];
+    mockServer.use(
+      ...mockAdminContext(),
+      http.get("*/api/grants/mine", ({ request }) => {
+        const sp = new URL(request.url).searchParams;
+        if (sp.get("history") !== "true") {
+          return HttpResponse.json({ items: [], nextCursor: null });
+        }
+        const cursor = sp.get("cursor");
+        requestedCursors.push(cursor);
+        if (cursor === "ma-p2") {
+          return HttpResponse.json({
+            items: [
+              createMyGrant({
+                id: 503,
+                status: "revoked",
+                revokeReason: "expired",
+                entitlement: {
+                  id: 503,
+                  code: "hist-3",
+                  name: "History Item Page Two",
+                  approvalClass: "standard",
+                  term: { perpetual: true },
+                },
+              }),
+            ],
+            nextCursor: null,
+          });
+        }
+        return HttpResponse.json({
+          items: [
+            createMyGrant({
+              id: 501,
+              status: "revoked",
+              revokeReason: "expired",
+              entitlement: {
+                id: 501,
+                code: "hist-1",
+                name: "History Item One",
+                approvalClass: "standard",
+                term: { perpetual: true },
+              },
+            }),
+            createMyGrant({
+              id: 502,
+              status: "revoked",
+              revokeReason: "manual",
+              entitlement: {
+                id: 502,
+                code: "hist-2",
+                name: "History Item Two",
+                approvalClass: "standard",
+                term: { perpetual: true },
+              },
+            }),
+          ],
+          nextCursor: "ma-p2",
+        });
+      }),
+    );
+
+    renderRoute("/?tab=history");
+
+    await screen.findByText("History Item One");
+    expect(screen.getByText("2 of 2+")).toBeDefined();
+    expect(screen.queryByText("History Item Page Two")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Show more" }));
+
+    await screen.findByText("History Item Page Two");
+    expect(screen.getByText("3 of 3")).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
+    expect(requestedCursors).toEqual([null, "ma-p2"]);
+  });
+
+  it("loads the second page in ApprovalsView queue and decided tabs", async () => {
+    const queueCursors: Array<string | null> = [];
+    const decidedCursors: Array<string | null> = [];
+
+    mockServer.use(
+      ...mockAdminContext(),
+      http.get("*/api/approvals", ({ request }) => {
+        const cursor = new URL(request.url).searchParams.get("cursor");
+        queueCursors.push(cursor);
+        if (cursor === "ap-p2") {
+          return HttpResponse.json({
+            items: [
+              createApprovalQueueItem({
+                itemId: 603,
+                requestId: 603,
+                entitlement: {
+                  id: 63,
+                  code: "q-3",
+                  name: "Queue Item Page Two",
+                  system: createSystemSummaryRef(),
+                  approvalClass: "standard",
+                },
+              }),
+            ],
+            nextCursor: null,
+          });
+        }
+        return HttpResponse.json({
+          items: [
+            createApprovalQueueItem({
+              itemId: 601,
+              requestId: 601,
+              entitlement: {
+                id: 61,
+                code: "q-1",
+                name: "Queue Item One",
+                system: createSystemSummaryRef(),
+                approvalClass: "standard",
+              },
+            }),
+            createApprovalQueueItem({
+              itemId: 602,
+              requestId: 602,
+              entitlement: {
+                id: 62,
+                code: "q-2",
+                name: "Queue Item Two",
+                system: createSystemSummaryRef(),
+                approvalClass: "standard",
+              },
+            }),
+          ],
+          nextCursor: "ap-p2",
+          noApprover: [],
+        });
+      }),
+      http.get("*/api/approvals/decided", ({ request }) => {
+        const cursor = new URL(request.url).searchParams.get("cursor");
+        decidedCursors.push(cursor);
+        if (cursor === "dec-p2") {
+          return HttpResponse.json({
+            items: [
+              createDecidedApprovalItem({
+                item: createApprovalQueueItem({
+                  itemId: 703,
+                  requestId: 703,
+                  entitlement: {
+                    id: 73,
+                    code: "d-3",
+                    name: "Decided Page Two",
+                    system: createSystemSummaryRef(),
+                    approvalClass: "standard",
+                  },
+                }),
+              }),
+            ],
+            nextCursor: null,
+          });
+        }
+        return HttpResponse.json({
+          items: [
+            createDecidedApprovalItem({
+              item: createApprovalQueueItem({
+                itemId: 701,
+                requestId: 701,
+                entitlement: {
+                  id: 71,
+                  code: "d-1",
+                  name: "Decided Item One",
+                  system: createSystemSummaryRef(),
+                  approvalClass: "standard",
+                },
+              }),
+            }),
+            createDecidedApprovalItem({
+              item: createApprovalQueueItem({
+                itemId: 702,
+                requestId: 702,
+                entitlement: {
+                  id: 72,
+                  code: "d-2",
+                  name: "Decided Item Two",
+                  system: createSystemSummaryRef(),
+                  approvalClass: "standard",
+                },
+              }),
+            }),
+          ],
+          nextCursor: "dec-p2",
+        });
+      }),
+    );
+
+    // 1. Queue tab
+    renderRoute("/approvals");
+    await screen.findByText("Queue Item One");
+    expect(screen.getByText("Items: 2+")).toBeDefined();
+    expect(screen.queryByText("Queue Item Page Two")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Show more" }));
+
+    await screen.findByText("Queue Item Page Two");
+    expect(screen.getByText("Items: 3")).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
+    expect(screen.queryByText("Show")).toBeNull();
+    expect(queueCursors).toContain("ap-p2");
+
+    // 2. Decided tab
+    cleanup();
+    renderRoute("/approvals?tab=decided");
+    await screen.findByText("Decided Item One");
+    expect(screen.getByText("Items: 2+")).toBeDefined();
+    expect(screen.queryByText("Decided Page Two")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Show more" }));
+
+    await screen.findByText("Decided Page Two");
+    expect(screen.getByText("Items: 3")).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
+    expect(decidedCursors).toEqual([null, "dec-p2"]);
+  });
+});

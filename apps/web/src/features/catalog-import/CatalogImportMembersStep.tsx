@@ -372,14 +372,16 @@ function MembersStepInner({
         cell: ({ row }) => {
           const grant = row.original;
           return (
-            <Link
-              to="/admin/catalog/$id"
-              params={{ id: String(grant.entitlementId) }}
-              className="b cut"
-              title={grant.entitlementName}
-            >
-              {grant.entitlementName}
-            </Link>
+            <div className="cell-cut">
+              <Link
+                to="/admin/catalog/$id"
+                params={{ id: String(grant.entitlementId) }}
+                className="b cut"
+                title={grant.entitlementName}
+              >
+                {grant.entitlementName}
+              </Link>
+            </div>
           );
         },
       }),
@@ -520,30 +522,56 @@ function MembersStepInner({
               }
             />
           ) : (
-            <table className="tbl">
-              <thead>
-                {table.getHeaderGroups().map((headerGroup) => (
-                  <tr key={headerGroup.id}>
-                    {headerGroup.headers.map((header) => (
-                      <th key={header.id} className={header.id === "count" ? "num" : undefined}>
-                        {header.isPlaceholder ? null : <table.FlexRender header={header} />}
-                      </th>
-                    ))}
-                  </tr>
-                ))}
-              </thead>
-              <tbody>
-                {table.getCoreRowModel().rows.map((row) => (
-                  <tr key={row.id}>
-                    {row.getAllCells().map((cell) => (
-                      <td key={cell.id} className={cell.column.id === "count" ? "num" : undefined}>
-                        <table.FlexRender cell={cell} />
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <div className="tbl-scroll">
+              <table className="tbl">
+                <thead>
+                  {table.getHeaderGroups().map((headerGroup) => (
+                    <tr key={headerGroup.id}>
+                      {headerGroup.headers.map((header) => (
+                        <th
+                          key={header.id}
+                          className={
+                            header.id === "count"
+                              ? "num"
+                              : header.id === "duration"
+                                ? "col-p-med"
+                                : undefined
+                          }
+                        >
+                          {header.isPlaceholder ? null : <table.FlexRender header={header} />}
+                        </th>
+                      ))}
+                    </tr>
+                  ))}
+                </thead>
+                <tbody>
+                  {table.getCoreRowModel().rows.map((row) => (
+                    <tr key={row.id}>
+                      {row.getAllCells().map((cell) => {
+                        const colId = cell.column.id;
+                        const cls =
+                          colId === "count"
+                            ? "num"
+                            : colId === "duration"
+                              ? "col-p-med"
+                              : undefined;
+                        const label =
+                          colId === "duration"
+                            ? t("catalogImport.step2.colDuration")
+                            : colId === "count"
+                              ? t("catalogImport.step2.colGrants")
+                              : undefined;
+                        return (
+                          <td key={cell.id} className={cls} data-label={label}>
+                            <table.FlexRender cell={cell} />
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
         </PanelBody>
 

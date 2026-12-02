@@ -25,35 +25,37 @@ export function DecidedTable({ items }: DecidedTableProps) {
         const { entitlement, requestId } = entry.item;
         const subtitle = `${entitlement.system.name} · ${entitlement.code}`;
         return (
-          <div className="row" style={{ gap: 12 }}>
-            <SystemMark
-              name={entitlement.system.name}
-              code={entitlement.system.code}
-              mark={entitlement.system.mark}
-              iconAt={entitlement.system.iconAt}
-              size={32}
-            />
-            <div className="col" style={{ minWidth: 0 }}>
-              <div className="row" style={{ gap: 8 }}>
-                <span className="b cut" title={entitlement.name}>
-                  {entitlement.name}
-                </span>
-                {entitlement.approvalClass === "privileged" ? (
-                  <Tag>{t("common.privileged")}</Tag>
-                ) : null}
-              </div>
-              <div className="row sm mu" style={{ gap: 8 }}>
-                <span className="cut" title={subtitle}>
-                  {subtitle}
-                </span>
-                <Link
-                  to={`/requests/${requestId}` as "/"}
-                  className="nom"
-                  aria-label={`${t("approvals.requestLinkAria")} ${formatRequestNumber(requestId)}`}
-                >
-                  {locale === "ru" ? "№\u00a0" : "#"}
-                  <span className="mono">{formatRequestNumber(requestId)}</span>
-                </Link>
+          <div className="cell-cut">
+            <div className="row" style={{ gap: 12, minWidth: 0 }}>
+              <SystemMark
+                name={entitlement.system.name}
+                code={entitlement.system.code}
+                mark={entitlement.system.mark}
+                iconAt={entitlement.system.iconAt}
+                size={32}
+              />
+              <div className="col flex-1 min-w-0">
+                <div className="row" style={{ gap: 8, minWidth: 0 }}>
+                  <span className="b cut" title={entitlement.name}>
+                    {entitlement.name}
+                  </span>
+                  {entitlement.approvalClass === "privileged" ? (
+                    <Tag>{t("common.privileged")}</Tag>
+                  ) : null}
+                </div>
+                <div className="row sm mu" style={{ gap: 8, minWidth: 0 }}>
+                  <span className="cut" title={subtitle}>
+                    {subtitle}
+                  </span>
+                  <Link
+                    to={`/requests/${requestId}` as "/"}
+                    className="nom"
+                    aria-label={`${t("approvals.requestLinkAria")} ${formatRequestNumber(requestId)}`}
+                  >
+                    {locale === "ru" ? "№\u00a0" : "#"}
+                    <span className="mono">{formatRequestNumber(requestId)}</span>
+                  </Link>
+                </div>
               </div>
             </div>
           </div>
@@ -66,15 +68,17 @@ export function DecidedTable({ items }: DecidedTableProps) {
       cell: ({ row }) => {
         const { beneficiary } = row.original.item;
         return (
-          <div className="row" style={{ gap: 8 }}>
-            <Avatar
-              seed={beneficiary.login}
-              kind={mapPersonKindToAvatar(beneficiary.kind)}
-              size={24}
-            />
-            <span className="cut" title={beneficiary.fullName}>
-              {beneficiary.fullName}
-            </span>
+          <div className="cell-cut">
+            <div className="row" style={{ gap: 8, minWidth: 0 }}>
+              <Avatar
+                seed={beneficiary.login}
+                kind={mapPersonKindToAvatar(beneficiary.kind)}
+                size={24}
+              />
+              <span className="cut" title={beneficiary.fullName}>
+                {beneficiary.fullName}
+              </span>
+            </div>
           </div>
         );
       },
@@ -104,9 +108,11 @@ export function DecidedTable({ items }: DecidedTableProps) {
           return <span className="mu">—</span>;
         }
         return (
-          <span className="cut" title={comment}>
-            {comment}
-          </span>
+          <div className="cell-cut">
+            <span className="cut" title={comment}>
+              {comment}
+            </span>
+          </div>
         );
       },
     }),
@@ -126,30 +132,42 @@ export function DecidedTable({ items }: DecidedTableProps) {
     getRowId: (row) => `${row.item.itemId}-${row.decidedAt}`,
   });
 
+  const columnMeta: Record<string, { label?: string; priorityClass?: string }> = {
+    recipient: { label: t("approvals.colRecipient"), priorityClass: "col-p-med" },
+    decision: { label: t("approvals.colDecision") },
+    comment: { label: t("approvals.colComment"), priorityClass: "col-p-low" },
+    decidedAt: { label: t("approvals.colTime"), priorityClass: "col-p-low" },
+  };
+
   return (
-    <table className="tbl">
-      <thead>
-        {table.getHeaderGroups().map((headerGroup) => (
-          <tr key={headerGroup.id}>
-            {headerGroup.headers.map((header) => (
-              <th key={header.id}>
-                {header.isPlaceholder ? null : <table.FlexRender header={header} />}
-              </th>
-            ))}
-          </tr>
-        ))}
-      </thead>
-      <tbody>
-        {table.getCoreRowModel().rows.map((row) => (
-          <tr key={row.id}>
-            {row.getAllCells().map((cell) => (
-              <td key={cell.id} className="md:h-18 md:py-2.5">
-                <table.FlexRender cell={cell} />
-              </td>
-            ))}
-          </tr>
-        ))}
-      </tbody>
-    </table>
+    <div className="tbl-scroll">
+      <table className="tbl r2">
+        <thead>
+          {table.getHeaderGroups().map((headerGroup) => (
+            <tr key={headerGroup.id}>
+              {headerGroup.headers.map((header) => (
+                <th key={header.id} className={columnMeta[header.column.id]?.priorityClass}>
+                  {header.isPlaceholder ? null : <table.FlexRender header={header} />}
+                </th>
+              ))}
+            </tr>
+          ))}
+        </thead>
+        <tbody>
+          {table.getCoreRowModel().rows.map((row) => (
+            <tr key={row.id}>
+              {row.getAllCells().map((cell) => {
+                const meta = columnMeta[cell.column.id];
+                return (
+                  <td key={cell.id} className={meta?.priorityClass} data-label={meta?.label}>
+                    <table.FlexRender cell={cell} />
+                  </td>
+                );
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }

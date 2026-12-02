@@ -108,11 +108,13 @@ function RequestListTable({
           const req = row.original;
           if (tab === "forMe") {
             return (
-              <div className="row" style={{ gap: 8 }}>
-                <Avatar seed={req.author.login} kind={getAvatarKind(req.author)} size={24} />
-                <span className="cut" title={req.author.fullName}>
-                  {req.author.fullName}
-                </span>
+              <div className="cell-cut">
+                <div className="row" style={{ gap: 8, minWidth: 0 }}>
+                  <Avatar seed={req.author.login} kind={getAvatarKind(req.author)} size={24} />
+                  <span className="cut" title={req.author.fullName}>
+                    {req.author.fullName}
+                  </span>
+                </div>
               </div>
             );
           }
@@ -121,26 +123,33 @@ function RequestListTable({
               return <span className="mu">{t("requests.forThemselves")}</span>;
             }
             return (
-              <div className="row" style={{ gap: 8 }}>
-                <Avatar
-                  seed={req.beneficiary.login}
-                  kind={getAvatarKind(req.beneficiary)}
-                  size={24}
-                />
-                <span className="cut" title={req.beneficiary.fullName}>
-                  {req.beneficiary.fullName}
-                </span>
+              <div className="cell-cut">
+                <div className="row" style={{ gap: 8, minWidth: 0 }}>
+                  <Avatar
+                    seed={req.beneficiary.login}
+                    kind={getAvatarKind(req.beneficiary)}
+                    size={24}
+                  />
+                  <span className="cut" title={req.beneficiary.fullName}>
+                    {req.beneficiary.fullName}
+                  </span>
+                </div>
               </div>
             );
           }
           return (
-            <div className="row" style={{ gap: 8 }}>
-              <Avatar seed={req.author.login} kind={getAvatarKind(req.author)} size={24} />
-              <span className="cut" title={`${req.author.fullName} → ${req.beneficiary.fullName}`}>
-                {req.author.id === req.beneficiary.id
-                  ? `${req.author.fullName} (${t("requests.forThemselves")})`
-                  : `${req.author.fullName} → ${req.beneficiary.fullName}`}
-              </span>
+            <div className="cell-cut">
+              <div className="row" style={{ gap: 8, minWidth: 0 }}>
+                <Avatar seed={req.author.login} kind={getAvatarKind(req.author)} size={24} />
+                <span
+                  className="cut"
+                  title={`${req.author.fullName} → ${req.beneficiary.fullName}`}
+                >
+                  {req.author.id === req.beneficiary.id
+                    ? `${req.author.fullName} (${t("requests.forThemselves")})`
+                    : `${req.author.fullName} → ${req.beneficiary.fullName}`}
+                </span>
+              </div>
             </div>
           );
         },
@@ -228,59 +237,89 @@ function RequestListTable({
   }, [coreRows, shouldGroup, t]);
 
   const colCount = columns.length;
+  const columnMeta: Record<string, { label?: string; priorityClass?: string }> = {
+    type: { label: t("requests.colType"), priorityClass: "col-p-med" },
+    person: { label: tab === "forMe" ? t("requests.colRequestedBy") : t("requests.colRecipient") },
+    items: { label: t("requests.colItems"), priorityClass: "col-p-low" },
+    status: { label: t("requests.colStatus") },
+  };
 
   return (
-    <table className="tbl">
-      <thead>
-        {table.getHeaderGroups().map((headerGroup) => (
-          <tr key={headerGroup.id}>
-            {headerGroup.headers.map((header) => (
-              <th key={header.id}>
-                {header.isPlaceholder ? null : <table.FlexRender header={header} />}
-              </th>
-            ))}
-          </tr>
-        ))}
-      </thead>
-      <tbody>
-        {groupedRows
-          ? groupedRows.map((group, gIdx) => (
-              <Fragment key={group.id}>
-                <tr className="grp-row">
-                  <td colSpan={colCount}>
-                    <GroupHeader
-                      title={group.title}
-                      count={group.rows.length}
-                      note={group.note}
-                      first={gIdx === 0}
-                    />
-                  </td>
-                </tr>
-                {group.rows.map((row) => (
-                  <tr key={row.id}>
-                    {row.getAllCells().map((cell) => (
-                      <td
-                        key={cell.id}
-                        className={cell.column.id === "actions" ? "act" : undefined}
-                      >
+    <div className="tbl-scroll">
+      <table className="tbl">
+        <thead>
+          {table.getHeaderGroups().map((headerGroup) => (
+            <tr key={headerGroup.id}>
+              {headerGroup.headers.map((header) => (
+                <th
+                  key={header.id}
+                  className={
+                    header.column.id === "actions"
+                      ? "num"
+                      : columnMeta[header.column.id]?.priorityClass
+                  }
+                >
+                  {header.isPlaceholder ? null : <table.FlexRender header={header} />}
+                </th>
+              ))}
+            </tr>
+          ))}
+        </thead>
+        <tbody>
+          {groupedRows
+            ? groupedRows.map((group, gIdx) => (
+                <Fragment key={group.id}>
+                  <tr className="grp-row">
+                    <td colSpan={colCount}>
+                      <GroupHeader
+                        title={group.title}
+                        count={group.rows.length}
+                        note={group.note}
+                        first={gIdx === 0}
+                      />
+                    </td>
+                  </tr>
+                  {group.rows.map((row) => (
+                    <tr key={row.id}>
+                      {row.getAllCells().map((cell) => {
+                        const meta = columnMeta[cell.column.id];
+                        const cls =
+                          cell.column.id === "actions"
+                            ? "act"
+                            : meta?.priorityClass
+                              ? meta.priorityClass
+                              : undefined;
+                        return (
+                          <td key={cell.id} className={cls} data-label={meta?.label}>
+                            <table.FlexRender cell={cell} />
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))}
+                </Fragment>
+              ))
+            : coreRows.map((row) => (
+                <tr key={row.id}>
+                  {row.getAllCells().map((cell) => {
+                    const meta = columnMeta[cell.column.id];
+                    const cls =
+                      cell.column.id === "actions"
+                        ? "act"
+                        : meta?.priorityClass
+                          ? meta.priorityClass
+                          : undefined;
+                    return (
+                      <td key={cell.id} className={cls} data-label={meta?.label}>
                         <table.FlexRender cell={cell} />
                       </td>
-                    ))}
-                  </tr>
-                ))}
-              </Fragment>
-            ))
-          : coreRows.map((row) => (
-              <tr key={row.id}>
-                {row.getAllCells().map((cell) => (
-                  <td key={cell.id} className={cell.column.id === "actions" ? "act" : undefined}>
-                    <table.FlexRender cell={cell} />
-                  </td>
-                ))}
-              </tr>
-            ))}
-      </tbody>
-    </table>
+                    );
+                  })}
+                </tr>
+              ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 

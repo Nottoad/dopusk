@@ -20,13 +20,15 @@ import {
   Summary,
   Tag,
 } from "@dopusk/ui";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { createColumnHelper, tableFeatures, useTable } from "@tanstack/react-table";
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { ApiError, getErrorDisplay } from "../../lib/errors";
 import { useI18n } from "../../lib/i18n";
 import { adminUsersQueryOptions, meQueryOptions } from "../../services";
+import { formatCountWithMore, ShowMoreButton } from "../lists/ShowMoreButton";
+import { useInfiniteList } from "../lists/useInfiniteList";
 import { BlockErrorState, LostConnectionBanner, NoAccessState } from "../shell/StateScreens";
 import { type AdminRoleChange, ProtectedAccountsNote } from "./ProtectedAccountsNote";
 import {
@@ -79,13 +81,20 @@ export function UsersRolesView({
   const isAdmin = me?.role === "admin";
 
   const normalizedQuery = queryText.trim();
-  const usersQuery = useQuery({
-    ...adminUsersQueryOptions({
-      q: normalizedQuery || undefined,
-      role: roleFilter,
-    }),
+  const getUsersItemKey = useCallback((user: AdminUser) => user.id, []);
+  const {
+    query: usersQuery,
+    items: loadedUsers,
+    canLoadMore,
+  } = useInfiniteList({
+    getOptions: (cursor) =>
+      adminUsersQueryOptions({
+        q: normalizedQuery || undefined,
+        role: roleFilter,
+        cursor,
+      }),
+    getItemKey: getUsersItemKey,
     enabled: isAdmin,
-    placeholderData: keepPreviousData,
   });
 
   const [grantTarget, setGrantTarget] = useState<AdminUser | null>(null);
@@ -97,13 +106,12 @@ export function UsersRolesView({
   const hasActiveFilter = Boolean(normalizedQuery || roleFilter || blockedOnly);
 
   const sortedUsers = useMemo(() => {
-    const items = usersQuery.data?.items ?? [];
-    const filtered = blockedOnly ? items.filter((u) => u.banned) : items;
+    const filtered = blockedOnly ? loadedUsers.filter((u) => u.banned) : loadedUsers;
     return [...filtered].sort((a, b) => {
       if (a.role === b.role) return 0;
       return a.role === "admin" ? -1 : 1;
     });
-  }, [usersQuery.data, blockedOnly]);
+  }, [loadedUsers, blockedOnly]);
 
   const adminsCount = useMemo(
     () => sortedUsers.filter((user) => user.role === "admin").length,
@@ -114,7 +122,7 @@ export function UsersRolesView({
   const isOnlyOneAdmin =
     me?.adminCount !== undefined
       ? me.adminCount <= 1
-      : !hasActiveFilter && adminsCount <= 1 && adminsCount > 0;
+      : !hasActiveFilter && !canLoadMore && adminsCount <= 1 && adminsCount > 0;
 
   const isOwnUser = (user: AdminUser): boolean =>
     Boolean(me && user.person && user.person.id === me.person.id);
@@ -138,9 +146,8 @@ export function UsersRolesView({
   const [cachedSessionsUser, setCachedSessionsUser] = useState<AdminUser | undefined>(undefined);
 
   const matchedSessionsUser = useMemo(
-    () =>
-      sessionsUserId ? usersQuery.data?.items.find((u) => u.id === sessionsUserId) : undefined,
-    [usersQuery.data, sessionsUserId],
+    () => (sessionsUserId ? loadedUsers.find((u) => u.id === sessionsUserId) : undefined),
+    [loadedUsers, sessionsUserId],
   );
 
   useEffect(() => {
@@ -162,15 +169,21 @@ export function UsersRolesView({
       cell: ({ row }) => {
         const user = row.original;
         return (
-          <div className="row" style={{ gap: 12 }}>
-            <Avatar seed={user.person?.login ?? user.id} kind={avatarKindForUser(user)} size={32} />
-            <div className="col" style={{ minWidth: 0 }}>
-              <span className="b cut" title={user.name}>
-                {user.name}
-              </span>
-              <span className="sm mu cut" title={user.email}>
-                {user.email}
-              </span>
+          <div className="cell-cut">
+            <div className="row" style={{ gap: 12, minWidth: 0 }}>
+              <Avatar
+                seed={user.person?.login ?? user.id}
+                kind={avatarKindForUser(user)}
+                size={32}
+              />
+              <div className="col flex-1 min-w-0">
+                <span className="b cut" title={user.name}>
+                  {user.name}
+                </span>
+                <span className="sm mu cut" title={user.email}>
+                  {user.email}
+                </span>
+              </div>
             </div>
           </div>
         );
@@ -185,13 +198,15 @@ export function UsersRolesView({
           return <span className="sm mu">{t("users.notLinked")}</span>;
         }
         return (
-          <div className="col" style={{ minWidth: 0 }}>
-            <span className="cut" title={person.fullName}>
-              {person.fullName}
-            </span>
-            <span className="sm mu mono cut" title={person.login}>
-              {person.login}
-            </span>
+          <div className="cell-cut">
+            <div className="col" style={{ minWidth: 0 }}>
+              <span className="cut" title={person.fullName}>
+                {person.fullName}
+              </span>
+              <span className="sm mu mono cut" title={person.login}>
+                {person.login}
+              </span>
+            </div>
           </div>
         );
       },
@@ -226,13 +241,15 @@ export function UsersRolesView({
         const user = row.original;
         if (user.banned) {
           return (
-            <div className="col" style={{ gap: 4, alignItems: "flex-start", minWidth: 0 }}>
-              <StatusBadge label={t("users.status.blocked")} tone="err" shape="cross" />
-              {user.banReason ? (
-                <span className="sm mu cut" title={user.banReason}>
-                  {user.banReason}
-                </span>
-              ) : null}
+            <div className="cell-cut">
+              <div className="col" style={{ gap: 4, alignItems: "flex-start", minWidth: 0 }}>
+                <StatusBadge label={t("users.status.blocked")} tone="err" shape="cross" />
+                {user.banReason ? (
+                  <span className="sm mu cut" title={user.banReason}>
+                    {user.banReason}
+                  </span>
+                ) : null}
+              </div>
             </div>
           );
         }
@@ -359,13 +376,29 @@ export function UsersRolesView({
   const adminRows = showGroups ? allTableRows.filter((row) => row.original.role === "admin") : [];
   const regularRows = showGroups ? allTableRows.filter((row) => row.original.role === "user") : [];
 
+  const userColumnMeta: Record<string, { label?: string; priorityClass?: string }> = {
+    person: { label: t("users.colPerson"), priorityClass: "col-p-med" },
+    role: { label: t("users.colRole"), priorityClass: "col-p-med" },
+    status: { label: t("users.colStatus") },
+    lastSignIn: { label: t("users.colLastSignIn"), priorityClass: "col-p-low" },
+  };
+
   const renderTableRow = (row: (typeof allTableRows)[number]) => (
     <tr key={row.id}>
-      {row.getAllCells().map((cell) => (
-        <td key={cell.id} className={cell.column.id === "actions" ? "act" : undefined}>
-          <table.FlexRender cell={cell} />
-        </td>
-      ))}
+      {row.getAllCells().map((cell) => {
+        const meta = userColumnMeta[cell.column.id];
+        const cls =
+          cell.column.id === "actions"
+            ? "act"
+            : meta?.priorityClass
+              ? meta.priorityClass
+              : undefined;
+        return (
+          <td key={cell.id} className={cls} data-label={meta?.label}>
+            <table.FlexRender cell={cell} />
+          </td>
+        );
+      })}
     </tr>
   );
 
@@ -397,7 +430,7 @@ export function UsersRolesView({
           !hasActiveFilter && sortedUsers.length > 0 ? (
             <Summary
               ariaLabel={t("users.summary.aria")}
-              figure={sortedUsers.length}
+              figure={formatCountWithMore(sortedUsers.length, canLoadMore, t)}
               unit={summaryUnit}
               segments={[
                 ...(adminsCount > 0
@@ -423,7 +456,11 @@ export function UsersRolesView({
       {usersQuery.isError && usersQuery.data ? (
         <LostConnectionBanner
           lastDataAt={usersQuery.dataUpdatedAt}
-          onRetry={() => void usersQuery.refetch()}
+          onRetry={() =>
+            void (usersQuery.isFetchNextPageError
+              ? usersQuery.fetchNextPage()
+              : usersQuery.refetch())
+          }
         />
       ) : null}
 
@@ -485,50 +522,72 @@ export function UsersRolesView({
               />
             )
           ) : (
-            <table className="tbl">
-              <thead>
-                {table.getHeaderGroups().map((headerGroup) => (
-                  <tr key={headerGroup.id}>
-                    {headerGroup.headers.map((header) => (
-                      <th key={header.id}>
-                        {header.isPlaceholder ? null : <table.FlexRender header={header} />}
-                      </th>
-                    ))}
-                  </tr>
-                ))}
-              </thead>
-              <tbody>
-                {showGroups ? (
-                  <Fragment>
-                    <tr className="grp-row">
-                      <td colSpan={columns.length}>
-                        <GroupHeader
-                          title={t("users.group.admins")}
-                          count={adminRows.length}
-                          first
-                        />
-                      </td>
+            <div className="tbl-scroll">
+              <table className="tbl">
+                <thead>
+                  {table.getHeaderGroups().map((headerGroup) => (
+                    <tr key={headerGroup.id}>
+                      {headerGroup.headers.map((header) => (
+                        <th key={header.id} className={userColumnMeta[header.id]?.priorityClass}>
+                          {header.isPlaceholder ? null : <table.FlexRender header={header} />}
+                        </th>
+                      ))}
                     </tr>
-                    {adminRows.map(renderTableRow)}
-                    <tr className="grp-row">
-                      <td colSpan={columns.length}>
-                        <GroupHeader title={t("users.group.users")} count={regularRows.length} />
-                      </td>
-                    </tr>
-                    {regularRows.map(renderTableRow)}
-                  </Fragment>
-                ) : (
-                  allTableRows.map(renderTableRow)
-                )}
-              </tbody>
-            </table>
+                  ))}
+                </thead>
+                <tbody>
+                  {showGroups ? (
+                    <Fragment>
+                      <tr className="grp-row">
+                        <td colSpan={columns.length}>
+                          <GroupHeader
+                            title={t("users.group.admins")}
+                            count={adminRows.length}
+                            first
+                          />
+                        </td>
+                      </tr>
+                      {adminRows.map(renderTableRow)}
+                      <tr className="grp-row">
+                        <td colSpan={columns.length}>
+                          <GroupHeader title={t("users.group.users")} count={regularRows.length} />
+                        </td>
+                      </tr>
+                      {regularRows.map(renderTableRow)}
+                    </Fragment>
+                  ) : (
+                    allTableRows.map(renderTableRow)
+                  )}
+                </tbody>
+              </table>
+            </div>
           )}
         </PanelBody>
 
         {sortedUsers.length > 0 ? (
           <PanelFooter
-            count={t("users.footerCount", { count: sortedUsers.length })}
-            note={t("users.footerNote")}
+            count={t("users.footerCount", {
+              count: formatCountWithMore(sortedUsers.length, canLoadMore, t),
+            })}
+            note={
+              usersQuery.isFetchNextPageError ? (
+                <span className="err-tx">
+                  {getErrorDisplay(usersQuery.error, locale).description}
+                </span>
+              ) : (
+                t("users.footerNote")
+              )
+            }
+            actions={
+              canLoadMore ? (
+                <ShowMoreButton
+                  hasMore={canLoadMore}
+                  isFetchingNextPage={usersQuery.isFetchingNextPage}
+                  isFetchNextPageError={usersQuery.isFetchNextPageError}
+                  onLoadMore={() => void usersQuery.fetchNextPage()}
+                />
+              ) : undefined
+            }
           />
         ) : null}
       </Panel>

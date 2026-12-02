@@ -214,14 +214,20 @@ export function ResourceCardView({ entitlementId, tab, onTabChange }: ResourceCa
     tabItems.push({
       value: "requests",
       label: t("resourceCard.tabs.requests"),
-      count: requestsCountQuery.data?.items.length,
+      count:
+        requestsCountQuery.data && !requestsCountQuery.data.nextCursor
+          ? requestsCountQuery.data.items.length
+          : undefined,
     });
   }
   if (isOwnerOrAdmin) {
     tabItems.push({
       value: "drift",
       label: t("resourceCard.tabs.drift"),
-      count: isAdmin ? driftCountQuery.data?.items.length : undefined,
+      count:
+        isAdmin && driftCountQuery.data && !driftCountQuery.data.nextCursor
+          ? driftCountQuery.data.items.length
+          : undefined,
     });
   }
   if (isAdmin) {
@@ -229,7 +235,10 @@ export function ResourceCardView({ entitlementId, tab, onTabChange }: ResourceCa
       {
         value: "history",
         label: t("resourceCard.tabs.history"),
-        count: auditCountQuery.data?.items.length,
+        count:
+          auditCountQuery.data && !auditCountQuery.data.nextCursor
+            ? auditCountQuery.data.items.length
+            : undefined,
       },
       {
         value: "edit",

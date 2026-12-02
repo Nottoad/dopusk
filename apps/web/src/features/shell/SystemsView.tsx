@@ -178,26 +178,28 @@ export function SystemsView({ queryText = "", onQueryChange }: SystemsViewProps)
         const sys = row.original;
         const conn = formatSafeConnection(sys.connection);
         return (
-          <div className="row" style={{ gap: 12 }}>
-            <SystemMark
-              name={sys.name}
-              code={sys.code}
-              mark={sys.mark}
-              iconAt={sys.iconAt}
-              size={32}
-            />
-            <div className="col" style={{ minWidth: 0 }}>
-              <Link
-                to="/systems/$code"
-                params={{ code: sys.code }}
-                className="b cut"
-                title={sys.name}
-              >
-                {sys.name}
-              </Link>
-              <span className="sm mu mono cut" title={conn || sys.type}>
-                {conn || sys.type}
-              </span>
+          <div className="cell-cut">
+            <div className="row" style={{ gap: 12, minWidth: 0 }}>
+              <SystemMark
+                name={sys.name}
+                code={sys.code}
+                mark={sys.mark}
+                iconAt={sys.iconAt}
+                size={32}
+              />
+              <div className="col flex-1 min-w-0">
+                <Link
+                  to="/systems/$code"
+                  params={{ code: sys.code }}
+                  className="b cut"
+                  title={sys.name}
+                >
+                  {sys.name}
+                </Link>
+                <span className="sm mu mono cut" title={conn || sys.type}>
+                  {conn || sys.type}
+                </span>
+              </div>
             </div>
           </div>
         );
@@ -434,33 +436,58 @@ export function SystemsView({ queryText = "", onQueryChange }: SystemsViewProps)
               }
             />
           ) : (
-            <table className="tbl">
-              <thead>
-                {table.getHeaderGroups().map((headerGroup) => (
-                  <tr key={headerGroup.id}>
-                    {headerGroup.headers.map((header) => (
-                      <th key={header.id}>
-                        {header.isPlaceholder ? null : <table.FlexRender header={header} />}
-                      </th>
-                    ))}
-                  </tr>
-                ))}
-              </thead>
-              <tbody>
-                {table.getCoreRowModel().rows.map((row) => (
-                  <tr key={row.id}>
-                    {row.getAllCells().map((cell) => (
-                      <td
-                        key={cell.id}
-                        className={cell.column.id === "actions" ? "act" : undefined}
-                      >
-                        <table.FlexRender cell={cell} />
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <div className="tbl-scroll">
+              <table className="tbl">
+                <thead>
+                  {table.getHeaderGroups().map((headerGroup) => (
+                    <tr key={headerGroup.id}>
+                      {headerGroup.headers.map((header) => (
+                        <th
+                          key={header.id}
+                          className={
+                            header.column.id === "actions"
+                              ? "num"
+                              : header.column.id === "ceiling" || header.column.id === "check"
+                                ? "col-p-med"
+                                : undefined
+                          }
+                        >
+                          {header.isPlaceholder ? null : <table.FlexRender header={header} />}
+                        </th>
+                      ))}
+                    </tr>
+                  ))}
+                </thead>
+                <tbody>
+                  {table.getCoreRowModel().rows.map((row) => (
+                    <tr key={row.id}>
+                      {row.getAllCells().map((cell) => {
+                        const colId = cell.column.id;
+                        const cls =
+                          colId === "actions"
+                            ? "act"
+                            : colId === "ceiling" || colId === "check"
+                              ? "col-p-med"
+                              : undefined;
+                        const label =
+                          colId === "ceiling"
+                            ? t("systems.colCeiling")
+                            : colId === "snapshot"
+                              ? t("systems.colSnapshot")
+                              : colId === "check"
+                                ? t("systems.colCheck")
+                                : undefined;
+                        return (
+                          <td key={cell.id} className={cls} data-label={label}>
+                            <table.FlexRender cell={cell} />
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
         </PanelBody>
 

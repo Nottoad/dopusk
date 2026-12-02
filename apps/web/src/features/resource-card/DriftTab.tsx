@@ -60,31 +60,35 @@ export function DriftTab({ entitlementId, isAdmin }: DriftTabProps) {
           const { person, account } = row.original;
           if (person) {
             return (
-              <div className="row" style={{ gap: 8 }}>
-                <Avatar seed={person.login} size={24} />
-                <div className="col" style={{ minWidth: 0 }}>
-                  <Link
-                    to={`/people/${person.id}` as "/"}
-                    className="b cut"
-                    title={person.fullName}
-                  >
-                    {person.fullName}
-                  </Link>
-                  <span className="sm mu mono cut" title={person.login}>
-                    {person.login}
-                  </span>
+              <div className="cell-cut">
+                <div className="row" style={{ gap: 8, minWidth: 0 }}>
+                  <Avatar seed={person.login} size={24} />
+                  <div className="col flex-1 min-w-0">
+                    <Link
+                      to={`/people/${person.id}` as "/"}
+                      className="b cut"
+                      title={person.fullName}
+                    >
+                      {person.fullName}
+                    </Link>
+                    <span className="sm mu mono cut" title={person.login}>
+                      {person.login}
+                    </span>
+                  </div>
                 </div>
               </div>
             );
           }
           const accountLabel = account?.login ?? account?.externalId ?? "";
           return (
-            <div className="col" style={{ gap: 4 }}>
-              <span className="mono cut" title={accountLabel || undefined}>
-                {accountLabel}
-              </span>
-              <div>
-                <Tag tone="warn">{t("resourceCard.drift.unlinkedAccount")}</Tag>
+            <div className="cell-cut">
+              <div className="col" style={{ gap: 4 }}>
+                <span className="mono cut" title={accountLabel || undefined}>
+                  {accountLabel}
+                </span>
+                <div>
+                  <Tag tone="warn">{t("resourceCard.drift.unlinkedAccount")}</Tag>
+                </div>
               </div>
             </div>
           );
@@ -145,6 +149,11 @@ export function DriftTab({ entitlementId, isAdmin }: DriftTabProps) {
   });
 
   const isForbidden = driftQuery.error instanceof ApiError && driftQuery.error.is("forbidden");
+  const columnMeta: Record<string, { label?: string; priorityClass?: string }> = {
+    kind: { label: t("resourceCard.drift.colKind") },
+    details: { label: t("resourceCard.drift.colDetails"), priorityClass: "col-p-med" },
+    detected: { label: t("resourceCard.drift.colDetected"), priorityClass: "col-p-low" },
+  };
 
   return (
     <Panel>
@@ -172,30 +181,35 @@ export function DriftTab({ entitlementId, isAdmin }: DriftTabProps) {
         ) : items.length === 0 ? (
           <EmptyState variant="inline" title={t("resourceCard.drift.empty")} />
         ) : (
-          <table className="tbl">
-            <thead>
-              {table.getHeaderGroups().map((headerGroup) => (
-                <tr key={headerGroup.id}>
-                  {headerGroup.headers.map((header) => (
-                    <th key={header.id}>
-                      {header.isPlaceholder ? null : <table.FlexRender header={header} />}
-                    </th>
-                  ))}
-                </tr>
-              ))}
-            </thead>
-            <tbody>
-              {table.getCoreRowModel().rows.map((row) => (
-                <tr key={row.id}>
-                  {row.getAllCells().map((cell) => (
-                    <td key={cell.id}>
-                      <table.FlexRender cell={cell} />
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <div className="tbl-scroll">
+            <table className="tbl">
+              <thead>
+                {table.getHeaderGroups().map((headerGroup) => (
+                  <tr key={headerGroup.id}>
+                    {headerGroup.headers.map((header) => (
+                      <th key={header.id} className={columnMeta[header.column.id]?.priorityClass}>
+                        {header.isPlaceholder ? null : <table.FlexRender header={header} />}
+                      </th>
+                    ))}
+                  </tr>
+                ))}
+              </thead>
+              <tbody>
+                {table.getCoreRowModel().rows.map((row) => (
+                  <tr key={row.id}>
+                    {row.getAllCells().map((cell) => {
+                      const meta = columnMeta[cell.column.id];
+                      return (
+                        <td key={cell.id} className={meta?.priorityClass} data-label={meta?.label}>
+                          <table.FlexRender cell={cell} />
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </PanelBody>
       {isAdmin && items.length > 0 ? (

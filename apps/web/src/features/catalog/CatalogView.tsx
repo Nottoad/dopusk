@@ -67,7 +67,8 @@ const columnHelper = createColumnHelper<typeof catalogTableFeatures, CatalogItem
 
 function getCatalogCellClass(columnId: string): string | undefined {
   if (columnId === "anchor") return "tbl-anchor";
-  if (columnId === "holders") return "num";
+  if (columnId === "owners" || columnId === "duration") return "col-p-med";
+  if (columnId === "holders") return "num col-p-low";
   if (columnId === "actions") return "act";
   return undefined;
 }
@@ -75,15 +76,12 @@ function getCatalogCellClass(columnId: string): string | undefined {
 function getCatalogColClass(columnId: string): string | undefined {
   switch (columnId) {
     case "anchor":
-      return "tbl-anchor col-anchor";
+      return "tbl-anchor";
     case "owners":
-      return "col-owners";
     case "duration":
-      return "col-dur";
+      return "col-p-med";
     case "holders":
-      return "num col-holders";
-    case "actions":
-      return "col-act";
+      return "num col-p-low";
     default:
       return undefined;
   }
@@ -390,50 +388,52 @@ export function CatalogView({
       cell: ({ row }) => {
         const item = row.original;
         return (
-          <div className="col min-w-0" style={{ gap: 4 }}>
-            <div className="row flex-wrap" style={{ gap: 8 }}>
-              <Link
-                to={"/catalog/$id" as "/"}
-                params={{ id: String(item.id) } as never}
-                className="b cut"
-                title={item.name}
-              >
-                {item.name}
-              </Link>
-              {item.approvalClass === "privileged" ? <Tag>{t("common.privileged")}</Tag> : null}
-              {item.approvalsRequired === 2 ? (
-                <span className="sm mu">{t("catalog.approvalsCount", { count: 2 })}</span>
+          <div className="cell-cut">
+            <div className="col min-w-0" style={{ gap: 4 }}>
+              <div className="row flex-wrap" style={{ gap: 8 }}>
+                <Link
+                  to={"/catalog/$id" as "/"}
+                  params={{ id: String(item.id) } as never}
+                  className="b cut"
+                  title={item.name}
+                >
+                  {item.name}
+                </Link>
+                {item.approvalClass === "privileged" ? <Tag>{t("common.privileged")}</Tag> : null}
+                {item.approvalsRequired === 2 ? (
+                  <span className="sm mu">{t("catalog.approvalsCount", { count: 2 })}</span>
+                ) : null}
+              </div>
+              <span className="sm mu mono cut" title={`${item.system.name} · ${item.code}`}>
+                {item.system.name} · {item.code}
+              </span>
+              {item.description ? (
+                <span className="sm mu cut" title={item.description}>
+                  {item.description}
+                </span>
+              ) : null}
+              {item.mine ? (
+                <Link to="/" className="sm">
+                  {item.mine.expiresAt
+                    ? t("catalog.alreadyGrantedUntil", {
+                        date: formatDate(item.mine.expiresAt, locale, "short"),
+                      })
+                    : t("common.alreadyGranted")}
+                </Link>
+              ) : item.pendingItemId !== undefined ? (
+                item.pendingRequestId !== undefined ? (
+                  <Link
+                    to="/requests/$id"
+                    params={{ id: String(item.pendingRequestId) }}
+                    className="sm"
+                  >
+                    {t("status.pending")}
+                  </Link>
+                ) : (
+                  <span className="sm">{t("status.pending")}</span>
+                )
               ) : null}
             </div>
-            <span className="sm mu mono cut" title={`${item.system.name} · ${item.code}`}>
-              {item.system.name} · {item.code}
-            </span>
-            {item.description ? (
-              <span className="sm mu cut" title={item.description}>
-                {item.description}
-              </span>
-            ) : null}
-            {item.mine ? (
-              <Link to="/" className="sm">
-                {item.mine.expiresAt
-                  ? t("catalog.alreadyGrantedUntil", {
-                      date: formatDate(item.mine.expiresAt, locale, "short"),
-                    })
-                  : t("common.alreadyGranted")}
-              </Link>
-            ) : item.pendingItemId !== undefined ? (
-              item.pendingRequestId !== undefined ? (
-                <Link
-                  to="/requests/$id"
-                  params={{ id: String(item.pendingRequestId) }}
-                  className="sm"
-                >
-                  {t("status.pending")}
-                </Link>
-              ) : (
-                <span className="sm">{t("status.pending")}</span>
-              )
-            ) : null}
           </div>
         );
       },
@@ -450,14 +450,16 @@ export function CatalogView({
         const overflow = owners.length - visible.length;
         const allNames = owners.map((o) => o.fullName).join(", ");
         return (
-          <div className="row" style={{ gap: 8 }} title={allNames}>
-            <span className="avs">
-              {visible.map((owner) => (
-                <Avatar key={owner.id} seed={owner.login} size={24} />
-              ))}
-              {overflow > 0 ? <span className="av s">+{overflow}</span> : null}
-            </span>
-            <span className="sm cut">{owners[0]?.fullName}</span>
+          <div className="cell-cut">
+            <div className="row" style={{ gap: 8, minWidth: 0 }} title={allNames}>
+              <span className="avs">
+                {visible.map((owner) => (
+                  <Avatar key={owner.id} seed={owner.login} size={24} />
+                ))}
+                {overflow > 0 ? <span className="av s">+{overflow}</span> : null}
+              </span>
+              <span className="sm cut">{owners[0]?.fullName}</span>
+            </div>
           </div>
         );
       },
@@ -473,17 +475,13 @@ export function CatalogView({
       cell: ({ row }) => {
         const item = row.original;
         if (item.holdersCount === undefined) {
-          return (
-            <span className="sm mu">
-              <span className="m-inline">{t("catalog.colHolders")}: </span>—
-            </span>
-          );
+          return <span className="sm mu">—</span>;
         }
         if (canViewHolders(item.id)) {
           return (
             <button
               type="button"
-              className="btn t"
+              className="btn t inline"
               aria-label={t("catalog.holdersOpenAria", {
                 count: item.holdersCount,
                 resource: item.name,
@@ -496,14 +494,12 @@ export function CatalogView({
                 }))
               }
             >
-              <span className="m-inline mu">{t("catalog.colHolders")}: </span>
               <span className="mono13">{item.holdersCount}</span>
             </button>
           );
         }
         return (
           <span className="mono13 mu" title={t("catalog.holdersRestrictedHint")}>
-            <span className="m-inline">{t("catalog.colHolders")}: </span>
             {item.holdersCount}
           </span>
         );
@@ -896,6 +892,12 @@ export function CatalogView({
     );
   }
 
+  const catalogColLabels: Record<string, string | undefined> = {
+    owners: t("catalog.colOwners"),
+    duration: t("catalog.colDuration"),
+    holders: t("catalog.colHolders"),
+  };
+
   return (
     <div className="stack">
       <PageHead
@@ -1001,53 +1003,63 @@ export function CatalogView({
 
         <PanelBody>
           {renderStatesOr(
-            <table className="tbl r2 tbl-fixed">
-              <thead>
-                {table.getHeaderGroups().map((headerGroup) => (
-                  <tr key={headerGroup.id}>
-                    {headerGroup.headers.map((header) => (
-                      <th key={header.id} className={getCatalogColClass(header.column.id)}>
-                        {header.isPlaceholder ? null : <table.FlexRender header={header} />}
-                      </th>
-                    ))}
-                  </tr>
-                ))}
-              </thead>
-              <tbody>
-                {shouldGroup
-                  ? groupedRows.map((group, gIdx) => (
-                      <Fragment key={group.code}>
-                        <tr className="grp-row">
-                          <td colSpan={columns.length}>
-                            <GroupHeader
-                              title={group.name}
-                              count={group.rows.length}
-                              first={gIdx === 0}
-                            />
-                          </td>
-                        </tr>
-                        {group.rows.map((row) => (
-                          <tr key={row.id}>
-                            {row.getAllCells().map((cell) => (
-                              <td key={cell.id} className={getCatalogCellClass(cell.column.id)}>
-                                <table.FlexRender cell={cell} />
-                              </td>
-                            ))}
+            <div className="tbl-scroll">
+              <table className="tbl r2">
+                <thead>
+                  {table.getHeaderGroups().map((headerGroup) => (
+                    <tr key={headerGroup.id}>
+                      {headerGroup.headers.map((header) => (
+                        <th key={header.id} className={getCatalogColClass(header.column.id)}>
+                          {header.isPlaceholder ? null : <table.FlexRender header={header} />}
+                        </th>
+                      ))}
+                    </tr>
+                  ))}
+                </thead>
+                <tbody>
+                  {shouldGroup
+                    ? groupedRows.map((group, gIdx) => (
+                        <Fragment key={group.code}>
+                          <tr className="grp-row">
+                            <td colSpan={columns.length}>
+                              <GroupHeader
+                                title={group.name}
+                                count={group.rows.length}
+                                first={gIdx === 0}
+                              />
+                            </td>
                           </tr>
-                        ))}
-                      </Fragment>
-                    ))
-                  : tableRows.map((row) => (
-                      <tr key={row.id}>
-                        {row.getAllCells().map((cell) => (
-                          <td key={cell.id} className={getCatalogCellClass(cell.column.id)}>
-                            <table.FlexRender cell={cell} />
-                          </td>
-                        ))}
-                      </tr>
-                    ))}
-              </tbody>
-            </table>,
+                          {group.rows.map((row) => (
+                            <tr key={row.id}>
+                              {row.getAllCells().map((cell) => (
+                                <td
+                                  key={cell.id}
+                                  className={getCatalogCellClass(cell.column.id)}
+                                  data-label={catalogColLabels[cell.column.id]}
+                                >
+                                  <table.FlexRender cell={cell} />
+                                </td>
+                              ))}
+                            </tr>
+                          ))}
+                        </Fragment>
+                      ))
+                    : tableRows.map((row) => (
+                        <tr key={row.id}>
+                          {row.getAllCells().map((cell) => (
+                            <td
+                              key={cell.id}
+                              className={getCatalogCellClass(cell.column.id)}
+                              data-label={catalogColLabels[cell.column.id]}
+                            >
+                              <table.FlexRender cell={cell} />
+                            </td>
+                          ))}
+                        </tr>
+                      ))}
+                </tbody>
+              </table>
+            </div>,
           )}
         </PanelBody>
 

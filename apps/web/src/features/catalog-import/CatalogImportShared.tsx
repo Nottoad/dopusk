@@ -196,16 +196,8 @@ export function TableCheckbox({
   );
 }
 
-export function NumericCell({ label, value }: { label: string; value: string }) {
-  return (
-    <>
-      <span className="m-flex" style={{ gap: 8, alignItems: "baseline" }}>
-        <span className="m-inline sm mu">{label}</span>
-        <span className="mono">{value}</span>
-      </span>
-      <span className="d-only mono">{value}</span>
-    </>
-  );
+export function NumericCell({ value }: { label?: string; value: string }) {
+  return <span className="mono">{value}</span>;
 }
 
 export function SnapshotRefreshStatus({
@@ -271,17 +263,19 @@ export function OrphansPanel({
           const orphan = row.original;
           const displayLabel = orphan.login ?? orphan.externalId;
           return (
-            <div className="row" style={{ gap: 12 }}>
-              <Avatar seed={displayLabel} kind="external" size={24} />
-              <div className="col" style={{ minWidth: 0 }}>
-                <span className="mono cut" title={displayLabel}>
-                  {displayLabel}
-                </span>
-                {orphan.login ? (
-                  <span className="sm mu mono cut" title={orphan.externalId}>
-                    {orphan.externalId}
+            <div className="cell-cut">
+              <div className="row" style={{ gap: 12, minWidth: 0 }}>
+                <Avatar seed={displayLabel} kind="external" size={24} />
+                <div className="col flex-1 min-w-0">
+                  <span className="mono cut" title={displayLabel}>
+                    {displayLabel}
                   </span>
-                ) : null}
+                  {orphan.login ? (
+                    <span className="sm mu mono cut" title={orphan.externalId}>
+                      {orphan.externalId}
+                    </span>
+                  ) : null}
+                </div>
               </div>
             </div>
           );
@@ -294,9 +288,11 @@ export function OrphansPanel({
           const id = row.original.entitlementId;
           const name = entitlementNames[id] ?? `#${id}`;
           return (
-            <span className="cut" title={name}>
-              {name}
-            </span>
+            <div className="cell-cut">
+              <span className="cut" title={name}>
+                {name}
+              </span>
+            </div>
           );
         },
       }),
@@ -325,30 +321,45 @@ export function OrphansPanel({
         {orphans.length === 0 ? (
           <EmptyState variant="inline" title={t("catalogImport.step2.orphansEmpty")} />
         ) : (
-          <table className="tbl">
-            <thead>
-              {table.getHeaderGroups().map((headerGroup) => (
-                <tr key={headerGroup.id}>
-                  {headerGroup.headers.map((header) => (
-                    <th key={header.id}>
-                      {header.isPlaceholder ? null : <table.FlexRender header={header} />}
-                    </th>
-                  ))}
-                </tr>
-              ))}
-            </thead>
-            <tbody>
-              {table.getCoreRowModel().rows.map((row) => (
-                <tr key={row.id}>
-                  {row.getAllCells().map((cell) => (
-                    <td key={cell.id}>
-                      <table.FlexRender cell={cell} />
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <div className="tbl-scroll">
+            <table className="tbl">
+              <thead>
+                {table.getHeaderGroups().map((headerGroup) => (
+                  <tr key={headerGroup.id}>
+                    {headerGroup.headers.map((header) => (
+                      <th
+                        key={header.id}
+                        className={header.column.id === "reason" ? "col-p-med" : undefined}
+                      >
+                        {header.isPlaceholder ? null : <table.FlexRender header={header} />}
+                      </th>
+                    ))}
+                  </tr>
+                ))}
+              </thead>
+              <tbody>
+                {table.getCoreRowModel().rows.map((row) => (
+                  <tr key={row.id}>
+                    {row.getAllCells().map((cell) => {
+                      const colId = cell.column.id;
+                      const cls = colId === "reason" ? "col-p-med" : undefined;
+                      const label =
+                        colId === "resource"
+                          ? t("catalogImport.step2.colResource")
+                          : colId === "reason"
+                            ? t("catalogImport.step2.colReason")
+                            : undefined;
+                      return (
+                        <td key={cell.id} className={cls} data-label={label}>
+                          <table.FlexRender cell={cell} />
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </PanelBody>
       {orphans.length > 0 ? <PanelFooter note={t("catalogImport.step2.orphansNote")} /> : null}

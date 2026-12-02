@@ -116,6 +116,24 @@ function createInitialUsers(): AdminUser[] {
       banned: false,
       lastSignInAt: "2026-11-25T16:10:00Z",
     }),
+    ...Array.from({ length: 48 }, (_, index) => {
+      const n = index + 9;
+      return createAdminUser({
+        id: `user-${n}`,
+        name: `User ${n}`,
+        email: `user.${n}@example.com`,
+        person: createPersonSummary({
+          id: n + 100,
+          login: `user.${n}`,
+          fullName: `User ${n}`,
+          title: "Engineer",
+          team: "Platform",
+        }),
+        role: "user",
+        banned: false,
+        lastSignInAt: "2026-11-24T10:00:00Z",
+      });
+    }),
   ];
 }
 
@@ -239,9 +257,17 @@ export const usersStatefulHandlers = [
       return true;
     });
 
+    const limitRaw = Number(url.searchParams.get("limit") ?? "50");
+    const limit = Number.isInteger(limitRaw) && limitRaw > 0 ? Math.min(100, limitRaw) : 50;
+    const cursorRaw = Number(url.searchParams.get("cursor") ?? "0");
+    const offset = Number.isInteger(cursorRaw) && cursorRaw >= 0 ? cursorRaw : 0;
+    const slice = filtered.slice(offset, offset + limit);
+    const nextCursor =
+      offset + slice.length < filtered.length ? String(offset + slice.length) : null;
+
     return HttpResponse.json({
-      items: filtered,
-      nextCursor: null,
+      items: slice,
+      nextCursor,
     });
   }),
 

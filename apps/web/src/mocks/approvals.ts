@@ -170,6 +170,30 @@ function createInitialQueue(): ApprovalQueueItem[] {
       stepsTotal: 1,
       isOwn: true,
     }),
+    ...Array.from({ length: 50 }, (_, index) => {
+      const itemId = 1001 + index;
+      const requestId = 1001 + index;
+      return createApprovalQueueItem({
+        itemId,
+        requestId,
+        requestCreatedAt: oneHourAgo,
+        justification: `Access request ${requestId}`,
+        author: olegPerson,
+        beneficiary: olegPerson,
+        entitlement: {
+          id: 50 + index,
+          code: `queue-role-${itemId}`,
+          name: `Queue Access ${itemId}`,
+          system: grafanaSystem,
+          approvalClass: "standard",
+        },
+        kind: "grant",
+        requestedUntil: daysFromNowIso(30),
+        step: 1,
+        stepsTotal: 1,
+        isOwn: false,
+      });
+    }),
   ];
 }
 
@@ -248,6 +272,33 @@ function createInitialDecided(): DecidedApprovalItem[] {
       comment: "Use Maintainer role for CI variables instead of Group Admin.",
       decidedAt: hoursAgoIso(24),
     }),
+    ...Array.from({ length: 53 }, (_, index) => {
+      const itemId = 2001 + index;
+      return createDecidedApprovalItem({
+        item: createApprovalQueueItem({
+          itemId,
+          requestId: itemId,
+          requestCreatedAt: hoursAgoIso(48),
+          justification: `Historical decision ${itemId}`,
+          author: dmitryPerson,
+          beneficiary: dmitryPerson,
+          entitlement: {
+            id: 200 + index,
+            code: `decided-role-${itemId}`,
+            name: `Decided Access ${itemId}`,
+            system: createGitLabSystemRef(),
+            approvalClass: "standard",
+          },
+          kind: "grant",
+          requestedUntil: undefined,
+          step: 1,
+          stepsTotal: 1,
+        }),
+        decision: "approved",
+        comment: undefined,
+        decidedAt: hoursAgoIso(36),
+      });
+    }),
   ];
 }
 
@@ -256,20 +307,36 @@ const noApproverItems = createInitialNoApprover();
 let decidedItems = createInitialDecided();
 
 export const approvalsDevHandlers = [
-  http.get("*/api/approvals", () => {
+  http.get("*/api/approvals", ({ request }) => {
     if (getMockScenario() !== "default") return undefined;
+    const sp = new URL(request.url).searchParams;
+    const limitRaw = Number(sp.get("limit") ?? "50");
+    const limit = Number.isInteger(limitRaw) && limitRaw > 0 ? Math.min(100, limitRaw) : 50;
+    const cursorRaw = Number(sp.get("cursor") ?? "0");
+    const offset = Number.isInteger(cursorRaw) && cursorRaw >= 0 ? cursorRaw : 0;
+    const slice = queueItems.slice(offset, offset + limit);
+    const nextCursor =
+      offset + slice.length < queueItems.length ? String(offset + slice.length) : null;
     return HttpResponse.json({
-      items: queueItems,
-      nextCursor: null,
-      noApprover: noApproverItems,
+      items: slice,
+      nextCursor,
+      noApprover: offset === 0 ? noApproverItems : undefined,
     });
   }),
 
-  http.get("*/api/approvals/decided", () => {
+  http.get("*/api/approvals/decided", ({ request }) => {
     if (getMockScenario() !== "default") return undefined;
+    const sp = new URL(request.url).searchParams;
+    const limitRaw = Number(sp.get("limit") ?? "50");
+    const limit = Number.isInteger(limitRaw) && limitRaw > 0 ? Math.min(100, limitRaw) : 50;
+    const cursorRaw = Number(sp.get("cursor") ?? "0");
+    const offset = Number.isInteger(cursorRaw) && cursorRaw >= 0 ? cursorRaw : 0;
+    const slice = decidedItems.slice(offset, offset + limit);
+    const nextCursor =
+      offset + slice.length < decidedItems.length ? String(offset + slice.length) : null;
     return HttpResponse.json({
-      items: decidedItems,
-      nextCursor: null,
+      items: slice,
+      nextCursor,
     });
   }),
 
