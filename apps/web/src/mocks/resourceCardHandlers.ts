@@ -50,7 +50,7 @@ const INITIAL_CATALOG_DETAILS: Record<number, CatalogDetail> = {
     approvalClass: "standard",
     approvalsRequired: 1,
     isRequestable: true,
-    holdersCount: 3,
+    holdersCount: 56,
     holdersVisible: true,
     reconcileMode: "observe",
     effectiveMode: "observe",
@@ -200,6 +200,22 @@ const INITIAL_HOLDERS_BY_ENTITLEMENT: Record<number, EntitlementHolder[]> = {
       expiresAt: "2026-12-03T00:00:00Z",
       status: "active",
     }),
+    ...Array.from({ length: 53 }, (_, index) =>
+      createEntitlementHolder({
+        grantId: 1200 + index,
+        person: createPersonSummary({
+          id: 100 + index,
+          login: `holder.${index + 1}`,
+          fullName: `Holder ${index + 1}`,
+          title: "Engineer",
+          team: "Platform",
+        }),
+        origin: index % 2 === 0 ? "request" : "import",
+        validFrom: "2026-10-28T10:00:00Z",
+        expiresAt: index % 3 === 0 ? undefined : "2027-03-12T00:00:00Z",
+        status: "active",
+      }),
+    ),
   ],
   11: [
     createEntitlementHolder({
@@ -407,7 +423,7 @@ export function createResourceCardDevHandlers(options?: ResourceCardDevHandlersO
       });
     }),
 
-    http.get("*/api/entitlements/:id/holders", ({ params }) => {
+    http.get("*/api/entitlements/:id/holders", ({ params, request }) => {
       if (getMockScenario() !== "default") return undefined;
       const id = Number(params.id);
       const items = holdersByEntitlement[id];
@@ -417,9 +433,17 @@ export function createResourceCardDevHandlers(options?: ResourceCardDevHandlersO
         }
         return undefined;
       }
+      const sp = new URL(request.url).searchParams;
+      const limitRaw = Number(sp.get("limit") ?? "50");
+      const limit = Number.isInteger(limitRaw) && limitRaw > 0 ? Math.min(100, limitRaw) : 50;
+      const cursorRaw = Number(sp.get("cursor") ?? "0");
+      const offset = Number.isInteger(cursorRaw) && cursorRaw >= 0 ? cursorRaw : 0;
+      const slice = items.slice(offset, offset + limit);
+      const nextCursor =
+        offset + slice.length < items.length ? String(offset + slice.length) : null;
       return HttpResponse.json({
-        items,
-        nextCursor: null,
+        items: slice,
+        nextCursor,
       });
     }),
 

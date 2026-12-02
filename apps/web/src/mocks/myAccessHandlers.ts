@@ -254,6 +254,32 @@ const INITIAL_HISTORY_GRANTS: readonly MyGrant[] = [
     revokedAt: "2026-11-15T09:10:00Z",
     canExtend: false,
   },
+  ...Array.from({ length: 52 }, (_, index) => {
+    const id = 1001 + index;
+    return {
+      id,
+      entitlement: {
+        id: 500 + index,
+        code: `archive-role-${id}`,
+        name: `Archive Role ${id}`,
+        approvalClass: "standard" as const,
+        term: { perpetual: true },
+      },
+      system: createSystemSummaryRef({
+        code: "grafana",
+        name: "Grafana",
+        mark: 0,
+        iconAt: undefined,
+      }),
+      status: "revoked" as const,
+      validFrom: "2026-08-01T09:00:00Z",
+      approvedBy: [createSecondPersonSummary()],
+      origin: "request" as const,
+      revokeReason: (index % 2 === 0 ? "expired" : "manual") as "expired" | "manual",
+      revokedAt: "2026-11-01T09:00:00Z",
+      canExtend: false,
+    };
+  }),
 ];
 
 export function createMyAccessMockHandlers() {
@@ -266,11 +292,18 @@ export function createMyAccessMockHandlers() {
   return [
     http.get("*/api/grants/mine", ({ request }) => {
       if (getMockScenario() !== "default") return undefined;
-      const historyParam = new URL(request.url).searchParams.get("history");
-      const isHistory = historyParam === "true";
+      const sp = new URL(request.url).searchParams;
+      const isHistory = sp.get("history") === "true";
+      const all = isHistory ? historyGrants : activeGrants;
+      const limitRaw = Number(sp.get("limit") ?? "50");
+      const limit = Number.isInteger(limitRaw) && limitRaw > 0 ? Math.min(100, limitRaw) : 50;
+      const cursorRaw = Number(sp.get("cursor") ?? "0");
+      const offset = Number.isInteger(cursorRaw) && cursorRaw >= 0 ? cursorRaw : 0;
+      const slice = all.slice(offset, offset + limit);
+      const nextCursor = offset + slice.length < all.length ? String(offset + slice.length) : null;
       return HttpResponse.json({
-        items: isHistory ? historyGrants : activeGrants,
-        nextCursor: null,
+        items: slice,
+        nextCursor,
         serverTime: MOCK_NOW,
       });
     }),

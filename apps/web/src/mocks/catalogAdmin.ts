@@ -286,6 +286,36 @@ function createInitialEntitlements(): AdminEntitlementDetail[] {
       activeGrantsCount: 2,
       pendingItemsCount: 0,
     }),
+    ...Array.from({ length: 50 }, (_, index) => {
+      const id = index + 101;
+      const isGitLab = index % 2 === 1;
+      return createAdminEntitlementDetail({
+        id,
+        system: isGitLab ? createGitLabSystemRef() : createSystemSummaryRef(),
+        code: `catalog-item-${id}`,
+        name: `Catalog Item ${id}`,
+        description: `Generated access item ${id}`,
+        externalObject: isGitLab ? `group:engineering/item-${id}` : `/groups/item-${id}`,
+        externalRef: isGitLab
+          ? { object: `group:engineering/item-${id}`, accessLevel: "developer" }
+          : { object: `/groups/item-${id}`, realmRoles: [`role-${id}`], clientRoles: {} },
+        owners: [...(SYSTEM_INHERITED_OWNERS[isGitLab ? "gitlab" : "keycloak"] ?? [])],
+        term: { perpetual: false, defaultDays: 90, maxDays: 180 },
+        termPolicy: "class",
+        approvalClass: "standard",
+        approvalsRequired: 1,
+        isRequestable: true,
+        draft: false,
+        reconcileMode: "observe",
+        effectiveMode: "observe",
+        ceiling: isGitLab ? "observe" : "enforce",
+        applyState: "applied",
+        revision: 1,
+        retired: false,
+        activeGrantsCount: 0,
+        pendingItemsCount: 0,
+      });
+    }),
   ];
 }
 
@@ -609,7 +639,15 @@ export function createCatalogAdminMock(): CatalogAdminMockController {
         }
         return true;
       });
-      return HttpResponse.json({ items, nextCursor: null });
+      const limitRaw = Number(url.searchParams.get("limit") ?? "50");
+      const limit = Number.isInteger(limitRaw) && limitRaw > 0 ? Math.min(100, limitRaw) : 50;
+      const cursorRaw = Number(url.searchParams.get("cursor") ?? "0");
+      const offset = Number.isInteger(cursorRaw) && cursorRaw >= 0 ? cursorRaw : 0;
+      const slice = items.slice(offset, offset + limit);
+      const nextCursor =
+        offset + slice.length < items.length ? String(offset + slice.length) : null;
+
+      return HttpResponse.json({ items: slice, nextCursor });
     }),
 
     http.get("*/api/admin/settings", () => {
@@ -651,7 +689,15 @@ export function createCatalogAdminMock(): CatalogAdminMockController {
         })
         .map(toCatalogListItem);
 
-      return HttpResponse.json({ items, nextCursor: null });
+      const limitRaw = Number(url.searchParams.get("limit") ?? "50");
+      const limit = Number.isInteger(limitRaw) && limitRaw > 0 ? Math.min(100, limitRaw) : 50;
+      const cursorRaw = Number(url.searchParams.get("cursor") ?? "0");
+      const offset = Number.isInteger(cursorRaw) && cursorRaw >= 0 ? cursorRaw : 0;
+      const slice = items.slice(offset, offset + limit);
+      const nextCursor =
+        offset + slice.length < items.length ? String(offset + slice.length) : null;
+
+      return HttpResponse.json({ items: slice, nextCursor });
     }),
 
     http.get("*/api/admin/entitlements/:id", ({ params }) => {

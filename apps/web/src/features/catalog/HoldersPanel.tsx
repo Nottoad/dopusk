@@ -3,9 +3,12 @@ import { formatDate, selectPlural } from "@dopusk/i18n";
 import { Avatar, EmptyState, SkeletonRows } from "@dopusk/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import { useCallback } from "react";
 import { ApiError, getErrorDisplay } from "../../lib/errors";
 import { useI18n } from "../../lib/i18n";
 import { catalogDetailQueryOptions, entitlementHoldersQueryOptions } from "../../services";
+import { ShowMoreButton } from "../lists/ShowMoreButton";
+import { useInfiniteList } from "../lists/useInfiniteList";
 import { BlockErrorState } from "../shell/StateScreens";
 import { CatalogSidePanel } from "./CatalogSidePanel";
 
@@ -17,19 +20,25 @@ export interface HoldersPanelProps {
 export function HoldersPanel({ entitlementId, onClose }: HoldersPanelProps) {
   const { t, locale } = useI18n();
   const open = entitlementId !== null;
+  const getHolderKey = useCallback((holder: EntitlementHolder) => holder.grantId, []);
 
   const detailQuery = useQuery({
     ...catalogDetailQueryOptions(entitlementId ?? 1),
     enabled: open,
   });
 
-  const holdersQuery = useQuery({
-    ...entitlementHoldersQueryOptions(entitlementId ?? 1),
+  const {
+    query: holdersQuery,
+    items: holders,
+    canLoadMore,
+  } = useInfiniteList({
+    getOptions: (cursor) =>
+      entitlementHoldersQueryOptions(entitlementId ?? 1, cursor ? { cursor } : undefined),
+    getItemKey: getHolderKey,
     enabled: open,
   });
 
   const detail = detailQuery.data;
-  const holders = holdersQuery.data?.items ?? [];
 
   const countLabel =
     detail?.holdersCount !== undefined
@@ -68,15 +77,28 @@ export function HoldersPanel({ entitlementId, onClose }: HoldersPanelProps) {
       closeLabel={t("common.close")}
       footer={
         entitlementId !== null ? (
-          <div className="row justify-between" style={{ gap: 12 }}>
-            <Link
-              to={"/catalog/$id" as "/"}
-              params={{ id: String(entitlementId) } as never}
-              className="btn s m"
-              onClick={onClose}
-            >
-              {t("catalog.holders.openPage")}
-            </Link>
+          <div className="col" style={{ gap: 8 }}>
+            {holdersQuery.isFetchNextPageError ? (
+              <span className="sm err-tx">
+                {getErrorDisplay(holdersQuery.error, locale).description}
+              </span>
+            ) : null}
+            <div className="row justify-between" style={{ gap: 12 }}>
+              <Link
+                to={"/catalog/$id" as "/"}
+                params={{ id: String(entitlementId) } as never}
+                className="btn s m"
+                onClick={onClose}
+              >
+                {t("catalog.holders.openPage")}
+              </Link>
+              <ShowMoreButton
+                hasMore={canLoadMore}
+                isFetchingNextPage={holdersQuery.isFetchingNextPage}
+                isFetchNextPageError={holdersQuery.isFetchNextPageError}
+                onLoadMore={() => void holdersQuery.fetchNextPage()}
+              />
+            </div>
           </div>
         ) : undefined
       }
@@ -89,7 +111,7 @@ export function HoldersPanel({ entitlementId, onClose }: HoldersPanelProps) {
           title={t("state.noAccessTitle")}
           description={t("catalog.holders.forbidden")}
         />
-      ) : holdersQuery.isError ? (
+      ) : holdersQuery.isError && !holdersQuery.data ? (
         <BlockErrorState
           description={getErrorDisplay(holdersQuery.error, locale).description}
           onRetry={() => void holdersQuery.refetch()}

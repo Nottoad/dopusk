@@ -5,6 +5,8 @@ import { Link } from "@tanstack/react-router";
 import { createColumnHelper, tableFeatures, useTable } from "@tanstack/react-table";
 import { useMemo } from "react";
 import { useI18n } from "../../lib/i18n";
+import { TableMeta } from "../lists/TableMeta";
+import "../lists/row-link.css";
 import {
   buildMembersReportCsv,
   NumericCell,
@@ -48,14 +50,16 @@ export function CatalogImportSummaryStep({
           const id = row.original.entitlementId;
           const name = entitlementNames[id] ?? `#${id}`;
           return (
-            <Link
-              to="/admin/catalog/$id"
-              params={{ id: String(id) }}
-              className="b cut"
-              title={name}
-            >
-              {name}
-            </Link>
+            <div className="cell-cut">
+              <Link
+                to="/admin/catalog/$id"
+                params={{ id: String(id) }}
+                className="b cut row-link"
+                title={name}
+              >
+                {name}
+              </Link>
+            </div>
           );
         },
       }),
@@ -242,42 +246,74 @@ export function CatalogImportSummaryStep({
         <Panel>
           <PanelHeader title={t("catalogImport.summary.byResourceTitle")} />
           <PanelBody>
-            <table className="tbl">
-              <thead>
-                {table.getHeaderGroups().map((headerGroup) => (
-                  <tr key={headerGroup.id}>
-                    {headerGroup.headers.map((header) => (
-                      <th
-                        key={header.id}
-                        className={
-                          header.id === "created" || header.id === "skipped" ? "num" : undefined
-                        }
-                      >
-                        {header.isPlaceholder ? null : <table.FlexRender header={header} />}
-                      </th>
-                    ))}
-                  </tr>
-                ))}
-              </thead>
-              <tbody>
-                {table.getCoreRowModel().rows.map((row) => (
-                  <tr key={row.id}>
-                    {row.getAllCells().map((cell) => (
-                      <td
-                        key={cell.id}
-                        className={
-                          cell.column.id === "created" || cell.column.id === "skipped"
-                            ? "num"
-                            : undefined
-                        }
-                      >
-                        <table.FlexRender cell={cell} />
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <div className="tbl-scroll">
+              <table className="tbl">
+                <thead>
+                  {table.getHeaderGroups().map((headerGroup) => (
+                    <tr key={headerGroup.id}>
+                      {headerGroup.headers.map((header) => (
+                        <th
+                          key={header.id}
+                          className={
+                            header.id === "created"
+                              ? "num col-p-med"
+                              : header.id === "skipped"
+                                ? "num col-p-med"
+                                : undefined
+                          }
+                        >
+                          {header.isPlaceholder ? null : <table.FlexRender header={header} />}
+                        </th>
+                      ))}
+                    </tr>
+                  ))}
+                </thead>
+                <tbody>
+                  {table.getCoreRowModel().rows.map((row) => (
+                    <tr key={row.id}>
+                      {row.getAllCells().map((cell) => {
+                        const colId = cell.column.id;
+                        const cls =
+                          colId === "created"
+                            ? "num col-p-med"
+                            : colId === "skipped"
+                              ? "num col-p-med"
+                              : undefined;
+                        const label =
+                          colId === "created"
+                            ? t("catalogImport.summary.colCreated")
+                            : colId === "skipped"
+                              ? t("catalogImport.summary.colSkipped")
+                              : colId === "status"
+                                ? t("catalogImport.summary.colStatus")
+                                : undefined;
+                        return (
+                          <td
+                            key={cell.id}
+                            className={colId === "resource" ? "col-main" : cls}
+                            data-label={label}
+                          >
+                            <table.FlexRender cell={cell} />
+                            {colId === "resource" ? (
+                              <TableMeta
+                                med={[
+                                  t("common.createdCount", {
+                                    count: formatNumber(row.original.created, locale),
+                                  }),
+                                  t("common.skippedCount", {
+                                    count: formatNumber(row.original.skipped, locale),
+                                  }),
+                                ]}
+                              />
+                            ) : null}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </PanelBody>
         </Panel>
       ) : null}
