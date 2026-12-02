@@ -226,8 +226,13 @@ class PostgresConnector implements Connector {
           const role = roles.get(name);
           if (!role || unsafeGroup(role)) {
             missingPermissions.push(`Existing unprivileged NOLOGIN group role: ${name}`);
-          } else if (!role.canAdminister) {
+            continue;
+          }
+          if (!role.canAdminister) {
             missingPermissions.push(`ADMIN OPTION on PostgreSQL role: ${name}`);
+          }
+          if (role.connectorHasAccess) {
+            missingPermissions.push(`INHERIT FALSE and SET FALSE on PostgreSQL role: ${name}`);
           }
         }
         const writable = await findWritableRoles(client, names);
@@ -269,19 +274,20 @@ class PostgresConnector implements Connector {
   private accountName(raw: string): string {
     const name = postgresRoleName.safeParse(raw);
     if (!name.success) {
-      throw new ConnectorError("permanent", "protected_account", "Invalid PostgreSQL account name");
+      throw new ConnectorError("permanent", "unknown", "Invalid PostgreSQL account name");
     }
     return name.data;
   }
 
+  private requireAccountTarget(name: string, role?: Role): void {
+    if (name.toLowerCase().startsWith("pg_") || this.groups.has(name) || role?.tokenAccount) {
+      throw new ConnectorError("permanent", "protected_account", "PostgreSQL role is reserved");
+    }
+  }
+
   private requireUnprotectedAccount(name: string, role?: Role): void {
-    if (
-      name.toLowerCase().startsWith("pg_") ||
-      this.protectedAccounts.has(name.toLowerCase()) ||
-      this.groups.has(name) ||
-      role?.tokenAccount ||
-      role?.privileged
-    ) {
+    this.requireAccountTarget(name, role);
+    if (this.protectedAccounts.has(name.toLowerCase()) || role?.privileged) {
       throw new ConnectorError(
         "permanent",
         "protected_account",
@@ -345,7 +351,7 @@ class PostgresConnector implements Connector {
             "PostgreSQL group role does not exist",
           );
         }
-        if (unsafeGroup(target) || !target.canAdminister) {
+        if (unsafeGroup(target) || !target.canAdminister || target.connectorHasAccess) {
           throw new ConnectorError(
             "permanent",
             "system_denied",
@@ -378,13 +384,13 @@ class PostgresConnector implements Connector {
   async revoke(account: ConnectorAccount, ref: ExternalRef): Promise<MutationResult> {
     const group = this.groupName(ref.object);
     const name = this.accountName(account.externalId);
-    this.requireUnprotectedAccount(name);
+    this.requireAccountTarget(name);
     return this.withClient(async (client) => {
       const { result, remaining } = await withAccountLock(client, name, async () => {
         const server = await readServer(client);
         requireSupportedServer(server);
         const [member] = await readRoles(client, [name]);
-        this.requireUnprotectedAccount(name, member);
+        this.requireAccountTarget(name, member);
         const memberships = await readMembers(client, group, name);
         if (!memberships.some(({ attrs }) => attrs.grantor === server.roleName)) {
           return { result: "already" as const, remaining: memberships };

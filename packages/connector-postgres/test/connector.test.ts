@@ -158,6 +158,24 @@ test("connection check finds missing, unsafe and unadministrable roles and warns
   expect(await directGrantors("unsafe_outer", "existing_user")).toEqual([]);
 });
 
+test.each(["INHERIT", "SET"])(
+  "reports a connector that can use the access role via %s",
+  async (option) => {
+    await admin.query(`GRANT app_ro TO dopusk_conn WITH ${option} TRUE`);
+    try {
+      expect((await connector.check()).missingPermissions).toContain(
+        "INHERIT FALSE and SET FALSE on PostgreSQL role: app_ro",
+      );
+      await expect(connector.grant(account("existing_user"), role)).rejects.toMatchObject(
+        permanent("system_denied"),
+      );
+      expect(await directGrantors(role.object, "existing_user")).toEqual([]);
+    } finally {
+      await admin.query("GRANT app_ro TO dopusk_conn WITH INHERIT FALSE, SET FALSE");
+    }
+  },
+);
+
 test("maps rejected credentials to the shared credential error and omits the connection URL", async () => {
   const rejected = createConnector({}, urlFor("dopusk_conn", "invalid-fixture"));
   await expect(rejected.check()).rejects.toBeInstanceOf(ConnectorSecretRejectedError);
@@ -246,11 +264,9 @@ test("rejects protected and privileged accounts, NOLOGIN groups and malformed na
   expect(await directGrantors(role.object, "other_group")).toEqual([]);
   const invalid = "invalid name";
   await expect(connector.ensureAccount(person(invalid))).rejects.toMatchObject(
-    permanent("protected_account"),
+    permanent("unknown"),
   );
-  await expect(connector.grant(account(invalid), role)).rejects.toMatchObject(
-    permanent("protected_account"),
-  );
+  await expect(connector.grant(account(invalid), role)).rejects.toMatchObject(permanent("unknown"));
   expect((await admin.query("SELECT FROM pg_roles WHERE rolname = $1", [invalid])).rowCount).toBe(
     0,
   );
@@ -287,6 +303,20 @@ test("revocation commits removal of the connector's grant and reports any remain
   await expect(connector.revoke(member, role)).rejects.toMatchObject(remaining);
   await expect(connector.grant(member, role)).resolves.toEqual({ result: "already" });
   expect(await directGrantors(role.object, member.externalId)).toEqual([adminRole]);
+});
+
+test("revokes its own grants after an account becomes privileged or protected", async () => {
+  const { account: privileged } = await connector.ensureAccount(person("promoted_user"));
+  const { account: protectedMember } = await connector.ensureAccount(person("newly_protected"));
+  await connector.grant(privileged, role);
+  await connector.grant(protectedMember, role);
+  await admin.query("ALTER ROLE promoted_user CREATEDB");
+  const protecting = createConnector({ protectedAccounts: [protectedMember.externalId] });
+
+  await expect(connector.revoke(privileged, role)).resolves.toEqual({ result: "changed" });
+  await expect(protecting.revoke(protectedMember, role)).resolves.toEqual({ result: "changed" });
+  expect(await directGrantors(role.object, privileged.externalId)).toEqual([]);
+  expect(await directGrantors(role.object, protectedMember.externalId)).toEqual([]);
 });
 
 test.each(["LOGIN", "NOLOGIN"])(

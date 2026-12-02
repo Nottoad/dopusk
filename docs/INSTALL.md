@@ -349,7 +349,7 @@ systems:
 
 Run the normal migration step to register the system. In **Systems**, run **Test connection**, review its warnings, and refresh the snapshot. Include only read-only roles in `roles`. The check flags table and column write privileges in the database named by the URL. If the role is also used in other databases on the cluster, verify its privileges there separately. Catalog entries use the exact group role name, with at most 63 ASCII characters. Names start with a letter or underscore and can also contain digits, periods and hyphens.
 
-Configure personal sign-in in PostgreSQL with an authentication method that needs no role password, such as certificate, LDAP or GSSAPI authentication. Bind the external identity to the lowercase dopusk login. A deployment that only supports PostgreSQL password authentication cannot use newly provisioned personal roles. See [ADR-0004](adr/0004-database-access.md).
+Configure personal sign-in in PostgreSQL with an authentication method that needs no role password, such as certificate, LDAP or GSSAPI authentication. Bind the external identity to the lowercase dopusk login. Personal logins must follow the same role naming rules as the group roles. A deployment that only supports PostgreSQL password authentication cannot use newly provisioned personal roles. See [ADR-0004](adr/0004-database-access.md).
 
 ## Exposing the panel
 

@@ -47,6 +47,7 @@ export interface Role {
   tokenAccount: boolean;
   privileged: boolean;
   canAdminister: boolean;
+  connectorHasAccess: boolean;
 }
 
 export async function readRoles(client: PoolClient, names: readonly string[]): Promise<Role[]> {
@@ -65,7 +66,9 @@ export async function readRoles(client: PoolClient, names: readonly string[]): P
               SELECT FROM pg_auth_members m
               JOIN pg_roles service ON service.oid = m.member
               WHERE m.roleid = r.oid AND m.admin_option AND service.rolname = CURRENT_USER
-            ) AS "canAdminister"
+            ) AS "canAdminister",
+            (pg_has_role(CURRENT_USER, r.oid, 'USAGE') OR pg_has_role(CURRENT_USER, r.oid, 'SET'))
+              AS "connectorHasAccess"
      FROM pg_roles r
      WHERE r.rolname = ANY($1::name[])`,
     [names, PRIVILEGED_ROLES, MANAGED_ROLE_COMMENT],
