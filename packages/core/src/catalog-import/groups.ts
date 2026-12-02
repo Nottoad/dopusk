@@ -129,7 +129,9 @@ function gitlabScope(
   const objects = new Set<string>();
   for (const kind of ["group", "project"] as const) {
     for (const value of asStringArray(scope[`${kind}s`])) {
-      objects.add(value.startsWith(`${kind}:`) ? value : `${kind}:${value}`);
+      const trimmed = value.trim();
+      if (trimmed.length === 0) continue;
+      objects.add(trimmed.startsWith(`${kind}:`) ? trimmed : `${kind}:${trimmed}`);
     }
   }
   return {
@@ -333,13 +335,13 @@ export async function previewGroupImport(
   requireAdmin(actor);
   const system = await loadSystem(db, systemCode);
   assertImportSupported(system, options);
+  const scope = system.connector_type === "gitlab" ? gitlabScope(system, options.config) : null;
 
   const meta = await getSystemSnapshotMeta(db, system.id);
   if (meta.snapshotMissing || meta.snapshotAt === null) {
     return { system: system.code, snapshotAt: null, snapshotMissing: true, groups: [] };
   }
 
-  const scope = system.connector_type === "gitlab" ? gitlabScope(system, options.config) : null;
   const [groups, memberCounts, existing, forbiddenInSnapshot, levels] = await Promise.all([
     loadSnapshotGroups(db, system.id),
     loadMemberCounts(db, system.id),
