@@ -8,7 +8,7 @@ export const catalog = {
   "catalog.summarySystemsOne": "в\u00a0{count}\u00a0системе",
   "catalog.summarySystemsFew": "в\u00a0{count}\u00a0системах",
   "catalog.summarySystemsOther": "в\u00a0{count}\u00a0системах",
-  "catalog.searchPlaceholder": "Название, группа",
+  "catalog.searchPlaceholder": "Название или описание",
   "catalog.searchAria": "Поиск по\u00a0каталогу",
   "catalog.systemFilterLabel": "Система",
   "catalog.groupBy": "Группировка",

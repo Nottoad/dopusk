@@ -24,7 +24,8 @@ export const drift = {
   "drift.systems.ceilingObserve":
     "{system}: all of {system} is in observe mode — automatic enforcement is off",
   "drift.systems.ceilingOff": "Reconciliation is off",
-  "drift.systems.modeObserve": "Observe: drift is recorded, actions are manual",
+  "drift.systems.modeObserve":
+    "dopusk records drift. Requests, revocation, expiry and offboarding still run.",
   "drift.systems.modeEnforce":
     "Enforce: extra access is removed, missing access is granted again automatically",
   "drift.systems.lastRun": "Last run: {time}",
