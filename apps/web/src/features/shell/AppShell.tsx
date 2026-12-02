@@ -30,13 +30,16 @@ import {
   UserPlusIcon,
   UsersIcon,
   useTheme,
+  useToast,
   Wordmark,
   XIcon,
 } from "@dopusk/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useRouter, useRouterState } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { getErrorDisplay } from "../../lib/errors";
 import { useI18n } from "../../lib/i18n";
+import { createLocalePreference } from "../../lib/localePreference";
 import {
   approvalsListQueryOptions,
   catalogListQueryOptions,
@@ -190,6 +193,11 @@ function SearchResults({ query, onSelect }: SearchResultsProps) {
   );
 }
 
+interface LocaleSave {
+  locale: Locale;
+  isCurrent: () => boolean;
+}
+
 export interface AppShellProps {
   productName: string;
   children: ReactNode;
@@ -198,6 +206,7 @@ export interface AppShellProps {
 export function AppShell({ productName, children }: AppShellProps) {
   const { locale, setLocale, t } = useI18n();
   const { theme, toggleTheme } = useTheme();
+  const toast = useToast();
   const router = useRouter();
   const queryClient = useQueryClient();
   const pathname = useRouterState({ select: (state) => state.location.pathname });
@@ -233,30 +242,34 @@ export function AppShell({ productName, children }: AppShellProps) {
   const [searchValue, setSearchValue] = useState("");
   const [searchFocused, setSearchFocused] = useState(false);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
-  const syncedMeLocaleRef = useRef<Locale | undefined>(undefined);
-  const localeRequestSeqRef = useRef(0);
-  const selectedLocaleRef = useRef(locale);
-  const localeSavingRef = useRef(false);
-  const activeShellRef = useRef(true);
-  const isLocaleSessionCurrentRef = useRef<() => boolean>(() => false);
-  const localeMutationOptions = updateLocaleMutationOptions();
-  const updateLocaleMutation = useMutation({
-    mutationFn: ({ locale }: { locale: Locale; isSessionCurrent: () => boolean }, context) => {
-      if (!localeMutationOptions.mutationFn) throw new Error("Missing locale mutation function");
-      return localeMutationOptions.mutationFn({ locale }, context);
+
+  const { mutationFn: patchMe } = updateLocaleMutationOptions();
+  const saveLocaleMutation = useMutation({
+    mutationFn: ({ locale: nextLocale }: LocaleSave, context) => {
+      if (!patchMe) throw new Error("Missing locale mutation function");
+      return patchMe({ locale: nextLocale }, context);
     },
-    meta: {
-      isSessionCurrent: (variables: { isSessionCurrent: () => boolean }) =>
-        variables.isSessionCurrent(),
-    },
+    meta: { isSessionCurrent: ({ isCurrent }: LocaleSave) => isCurrent() },
   });
+  const reportLocaleSaveFailureRef = useRef((_error: unknown) => {});
+  reportLocaleSaveFailureRef.current = (error) =>
+    toast.showConflict(getErrorDisplay(error, locale).description);
+  const [localePreference] = useState(() =>
+    createLocalePreference({
+      apply: setLocale,
+      remember: (userId, nextLocale) =>
+        queryClient.setQueryData<MeResponse>(meKeys.all, (cached) =>
+          cached?.person.id === userId ? { ...cached, locale: nextLocale } : cached,
+        ),
+      save: (nextLocale, isCurrent) =>
+        saveLocaleMutation.mutateAsync({ locale: nextLocale, isCurrent }),
+      fail: (error) => reportLocaleSaveFailureRef.current(error),
+    }),
+  );
 
   useEffect(() => {
-    activeShellRef.current = true;
-    return () => {
-      activeShellRef.current = false;
-    };
-  }, []);
+    if (me) localePreference.profileLoaded(me.person.id, me.locale);
+  }, [localePreference, me]);
 
   useEffect(() => {
     if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
@@ -273,22 +286,6 @@ export function AppShell({ productName, children }: AppShellProps) {
     mql.addEventListener("change", handler);
     return () => mql.removeEventListener("change", handler);
   }, []);
-
-  useEffect(() => {
-    if (localeSavingRef.current && !isLocaleSessionCurrentRef.current()) {
-      localeSavingRef.current = false;
-      syncedMeLocaleRef.current = undefined;
-    }
-    if (!me?.locale || localeSavingRef.current) {
-      return;
-    }
-    if (syncedMeLocaleRef.current === me.locale) {
-      return;
-    }
-    syncedMeLocaleRef.current = me.locale;
-    selectedLocaleRef.current = me.locale;
-    setLocale(me.locale);
-  }, [me?.locale, me?.person.id, setLocale]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -315,66 +312,11 @@ export function AppShell({ productName, children }: AppShellProps) {
   }, []);
 
   const handleToggleLocale = () => {
-    if (!activeShellRef.current) return;
-    const nextLocale = selectedLocaleRef.current === "ru" ? "en" : "ru";
-    const previousMe = queryClient.getQueryData<MeResponse>(meKeys.all);
-    const previousLocale = selectedLocaleRef.current;
-    localeRequestSeqRef.current += 1;
-    selectedLocaleRef.current = nextLocale;
-
-    syncedMeLocaleRef.current = nextLocale;
-    setLocale(nextLocale);
-    void queryClient.cancelQueries({ queryKey: meKeys.all });
-    if (previousMe) {
-      queryClient.setQueryData<MeResponse>(meKeys.all, { ...previousMe, locale: nextLocale });
-    }
-
-    if (localeSavingRef.current) return;
-    if (!previousMe) return;
-    const sessionQuery = queryClient.getQueryCache().find({ queryKey: meKeys.all, exact: true });
-    const isSessionCurrent = () =>
-      activeShellRef.current &&
-      sessionQuery !== undefined &&
-      queryClient.getQueryCache().find({ queryKey: meKeys.all, exact: true }) === sessionQuery &&
-      queryClient.getQueryData<MeResponse>(meKeys.all)?.person.id === previousMe.person.id;
-    isLocaleSessionCurrentRef.current = isSessionCurrent;
-    localeSavingRef.current = true;
-
-    const saveLocale = async () => {
-      let confirmedMe = previousMe;
-      let confirmedLocale = previousMe?.locale ?? previousLocale;
-      for (;;) {
-        const seq = localeRequestSeqRef.current;
-        const requestedLocale = selectedLocaleRef.current;
-        let failed = false;
-        try {
-          confirmedMe = await updateLocaleMutation.mutateAsync({
-            locale: requestedLocale,
-            isSessionCurrent,
-          });
-          confirmedLocale = confirmedMe.locale;
-        } catch {
-          failed = true;
-        }
-        if (!isSessionCurrent()) return;
-        await queryClient.cancelQueries({ queryKey: meKeys.all });
-        if (!isSessionCurrent()) return;
-        if (seq !== localeRequestSeqRef.current) continue;
-
-        const resultLocale = failed ? confirmedLocale : (confirmedMe?.locale ?? requestedLocale);
-        selectedLocaleRef.current = resultLocale;
-        syncedMeLocaleRef.current = resultLocale;
-        if (confirmedMe) queryClient.setQueryData(meKeys.all, confirmedMe);
-        setLocale(resultLocale);
-        localeSavingRef.current = false;
-        return;
-      }
-    };
-    void saveLocale();
+    localePreference.choose(locale === "ru" ? "en" : "ru");
   };
 
   const handleSignOut = () => {
-    activeShellRef.current = false;
+    localePreference.end();
     setDrawerOpen(false);
     signOutMutation.mutate(undefined, {
       onSettled: () => {

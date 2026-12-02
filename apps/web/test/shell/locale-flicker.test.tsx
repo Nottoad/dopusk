@@ -43,7 +43,11 @@ function LocaleRenderRecorder({
 }
 
 function renderWithLocaleRecording(
-  options: { initialLocale?: Locale; defaultLocale?: Locale } = {},
+  options: {
+    initialLocale?: Locale;
+    defaultLocale?: Locale;
+    onUnauthenticated?: (returnTo: string) => void;
+  } = {},
 ) {
   const committedLocales: Locale[] = [];
   const transitions: Locale[] = [];
@@ -60,7 +64,10 @@ function renderWithLocaleRecording(
     history,
     context: { productName: "dopusk" },
   });
-  const queryClient = createQueryClient({ retry: false });
+  const queryClient = createQueryClient({
+    retry: false,
+    onUnauthenticated: options.onUnauthenticated,
+  });
 
   const result = render(
     <QueryClientProvider client={queryClient}>
@@ -74,6 +81,8 @@ function renderWithLocaleRecording(
 
   return { ...result, queryClient, router, committedLocales, transitions };
 }
+
+const LOCALE_SAVE_FAILED_RU = /причина не.определена/;
 
 describe("language switch without flicker (#56)", () => {
   it.each([
@@ -215,7 +224,7 @@ describe("language switch without flicker (#56)", () => {
         getCount += 1;
         if (getCount === 2) {
           await getGate;
-          return HttpResponse.json(createMeResponse({ locale: "en" }));
+          return HttpResponse.json(createMeResponse({ locale: "en", adminCount: 3 }));
         }
         return HttpResponse.json(createMeResponse({ locale: savedLocale }));
       }),
@@ -240,7 +249,13 @@ describe("language switch without flicker (#56)", () => {
     await waitFor(() => expect(savedLocale).toBe("ru"));
     await waitFor(() => expect(queryClient.isMutating()).toBe(0));
     releaseGet();
+    await waitFor(() =>
+      expect(queryClient.getQueryData(["me"])).toEqual(
+        createMeResponse({ locale: "ru", adminCount: 3 }),
+      ),
+    );
     await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(getCount).toBe(2);
     expect(transitions).toEqual(["en", "ru"]);
   });
 
@@ -249,6 +264,8 @@ describe("language switch without flicker (#56)", () => {
     let releaseFirst!: () => void;
     let patchCount = 0;
     let completed = 0;
+    let inFlight = 0;
+    let maxInFlight = 0;
     const firstGate = new Promise<void>((resolve) => {
       releaseFirst = resolve;
     });
@@ -257,9 +274,12 @@ describe("language switch without flicker (#56)", () => {
       http.patch("*/api/me", async ({ request }) => {
         const body = (await request.json()) as { locale: Locale };
         patchCount += 1;
+        inFlight += 1;
+        maxInFlight = Math.max(maxInFlight, inFlight);
         if (patchCount === 1) await firstGate;
         savedLocale = body.locale;
         completed += 1;
+        inFlight -= 1;
         return HttpResponse.json(createMeResponse({ locale: savedLocale }));
       }),
     );
@@ -277,7 +297,10 @@ describe("language switch without flicker (#56)", () => {
     await waitFor(() => expect(completed).toBe(2));
     await waitFor(() => expect(savedLocale).toBe("en"));
     await queryClient.invalidateQueries({ queryKey: ["me"] });
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(maxInFlight).toBe(1);
     expect(savedLocale).toBe("en");
+    expect(document.documentElement.lang).toBe("en");
     expect(transitions).toEqual(["en", "ru", "en"]);
   });
   it("switches EN -> RU in a single transition without rolling back while PATCH /api/me is pending", async () => {
@@ -396,7 +419,7 @@ describe("language switch without flicker (#56)", () => {
     expect(within(nav).getByText("Мои доступы")).toBeDefined();
   });
 
-  it("rolls back to the previous locale if PATCH /api/me fails", async () => {
+  it("keeps the chosen locale and reports the failure if PATCH /api/me fails", async () => {
     mockServer.use(
       http.get("*/api/me", () => HttpResponse.json(createMeResponse({ locale: "en" }))),
       http.patch("*/api/me", () =>
@@ -415,10 +438,10 @@ describe("language switch without flicker (#56)", () => {
     if (!toggleButton) return;
     fireEvent.click(toggleButton);
 
-    await waitFor(() => {
-      expect(transitions).toEqual(["en", "ru", "en"]);
-      expect(within(nav).getByText("My access")).toBeDefined();
-    });
+    expect(await screen.findByText(LOCALE_SAVE_FAILED_RU)).toBeDefined();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(transitions).toEqual(["en", "ru"]);
+    expect(within(nav).getByText("Мои доступы")).toBeDefined();
   });
 
   it("persists chosen locale in localStorage across reload so initial render matches without flash", async () => {
@@ -457,5 +480,99 @@ describe("language switch without flicker (#56)", () => {
       expect(within(nav2).getByText("Мои доступы")).toBeDefined();
     });
     expect(second.transitions).toEqual(["ru"]);
+  });
+
+  it("does not repopulate the profile after sign-out when an old language save finishes", async () => {
+    const admin = createMeResponse({ locale: "en", role: "admin" });
+    let signedOut = false;
+    let getCount = 0;
+    let patchStarted = false;
+    let releasePatch!: () => void;
+    const patchGate = new Promise<void>((resolve) => {
+      releasePatch = resolve;
+    });
+    const unauthenticated: string[] = [];
+    mockServer.use(
+      http.get("*/api/me", () => {
+        getCount += 1;
+        return signedOut
+          ? HttpResponse.json({ code: "unauthenticated", message: "Signed out" }, { status: 401 })
+          : HttpResponse.json(admin);
+      }),
+      http.post("*/api/auth/sign-out", () => {
+        signedOut = true;
+        return HttpResponse.json({});
+      }),
+      http.patch("*/api/me", async () => {
+        patchStarted = true;
+        await patchGate;
+        return HttpResponse.json({ ...admin, locale: "ru" });
+      }),
+    );
+
+    const { container, queryClient, router } = renderWithLocaleRecording({
+      initialLocale: "en",
+      onUnauthenticated: (returnTo) => unauthenticated.push(returnTo),
+    });
+    const nav = await screen.findByRole("navigation", { name: "Primary navigation" });
+    await waitFor(() => expect(within(nav).getByText("Users and roles")).toBeDefined());
+    const sidebar = nav.closest("aside");
+    if (!sidebar) throw new Error("Missing sidebar");
+    fireEvent.click(within(sidebar).getByRole("button", { name: "Language: English" }));
+    await waitFor(() => expect(patchStarted).toBe(true));
+    fireEvent.click(screen.getByRole("button", { name: /Account menu|Меню профиля/ }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: /Sign out|Выйти/ }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/login"));
+
+    releasePatch();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(queryClient.getQueryData(["me"])).toBeUndefined();
+
+    const getsBeforeReturn = getCount;
+    await router.navigate({ to: "/" });
+    await waitFor(() => expect(unauthenticated).toHaveLength(1));
+    expect(getCount).toBe(getsBeforeReturn + 1);
+    expect(container.querySelector('a[href="/admin/users"]')).toBeNull();
+    expect(queryClient.getQueryData(["me"])).toBeUndefined();
+  });
+
+  it("loads the profile after a language click made before it and then saves the choice", async () => {
+    let releaseGet!: () => void;
+    const getGate = new Promise<void>((resolve) => {
+      releaseGet = resolve;
+    });
+    let getCount = 0;
+    const patches: Locale[] = [];
+    mockServer.use(
+      http.get("*/api/me", async () => {
+        getCount += 1;
+        if (getCount === 1) await getGate;
+        return HttpResponse.json(createMeResponse({ locale: "en" }));
+      }),
+      http.patch("*/api/me", async ({ request }) => {
+        const body = (await request.json()) as { locale: Locale };
+        patches.push(body.locale);
+        return HttpResponse.json(createMeResponse({ locale: body.locale }));
+      }),
+    );
+
+    const { queryClient, transitions } = renderWithLocaleRecording({ initialLocale: "en" });
+    await waitFor(() => expect(getCount).toBe(1));
+    const loadingNav = await screen.findByRole("navigation", { name: "Primary navigation" });
+    const sidebar = loadingNav.closest("aside");
+    if (!sidebar) throw new Error("Missing sidebar");
+    fireEvent.click(within(sidebar).getByRole("button", { name: "Language: English" }));
+    await waitFor(() => expect(document.documentElement.lang).toBe("ru"));
+    expect(patches).toEqual([]);
+
+    releaseGet();
+    await waitFor(() => expect(queryClient.getQueryData(["me"])).toBeDefined());
+    const nav = await screen.findByRole("navigation", { name: "Основная навигация" });
+    await waitFor(() => expect(within(nav).getByText("Мои доступы")).toBeDefined());
+    expect(screen.getByRole("button", { name: "Меню профиля" })).toBeDefined();
+    await waitFor(() => expect(patches).toEqual(["ru"]));
+    expect(queryClient.getQueryData(["me"])).toEqual(createMeResponse({ locale: "ru" }));
+    expect(getCount).toBe(1);
+    expect(transitions).toEqual(["en", "ru"]);
   });
 });
