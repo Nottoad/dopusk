@@ -109,10 +109,13 @@ describe("stand up on an overridden API port", () => {
       { preconnect },
     );
     const fetchSpy = spyOn(globalThis, "fetch").mockImplementation(fakeFetch);
+    const logSpy = spyOn(console, "log").mockImplementation(() => {});
     try {
       await standUp(getContext(), run);
+      expect(logSpy).toHaveBeenCalledTimes(1);
     } finally {
       fetchSpy.mockRestore();
+      logSpy.mockRestore();
     }
 
     const api = compose?.services.api;
@@ -162,20 +165,20 @@ describe("stand up summary", () => {
       kcPort: "18081",
       mailpitPort: "18025",
     });
-    expect(summary).toContain("http://localhost:18080\n");
-    expect(summary).toContain("http://localhost:18081/realms/dopusk-test\n");
-    expect(summary).toContain("http://localhost:18025\n");
-    expect(summary).toContain("bun run stand:seed");
-    expect(summary).not.toContain(":3000");
+    expect(summary.includes("http://localhost:18080\n")).toBe(true);
+    expect(summary.includes("http://localhost:18081/realms/dopusk-test\n")).toBe(true);
+    expect(summary.includes("http://localhost:18025\n")).toBe(true);
+    expect(summary.includes("bun run stand:seed")).toBe(true);
+    expect(summary.includes(":3000")).toBe(false);
   });
 
   it("lists every account of the realm fixture with its password", () => {
     const summary = standSummary(getContext());
     expect(fixture.users.length).toBeGreaterThan(0);
     for (const user of fixture.users) {
-      expect(summary).toContain(`  ${user.username} `);
+      expect(summary.includes(`  ${user.username} `)).toBe(true);
       for (const credential of user.credentials) {
-        expect(summary).toContain(`is ${credential.value}:`);
+        expect(summary.includes(`is ${credential.value}:`)).toBe(true);
       }
     }
   });

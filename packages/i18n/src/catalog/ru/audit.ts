@@ -1,4 +1,8 @@
 export const audit = {
+  "audit.field.days": "дней",
+  "audit.field.yes": "Да",
+  "audit.field.no": "Нет",
+  "audit.field.empty": "нет",
   // Журнал аудита (/audit)
   "audit.title": "Журнал аудита",
   "audit.readOnlyNote": "Только чтение: записи нельзя изменить или удалить.",

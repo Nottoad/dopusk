@@ -35,8 +35,7 @@ export interface ReconcileDriftDetails {
 export interface ReconcileRunOptions {
   readonly clock: Clock;
   readonly ceiling: ReconcileMode;
-  readonly protectedAccounts?: readonly string[];
-  readonly protectedPersonIds?: readonly string[];
+  readonly membershipProtectedAccounts?: readonly string[];
   readonly outbox?: OutboxService;
   readonly notify?: ReconcileNotifier;
   readonly secretValues?: readonly string[];
@@ -196,7 +195,6 @@ async function observeDrift(
   systemId: string,
   targets: readonly ReconcileTarget[],
   protectedSet: ReadonlySet<string>,
-  protectedPersonIds: ReadonlySet<string>,
 ): Promise<{ extra: Map<string, ExtraObservation>; missing: Map<string, MissingObservation> }> {
   const objects = [
     ...new Set(targets.flatMap((target) => (target.object === null ? [] : [target.object]))),
@@ -291,7 +289,6 @@ async function observeDrift(
         const account = accountByExternalId.get(externalId);
         if (
           !account ||
-          (account.person_id !== null && protectedPersonIds.has(account.person_id)) ||
           isProtectedAccount(account, snapshotEmails.get(account.external_id), protectedSet)
         ) {
           continue;
@@ -310,9 +307,6 @@ async function observeDrift(
     }
 
     for (const grant of activeGrantsByEntitlement.get(target.id) ?? []) {
-      if (protectedPersonIds.has(grant.personId)) {
-        continue;
-      }
       const account = accountByPersonId.get(grant.personId);
       if (
         account &&
@@ -547,8 +541,7 @@ export async function runSystemReconcile(
           .where("reconcile_mode", "!=", "off")
           .execute()
       ).map(parseTarget);
-      const protectedSet = normalizeProtectedAccounts(options.protectedAccounts ?? []);
-      const protectedPersonIds = new Set(options.protectedPersonIds ?? []);
+      const protectedSet = normalizeProtectedAccounts(options.membershipProtectedAccounts ?? []);
 
       let counts: ReconcileCounts = {
         entitlementsChecked: 0,
@@ -559,13 +552,7 @@ export async function runSystemReconcile(
       };
       let enforced = 0;
       if (targets.length > 0) {
-        const observed = await observeDrift(
-          trx,
-          systemId,
-          targets,
-          protectedSet,
-          protectedPersonIds,
-        );
+        const observed = await observeDrift(trx, systemId, targets, protectedSet);
         counts = await applyObservations(trx, {
           runId: run.id,
           entitlementIds: targets.map((target) => target.id),

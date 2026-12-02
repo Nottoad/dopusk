@@ -1,0 +1,13 @@
+.owner-names {
+  display: grid;
+}
+
+.owner-name {
+  display: flex;
+  align-items: center;
+  overflow-wrap: anywhere;
+}
+
+.tbl th.catalog-owners {
+  width: 25%;
+}

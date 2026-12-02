@@ -33,6 +33,7 @@ export async function runKeycloakCheckPerms(
       protectedUsernames: kc.checkPerms.protectedUsers,
       unprotectedUsername: "",
       testGroupName: kc.group,
+      privilegedGroupName: kc.checkPerms.privilegedGroup,
       forbiddenRealmRoleNames: kc.checkPerms.forbiddenRealmRoles,
       forbiddenCompositeRoleNames: kc.checkPerms.forbiddenCompositeRoles,
       benignCompositeRoleNames: kc.checkPerms.benignCompositeRoles,

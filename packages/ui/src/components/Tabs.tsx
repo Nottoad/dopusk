@@ -1,5 +1,5 @@
 import { Tabs as BaseTabs } from "@base-ui/react/tabs";
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 
 export interface TabItem<T extends string = string> {
   value: T;
@@ -23,6 +23,18 @@ export function Tabs<T extends string = string>({
   ariaLabel,
   renderPanels = false,
 }: TabsProps<T>) {
+  const listRef = useRef<HTMLDivElement>(null);
+  const [overflow, setOverflow] = useState(false);
+  useEffect(() => {
+    const list = listRef.current;
+    if (!list) return;
+    const update = () => setOverflow(list.scrollWidth > list.clientWidth);
+    const observer = new ResizeObserver(update);
+    observer.observe(list);
+    for (const child of list.children) observer.observe(child);
+    update();
+    return () => observer.disconnect();
+  }, [items]);
   return (
     <BaseTabs.Root
       value={value}
@@ -32,11 +44,16 @@ export function Tabs<T extends string = string>({
         }
       }}
     >
-      <BaseTabs.List className="tabs" aria-label={ariaLabel}>
+      <BaseTabs.List
+        ref={listRef}
+        className={overflow ? "tabs more" : "tabs"}
+        aria-label={ariaLabel}
+      >
         {items.map((item) => (
           <BaseTabs.Tab
             key={item.value}
             value={item.value}
+            title={item.label}
             className={item.value === value ? "tab on" : "tab"}
           >
             <span>{item.label}</span>

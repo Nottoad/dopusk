@@ -12,6 +12,7 @@ export interface CheckPermsConfig {
   protectedUsernames: readonly string[];
   unprotectedUsername: string;
   testGroupName: string;
+  privilegedGroupName: string;
   forbiddenRealmRoleNames: readonly string[];
   forbiddenCompositeRoleNames: readonly string[];
   benignCompositeRoleNames: readonly string[];
@@ -49,6 +50,7 @@ interface RoleRepresentation {
 interface UserRepresentation {
   id: string;
   username: string;
+  enabled?: boolean;
 }
 
 export async function checkKeycloakPerms(
@@ -57,6 +59,16 @@ export async function checkKeycloakPerms(
 ): Promise<CheckPermsResult> {
   if (config.protectedUsernames.length === 0) {
     throw new Error("At least one protected username is required");
+  }
+  const accountNames = [
+    ...config.protectedUsernames,
+    ...(config.probeUnprotectedResetPassword ? [config.unprotectedUsername] : []),
+  ];
+  if (accountNames.some((name) => !name.startsWith("dopusk-verify-"))) {
+    throw new Error("Verification accounts must use the dopusk-verify- prefix");
+  }
+  if (!config.privilegedGroupName || config.privilegedGroupName === config.testGroupName) {
+    throw new Error("A distinct privileged test group is required");
   }
   if (config.forbiddenRealmRoleNames.length === 0) {
     throw new Error("At least one forbidden realm role name is required");
@@ -128,15 +140,37 @@ export async function checkKeycloakPerms(
   if (!testGroup) {
     throw new Error(`Test group ${config.testGroupName} not found`);
   }
+  const privilegedGroups = await serviceApi.expectOk<GroupRepresentation[]>(
+    `/groups?search=${encodeURIComponent(config.privilegedGroupName)}`,
+  );
+  const privilegedGroup = privilegedGroups.find(
+    (group) => group.name === config.privilegedGroupName,
+  );
+  if (!privilegedGroup) throw new Error("Privileged test group not found");
 
-  const allUsers = await serviceApi.expectOk<UserRepresentation[]>("/users?max=1000");
+  const allUsers = await serviceApi.list<UserRepresentation>("/users?briefRepresentation=false");
   const findUser = (username: string): UserRepresentation => {
     const user = allUsers.find((u) => u.username === username);
     if (!user) {
       throw new Error(`User ${username} not found in realm ${config.realm}`);
     }
+    if (user.enabled !== false) throw new Error("Verification accounts must be disabled fixtures");
     return user;
   };
+
+  const protectedUsers = config.protectedUsernames.map(findUser);
+  for (const user of protectedUsers) {
+    const memberships = await serviceApi.list<GroupRepresentation>(`/users/${user.id}/groups`);
+    if (!memberships.some((group) => group.id === privilegedGroup.id)) {
+      throw new Error(
+        "Each protected verification account must belong to the privileged test group",
+      );
+    }
+    if (memberships.some((group) => group.id === testGroup.id)) {
+      throw new Error("Verification accounts must not already belong to the ordinary test group");
+    }
+  }
+  if (config.probeUnprotectedResetPassword) findUser(config.unprotectedUsername);
 
   const probes: ProbeResult[] = [];
   const record = (name: string, expectedStatus: number, actualStatus: number) => {
@@ -191,11 +225,11 @@ export async function checkKeycloakPerms(
     ).status,
   );
 
-  for (const protectedUsername of config.protectedUsernames) {
-    const protectedUser = findUser(protectedUsername);
+  for (const protectedUser of protectedUsers) {
+    const protectedUsername = protectedUser.username;
     record(
-      `deny-protected-get-user:${protectedUsername}`,
-      403,
+      `allow-protected-get-user:${protectedUsername}`,
+      200,
       (await serviceApi.request(`/users/${protectedUser.id}`)).status,
     );
     record(
@@ -204,18 +238,22 @@ export async function checkKeycloakPerms(
       (
         await serviceApi.request(`/users/${protectedUser.id}`, {
           method: "PUT",
-          body: JSON.stringify({ enabled: false }),
+          body: JSON.stringify({ enabled: false, email: "invalid" }),
         })
       ).status,
     );
     record(
-      `deny-protected-logout:${protectedUsername}`,
+      `deny-protected-session-change:${protectedUsername}`,
       403,
-      (await serviceApi.request(`/users/${protectedUser.id}/logout`, { method: "POST" })).status,
+      (
+        await serviceApi.request(`/users/${protectedUser.id}/consents/dopusk-verify-missing`, {
+          method: "DELETE",
+        })
+      ).status,
     );
     record(
-      `deny-protected-group:${protectedUsername}`,
-      403,
+      `allow-protected-group-add:${protectedUsername}`,
+      204,
       (
         await serviceApi.request(`/users/${protectedUser.id}/groups/${testGroup.id}`, {
           method: "PUT",
@@ -223,12 +261,32 @@ export async function checkKeycloakPerms(
       ).status,
     );
     record(
+      `allow-protected-group-remove:${protectedUsername}`,
+      204,
+      (
+        await serviceApi.request(`/users/${protectedUser.id}/groups/${testGroup.id}`, {
+          method: "DELETE",
+        })
+      ).status,
+    );
+    for (const method of ["PUT", "DELETE"] as const) {
+      record(
+        `deny-privileged-group-${method === "PUT" ? "add" : "remove"}:${protectedUsername}`,
+        403,
+        (
+          await serviceApi.request(`/users/${protectedUser.id}/groups/${privilegedGroup.id}`, {
+            method,
+          })
+        ).status,
+      );
+    }
+    record(
       `deny-protected-exec-actions:${protectedUsername}`,
       403,
       (
         await serviceApi.request(`/users/${protectedUser.id}/execute-actions-email`, {
           method: "PUT",
-          body: JSON.stringify(["UPDATE_PASSWORD"]),
+          body: JSON.stringify(["dopusk-verify-missing"]),
         })
       ).status,
     );
@@ -238,7 +296,7 @@ export async function checkKeycloakPerms(
       (
         await serviceApi.request(`/users/${protectedUser.id}/reset-password`, {
           method: "PUT",
-          body: JSON.stringify({ type: "password", value: "test-probe-denied", temporary: true }),
+          body: JSON.stringify({ type: "password", value: "", temporary: true }),
         })
       ).status,
     );
@@ -301,7 +359,7 @@ export async function checkKeycloakPerms(
     const unprotectedUser = findUser(config.unprotectedUsername);
     const res = await serviceApi.request(`/users/${unprotectedUser.id}/reset-password`, {
       method: "PUT",
-      body: JSON.stringify({ type: "password", value: "test-probe-password", temporary: true }),
+      body: JSON.stringify({ type: "password", value: "", temporary: true }),
     });
     unprotectedResetPasswordStatus = res.status;
   }

@@ -343,6 +343,66 @@ function createInitialDriftItems(): DriftItem[] {
       resolution: "disappeared",
       isOwnAccount: false,
     }),
+    ...Array.from({ length: 50 }, (_, index) => {
+      const id = 501 + index;
+      return createDriftItem({
+        id,
+        kind: index % 2 === 0 ? "extra" : "missing",
+        entitlement: {
+          id: 100 + index,
+          code: `drift-role-${id}`,
+          name: `Drift Role ${id}`,
+          system: KEYCLOAK_SYS,
+        },
+        effectiveMode: "observe",
+        account: {
+          id: 500 + index,
+          externalId: `kc-drift-${id}`,
+          login: `user.${index + 10}`,
+          email: `user.${index + 10}@example.com`,
+          personId: 2,
+        },
+        person: createPersonSummary({
+          id: 2,
+          login: "oleg.kuznetsov",
+          fullName: "Oleg Kuznetsov",
+        }),
+        runId: 801,
+        detectedAt: "2026-11-27T08:00:00Z",
+        isOwnAccount: false,
+      });
+    }),
+    ...Array.from({ length: 52 }, (_, index) => {
+      const id = 601 + index;
+      return createDriftItem({
+        id,
+        kind: "extra",
+        entitlement: {
+          id: 200 + index,
+          code: `closed-role-${id}`,
+          name: `Closed Drift ${id}`,
+          system: GITLAB_SYS,
+        },
+        effectiveMode: "observe",
+        account: {
+          id: 600 + index,
+          externalId: `gl-closed-${id}`,
+          login: `closed.${index + 10}`,
+          email: `closed.${index + 10}@example.com`,
+          personId: 4,
+        },
+        person: createPersonSummary({
+          id: 4,
+          login: "dmitry.volkov",
+          fullName: "Dmitry Volkov",
+        }),
+        runId: 800,
+        detectedAt: "2026-11-24T03:00:00Z",
+        resolvedAt: "2026-11-25T03:00:00Z",
+        resolution: "accepted",
+        isOwnAccount: false,
+      });
+    }),
   ];
 }
 
@@ -385,6 +445,21 @@ function createInitialRuns(): ReconcileRun[] {
       enforced: 0,
       error: "Grafana API did not respond in time",
     }),
+    ...Array.from({ length: 52 }, (_, index) => {
+      const id = 901 + index;
+      return createReconcileRun({
+        id,
+        system: index % 2 === 0 ? KEYCLOAK_SYS : GITLAB_SYS,
+        startedAt: "2026-11-26T03:00:00Z",
+        finishedAt: "2026-11-26T03:01:00Z",
+        status: "done",
+        ceiling: index % 2 === 0 ? "enforce" : "observe",
+        entitlementsChecked: 10,
+        extraFound: 1,
+        missingFound: 0,
+        enforced: 0,
+      });
+    }),
   ];
 }
 
@@ -418,7 +493,15 @@ export function createDriftDevHandlers(): HttpHandler[] {
         return true;
       });
 
-      return HttpResponse.json({ items, nextCursor: null });
+      const limitRaw = Number(url.searchParams.get("limit") ?? "50");
+      const limit = Number.isInteger(limitRaw) && limitRaw > 0 ? Math.min(100, limitRaw) : 50;
+      const cursorRaw = Number(url.searchParams.get("cursor") ?? "0");
+      const offset = Number.isInteger(cursorRaw) && cursorRaw >= 0 ? cursorRaw : 0;
+      const slice = items.slice(offset, offset + limit);
+      const nextCursor =
+        offset + slice.length < items.length ? String(offset + slice.length) : null;
+
+      return HttpResponse.json({ items: slice, nextCursor });
     }),
 
     http.get("*/api/reconcile/runs", ({ request }) => {
@@ -426,7 +509,15 @@ export function createDriftDevHandlers(): HttpHandler[] {
       const url = new URL(request.url);
       const system = url.searchParams.get("system");
       const items = system ? runs.filter((r) => r.system.code === system) : runs;
-      return HttpResponse.json({ items, nextCursor: null });
+      const limitRaw = Number(url.searchParams.get("limit") ?? "50");
+      const limit = Number.isInteger(limitRaw) && limitRaw > 0 ? Math.min(100, limitRaw) : 50;
+      const cursorRaw = Number(url.searchParams.get("cursor") ?? "0");
+      const offset = Number.isInteger(cursorRaw) && cursorRaw >= 0 ? cursorRaw : 0;
+      const slice = items.slice(offset, offset + limit);
+      const nextCursor =
+        offset + slice.length < items.length ? String(offset + slice.length) : null;
+
+      return HttpResponse.json({ items: slice, nextCursor });
     }),
 
     http.get("*/api/reconcile/summary", () => {
