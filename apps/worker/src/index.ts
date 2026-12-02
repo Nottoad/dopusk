@@ -23,7 +23,7 @@ import {
   type WorkerScheduleOptions,
   type WorkerScheduleRegistration,
 } from "@dopusk/core";
-import { createWorkerBoss, type DopuskDatabase } from "@dopusk/db";
+import { checkSchemaVersion, createWorkerBoss, type DopuskDatabase } from "@dopusk/db";
 import {
   createNotifier,
   createNotifyOutboxHandler,
@@ -55,6 +55,7 @@ import {
   type SecretAlertDeps,
 } from "./handlers/secrets";
 import { createSnapshotRefreshSchedule, registerSnapshotHandlers } from "./handlers/snapshot";
+import { createWorkerHealthHandler } from "./health";
 import { createWorkerMetricsMonitor } from "./metrics";
 
 export {
@@ -130,6 +131,11 @@ export {
   registerSnapshotHandlers,
   type SnapshotHandlerDeps,
 } from "./handlers/snapshot";
+export {
+  createWorkerHealthHandler,
+  type WorkerHealthOptions,
+  type WorkerHealthPayload,
+} from "./health";
 
 export interface WorkerDeps {
   config: AppConfig;
@@ -173,31 +179,38 @@ export interface WorkerRuntime {
 const DEFAULT_PORT = 3001;
 const DEFAULT_HOSTNAME = "0.0.0.0";
 
-export function collectConfigSecretValues(config: AppConfig): string[] {
-  return getConfigSecretValues(config);
+export class SchemaVersionError extends Error {
+  readonly tableExists: boolean;
+  readonly missingMigrations: readonly string[];
+
+  constructor(
+    message: string,
+    options: { tableExists: boolean; missingMigrations: readonly string[] },
+  ) {
+    super(message);
+    this.name = "SchemaVersionError";
+    this.tableExists = options.tableExists;
+    this.missingMigrations = options.missingMigrations;
+  }
 }
 
-function handleHealthRequest(request: Request): Response {
-  const pathname = new URL(request.url, "http://localhost").pathname;
-  if (pathname === "/healthz" && (request.method === "GET" || request.method === "HEAD")) {
-    return new Response(request.method === "HEAD" ? null : JSON.stringify({ status: "ok" }), {
-      status: 200,
-      headers: {
-        "content-type": "application/json; charset=utf-8",
-        "x-content-type-options": "nosniff",
-      },
-    });
-  }
-  return new Response(
-    request.method === "HEAD" ? null : JSON.stringify({ code: "not_found", message: "Not found" }),
-    {
-      status: 404,
-      headers: {
-        "content-type": "application/json; charset=utf-8",
-        "x-content-type-options": "nosniff",
-      },
-    },
-  );
+async function assertWorkerSchemaVersion(db: DopuskDatabase): Promise<void> {
+  const status = await checkSchemaVersion(db);
+  if (status.ok) return;
+
+  const missing =
+    status.missingMigrations.length > 0 ? status.missingMigrations.join(", ") : "none";
+  const reason = status.tableExists
+    ? `Database schema is older than worker migrations (missing: ${missing})`
+    : `Database schema is uninitialized or older than worker migrations (missing: ${missing})`;
+  throw new SchemaVersionError(`${reason}. Run "dopusk migrate" before starting worker.`, {
+    tableExists: status.tableExists,
+    missingMigrations: status.missingMigrations,
+  });
+}
+
+export function collectConfigSecretValues(config: AppConfig): string[] {
+  return getConfigSecretValues(config);
 }
 
 const EXPECTED_CONNECTOR_SECRET_KEY: Readonly<Record<string, string>> = {
@@ -455,6 +468,15 @@ export function createWorker(deps: WorkerDeps): WorkerRuntime {
 
   let server: ReturnType<typeof Bun.serve> | undefined;
   let started = false;
+  let queueRunning = false;
+
+  boss.on("stopped", () => {
+    queueRunning = false;
+  });
+
+  const handleHealthRequest = createWorkerHealthHandler({
+    isQueueRunning: () => queueRunning,
+  });
 
   return {
     get port() {
@@ -472,6 +494,7 @@ export function createWorker(deps: WorkerDeps): WorkerRuntime {
     handle: (request) => handleHealthRequest(request),
     start: async () => {
       if (started) return;
+      await assertWorkerSchemaVersion(deps.db);
       await workerMetricsMonitor.refresh();
       workerMetricsMonitor.start();
       await refreshSecretExpiryMetrics({ ...secretAlerts, resolveConnector });
@@ -483,6 +506,7 @@ export function createWorker(deps: WorkerDeps): WorkerRuntime {
         logger,
       });
       await runner.start();
+      queueRunning = true;
       try {
         server = Bun.serve({
           port,
@@ -491,12 +515,14 @@ export function createWorker(deps: WorkerDeps): WorkerRuntime {
         });
         started = true;
       } catch (error) {
+        queueRunning = false;
         workerMetricsMonitor.stop();
         await runner.stop().catch(() => {});
         throw error;
       }
     },
     stop: async () => {
+      queueRunning = false;
       if (!started && !server) return;
       started = false;
       workerMetricsMonitor.stop();
