@@ -396,6 +396,7 @@ export function formatActivityShowMoreLabel(
 
 interface RawActivityEvent {
   id: string;
+  itemId?: number;
   at: string;
   marker: ActivityLogEntry["marker"];
   title: string;
@@ -459,6 +460,7 @@ export function buildRequestActivity(
         ].filter(Boolean);
         events.push({
           id: `item-${item.id}-approved-${step.step}-${idx}`,
+          itemId: item.id,
           at: step.at,
           marker: "human",
           title: `${t("requests.activityApproved")} · ${itemName}`,
@@ -471,6 +473,7 @@ export function buildRequestActivity(
         ].filter(Boolean);
         events.push({
           id: `item-${item.id}-rejected-${step.step}-${idx}`,
+          itemId: item.id,
           at: step.at,
           marker: "error",
           title: `${t("requests.activityRejected")} · ${itemName}`,
@@ -479,6 +482,7 @@ export function buildRequestActivity(
       } else if (step.stage === "provisioning" && step.at) {
         events.push({
           id: `item-${item.id}-provisioning-${idx}`,
+          itemId: item.id,
           at: step.at,
           marker: "system",
           title: `${t("requests.activityGranting")} · ${itemName}`,
@@ -487,6 +491,7 @@ export function buildRequestActivity(
       } else if (step.stage === "provisioned") {
         events.push({
           id: `item-${item.id}-provisioned-${idx}`,
+          itemId: item.id,
           at: step.at,
           marker: "system",
           title: `${t("requests.activityGranted")} · ${itemName}`,
@@ -499,6 +504,7 @@ export function buildRequestActivity(
       } else if (step.stage === "failed" && step.at) {
         events.push({
           id: `item-${item.id}-failed-${idx}`,
+          itemId: item.id,
           at: step.at,
           marker: "error",
           title: `${t("requests.activityFailed")} · ${itemName}`,
@@ -517,6 +523,7 @@ export function buildRequestActivity(
         ].filter(Boolean);
         events.push({
           id: `item-${item.id}-cancelled-${idx}`,
+          itemId: item.id,
           at: step.at ?? detail.createdAt,
           marker: step.reason === "author_cancelled" ? "human" : "system",
           title: `${t("requests.activityCancelled")} · ${itemName}`,
@@ -526,13 +533,24 @@ export function buildRequestActivity(
     }
   }
 
-  events.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
-
-  return events.map((ev) => ({
-    id: ev.id,
-    timeLabel: formatDateTime(ev.at, locale),
-    marker: ev.marker,
-    title: ev.title,
-    subtitle: ev.subtitle,
-  }));
+  const lastTimeByItem = new Map<number, number>();
+  return events
+    .map((event) => {
+      let time = Date.parse(event.at);
+      if (event.itemId !== undefined) {
+        // A task can inherit the transaction start time, earlier than its decision.
+        time = Math.max(time, lastTimeByItem.get(event.itemId) ?? Date.parse(detail.createdAt));
+        lastTimeByItem.set(event.itemId, time);
+      }
+      return { event, time };
+    })
+    .reverse()
+    .sort((a, b) => b.time - a.time)
+    .map(({ event }) => ({
+      id: event.id,
+      timeLabel: formatDateTime(event.at, locale),
+      marker: event.marker,
+      title: event.title,
+      subtitle: event.subtitle,
+    }));
 }
