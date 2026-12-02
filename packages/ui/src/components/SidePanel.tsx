@@ -43,6 +43,7 @@ export function SidePanel({
   headerExtraClassName,
 }: SidePanelProps) {
   const touchStartYRef = useRef<number | null>(null);
+  const popupRef = useRef<HTMLDivElement | null>(null);
   const [portalContainer, setPortalContainer] = useState<HTMLElement | null>(null);
 
   useEffect(() => {
@@ -69,6 +70,8 @@ export function SidePanel({
           onClick={() => onOpenChange(false)}
         />
         <Dialog.Popup
+          ref={popupRef}
+          initialFocus={popupRef}
           className={popupClassName ?? "pnl"}
           onTouchStart={(e) => {
             touchStartYRef.current = e.touches[0]?.clientY ?? null;
@@ -87,9 +90,9 @@ export function SidePanel({
               <span className={handleBarClassName ?? "pnl-handle"} />
             </div>
             <div className={headerClassName ?? "pnl-h"}>
-              <div className="col min-w-0 flex-1">
-                <Dialog.Title className="h2 cut">{title}</Dialog.Title>
-                {subtitle ? <span className="sm mu">{subtitle}</span> : null}
+              <div className="pnl-h-txt">
+                <Dialog.Title className="pnl-title cut">{title}</Dialog.Title>
+                {subtitle ? <div className="pnl-sub">{subtitle}</div> : null}
               </div>
               <Dialog.Close
                 aria-label={closeLabel}

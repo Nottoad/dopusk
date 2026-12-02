@@ -237,11 +237,11 @@ export function CartPanel({
           description={t("cart.emptyBody")}
         />
       ) : (
-        <div className="col">
+        <div className="pnl-rows">
           {itemStatuses.map(({ item, status }) => {
             const isExcluded = status.kind !== "ok";
             return (
-              <div key={item.entitlementId} className="li">
+              <div key={item.entitlementId} className="pnl-row">
                 <SystemMark
                   name={item.system.name}
                   code={item.system.code}

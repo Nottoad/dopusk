@@ -97,9 +97,9 @@ export function HoldersPanel({ entitlementId, onClose }: HoldersPanelProps) {
       ) : holders.length === 0 ? (
         <p className="mu">{t("catalog.holders.empty")}</p>
       ) : (
-        <div className="col">
+        <div className="pnl-rows">
           {holders.map((holder) => (
-            <div key={holder.grantId} className="li">
+            <div key={holder.grantId} className="pnl-row">
               <Avatar
                 seed={holder.person.login}
                 kind={
