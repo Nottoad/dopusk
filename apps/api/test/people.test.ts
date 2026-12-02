@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { type AppConfig, loadConfig } from "@dopusk/config";
 import {
+  catalogDetailSchema,
   entitlementHoldersResponseSchema,
   errorEnvelopeSchema,
   grantsMineResponseSchema,
@@ -795,6 +796,17 @@ describe("People directory, person cards and access holders API", () => {
         lastRevokeError: "system_denied",
       });
       await db
+        .updateTable("outbox_task")
+        .set({ result: { kind: "retryable" }, last_error: "connection refused" })
+        .where("id", "=", task.id)
+        .execute();
+      const retryable = grantsMineResponseSchema.parse(
+        (await call("GET", "/api/grants/mine", "alice")).body,
+      );
+      expect(retryable.items.find((item) => item.id === grants.aliceGlCore)?.lastRevokeError).toBe(
+        "system_unavailable",
+      );
+      await db
         .insertInto("outbox_task")
         .values({
           operation: "sync_grant",
@@ -815,6 +827,30 @@ describe("People directory, person cards and access holders API", () => {
         .where("grant_id", "=", String(grants.aliceGlCore))
         .where("id", ">=", task.id)
         .execute();
+      await db
+        .updateTable("access_grant")
+        .set({ status: "active", revoke_reason: null })
+        .where("id", "=", String(grants.aliceGlCore))
+        .execute();
+    }
+  });
+
+  it("counts revoking grants among visible holders", async () => {
+    await setVisibility({ accessVisibility: "all" });
+    await db
+      .updateTable("access_grant")
+      .set({ status: "revoking", revoke_reason: "manual" })
+      .where("id", "=", String(grants.aliceGlCore))
+      .execute();
+    try {
+      const card = catalogDetailSchema.parse(
+        (await call("GET", `/api/catalog/${entitlements.glCore}`, "admin")).body,
+      );
+      const holders = entitlementHoldersResponseSchema.parse(
+        (await call("GET", `/api/entitlements/${entitlements.glCore}/holders`, "admin")).body,
+      );
+      expect(card.holdersCount).toBe(holders.items.length);
+    } finally {
       await db
         .updateTable("access_grant")
         .set({ status: "active", revoke_reason: null })

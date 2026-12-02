@@ -31,7 +31,6 @@ import {
   asTermPolicy,
   type CatalogDb,
   capMode,
-  countActiveGrants,
   loadDetail,
   loadSystem,
   resolveApprovalsRequired,
@@ -495,7 +494,13 @@ export async function getCatalogItem(
     getSettings(db),
     ownersByEntitlement(db, [row]),
     applyStates(db, [row.id]),
-    countActiveGrants(db, row.id),
+    db
+      .selectFrom("access_grant")
+      .select((eb) => eb.fn.countAll<string>().as("cnt"))
+      .where("entitlement_id", "=", row.id)
+      .where("status", "in", ["active", "revoking"])
+      .executeTakeFirst()
+      .then((count) => Number(count?.cnt ?? 0)),
     caller.personId === null ? undefined : loadMarkers(db, caller.personId, [row.id], undefined),
   ]);
   const owners = ownerMap.get(row.id) ?? [];

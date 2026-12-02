@@ -28,7 +28,13 @@ export async function lastRevokeErrors(
     const fallback = connectorErrorReasonSchema.safeParse(row.last_error);
     errors.set(
       row.grant_id,
-      code.success ? code.data : fallback.success ? fallback.data : "unknown",
+      code.success
+        ? code.data
+        : result?.kind === "retryable"
+          ? "system_unavailable"
+          : fallback.success
+            ? fallback.data
+            : "unknown",
     );
   }
   return errors;
