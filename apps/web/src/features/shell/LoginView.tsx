@@ -1,6 +1,6 @@
 import type { RejectionReason } from "@dopusk/contract";
 import { getReasonText } from "@dopusk/i18n";
-import { Button, Panel } from "@dopusk/ui";
+import { Button, Panel, SignMark, Wordmark } from "@dopusk/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import { useState } from "react";
@@ -53,6 +53,7 @@ export function LoginView({ productName, returnTo, reason, expired = false }: Lo
   const safeReturnTo = sanitizeReturnTo(returnTo);
   const deniedReason = runtimeDeniedReason ?? (isSignInDeniedReason(reason) ? reason : undefined);
   const hasSignInError = signInMutation.isError && !deniedReason;
+  const isDefaultProduct = productName.toLowerCase() === "dopusk";
 
   const handleSignIn = () => {
     setRuntimeDeniedReason(undefined);
@@ -79,7 +80,16 @@ export function LoginView({ productName, returnTo, reason, expired = false }: Lo
       <div className="auth-box">
         <Panel>
           <div className="auth-body">
-            <h1 className="h1">{productName}</h1>
+            <h1 className="h1">
+              {isDefaultProduct ? (
+                <Wordmark height={28} label={productName} />
+              ) : (
+                <span className="row" style={{ gap: 8 }}>
+                  <SignMark size={24} />
+                  <span>{productName}</span>
+                </span>
+              )}
+            </h1>
 
             {deniedReason ? (
               <div className="col" style={{ gap: 4 }}>
