@@ -84,7 +84,7 @@ Keycloak 26.8.2 or newer: the service client is configured through fine-grained 
   Its secret goes to `DOPUSK_KEYCLOAK_CLIENT_SECRET` and reaches `worker` only.
   In the values it is the system of type `keycloak`: `connection.baseUrl`, `connection.realm`, `connection.clientId`; its `code` is `auth.identitySystem`.
 - **Allowed**: all users of the realm (create, add to groups, disable, end sessions, send the "set password" email), all groups (create, manage members), assigning roles to groups, viewing clients.
-- **Targeted deny on protected accounts**: the dopusk administrators and the emergency (break-glass) account of the realm. The service client cannot read, change, disable, move between groups or reset the password of these accounts. Also list these accounts in `systems[].connection.protectedAccounts` so dopusk never disables them and skips them during drift enforcement. Also forbidden: assigning the `realm-management` roles, the privileged realm roles and the composite roles that contain them.
+- **Targeted deny on protected accounts**: the service client can read protected users and manage their ordinary group memberships, but cannot change, disable or reset the accounts. The recipe includes users holding privileged roles, and the required `protectedUsernames` list adds dopusk administrators and the break-glass account. It denies membership changes to groups holding privileged roles and configured `protectedGroups`, including their descendants. List extra accounts in `systems[].connection.protectedAccounts` for account protection inside dopusk.
 - **Composite roles in the catalog**: when an entitlement is created or edited, the catalog rejects the forbidden roles by name at once (the built-in denylist and `connection.forbiddenRoles`). A composite role that contains a forbidden role, at any depth, is recognised from the snapshot: at each snapshot the connector marks such roles, and the catalog rejects the marked ones. Both checks compare role names without the spaces around them: a role that differs from a forbidden one only by those spaces is forbidden too; letter case is kept. This works only after the first successful snapshot refresh that follows a change of roles in the realm; until then only the names are checked. `snapshot.interval` (15 minutes by default) is how often a refresh is scheduled, not a bound on this delay: a refresh that waits in the queue, fails or cannot reach Keycloak pushes the protection later. A composite created or changed after the last snapshot, or in a realm that has no snapshot yet, is not caught, and an entitlement saved earlier is not checked again until it is edited. The deny permission of the service client is the guard that holds in Keycloak itself: re-run its setup after every change of roles.
 - **Accepted residual risks**: on unprotected accounts Keycloak 26.8.2 cannot separate changing the email (and sending the "set password" email to the new address) and resetting the password from disabling an account, so the service client can do both; the full list is in the ADR.
   The mitigations are the deny on the protected accounts, the read-only email in the profile, the secret on `worker` only, the audit of every operation and the expiry warnings on the secret. Revisit when Keycloak is upgraded.
@@ -93,7 +93,7 @@ Keycloak 26.8.2 or newer: the service client is configured through fine-grained 
 
 | Variable | Value |
 |---|---|
-| `DOPUSK_KC_SETUP_CONFIG` | Path of the YAML file: `realm`, `serviceClientId`, `protectedUsernames` (the dopusk administrators and the break-glass account), `forbiddenRealmRoles`, `forbiddenClientRoles` |
+| `DOPUSK_KC_SETUP_CONFIG` | Path of the YAML file: `realm`, `serviceClientId`, `protectedUsernames` (the dopusk administrators and the break-glass account), `protectedGroups` (optional group paths), `forbiddenRealmRoles`, `forbiddenClientRoles` |
 | `DOPUSK_KC_SETUP_BASE_URL` | Address of Keycloak, without `/realms` |
 | `DOPUSK_KC_SETUP_ADMIN_USER`, `DOPUSK_KC_SETUP_ADMIN_PASSWORD` | An administrator of the `master` realm |
 
@@ -114,6 +114,7 @@ data:
     realm: main
     serviceClientId: dopusk-service
     protectedUsernames: [dopusk-admin, second-admin, break-glass]
+    protectedGroups: []
     forbiddenRealmRoles: [platform-admin]
 ---
 apiVersion: batch/v1
@@ -165,7 +166,7 @@ spec:
 
 `kubectl -n dopusk logs job/dopusk-keycloak-setup` ends with `Verified: the service client can do what dopusk needs and none of what the setup denies.` To run it again, delete the Job and apply the file anew. The NetworkPolicies of the chart do not select this Job; where the namespace denies egress by default, allow it to reach Keycloak. When the image comes from a private mirror, add `imagePullSecrets` as in [step 6](#6-image).
 
-When a dopusk administrator is added or removed, add or remove their account in `protectedUsernames` and run the Job again with `--protect-only`. Test the permissions against a test realm only, with the denial probe of [Verifying the connectors](#verifying-the-connectors).
+When a dopusk administrator is added or removed, update `protectedUsernames` and run the Job again with `--protect-only`. Re-run it after role or group membership changes so the static FGAP targets stay current. Test the permissions against a test realm only, with the denial probe of [Verifying the connectors](#verifying-the-connectors).
 
 ### 3. GitLab token
 
@@ -173,7 +174,7 @@ When a dopusk administrator is added or removed, add or remove their account in 
 - A personal access token with the scope `api`; with Admin Mode enabled on the instance the token also carries `admin_mode`. The connection check in the panel names a missing scope.
 - Valid for one year. It lives in the secret store, reaches `worker` only and is rotated on expiry or compromise. Put its expiry day into `secretExpiresAt` of the GitLab system: dopusk warns 30 and 7 days before it.
 - The token acts on the whole instance. Limit the connector with `connection.scope`: the groups and projects it may list and change (`groups`, `projects`), and `usernamePrefix` when onboarding or disabling users. On a working instance start with the few groups that are needed.
-- **Protected accounts**: without configuration, dopusk skips active dopusk administrator accounts, `root`, and the GitLab token's own account (determined by the connector via `GET /user`, failing closed on errors) during reconciliation, enforcement, and account disabling; on GitLab, `disableAccount`, `grant`, and `revoke` in the connector also refuse (`protected_account`) to modify `root`, the token account, and `systems[].connection.protectedAccounts`. Disabled or banned administrators are not protected so offboarding can disable and revoke their access. Add extra bots, service accounts, or emergency accounts to `systems[].connection.protectedAccounts` (logins, emails, or external IDs).
+- **Protected accounts**: active dopusk administrators and accounts in `systems[].connection.protectedAccounts` are protected from account disabling and password emails; reconciliation and enforcement can change their ordinary memberships. GitLab `root` and the token account remain protected from membership changes. Disabled or banned administrators are not protected from account disabling so offboarding can complete.
 - Set `connection.oidcProvider` (and `connection.createAccounts: true` if dopusk should provision missing GitLab accounts).
 
 ### 4. Secrets
@@ -241,7 +242,7 @@ Copy `deploy/examples/values.example.yaml` into the repository of the installati
 | `git.example.com` | Host of GitLab | `connection.baseUrl` of the GitLab system |
 | `keycloak` | OIDC provider name on GitLab accounts | `connection.oidcProvider` of the GitLab system |
 | `example/tooling` | Groups the connector may manage | `connection.scope.groups` of the GitLab system |
-| `break-glass`, `dopusk-admin`, `ci-bot` | Accounts protected from disable and drift enforcement | `connection.protectedAccounts` of each system |
+| `break-glass`, `dopusk-admin`, `ci-bot` | Accounts protected from disabling | `connection.protectedAccounts` of each system |
 | `2027-06-01` | Expiry days of the service client secret and of the GitLab token | `secretExpiresAt` of each system |
 | `nginx`, `ingress-nginx` | Class and namespace of the ingress controller of the installation | `ingress.className`, `networkPolicy.api.ingress.from` |
 | `database`, `postgres` | Namespace and pods of the PostgreSQL cluster | `networkPolicy.*.database` |
@@ -535,7 +536,7 @@ The behavior and the secrets keys of [`deploy/chart/values.yaml`](../deploy/char
 | `systems[].code` | — | Code of the system, unique among the systems |
 | `systems[].name` | — | Name of the system in the panel |
 | `systems[].type` | — | Connector: `keycloak` or `gitlab` |
-| `systems[].connection` | — | Address and settings of the system, without secrets. Both connectors accept `protectedAccounts` (list of logins, emails, or external IDs never modified by reconciliation, enforcement, or account disabling — and on GitLab never modified by connector `grant` or `revoke` either — on top of the built-in defaults: active dopusk administrators, plus `root` and the token's own account via `GET /user` on GitLab; offboarded or banned administrators are no longer protected). Keycloak: `baseUrl`, `realm`, `clientId` of the service client, `forbiddenRoles` (`realm`, `clients`) with the roles the connector never assigns on top of its built-in denylist (composite roles that contain them are recognised from the snapshot, see section 2), `personAttributes` (`title`, `team`) with the user attributes copied into the position and the team of a person, `actionLifespanSeconds` (lifetime in seconds of the "set password" email link, default `86400`), `nameFormat` (`lastFirst` default, or `firstLast`), `import` (`excludeGroups`, `excludeAccounts`, `serviceAccounts`, `legacyAccounts`, `externalAccounts`). GitLab: `baseUrl`, `oidcProvider` (identity provider name on GitLab accounts; required when `createAccounts` is `true`), `createAccounts` (`true` to create missing GitLab accounts), `scope` (`groups`, `projects`, `usernamePrefix`), `import` (`excludeGroups`, `excludeAccounts`, `serviceAccounts`, `legacyAccounts`, `externalAccounts`) |
+| `systems[].connection` | — | Address and settings of the system, without secrets. Both connectors accept `protectedAccounts` (logins, emails, or external IDs protected from account disabling and password emails; ordinary membership is still reconciled). Keycloak: `baseUrl`, `realm`, `clientId` of the service client, `forbiddenRoles` (`realm`, `clients`) with the roles the connector never assigns on top of its built-in denylist (composite roles that contain them are recognised from the snapshot, see section 2), `personAttributes` (`title`, `team`) with the user attributes copied into the position and the team of a person, `actionLifespanSeconds` (lifetime in seconds of the "set password" email link, default `86400`), `nameFormat` (`lastFirst` default, or `firstLast`), `import` (`excludeGroups`, `excludeAccounts`, `serviceAccounts`, `legacyAccounts`, `externalAccounts`). GitLab: `baseUrl`, `oidcProvider` (identity provider name on GitLab accounts; required when `createAccounts` is `true`), `createAccounts` (`true` to create missing GitLab accounts), `scope` (`groups`, `projects`, `usernamePrefix`), `import` (`excludeGroups`, `excludeAccounts`, `serviceAccounts`, `legacyAccounts`, `externalAccounts`) |
 | `systems[].secrets` | — | Names of the variables that hold the secrets: Keycloak `clientSecretEnv`, GitLab `tokenEnv` |
 | `systems[].secretExpiresAt` | — | Day the secrets expire; warnings 30 and 7 days before |
 | `systems[].mark` | — | Number of the glyph of the system, 0 to 11; chosen when omitted |

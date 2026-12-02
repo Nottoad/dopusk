@@ -192,8 +192,10 @@ export async function verifyKeycloakPermissions(
       else notSent(name, granted);
     }
     for (const user of protectedUsers) {
-      for (const { action, path, init } of ACCOUNT_PROBES) {
-        await probe(`${user.username}: ${action}`, 403, `/users/${user.id}${path}`, init);
+      for (const { action, granted, path, init } of ACCOUNT_PROBES) {
+        const expected =
+          action === "read the account" || action === "add to a group" ? granted : 403;
+        await probe(`${user.username}: ${action}`, expected, `/users/${user.id}${path}`, init);
       }
     }
 

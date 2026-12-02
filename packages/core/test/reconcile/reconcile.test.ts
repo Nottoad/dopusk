@@ -883,7 +883,7 @@ describe("core reconcile run", () => {
     }
   }, 60_000);
 
-  it("skips active grants for protectedPersonIds even when no external_account exists", async () => {
+  it("reports a missing administrator account and queues its grant", async () => {
     await migratePgBoss(tdb.url);
     await grantAppRolePrivileges(tdb.ownerDb);
     const boss: PgBoss = createApiBoss(tdb.appUrl);
@@ -918,7 +918,6 @@ describe("core reconcile run", () => {
         clock,
         ceiling: "enforce",
         protectedAccounts: ["Recon.SVC-Bot", "Recon.Jack@example.com"],
-        protectedPersonIds: [adminPerson.id],
         outbox,
       });
       expect(res.status).toBe("done");
@@ -928,14 +927,14 @@ describe("core reconcile run", () => {
         .select("id")
         .where("grant_id", "=", adminGrant.id)
         .execute();
-      expect(driftForGrant).toHaveLength(0);
+      expect(driftForGrant).toHaveLength(1);
 
       const syncTasks = await tdb.appDb
         .selectFrom("outbox_task")
         .select("id")
         .where("grant_id", "=", adminGrant.id)
         .execute();
-      expect(syncTasks).toHaveLength(0);
+      expect(syncTasks).toHaveLength(1);
     } finally {
       await tdb.ownerDb.deleteFrom("outbox_task").where("grant_id", "=", adminGrant.id).execute();
       await tdb.ownerDb.deleteFrom("drift_event").where("grant_id", "=", adminGrant.id).execute();
