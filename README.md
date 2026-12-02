@@ -8,6 +8,8 @@
 Self-hosted access lifecycle management for engineering teams:
 request → approval → automatic grant → expiry or extension → revocation → offboarding, with an append-only audit log.
 
+English · [Русский](README.ru.md)
+
 [![CI](https://github.com/Nottoad/dopusk/actions/workflows/ci.yml/badge.svg)](https://github.com/Nottoad/dopusk/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![DCO](https://img.shields.io/badge/DCO-required-brightgreen.svg)](https://developercertificate.org/)
