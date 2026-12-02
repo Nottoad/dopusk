@@ -1,6 +1,6 @@
 # dopusk Tech Stack
 
-Versions verified against npm on 01–17 Nov 2026 and 27 Nov 2026 (existence, peer dependencies, release age). Rules:
+Version selection rules:
 
 - Exact pins in the root `workspaces.catalog`, no `^` or `~`.
 - Minimum package age of 7 days at selection time.
@@ -19,7 +19,7 @@ Versions verified against npm on 01–17 Nov 2026 and 27 Nov 2026 (existence, pe
 | Elysia / Eden | **1.4.32** / **1.4.9** | HTTP API and typed client |
 | Schemas | zod **4.6.7** | DTOs in `packages/contract` |
 | better-auth | **1.7.29** | OIDC (`genericOAuth`) and `admin` plugin; review security changelogs on updates |
-| PostgreSQL | **18.7** | Compose and image CI; `testcontainers` in tests |
+| PostgreSQL | **18.7** | Compose and image CI; `testcontainers` uses **18.6** in tests |
 | Keycloak | **26.8.2** | Test fixture matches target installation version; image pinned by digest |
 | Kysely / kysely-ctl | **0.29.9** / **0.22.0** | `pg` **8.23.1** (shared with `pg-boss`); generated table types via `kysely-codegen` **0.20.0** |
 | pg-boss | **12.40.0** | Queues, retries, schedules; enqueued inside Kysely transactions (`send(..., { db })`) |
