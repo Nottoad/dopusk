@@ -280,11 +280,12 @@ export function ExtendGrantDialog({
   const approverText = (() => {
     if (isBatch) return null;
     const detail = catalogQuery.data;
-    if (
-      primaryGrant.entitlement.approvalClass === "privileged" &&
-      (detail?.approvalsRequired ?? 2) === 2
-    ) {
-      return t("myAccess.extend.approverTwoAdmins");
+    if (primaryGrant.entitlement.approvalClass === "privileged") {
+      return t(
+        detail?.approvalsRequired === 2
+          ? "myAccess.extend.approverTwoAdmins"
+          : "myAccess.extend.approverAdmin",
+      );
     }
     if (detail && detail.owners.length > 0) {
       const ownerNames = detail.owners.map((o) => o.fullName).join(", ");
