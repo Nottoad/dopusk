@@ -1,5 +1,6 @@
 import { isSecretKeyName, redactSecrets } from "@dopusk/config";
 import { ConnectorError } from "@dopusk/connector-kit";
+import { connectorErrorReasonSchema } from "@dopusk/contract";
 import {
   type DB,
   type DopuskDatabase,
@@ -793,6 +794,13 @@ export function createWorkerRunner(deps: WorkerRunnerDeps): WorkerRunner {
     const redacted = redactSecrets(message, secretValues);
     return redacted.startsWith(pendingFailurePrefix) ? ` ${redacted}` : redacted;
   };
+  const failureCode = (operation: OutboxOperation, code: string | null | undefined) => {
+    if (operation === "check_connection") {
+      const parsed = connectorErrorReasonSchema.safeParse(code);
+      return parsed.success ? parsed.data : "system_unavailable";
+    }
+    return code ? redactSecrets(code, secretValues) : undefined;
+  };
   const toFailureResult = (failure: OutboxFailureInfo): Json => ({
     kind: failure.kind,
     ...(failure.code !== undefined ? { code: failure.code } : {}),
@@ -858,20 +866,23 @@ export function createWorkerRunner(deps: WorkerRunnerDeps): WorkerRunner {
           logger.error("invalid pending outbox failure", { taskId: job.task_id });
           continue;
         }
+        const code = failureCode(
+          job.operation,
+          "code" in stored && typeof stored.code === "string" ? stored.code : undefined,
+        );
         failure = {
           kind: stored.kind,
           message: safeFailureMessage(stored.message),
-          ...("code" in stored && typeof stored.code === "string"
-            ? { code: redactSecrets(stored.code, secretValues) }
-            : {}),
+          ...(code !== undefined ? { code } : {}),
         };
       } else {
+        const code = failureCode(job.operation, job.code);
         failure = {
           kind: job.kind === "permanent" ? "permanent" : "retryable",
           message: safeFailureMessage(
             job.message ?? job.last_error ?? "Task failed after its final attempt",
           ),
-          ...(job.code ? { code: redactSecrets(job.code, secretValues) } : {}),
+          ...(code !== undefined ? { code } : {}),
         };
       }
       const pendingValue = pendingFailurePrefix + JSON.stringify(failure);
@@ -994,6 +1005,19 @@ export function createWorkerRunner(deps: WorkerRunnerDeps): WorkerRunner {
 
     deps.metrics?.onAttempt?.(operation);
 
+    const timeoutResult = (): JobResult => {
+      const code = failureCode(operation, undefined);
+      return {
+        id: job.id,
+        status: "failed",
+        output: {
+          kind: "retryable",
+          message: "Task attempt aborted after timeout",
+          ...(code !== undefined ? { code } : {}),
+        },
+      };
+    };
+
     try {
       const result = await registration.execute(claimedRow, {
         db: deps.db,
@@ -1006,11 +1030,7 @@ export function createWorkerRunner(deps: WorkerRunnerDeps): WorkerRunner {
 
       // Avoid overwriting a newer retry if pg-boss already expired this attempt.
       if (job.signal.aborted) {
-        return {
-          id: job.id,
-          status: "failed",
-          output: { kind: "retryable", message: "Task attempt aborted after timeout" },
-        };
+        return timeoutResult();
       }
 
       await deps.db
@@ -1034,17 +1054,10 @@ export function createWorkerRunner(deps: WorkerRunnerDeps): WorkerRunner {
       };
     } catch (error) {
       if (job.signal.aborted) {
-        return {
-          id: job.id,
-          status: "failed",
-          output: { message: "Task attempt aborted after timeout" },
-        };
+        return timeoutResult();
       }
       const kind: TaskFailureKind = error instanceof TaskError ? error.kind : "retryable";
-      const code =
-        error instanceof TaskError && error.code
-          ? redactSecrets(error.code, secretValues)
-          : undefined;
+      const code = failureCode(operation, error instanceof TaskError ? error.code : undefined);
       const rawMessage = error instanceof Error ? error.message : String(error);
       const safeMessage = safeFailureMessage(rawMessage);
       const isTerminal = kind === "permanent" || job.retryCount >= job.retryLimit;

@@ -18909,22 +18909,125 @@
                             "type": "boolean"
                           },
                           "lastCheck": {
-                            "type": "object",
-                            "properties": {
-                              "ok": {
-                                "type": "boolean"
+                            "oneOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "ok": {
+                                    "type": "boolean",
+                                    "const": true
+                                  },
+                                  "checkedAt": {
+                                    "type": "string",
+                                    "format": "date-time",
+                                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                                  },
+                                  "warnings": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string",
+                                      "enum": [
+                                        "server_error",
+                                        "response_forbidden",
+                                        "unexpected_response",
+                                        "credentials_rejected",
+                                        "no_response",
+                                        "realm_not_found",
+                                        "version_unsupported",
+                                        "version_unknown",
+                                        "fine_grained_permissions_disabled",
+                                        "admin_permissions_disabled",
+                                        "token_details_unavailable"
+                                      ]
+                                    }
+                                  }
+                                },
+                                "required": ["ok", "checkedAt", "warnings"],
+                                "additionalProperties": false
                               },
-                              "checkedAt": {
-                                "type": "string",
-                                "format": "date-time",
-                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
-                              },
-                              "message": {
-                                "type": "string"
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "ok": {
+                                    "type": "boolean",
+                                    "const": false
+                                  },
+                                  "checkedAt": {
+                                    "type": "string",
+                                    "format": "date-time",
+                                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                                  },
+                                  "error": {
+                                    "type": "object",
+                                    "properties": {
+                                      "code": {
+                                        "type": "string",
+                                        "enum": [
+                                          "account_missing",
+                                          "group_missing",
+                                          "role_missing",
+                                          "system_denied",
+                                          "protected_account",
+                                          "email_missing",
+                                          "email_mismatch",
+                                          "mail_not_configured",
+                                          "system_unavailable",
+                                          "unknown"
+                                        ]
+                                      }
+                                    },
+                                    "required": ["code"],
+                                    "additionalProperties": false
+                                  },
+                                  "missingPermissions": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string",
+                                      "enum": [
+                                        "authentication",
+                                        "api",
+                                        "admin_mode",
+                                        "admin",
+                                        "realm_view",
+                                        "groups_view",
+                                        "groups_view_members",
+                                        "groups_manage_memberships",
+                                        "roles_view",
+                                        "clients_view",
+                                        "users_view"
+                                      ]
+                                    }
+                                  },
+                                  "warnings": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string",
+                                      "enum": [
+                                        "server_error",
+                                        "response_forbidden",
+                                        "unexpected_response",
+                                        "credentials_rejected",
+                                        "no_response",
+                                        "realm_not_found",
+                                        "version_unsupported",
+                                        "version_unknown",
+                                        "fine_grained_permissions_disabled",
+                                        "admin_permissions_disabled",
+                                        "token_details_unavailable"
+                                      ]
+                                    }
+                                  }
+                                },
+                                "required": [
+                                  "ok",
+                                  "checkedAt",
+                                  "error",
+                                  "missingPermissions",
+                                  "warnings"
+                                ],
+                                "additionalProperties": false
                               }
-                            },
-                            "required": ["ok", "checkedAt"],
-                            "additionalProperties": false
+                            ]
                           },
                           "mark": {
                             "type": "integer",
@@ -19566,6 +19669,9 @@
                             "minimum": 0,
                             "maximum": 9007199254740991
                           },
+                          "suggestedAccessLevel": {
+                            "enum": ["guest", "reporter", "developer", "maintainer", "owner", null]
+                          },
                           "skipReason": {
                             "type": "string",
                             "enum": ["forbidden_role"]
@@ -19687,6 +19793,17 @@
                       "type": "string",
                       "minLength": 1
                     }
+                  },
+                  "accessLevels": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "additionalProperties": {
+                      "type": "string",
+                      "enum": ["guest", "reporter", "developer", "maintainer", "owner"]
+                    }
                   }
                 },
                 "required": ["system", "paths"],
@@ -19709,6 +19826,17 @@
                       "type": "string",
                       "minLength": 1
                     }
+                  },
+                  "accessLevels": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "additionalProperties": {
+                      "type": "string",
+                      "enum": ["guest", "reporter", "developer", "maintainer", "owner"]
+                    }
                   }
                 },
                 "required": ["system", "paths"],
@@ -19730,6 +19858,17 @@
                     "items": {
                       "type": "string",
                       "minLength": 1
+                    }
+                  },
+                  "accessLevels": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "additionalProperties": {
+                      "type": "string",
+                      "enum": ["guest", "reporter", "developer", "maintainer", "owner"]
                     }
                   }
                 },
@@ -24187,6 +24326,7 @@
                   "apply_running",
                   "already_resolved",
                   "missing_not_acceptable",
+                  "access_level_mismatch",
                   "open_grant_exists",
                   "protected_account",
                   "no_external_account",

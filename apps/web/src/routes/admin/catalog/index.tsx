@@ -17,6 +17,7 @@ const catalogAdminSearchSchema = z.object({
   draft: optionalBoolParam,
   notRequestable: optionalBoolParam,
   noOwners: optionalBoolParam,
+  noDescription: optionalBoolParam,
   notApplied: optionalBoolParam,
   retired: optionalBoolParam,
 });
@@ -42,6 +43,7 @@ function CatalogAdminIndexRoute() {
             draft: next.draft ? true : undefined,
             notRequestable: next.notRequestable ? true : undefined,
             noOwners: next.noOwners ? true : undefined,
+            noDescription: next.noDescription ? true : undefined,
             notApplied: next.notApplied ? true : undefined,
             retired: next.retired ? true : undefined,
           }),

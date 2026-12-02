@@ -25,7 +25,7 @@ export const drift = {
     "{system}: вся система в\u00a0наблюдении\u00a0— автоматическое приведение выключено",
   "drift.systems.ceilingOff": "Сверка выключена",
   "drift.systems.modeObserve":
-    "Наблюдение: расхождения только фиксируются, действия\u00a0— вручную",
+    "dopusk фиксирует расхождения. Заявки, отзыв, истечение сроков и\u00a0оффбординг действуют.",
   "drift.systems.modeEnforce":
     "Приведение: лишнее снимается, отсутствующее выдаётся заново автоматически",
   "drift.systems.lastRun": "Последний прогон: {time}",
@@ -133,7 +133,10 @@ export const drift = {
   "drift.errorTitle": "Не\u00a0удалось загрузить расхождения",
   "drift.runsErrorTitle": "Не\u00a0удалось загрузить прогоны сверки",
 
-  "drift.footerCount": "Показано: {count}",
+  "drift.footerCountOne": "{count}\u00a0строка",
+  "drift.footerCountFew": "{count}\u00a0строки",
+  "drift.footerCountOther": "{count}\u00a0строк",
+  "drift.footerCountMore": "Показано: {count}",
   "drift.footerNotePrefix":
     "Лишнее право: «Принять» оставляет его и\u00a0создаёт доступ с\u00a0пометкой «импорт», «Привести»\u00a0— снимает. Отсутствующее: «Выдать снова» возвращает право. Доступ больше не\u00a0нужен? Отзовите его в\u00a0разделе ",
   "drift.footerPersonLink": "людей",

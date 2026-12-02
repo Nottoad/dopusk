@@ -151,7 +151,7 @@ export function SignInGroup({
           <InlineSelect<RegistrationMode>
             id={modeId}
             ariaLabel={t("settings.registration.mode.label")}
-            className="w-full"
+            className="h-auto min-h-9 w-full py-1 text-left [&>span:first-child]:whitespace-normal"
             value={mode}
             onValueChange={onModeChange}
             options={[

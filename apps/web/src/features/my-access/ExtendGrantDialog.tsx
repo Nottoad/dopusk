@@ -1,5 +1,5 @@
 import type { EffectiveSettingsResponse, MyGrant } from "@dopusk/contract";
-import { formatDate, formatRelativeTime, formatUnitDays, selectPlural } from "@dopusk/i18n";
+import { formatRelativeTime, formatUnitDays, formatUtcDate, selectPlural } from "@dopusk/i18n";
 import { Button, DateField, FormDialog, PillGroup, TextField, useToast } from "@dopusk/ui";
 import { useForm } from "@tanstack/react-form";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -19,10 +19,8 @@ import {
   type DurationPresetOption,
   dateStringToEndOfDayIso,
   formatPresetDaysLabel,
-  parseDateStringLocalDate,
   parseDateStringUtcMs,
   resolveExtensionBounds,
-  utcCalendarDateForFormat,
 } from "./grantDates";
 
 export interface ExtendGrantDialogProps {
@@ -100,11 +98,7 @@ export function ExtendGrantDialog({
           })
           .refine((val) => val <= bounds.maxDateStr, {
             message: t("myAccess.extend.errorBeyondMax", {
-              date: formatDate(
-                parseDateStringLocalDate(bounds.maxDateStr) ?? bounds.maxDateStr,
-                locale,
-                "long",
-              ),
+              date: formatUtcDate(bounds.maxDateStr, locale, "long"),
             }),
           }),
         justification: z.string().refine(
@@ -252,14 +246,15 @@ export function ExtendGrantDialog({
       })
     : t("myAccess.extend.title", { resource: primaryGrant.entitlement.name });
 
-  const primaryExpiryDate = primaryGrant.expiresAt
-    ? (utcCalendarDateForFormat(primaryGrant.expiresAt) ?? primaryGrant.expiresAt)
-    : null;
   const description = isBatch
-    ? t("myAccess.extend.batchDesc", { count: targetGrants.length })
+    ? selectPlural(targetGrants.length, locale, {
+        one: t("myAccess.extend.batchDescOne", { count: targetGrants.length }),
+        few: t("myAccess.extend.batchDescFew", { count: targetGrants.length }),
+        other: t("myAccess.extend.batchDescOther", { count: targetGrants.length }),
+      })
     : t("myAccess.extend.currentExpiry", {
-        date: primaryExpiryDate
-          ? formatDate(primaryExpiryDate, locale, "long")
+        date: primaryGrant.expiresAt
+          ? formatUtcDate(primaryGrant.expiresAt, locale, "long")
           : t("common.noExpiry"),
         remaining: formatExpiryCountdown(primaryGrant),
       });
@@ -285,11 +280,12 @@ export function ExtendGrantDialog({
   const approverText = (() => {
     if (isBatch) return null;
     const detail = catalogQuery.data;
-    if (
-      primaryGrant.entitlement.approvalClass === "privileged" &&
-      (detail?.approvalsRequired ?? 2) === 2
-    ) {
-      return t("myAccess.extend.approverTwoAdmins");
+    if (primaryGrant.entitlement.approvalClass === "privileged") {
+      return t(
+        detail?.approvalsRequired === 2
+          ? "myAccess.extend.approverTwoAdmins"
+          : "myAccess.extend.approverAdmin",
+      );
     }
     if (detail && detail.owners.length > 0) {
       const ownerNames = detail.owners.map((o) => o.fullName).join(", ");
@@ -342,15 +338,11 @@ export function ExtendGrantDialog({
           {(field) => {
             const fieldErr =
               field.state.meta.errors.length > 0 ? String(field.state.meta.errors[0]) : undefined;
-            const parsedTargetDate = parseDateStringLocalDate(field.state.value);
-            const maxLong = formatDate(
-              parseDateStringLocalDate(bounds.maxDateStr) ?? bounds.maxDateStr,
-              locale,
-              "long",
-            );
-            const dateHint = parsedTargetDate
+            const validTargetDate = parseDateStringUtcMs(field.state.value) !== null;
+            const maxLong = formatUtcDate(bounds.maxDateStr, locale, "long");
+            const dateHint = validTargetDate
               ? `${t("myAccess.extend.newExpiryHint", {
-                  date: formatDate(parsedTargetDate, locale, "long"),
+                  date: formatUtcDate(field.state.value, locale, "long"),
                 })} ${t("myAccess.extend.maxHint", {
                   date: maxLong,
                   days: formatUnitDays(bounds.maxDays, locale),
@@ -428,16 +420,16 @@ export function ExtendGrantDialog({
 
         <form.Subscribe selector={(state) => state.values.untilDate}>
           {(untilDateValue) => {
-            const parsedTargetDate = parseDateStringLocalDate(untilDateValue);
+            const validTargetDate = parseDateStringUtcMs(untilDateValue) !== null;
             const submitLabel = isBatch
               ? selectPlural(targetGrants.length, locale, {
                   one: t("myAccess.extend.submitBatchOne", { count: targetGrants.length }),
                   few: t("myAccess.extend.submitBatchFew", { count: targetGrants.length }),
                   other: t("myAccess.extend.submitBatchOther", { count: targetGrants.length }),
                 })
-              : parsedTargetDate
+              : validTargetDate
                 ? t("myAccess.extend.submitSingle", {
-                    date: formatDate(parsedTargetDate, locale, "short"),
+                    date: formatUtcDate(untilDateValue, locale),
                   })
                 : t("common.extend");
 

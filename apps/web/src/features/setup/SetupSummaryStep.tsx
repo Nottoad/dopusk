@@ -1,5 +1,5 @@
 import type { SetupStateResponse } from "@dopusk/contract";
-import { formatDate, formatNumber } from "@dopusk/i18n";
+import { formatDate, formatNumber, selectPlural } from "@dopusk/i18n";
 import {
   ConfirmDialog,
   Panel,
@@ -126,6 +126,7 @@ export function SetupSummaryStep({
       })
     : "";
 
+  const catalogCount = { count: formatNumber(state.catalog.entitlements, locale) };
   const rows: SummaryRow[] = [
     {
       id: "sign-in",
@@ -154,7 +155,11 @@ export function SetupSummaryStep({
         state.catalog.entitlements === 0
           ? t("setup.summary.importNone")
           : t("setup.summary.importFacts", {
-              count: formatNumber(state.catalog.entitlements, locale),
+              items: selectPlural(state.catalog.entitlements, locale, {
+                one: t("common.ofItemsOne", catalogCount),
+                few: t("common.ofItemsFew", catalogCount),
+                other: t("common.ofItemsOther", catalogCount),
+              }),
             }),
       status: statuses.import,
       href: stepHref("import"),

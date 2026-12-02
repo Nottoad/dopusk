@@ -164,6 +164,7 @@ const INITIAL_ACTIVE_GRANTS: readonly MyGrant[] = [
       iconAt: undefined,
     }),
     status: "revoking",
+    lastRevokeError: "system_denied",
     validFrom: "2026-07-05T14:00:00Z",
     approvedBy: [createSecondPersonSummary()],
     origin: "request",

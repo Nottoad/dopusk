@@ -181,9 +181,8 @@ export function ApprovalsView({ tab, onTabChange }: ApprovalsViewProps) {
 
   const noApproverItems = approvalsQuery.data?.pages[0]?.noApprover ?? [];
 
-  const hasPrivilegedInQueue = useMemo(
-    () => queueItems.some((item) => item.entitlement.approvalClass === "privileged"),
-    [queueItems],
+  const hasTwoStepPrivilegedItem = queueItems.some(
+    (item) => item.entitlement.approvalClass === "privileged" && item.stepsTotal === 2,
   );
 
   // Clean up selection when items leave queue.
@@ -611,8 +610,8 @@ export function ApprovalsView({ tab, onTabChange }: ApprovalsViewProps) {
               <span className="err-tx">
                 {getErrorDisplay(approvalsQuery.error, locale).description}
               </span>
-            ) : hasPrivilegedInQueue || isAdmin ? (
-              t("approvals.footerNotePrivileged")
+            ) : hasTwoStepPrivilegedItem ? (
+              t("approvals.footerNotePrivilegedTwoSteps")
             ) : (
               t("approvals.footerNote")
             )

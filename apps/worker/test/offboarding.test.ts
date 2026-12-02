@@ -110,7 +110,7 @@ class StubSystemConnector implements Connector {
   }
 
   async check() {
-    return { reachable: true, missingPermissions: [], warnings: [] };
+    return { reachable: true as const, missingPermissions: [], warnings: [] };
   }
 
   async listObjects() {

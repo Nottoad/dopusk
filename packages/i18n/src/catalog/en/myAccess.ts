@@ -62,7 +62,11 @@ export const myAccess = {
   "myAccess.extend.batchTitleOther": "Extend {count} access items?",
   "myAccess.extend.currentExpiry":
     "Expires {date} — {remaining}. Until the extension is approved, the expiry date stays the same.",
-  "myAccess.extend.batchDesc":
+  "myAccess.extend.batchDescOne":
+    "{count} request will be created. The expiry date stays the same until the request is approved.",
+  "myAccess.extend.batchDescFew":
+    "{count} requests will be created — one per access item. Until they are approved, the expiry dates stay the same.",
+  "myAccess.extend.batchDescOther":
     "{count} requests will be created — one per access item. Until they are approved, the expiry dates stay the same.",
   "myAccess.extend.durationLabel": "Extend by",
   "myAccess.extend.untilDate": "Until date",

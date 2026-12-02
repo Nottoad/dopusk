@@ -35,7 +35,7 @@ async function captureLanding(
   await openRequestTimeline(adminPage, view, stand);
   await capture(adminPage, "request.png");
 
-  await adminPage.goto(`/people/${stand.bobPerson.id}`);
+  await adminPage.goto(`/people/${stand.aliceMe.person.id}`);
   await expect(
     adminPage.getByRole("button", { name: t("offboarding.action.start") }),
   ).toBeVisible();

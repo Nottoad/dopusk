@@ -1,8 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import { fileURLToPath } from "node:url";
 import { DB_APP_ROLE } from "@dopusk/config";
 import { createTestDatabase, type TestDatabase } from "@dopusk/testing";
 import { sql } from "kysely";
-import { migrateToLatest } from "../src/index";
+import { Migrator } from "kysely/migration";
+import { TSFileMigrationProvider } from "kysely-ctl";
+import { type Json, migrateToLatest } from "../src/index";
 
 const EXPECTED_TABLES = [
   "access_grant",
@@ -27,6 +30,143 @@ const EXPECTED_TABLES = [
   "system_owner",
   "target_system",
 ];
+
+describe("connection check result migration", () => {
+  let tdb: TestDatabase;
+
+  const returnToPreviousMigration = async () => {
+    const migrator = new Migrator({
+      db: tdb.ownerDb,
+      provider: new TSFileMigrationProvider({
+        migrationFolder: fileURLToPath(new URL("../src/migrations", import.meta.url)),
+      }),
+    });
+    const { error } = await migrator.migrateTo("005_entitlement_details");
+    if (error) throw error;
+  };
+
+  beforeAll(async () => {
+    tdb = await createTestDatabase();
+    await returnToPreviousMigration();
+
+    const system = await tdb.ownerDb
+      .insertInto("target_system")
+      .values({ code: "legacy", name: "Legacy System", connector_type: "keycloak", mark: 0 })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    const checks: [string, "done" | "failed" | "queued", Json | null][] = [
+      ["done-sql-null", "done", null],
+      ["done-object", "done", "{}"],
+      ["done-no-code", "done", '{"ok":false,"error":{}}'],
+      ["done-invalid-code", "done", '{"ok":false,"error":{"code":"invalid"}}'],
+      ["done-valid-code", "done", '{"ok":false,"error":{"code":"system_denied"}}'],
+      ["done-passed", "done", '{"reachable":true,"warnings":["Old prose"]}'],
+      ["failed-sql-null", "failed", null],
+      ["failed-scalar", "failed", "false"],
+      ["failed-null-code", "failed", '{"kind":"retryable","code":null}'],
+      ["failed-invalid-code", "failed", '{"kind":"permanent","code":"invalid"}'],
+      ["failed-valid-code", "failed", '{"kind":"permanent","code":"system_denied"}'],
+      [
+        "manage-membership",
+        "done",
+        '{"reachable":true,"missingPermissions":["groups:manage-membership"]}',
+      ],
+      ["queued", "queued", null],
+    ];
+    await tdb.ownerDb
+      .insertInto("outbox_task")
+      .values(
+        checks.map(([idempotency_key, status, result]) => ({
+          operation: "check_connection",
+          system_id: system.id,
+          idempotency_key,
+          status,
+          result,
+        })),
+      )
+      .execute();
+    await migrateToLatest(tdb.ownerDb);
+  }, 120_000);
+
+  afterAll(async () => {
+    await tdb?.stop();
+  }, 60_000);
+
+  const loadResults = async () => {
+    const rows = await tdb.appDb
+      .selectFrom("outbox_task")
+      .select(["idempotency_key", "result"])
+      .execute();
+    return Object.fromEntries(rows.map((row) => [row.idempotency_key, row.result]));
+  };
+
+  it("backfills valid codes for terminal checks of every stored JSON shape", async () => {
+    const results = await loadResults();
+    const unavailable = {
+      ok: false,
+      error: { code: "system_unavailable" },
+      missingPermissions: [],
+      warnings: [],
+    };
+    expect(results).toMatchObject({
+      "done-sql-null": unavailable,
+      "done-object": unavailable,
+      "done-no-code": unavailable,
+      "done-invalid-code": unavailable,
+      "done-valid-code": { ...unavailable, error: { code: "system_denied" } },
+      "done-passed": { ok: true, warnings: [] },
+      "failed-sql-null": { code: "unknown" },
+      "failed-scalar": { code: "unknown" },
+      "failed-null-code": { code: "system_unavailable" },
+      "failed-invalid-code": { code: "unknown" },
+      "failed-valid-code": { code: "system_denied" },
+      queued: null,
+    });
+  });
+
+  it("preserves a denied Keycloak membership permission under its canonical code", async () => {
+    const results = await loadResults();
+    expect(results["manage-membership"]).toMatchObject({
+      ok: false,
+      error: { code: "system_denied" },
+      missingPermissions: ["groups_manage_memberships"],
+    });
+  });
+
+  it("migrates completed checks containing non-object JSON", async () => {
+    await returnToPreviousMigration();
+    const system = await tdb.appDb
+      .selectFrom("target_system")
+      .select("id")
+      .executeTakeFirstOrThrow();
+    await tdb.ownerDb
+      .insertInto("outbox_task")
+      .values(
+        ["null", "true", "[]"].map((result, index) => ({
+          operation: "check_connection",
+          status: "done",
+          system_id: system.id,
+          idempotency_key: `non-object-${index}`,
+          result,
+        })),
+      )
+      .execute();
+    await migrateToLatest(tdb.ownerDb);
+
+    const results = await loadResults();
+    const unavailable = {
+      ok: false,
+      error: { code: "system_unavailable" },
+      missingPermissions: [],
+      warnings: [],
+    };
+    expect(results).toMatchObject({
+      "non-object-0": unavailable,
+      "non-object-1": unavailable,
+      "non-object-2": unavailable,
+    });
+  });
+});
 
 describe("PostgreSQL schema migrations and constraints", () => {
   let tdb: TestDatabase;
@@ -312,6 +452,7 @@ describe("PostgreSQL schema migrations and constraints", () => {
       "003_app_role_grants",
       "004_auth_user_theme",
       "005_entitlement_details",
+      "006_check_connection_error_code",
     ]);
 
     const expectPermissionDenied = async (run: () => Promise<unknown>): Promise<void> => {

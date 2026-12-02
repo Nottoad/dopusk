@@ -7,7 +7,7 @@ import type {
   PersonDirectoryItem,
   ReconcileMode,
 } from "@dopusk/contract";
-import { formatTime, getReasonText, type TranslationKey } from "@dopusk/i18n";
+import { selectPlural, type TranslationKey } from "@dopusk/i18n";
 import {
   Avatar,
   Button,
@@ -48,14 +48,15 @@ import {
   NoAccessState,
   NotFoundState,
 } from "../shell/StateScreens";
+import {
+  type ConnectionCheckOutcome,
+  ConnectionCheckStatus,
+  connectionCheckPollFailure,
+  readConnectionCheckResult,
+} from "../snapshot/ConnectionCheckStatus";
 import { SnapshotData } from "../snapshot/SnapshotData";
+import { getConnectorError } from "../systems/connectionCheck";
 import { useJobPoll } from "../tasks/useJobPoll";
-
-interface CheckResultState {
-  ok: boolean;
-  checkedAt?: string;
-  errorCode?: ConnectorErrorReason | null;
-}
 
 const SECRET_KEY_RE = /secret|token|password|credential|private|apikey|api_key/i;
 const HTTP_URL_RE = /^https?:\/\/\S+$/i;
@@ -164,7 +165,7 @@ export function SystemDetailView({ code }: SystemDetailViewProps) {
 
   const [checkTaskId, setCheckTaskId] = useState<number | null>(null);
   const [refreshTaskId, setRefreshTaskId] = useState<number | null>(null);
-  const [checkResult, setCheckResult] = useState<CheckResultState | null>(null);
+  const [checkOutcome, setCheckOutcome] = useState<ConnectionCheckOutcome>();
   const [refreshError, setRefreshError] = useState<ConnectorErrorReason | null>(null);
 
   const searchWrapRef = useRef<HTMLDivElement | null>(null);
@@ -204,15 +205,17 @@ export function SystemDetailView({ code }: SystemDetailViewProps) {
     taskId: checkTaskId,
     onSuccess: (task) => {
       setCheckTaskId(null);
-      setCheckResult({ ok: true, checkedAt: task.finishedAt ?? task.createdAt });
+      const outcome = readConnectionCheckResult(task.result);
+      setCheckOutcome(outcome);
       void queryClient.invalidateQueries({ queryKey: systemKeys.adminList });
-      if (system) {
+      if (system && outcome.kind === "result" && outcome.result.ok) {
         toast.showSuccess(t("systems.toastConnected", { system: system.name }));
       }
     },
-    onError: (task) => {
+    onError: (task, _error, info) => {
       setCheckTaskId(null);
-      setCheckResult({ ok: false, errorCode: task?.error ?? "unknown" });
+      setCheckOutcome(connectionCheckPollFailure(task, info));
+      void queryClient.invalidateQueries({ queryKey: systemKeys.adminList });
     },
   });
 
@@ -348,15 +351,13 @@ export function SystemDetailView({ code }: SystemDetailViewProps) {
 
   const handleTestConnection = () => {
     if (!system) return;
-    setCheckResult(null);
+    setCheckOutcome(undefined);
     checkMutation.mutate(system.code, {
       onSuccess: (accepted) => {
         setCheckTaskId(accepted.taskId);
       },
       onError: (err) => {
-        const reason =
-          err instanceof ApiError && err.reason ? (err.reason as ConnectorErrorReason) : "unknown";
-        setCheckResult({ ok: false, errorCode: reason });
+        setCheckOutcome({ kind: "failed", failure: { code: getConnectorError(err) } });
       },
     });
   };
@@ -494,45 +495,7 @@ export function SystemDetailView({ code }: SystemDetailViewProps) {
     if (isChecking) {
       return <StatusBadge label={t("systems.checking")} tone="now" shape="progress" />;
     }
-    if (checkResult) {
-      if (checkResult.ok) {
-        return (
-          <span className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-            <StatusBadge label={t("systems.connected")} tone="default" shape="check" />
-            {checkResult.checkedAt ? (
-              <span className="sm mu mono">{formatTime(checkResult.checkedAt, locale)}</span>
-            ) : null}
-          </span>
-        );
-      }
-      return (
-        <span className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-          <StatusBadge label={t("systems.notConnected")} tone="err" shape="cross" />
-          <span className="sm mu">
-            {getReasonText(locale, "connector", checkResult.errorCode ?? "unknown")}
-          </span>
-        </span>
-      );
-    }
-    if (system.lastCheck) {
-      if (system.lastCheck.ok) {
-        return (
-          <span className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-            <StatusBadge label={t("systems.connected")} tone="default" shape="check" />
-            <span className="sm mu mono">{formatTime(system.lastCheck.checkedAt, locale)}</span>
-          </span>
-        );
-      }
-      return (
-        <span className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-          <StatusBadge label={t("systems.notConnected")} tone="err" shape="cross" />
-          <span className="sm mu">
-            {system.lastCheck.message ?? getReasonText(locale, "connector", "unknown")}
-          </span>
-        </span>
-      );
-    }
-    return <StatusBadge label={t("systems.notChecked")} tone="muted" shape="circle" />;
+    return <ConnectionCheckStatus lastCheck={system.lastCheck} outcome={checkOutcome} />;
   };
 
   return (
@@ -874,7 +837,17 @@ export function SystemDetailView({ code }: SystemDetailViewProps) {
         title={t("systemDetail.owners.lastDialogTitle", { system: system.name })}
         description={
           unownedWithoutSystemCount > 0
-            ? t("systemDetail.owners.lastDialogBody", { count: unownedWithoutSystemCount })
+            ? selectPlural(unownedWithoutSystemCount, locale, {
+                one: t("systemDetail.owners.lastDialogBodyOne", {
+                  count: unownedWithoutSystemCount,
+                }),
+                few: t("systemDetail.owners.lastDialogBodyFew", {
+                  count: unownedWithoutSystemCount,
+                }),
+                other: t("systemDetail.owners.lastDialogBodyOther", {
+                  count: unownedWithoutSystemCount,
+                }),
+              })
             : t("systemDetail.owners.lastDialogBodyZero")
         }
         confirmLabel={

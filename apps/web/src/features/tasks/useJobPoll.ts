@@ -7,6 +7,7 @@ import {
 import { type QueryKey, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError } from "../../lib/errors";
+import { DEFAULT_APPLY_WAIT_LIMITS, getApplyWaitInterval } from "../../lib/useApplyWait";
 import { taskKeys, taskQueryOptions } from "../../services/tasks";
 
 export interface JobPollFailureInfo {
@@ -38,10 +39,6 @@ export interface UseJobPollResult {
   reset: () => void;
 }
 
-const DEFAULT_POLL_INTERVALS_MS: readonly [number, number] = [2000, 5000];
-const DEFAULT_MAX_POLLS = 60;
-const DEFAULT_MAX_DURATION_MS = 5 * 60 * 1000;
-
 interface PollSessionMeta {
   key: string;
   baseDataCount: number;
@@ -66,9 +63,9 @@ function resolveConnectorErrorCode(error: unknown): ConnectorErrorReason {
 export function useJobPoll(options: UseJobPollOptions = {}): UseJobPollResult {
   const {
     taskId: externalTaskId,
-    pollIntervalsMs = DEFAULT_POLL_INTERVALS_MS,
-    maxPolls = DEFAULT_MAX_POLLS,
-    maxDurationMs = DEFAULT_MAX_DURATION_MS,
+    pollIntervalsMs,
+    maxPolls = DEFAULT_APPLY_WAIT_LIMITS.maxPolls,
+    maxDurationMs = DEFAULT_APPLY_WAIT_LIMITS.maxDurationMs,
     invalidateQueryKeys,
     onSuccess,
     onError,
@@ -118,21 +115,19 @@ export function useJobPoll(options: UseJobPollOptions = {}): UseJobPollResult {
         return false;
       }
       const session = sessionRef.current;
-      const baseDataCount = session?.key === pollKey ? session.baseDataCount : 0;
-      const pollsDone = Math.max(0, q.state.dataUpdateCount - baseDataCount);
-      if (pollsDone >= effectiveMaxPolls) {
-        if (pollKey) {
-          setTimedOutKey((prev) => (prev === pollKey ? prev : pollKey));
-        }
+      if (!session || session.key !== pollKey) {
         return false;
       }
-      if (session?.key === pollKey && Date.now() - session.startedAt >= effectiveMaxDurationMs) {
-        if (pollKey) {
-          setTimedOutKey((prev) => (prev === pollKey ? prev : pollKey));
-        }
-        return false;
+      const interval = getApplyWaitInterval(
+        session,
+        q.state.dataUpdateCount,
+        { maxPolls: effectiveMaxPolls, maxDurationMs: effectiveMaxDurationMs },
+        pollIntervalsMs,
+      );
+      if (interval === false) {
+        setTimedOutKey((prev) => (prev === pollKey ? prev : pollKey));
       }
-      return pollsDone <= 1 ? pollIntervalsMs[0] : pollIntervalsMs[1];
+      return interval;
     },
   });
 

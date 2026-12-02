@@ -24,7 +24,8 @@ export const drift = {
   "drift.systems.ceilingObserve":
     "{system}: all of {system} is in observe mode — automatic enforcement is off",
   "drift.systems.ceilingOff": "Reconciliation is off",
-  "drift.systems.modeObserve": "Observe: drift is recorded, actions are manual",
+  "drift.systems.modeObserve":
+    "dopusk records drift. Requests, revocation, expiry and offboarding still run.",
   "drift.systems.modeEnforce":
     "Enforce: extra access is removed, missing access is granted again automatically",
   "drift.systems.lastRun": "Last run: {time}",
@@ -131,7 +132,10 @@ export const drift = {
   "drift.errorTitle": "Couldn’t load drift items",
   "drift.runsErrorTitle": "Couldn’t load reconciliation runs",
 
-  "drift.footerCount": "{count} items",
+  "drift.footerCountOne": "{count} item",
+  "drift.footerCountFew": "{count} items",
+  "drift.footerCountOther": "{count} items",
+  "drift.footerCountMore": "{count} items",
   "drift.footerNotePrefix":
     "Extra access: Accept keeps it and creates an imported access record; Enforce removes it. Missing access: Grant again restores it. Access no longer needed? Revoke it on the ",
   "drift.footerPersonLink": "people",

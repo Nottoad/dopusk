@@ -35,6 +35,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { z } from "zod";
 import { ApiError, getErrorDisplay } from "../../lib/errors";
 import { useI18n } from "../../lib/i18n";
+import { useApplyWait } from "../../lib/useApplyWait";
 import {
   adminEntitlementQueryOptions,
   adminSettingsQueryOptions,
@@ -52,16 +53,22 @@ import {
   systemObjectsQueryOptions,
   updateEntitlementMutationOptions,
 } from "../../services";
+import { getConnectorActionHint } from "../drift/driftHelpers";
 import { BlockErrorState, NoAccessState, NotFoundState } from "../shell/StateScreens";
 import { SnapshotData } from "../snapshot/SnapshotData";
 import { useJobPoll } from "../tasks/useJobPoll";
 import {
   countRemovedKeycloakRoles,
+  ENTITLEMENT_APPLY_WAIT_LIMITS,
   extractKeycloakRoles,
+  getApplyStateHint,
   getModeLabel,
+  isApplyPending,
+  isEntitlementApplyPending,
   renderApplyState,
   renderEntitlementState,
 } from "./CatalogAdminShared";
+import { CatalogDetailsField } from "./CatalogDetailsField";
 import { KeycloakGroupSection } from "./KeycloakGroupSection";
 import { OwnerPicker } from "./OwnerPicker";
 
@@ -75,6 +82,7 @@ interface ResourceFormValues {
   code: string;
   name: string;
   description: string;
+  details: string;
   isRequestable: boolean;
   approvalClass: ApprovalClass;
   approvalsChoice: "class" | "1" | "2";
@@ -89,8 +97,6 @@ interface ResourceFormValues {
 }
 
 const CODE_RE = /^[a-z0-9][a-z0-9-]*$/;
-const MAX_APPLY_POLLS = 30;
-const MAX_APPLY_POLL_MS = 2 * 60 * 1000;
 
 function normalizeIsoTimestamp(value: string | Date | null | undefined): string | null {
   if (typeof value === "string") return value;
@@ -124,6 +130,7 @@ function buildInitialValues(
       code: "",
       name: "",
       description: "",
+      details: "",
       isRequestable: true,
       approvalClass: "standard",
       approvalsChoice: "class",
@@ -149,6 +156,7 @@ function buildInitialValues(
     code: detail.code,
     name: detail.name,
     description: detail.description ?? "",
+    details: detail.details ?? "",
     isRequestable: detail.isRequestable,
     approvalClass: detail.approvalClass,
     approvalsChoice: detail.configuredApprovalsRequired
@@ -185,43 +193,21 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
     enabled: isAdmin,
   });
 
-  const detailPollMetaRef = useRef<{ id: number; startedAt: number; baseCount: number } | null>(
-    null,
-  );
   const prevApplyRef = useRef<{
     id: number;
     applyState: AdminEntitlementDetail["applyState"];
   } | null>(null);
 
+  const applyRefetchInterval = useApplyWait<AdminEntitlementDetail>({
+    key: entitlementId,
+    isPending: (data) =>
+      mode === "edit" && Boolean(entitlementId) && isEntitlementApplyPending(data),
+    ...ENTITLEMENT_APPLY_WAIT_LIMITS,
+  });
   const detailQuery = useQuery({
     ...adminEntitlementQueryOptions(entitlementId ?? 0),
     enabled: isAdmin && mode === "edit" && Boolean(entitlementId),
-    refetchInterval: (q) => {
-      if (mode !== "edit" || !entitlementId || q.state.status === "error") {
-        detailPollMetaRef.current = null;
-        return false;
-      }
-      const data = q.state.data;
-      if (!data || data.retired || data.applyState !== "pending") {
-        detailPollMetaRef.current = null;
-        return false;
-      }
-      if (!detailPollMetaRef.current || detailPollMetaRef.current.id !== entitlementId) {
-        detailPollMetaRef.current = {
-          id: entitlementId,
-          startedAt: Date.now(),
-          baseCount: q.state.dataUpdateCount,
-        };
-      }
-      const polls = Math.max(0, q.state.dataUpdateCount - detailPollMetaRef.current.baseCount);
-      if (
-        polls >= MAX_APPLY_POLLS ||
-        Date.now() - detailPollMetaRef.current.startedAt >= MAX_APPLY_POLL_MS
-      ) {
-        return false;
-      }
-      return polls <= 1 ? 2000 : 5000;
-    },
+    refetchInterval: applyRefetchInterval,
   });
 
   const systems = systemsQuery.data?.items ?? [];
@@ -314,6 +300,7 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
             .regex(CODE_RE, t("catalogAdmin.err.codeFormat")),
           name: z.string().trim().min(1, t("catalogAdmin.err.nameRequired")),
           description: z.string(),
+          details: z.string().max(4000, t("catalogAdmin.err.detailsLength")),
           isRequestable: z.boolean(),
           approvalClass: z.enum(["standard", "privileged"]),
           approvalsChoice: z.enum(["class", "1", "2"]),
@@ -433,6 +420,7 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
           code: values.code.trim(),
           name: values.name.trim(),
           description: values.description.trim() || undefined,
+          details: values.details.trim() || undefined,
           externalRef,
           approvalClass: values.approvalClass,
           termPolicy: values.termPolicy,
@@ -462,7 +450,12 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
         id: entitlementId,
         body: {
           name: values.name.trim(),
-          description: values.description.trim() || null,
+          description:
+            values.description === (detail.description ?? "")
+              ? undefined
+              : values.description.trim() || null,
+          details:
+            values.details === (detail.details ?? "") ? undefined : values.details.trim() || null,
           externalRef,
           approvalClass: values.approvalClass,
           termPolicy: values.termPolicy,
@@ -489,7 +482,7 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
       await queryClient.invalidateQueries({ queryKey: catalogKeys.adminDetail(entitlementId) });
 
       toast.showSuccess(
-        updated.applyState === "pending"
+        isApplyPending(updated.applyState)
           ? t("catalogAdmin.toast.savedApplying")
           : t("catalogAdmin.toast.saved"),
       );
@@ -511,7 +504,8 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
       if (Object.keys(display.fieldErrors).length > 0) {
         const mapped: Record<string, string> = {};
         for (const [k, v] of Object.entries(display.fieldErrors)) {
-          mapped[k === "externalRef.object" ? "externalObject" : k] = v;
+          mapped[k === "externalRef.object" ? "externalObject" : k] =
+            k === "details" ? t("catalogAdmin.err.detailsCharacters") : v;
         }
         setServerFieldErrors(mapped);
         setFormBannerError(t("catalogAdmin.form.errorSummary"));
@@ -577,7 +571,7 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
       return;
     }
     const prev = prevApplyRef.current;
-    if (prev && prev.id === detail.id && prev.applyState === "pending") {
+    if (prev && prev.id === detail.id && isApplyPending(prev.applyState)) {
       if (detail.applyState === "applied") {
         setApplyError(null);
         toast.showSuccess(t("catalogAdmin.toast.applied"));
@@ -661,6 +655,19 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
   const pendingItemsCount = detail?.pendingItemsCount ?? 0;
   const canDelete = mode === "edit" && activeGrantsCount === 0 && pendingItemsCount === 0;
   const inheritedOwners = detail ? detail.owners.filter((o) => o.inherited) : [];
+  const effectiveApplyState =
+    applyPoll.isPolling && detail?.applyState !== "retrying"
+      ? "pending"
+      : applyError
+        ? "failed"
+        : detail?.applyState;
+  const effectiveApplyError = applyError ?? detail?.lastApplyError;
+  const applyHint =
+    effectiveApplyState === "failed"
+      ? getConnectorActionHint(locale, effectiveApplyError ?? "unknown")
+      : detail &&
+        effectiveApplyState &&
+        getApplyStateHint(effectiveApplyState, detail.system.name, t);
   const isSubmitting =
     createMutation.isPending || updateMutation.isPending || setOwnersMutation.isPending;
   const isLifecycleBusy =
@@ -939,6 +946,7 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
                     <TextField
                       id="catalog-admin-description"
                       label={t("catalogAdmin.form.description")}
+                      maxLength={200}
                       value={field.state.value}
                       onBlur={field.handleBlur}
                       onChange={(e) => field.handleChange(e.target.value)}
@@ -946,6 +954,22 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
                   )}
                 </form.Field>
 
+                <form.Field name="details">
+                  {(field) => (
+                    <CatalogDetailsField
+                      id="catalog-admin-details"
+                      value={field.state.value}
+                      error={
+                        serverFieldErrors.details ??
+                        (field.state.meta.errors[0]
+                          ? String(field.state.meta.errors[0])
+                          : undefined)
+                      }
+                      onChange={field.handleChange}
+                      onBlur={field.handleBlur}
+                    />
+                  )}
+                </form.Field>
                 <form.Field name="isRequestable">
                   {(field) => (
                     <Checkbox
@@ -1268,6 +1292,9 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
                         mode: getModeLabel(systemCeiling, t),
                       })}
                     </span>
+                    {field.state.value === "observe" ? (
+                      <span className="hint">{t("resourceCard.sidebar.modeHint.observe")}</span>
+                    ) : null}
                     {field.state.value === "enforce" ? (
                       <span className="hint">{t("catalogAdmin.form.enforceHint")}</span>
                     ) : null}
@@ -1316,15 +1343,11 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
                   <div className="col" style={{ gap: 12 }}>
                     {detail.retired
                       ? renderEntitlementState(detail, locale, t)
-                      : applyPoll.isPolling
-                        ? renderApplyState("pending", undefined, locale, t)
-                        : applyError
-                          ? renderApplyState("failed", applyError, locale, t)
-                          : renderApplyState(detail.applyState, detail.lastApplyError, locale, t)}
+                      : effectiveApplyState &&
+                        renderApplyState(effectiveApplyState, effectiveApplyError, locale, t)}
+                    {applyHint && !detail.retired ? <p className="sm mu">{applyHint}</p> : null}
 
-                    {(detail.applyState === "failed" || applyError) &&
-                    !detail.retired &&
-                    !applyPoll.isPolling ? (
+                    {effectiveApplyState === "failed" && !detail.retired && !applyPoll.isPolling ? (
                       <div>
                         <Button
                           variant="secondary"

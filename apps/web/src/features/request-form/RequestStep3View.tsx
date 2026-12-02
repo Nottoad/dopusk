@@ -1,4 +1,4 @@
-import { formatDate, formatUnitDays } from "@dopusk/i18n";
+import { formatUnitDays, formatUtcDate } from "@dopusk/i18n";
 import {
   Avatar,
   Button,
@@ -259,10 +259,10 @@ export function RequestStep3View({ onBackToStep2, onCreated }: RequestStep3ViewP
                         : expiryStr
                           ? item.durationMode === "days" && item.durationDays
                             ? `${t("requestForm.untilDateValue", {
-                                date: formatDate(expiryStr, locale, "long"),
+                                date: formatUtcDate(expiryStr, locale, "long"),
                               })} (${formatUnitDays(item.durationDays, locale)})`
                             : t("requestForm.untilDateValue", {
-                                date: formatDate(expiryStr, locale, "long"),
+                                date: formatUtcDate(expiryStr, locale, "long"),
                               })
                           : t("common.noExpiry");
 

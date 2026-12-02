@@ -1,0 +1,45 @@
+@layer components {
+  .toast-viewport {
+    position: fixed;
+    left: 24px;
+    bottom: 24px;
+    width: min(380px, calc(100vw - 32px));
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    z-index: 70;
+  }
+
+  .toast-root {
+    background: var(--raise);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    box-shadow: var(--sh-pop);
+    padding: 12px 16px;
+    color: var(--ink);
+  }
+
+  .toast-content {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .toast-title {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: 13px;
+    line-height: 20px;
+    font-weight: 500;
+  }
+
+  .toast-ok {
+    color: var(--ok);
+    flex: none;
+  }
+
+  .toast-warn {
+    color: var(--warn);
+    flex: none;
+  }
+}

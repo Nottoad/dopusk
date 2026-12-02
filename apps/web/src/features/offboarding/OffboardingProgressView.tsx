@@ -1,5 +1,5 @@
 import type { OffboardingProgress, PersonCard } from "@dopusk/contract";
-import { formatDateTime, getReasonText } from "@dopusk/i18n";
+import { formatDateTime, getReasonText, selectPlural } from "@dopusk/i18n";
 import {
   Button,
   EmptyState,
@@ -13,29 +13,19 @@ import {
   useToast,
 } from "@dopusk/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useRouter } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 import { getErrorDisplay } from "../../lib/errors";
 import { useI18n } from "../../lib/i18n";
+import { SpaHrefLink } from "../../lib/SpaHrefLink";
 import { grantKeys, peopleKeys, retryOffboardMutationOptions } from "../../services";
 import { summarizeOffboarding } from "./offboardingHelpers";
 
 function SidebarRequestLink({ requestId }: { requestId: number }) {
-  const router = useRouter();
-  const href = `/requests/${requestId}`;
   return (
-    <a
-      href={href}
-      className="nom"
-      onClick={(e) => {
-        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
-        e.preventDefault();
-        void router.navigate({ href });
-      }}
-    >
+    <SpaHrefLink href={`/requests/${requestId}`} className="nom">
       {"№\u00a0"}
       <span className="mono">{String(requestId).padStart(4, "0")}</span>
-    </a>
+    </SpaHrefLink>
   );
 }
 
@@ -120,7 +110,7 @@ export function OffboardingNowBannerPanel({
   card: PersonCard;
   onOpenOffboardingTab: () => void;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const offboarding = card.offboarding;
   if (!offboarding) return null;
 
@@ -148,11 +138,11 @@ export function OffboardingNowBannerPanel({
             <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
               {summary.failedCount > 0 ? (
                 <StatusBadge
-                  label={
-                    summary.failedCount === 1
-                      ? t("offboarding.now.failedOne")
-                      : t("offboarding.now.failedMany", { count: summary.failedCount })
-                  }
+                  label={selectPlural(summary.failedCount, locale, {
+                    one: t("offboarding.now.failedOne", { count: summary.failedCount }),
+                    few: t("offboarding.now.failedFew", { count: summary.failedCount }),
+                    other: t("offboarding.now.failedOther", { count: summary.failedCount }),
+                  })}
                   tone="err"
                   shape="cross"
                 />
@@ -286,9 +276,11 @@ export function OffboardingProgressView({
           <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
             <StatusBadge label={t("offboarding.step.failed")} tone="err" shape="cross" />
             <span className="b">
-              {summary.failedCount === 1
-                ? t("offboarding.now.failedOne")
-                : t("offboarding.now.failedMany", { count: summary.failedCount })}
+              {selectPlural(summary.failedCount, locale, {
+                one: t("offboarding.now.failedOne", { count: summary.failedCount }),
+                few: t("offboarding.now.failedFew", { count: summary.failedCount }),
+                other: t("offboarding.now.failedOther", { count: summary.failedCount }),
+              })}
             </span>
           </div>
           <span className="sm mu">{t("offboarding.now.failedBody")}</span>

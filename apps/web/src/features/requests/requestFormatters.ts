@@ -1,16 +1,18 @@
 import type {
   CancelReason,
   ConnectorErrorReason,
+  CurrentApprovers,
   PersonSummary,
   RequestDetail,
   RequestItemDetail,
   RequestKind,
   RequestStatus,
+  TimelineStep,
 } from "@dopusk/contract";
 import {
-  formatDate,
   formatDateTime,
   formatUnitDays,
+  formatUtcDate,
   getReasonText,
   type Locale,
   selectPlural,
@@ -124,6 +126,55 @@ export function getConnectorReasonDetail(
     short,
     action: action !== actionKey ? action : undefined,
   };
+}
+
+export type ApproverRole = NonNullable<
+  Extract<TimelineStep, { stage: "approved" | "rejected" }>["role"]
+>;
+export type ProvisionOutcome = NonNullable<
+  Extract<TimelineStep, { stage: "provisioned" }>["outcome"]
+>;
+
+export function formatApproverRole(role: ApproverRole, t: TranslatorFn): string {
+  switch (role) {
+    case "owner":
+      return t("requests.approverRole.owner");
+    case "systemOwner":
+      return t("requests.approverRole.systemOwner");
+    case "admin":
+      return t("requests.approverRole.admin");
+  }
+}
+
+export function formatGrantOutcome(outcome: ProvisionOutcome, t: TranslatorFn): string {
+  return outcome === "already"
+    ? t("requests.grantOutcome.already")
+    : t("requests.grantOutcome.changed");
+}
+
+export function formatAttemptsCount(count: number, locale: Locale, t: TranslatorFn): string {
+  const key = selectPlural(count, locale, {
+    one: "requests.attemptsCountOne",
+    few: "requests.attemptsCountFew",
+    other: "requests.attemptsCountOther",
+  }) as TranslationKey;
+  return t(key, { count });
+}
+
+export function getApproversEscalation(
+  approvers?: CurrentApprovers,
+): CurrentApprovers["escalation"] {
+  return approvers?.escalation ?? approvers?.escalationReason;
+}
+
+export function formatEscalationReason(
+  reason: NonNullable<CurrentApprovers["escalation"]>,
+  t: TranslatorFn,
+): string {
+  switch (reason) {
+    case "no_other_owner":
+      return t("reason.approval.no_other_owner");
+  }
 }
 
 export function formatCurrentApprovers(item: RequestItemDetail, t: TranslatorFn): string {
@@ -274,7 +325,9 @@ export function buildRequestActivity(
       if (step.stage === "approved") {
         const subParts = [
           step.actor.fullName,
+          step.role ? formatApproverRole(step.role, t) : "",
           t("requests.nowStepOf", { step: step.step, total: item.stepsTotal }),
+          step.escalation ? formatEscalationReason(step.escalation, t) : "",
           step.comment ? t("requests.quotedComment", { comment: step.comment }) : "",
         ].filter(Boolean);
         events.push({
@@ -288,7 +341,9 @@ export function buildRequestActivity(
       } else if (step.stage === "rejected") {
         const subParts = [
           step.actor.fullName,
+          step.role ? formatApproverRole(step.role, t) : "",
           t("requests.nowStepOf", { step: step.step, total: item.stepsTotal }),
+          step.escalation ? formatEscalationReason(step.escalation, t) : "",
           step.comment ? t("requests.quotedComment", { comment: step.comment }) : "",
         ].filter(Boolean);
         events.push({
@@ -306,7 +361,16 @@ export function buildRequestActivity(
           at: step.at,
           marker: "system",
           title: `${t("requests.activityGranting")} · ${itemName}`,
-          subtitle: `${t("requests.activityAutomatically")} · ${item.entitlement.system.name}`,
+          subtitle: [
+            t("requests.activityAutomatically"),
+            item.entitlement.system.name,
+            step.attempts && step.attempts > 0
+              ? t("requests.grantAttempt", { count: step.attempts })
+              : "",
+            step.reason ? getReasonText(locale, "connector", step.reason) : "",
+          ]
+            .filter(Boolean)
+            .join(" · "),
         });
       } else if (step.stage === "provisioned") {
         events.push({
@@ -318,10 +382,13 @@ export function buildRequestActivity(
           subtitle: [
             t("requests.activityAutomatically"),
             item.entitlement.system.name,
+            step.outcome ? formatGrantOutcome(step.outcome, t) : "",
             item.requestedUntil
-              ? t("requests.activeUntil", { date: formatDate(item.requestedUntil, locale) })
+              ? t("requests.activeUntil", { date: formatUtcDate(item.requestedUntil, locale) })
               : t("common.noExpiry"),
-          ].join(" · "),
+          ]
+            .filter(Boolean)
+            .join(" · "),
         });
       } else if (step.stage === "failed" && step.at) {
         events.push({
@@ -334,7 +401,10 @@ export function buildRequestActivity(
             t("requests.activityAutomatically"),
             item.entitlement.system.name,
             getReasonText(locale, "connector", step.reason),
-          ].join(" · "),
+            step.attempts && step.attempts > 0 ? formatAttemptsCount(step.attempts, locale, t) : "",
+          ]
+            .filter(Boolean)
+            .join(" · "),
         });
       } else if (step.stage === "cancelled") {
         const reasonText = getCancelReasonText(step.reason, locale);

@@ -1,5 +1,5 @@
 import type { EntitlementHolder } from "@dopusk/contract";
-import { formatDate, selectPlural } from "@dopusk/i18n";
+import { formatUtcDate, selectPlural } from "@dopusk/i18n";
 import { Avatar, EmptyState, SkeletonRows } from "@dopusk/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -153,7 +153,7 @@ export function HoldersPanel({ entitlementId, onClose }: HoldersPanelProps) {
                   {" · "}
                   {holder.expiresAt
                     ? t("catalog.holders.until", {
-                        date: formatDate(holder.expiresAt, locale, "short"),
+                        date: formatUtcDate(holder.expiresAt, locale),
                       })
                     : t("common.noExpiry")}
                 </span>

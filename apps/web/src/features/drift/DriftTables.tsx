@@ -89,7 +89,7 @@ export function DriftItemsTable({
                   >
                     {item.entitlement.name}
                   </Link>
-                  <span className="sm mu mono cut" title={subtitle}>
+                  <span className="sm mu mono whitespace-normal wrap-anywhere" title={subtitle}>
                     {subtitle}
                   </span>
                 </div>
@@ -117,6 +117,8 @@ export function DriftItemsTable({
                     ? getReasonText(locale, "drift", "will_remove")
                     : getReasonText(locale, "drift", "will_grant")}
                 </span>
+              ) : mode === "open" && item.effectiveMode === "observe" && !isInProgress ? (
+                <span className="sm mu">{t("resourceCard.drift.observeOnly")}</span>
               ) : null}
             </div>
           );
@@ -131,26 +133,31 @@ export function DriftItemsTable({
           const accountSub = item.account?.email ?? accountLabel;
           return (
             <div className="cell-cut">
-              <div className="col" style={{ minWidth: 0, gap: 4 }}>
-                {item.person ? (
-                  <div className="row" style={{ gap: 8, minWidth: 0 }}>
-                    <Avatar seed={item.person.login} size={24} />
+              {item.person ? (
+                <div className="row gap-2 min-w-0">
+                  <Avatar seed={item.person.login} size={24} />
+                  <div className="col min-w-0">
                     <span className="b cut" title={item.person.fullName}>
                       {item.person.fullName}
                     </span>
+                    <span className="sm mu mono cut" title={accountSub}>
+                      {accountLabel}
+                    </span>
                   </div>
-                ) : (
+                </div>
+              ) : (
+                <div className="col gap-1">
                   <div>
                     <Tag tone="warn">{t("drift.unlinkedAccount")}</Tag>
                   </div>
-                )}
-                <span className="sm mu mono cut" title={accountSub}>
-                  {accountLabel}
-                </span>
-                {!item.person && item.kind === "extra" && mode === "open" ? (
-                  <span className="sm mu">{t("drift.unlinkedHint")}</span>
-                ) : null}
-              </div>
+                  <span className="sm mu mono cut" title={accountSub}>
+                    {accountLabel}
+                  </span>
+                  {item.kind === "extra" && mode === "open" ? (
+                    <span className="sm mu">{t("drift.unlinkedHint")}</span>
+                  ) : null}
+                </div>
+              )}
             </div>
           );
         },
@@ -257,7 +264,9 @@ export function DriftItemsTable({
                   shape={resolution === "disappeared" ? "circle" : "check"}
                   label={t(labelKey)}
                 />
-                <span className="sm mu">{getClosedResolutionText(item, locale, resolution)}</span>
+                {resolution !== "disappeared" ? (
+                  <span className="sm mu">{getClosedResolutionText(item, locale, resolution)}</span>
+                ) : null}
               </div>
             );
           },

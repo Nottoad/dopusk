@@ -47,7 +47,7 @@ async function loadProgress(
   const clock = options.clock ?? systemClock;
 
   const [{ items: systems }, admins, perSystem, notRequestable, withoutOwners] = await Promise.all([
-    listAdminSystems(db, admin, config, options.secretValues),
+    listAdminSystems(db, admin, config),
     countActiveAdmins(db, clock),
     db
       .selectFrom("entitlement")

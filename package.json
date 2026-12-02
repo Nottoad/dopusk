@@ -83,7 +83,7 @@
     "stand:verify": "bun run scripts/stand.ts verify",
     "verify:connectors": "bun run scripts/verify-connectors.ts",
     "typecheck": "bunx tsc --noEmit && bun run --filter '*' typecheck",
-    "test": "bun test --timeout 60000 apps/api apps/worker apps/cli packages scripts",
+    "test": "bun test --timeout 60000 apps/api apps/worker apps/cli apps/site packages scripts",
     "test:web": "bun --filter @dopusk/web test",
     "prepare": "lefthook install"
   },

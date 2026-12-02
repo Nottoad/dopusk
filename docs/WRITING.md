@@ -193,7 +193,7 @@ Source: `access_grant.revoke_reason` (API `revokeReason`). Status: `Revoked`.
 
 ### 4.4. External System Operation Failure
 
-Source: connector error code (`permanent` or retries exhausted) in `drift_event.last_error` (`lastError`, `lastApplyError`, failed timeline step, task `error`). Technical error text stays in `outbox_task.last_error` and logs.
+Source: connector error code (`permanent` or retries exhausted) in `drift_event.last_error` (`lastError`, `lastApplyError`, failed timeline step, task `error`) and in the failed connection check of a system (`lastCheck.error.code`). Technical error text stays in `outbox_task.last_error` and logs.
 
 Prefixed by operation outcome: `Not granted`, `Not revoked`, `Not applied`, `Account not created`, `Account not disabled`. Non-admins see only the outcome and short reason (no admin action).
 
@@ -210,6 +210,38 @@ Prefixed by operation outcome: `Not granted`, `Not revoked`, `Not applied`, `Acc
 | `system_unavailable` | the system is unavailable | Retry later |
 | `unknown` | cause not identified | See the audit log for details |
 
+A connection check (`GET /api/admin/systems`, `lastCheck`) reports a failed check with the same failure codes in `error.code` and adds two closed lists that the panel shows by code: the permissions the service account lacks (`missingPermissions[]`, keys `reason.checkPermission.<code>`) and the notices of the check (`warnings[]`, keys `reason.checkWarning.<code>`), also present on a passed check. The check carries no free text.
+
+When polling a connection check, the systems list, system detail and setup show the localized outcome as soon as the task returns it. The success notice and setup snapshot refresh require `result.ok: true`.
+
+| Permission | EN text |
+|---|---|
+| `authentication` | valid credentials for the service account |
+| `api` | API scope of the token |
+| `admin_mode` | Admin Mode scope of the token |
+| `admin` | administrator privileges of the token account |
+| `realm_view` | view realm settings |
+| `groups_view` | view groups |
+| `groups_view_members` | view group members |
+| `groups_manage_memberships` | manage group members |
+| `roles_view` | view roles |
+| `clients_view` | view clients |
+| `users_view` | view users |
+
+| Warning | EN text |
+|---|---|
+| `server_error` | the system did not process the request |
+| `response_forbidden` | the system refused a service account request |
+| `unexpected_response` | the system returned an unexpected response |
+| `credentials_rejected` | the system did not accept the service account credentials |
+| `no_response` | the system did not respond |
+| `realm_not_found` | the realm was not found in the sign-in system |
+| `version_unsupported` | the system version is below the minimum supported one |
+| `version_unknown` | the system version is unknown |
+| `fine_grained_permissions_disabled` | fine-grained admin permissions are disabled in the sign-in system |
+| `admin_permissions_disabled` | admin permissions are not enabled on the realm |
+| `token_details_unavailable` | the system does not expose token details |
+
 ### 4.5. Reconciliation
 
 Source: `drift_event.kind`, `details`, `resolution`.
@@ -218,7 +250,7 @@ Source: `drift_event.kind`, `details`, `resolution`.
 |---|---|---|---|
 | `extra` | `kind = extra` | extra access | Reconciliation, summary, run notification |
 | `missing` | `kind = missing` | missing access | Same |
-| `level_differs` | `details.level` | level {actual} → will be restored to {expected} | Drift row, `"Grant again"` dialog |
+| `level_differs` | `details.level` | level {actual}, expected {expected} | Drift row, `"Grant again"` dialog |
 | `account_missing`, `group_missing` | `details` | Same as §4.4 | Drift row |
 | `will_remove` | `extra`, `enforce` mode | will be removed on the next run | Drift row |
 | `will_grant` | `missing`, `enforce` mode | will be granted on the next run | Drift row |
@@ -276,6 +308,7 @@ Source: `details.reason` on `forbidden`, `conflict`, and `unauthenticated` respo
 | `apply_running` | Cannot delete: changes to the access are still being applied. Retry later. | Same |
 | `already_resolved` | The drift item is already closed | Reconciliation |
 | `missing_not_acceptable` | Only extra access can be accepted | Same |
+| `access_level_mismatch` | The GitLab membership level differs from the catalog access level. | Reconciliation |
 | `open_grant_exists` | The person already has this access | Request step 3, reconciliation, retry |
 | `protected_account` | A protected account cannot be changed | Reconciliation |
 | `no_external_account` | The drift item has no account in the system | Same |
@@ -423,6 +456,25 @@ Canonical equivalents for UI, notifications, and docs. Only UI copy is translate
 
 ### Statuses
 
+Use a clock for waiting, a half-filled circle for work in progress, a check for
+completion, a cross for failure, and a muted circle for completed work that
+required no action or an item that is closed. For an operation failure, show
+the localized reason and give admins the corrective action and a retry when
+the operation supports it.
+
+| Apply state | English label | Meaning |
+|---|---|---|
+| `imported` | From system | The group and roles were read from the system. |
+| `pending` | Waiting to apply | The catalog change is queued. |
+| `retrying` | Retrying: {reason} | The last attempt failed. dopusk will retry automatically. |
+| `applied` | Applied | The group and roles match the catalog. |
+| `not_needed` | Not needed | dopusk manages membership only in this system. |
+| `failed` | Not applied: {reason} | The operation stopped. An admin can retry. |
+
+Apply state describes the group and roles. Reconciliation mode describes how
+dopusk handles drift. In observe mode, dopusk records drift after each snapshot.
+Requests, revocation, expiry and offboarding continue to run.
+
 | RU | EN | Where | Notes |
 |---|---|---|---|
 | ожидает | Pending | Requests, Approvals | |
@@ -430,6 +482,15 @@ Canonical equivalents for UI, notifications, and docs. Only UI copy is translate
 | выдаётся / выдано | Granting / Granted | Requests, My access | API `provisioned` |
 | отзывается / отозван | Revoking / Revoked | My access, Offboarding | |
 | отменено | Cancelled | Requests | British spelling matching API `cancelled` |
+
+### Access Descriptions
+
+Use a short plain-text description for search and list summaries. In the
+detailed description, explain what the access grants, who needs it, and any
+limits. The editor and access card support the same Markdown subset: paragraphs,
+ordered or unordered lists, emphasis using asterisks, and absolute HTTP or
+HTTPS links. HTML and images appear as text. Unsupported link targets appear
+as plain link labels.
 
 ### System Copy
 

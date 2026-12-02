@@ -17,6 +17,7 @@ export interface SetupConfig {
   readonly realm: string;
   readonly serviceClientId: string;
   readonly protectedUsernames: readonly string[];
+  readonly protectedGroups: readonly string[];
   readonly forbiddenRealmRoles: readonly string[];
   readonly forbiddenClientRoles: readonly ForbiddenClientRole[];
 }
@@ -33,6 +34,7 @@ const KEYS = new Set([
   "realm",
   "serviceClientId",
   "protectedUsernames",
+  "protectedGroups",
   "forbiddenRealmRoles",
   "forbiddenClientRoles",
 ]);
@@ -143,6 +145,7 @@ export function loadSetupConfig(env: Env, options: { yaml?: string } = {}): Setu
     serviceClientId: text(root.serviceClientId, "serviceClientId"),
     // At least one: an empty list would leave every account, the break-glass one too, unprotected.
     protectedUsernames: names(root, "protectedUsernames", 1),
+    protectedGroups: names({ protectedGroups: root.protectedGroups ?? [] }, "protectedGroups", 0),
     forbiddenRealmRoles: names(root, "forbiddenRealmRoles", 0),
     forbiddenClientRoles: clientRoles(root),
   };

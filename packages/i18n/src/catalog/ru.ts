@@ -9,6 +9,7 @@ import { catalog } from "./ru/catalog";
 import { catalogAdmin } from "./ru/catalogAdmin";
 import { catalogImport } from "./ru/catalogImport";
 import { common } from "./ru/common";
+import { demo } from "./ru/demo";
 import { drift } from "./ru/drift";
 import { kit } from "./ru/kit";
 import { metrics } from "./ru/metrics";
@@ -41,6 +42,7 @@ export const ru = {
   ...catalogAdmin,
   ...catalogImport,
   ...common,
+  ...demo,
   ...drift,
   ...kit,
   ...metrics,

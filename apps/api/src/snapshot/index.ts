@@ -18,7 +18,7 @@ export function createSnapshotHandlers(
   return {
     "adminSystems.list": async ({ request }) => {
       const actor = await deps.resolveRequestActor(request);
-      return listAdminSystems(deps.db, actor, deps.config, deps.secretValues);
+      return listAdminSystems(deps.db, actor, deps.config);
     },
     "adminSystems.objects": async ({ request, params, query }) => {
       const actor = await deps.resolveRequestActor(request);

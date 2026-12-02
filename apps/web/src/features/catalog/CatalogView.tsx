@@ -1,5 +1,5 @@
 import type { CatalogItem } from "@dopusk/contract";
-import { formatDate, formatUnitDays, selectPlural } from "@dopusk/i18n";
+import { formatUnitDays, formatUtcDate, selectPlural } from "@dopusk/i18n";
 import {
   Button,
   Checkbox,
@@ -59,7 +59,6 @@ export interface CatalogViewSearchState {
   for?: number;
   panel?: "cart" | "holders";
   holdersId?: number;
-  cursor?: string;
 }
 
 interface CatalogPickerProps {
@@ -141,7 +140,6 @@ export function CatalogView({
   const { draft, updateDraft, clearDraft } = useRequestDraft(me?.person.id);
   const [recipientResetNotice, setRecipientResetNotice] = useState(false);
   const [searchInput, setSearchInput] = useState(search.q ?? "");
-  const [cursorHistory, setCursorHistory] = useState<string[]>([]);
   const [groupMode, setGroupMode] = useState<CatalogGroupMode>(() =>
     readStoredGroupMode(CATALOG_GROUP_MODE_STORAGE_KEY),
   );
@@ -159,12 +157,10 @@ export function CatalogView({
     const currentQ = search.q ?? "";
     if (trimmed === currentQ) return;
     const timer = window.setTimeout(() => {
-      setCursorHistory([]);
       onUpdateSearch(
         (prev) => ({
           ...prev,
           q: trimmed || undefined,
-          cursor: undefined,
         }),
         { replace: true },
       );
@@ -260,26 +256,33 @@ export function CatalogView({
       q: search.q || undefined,
       system: search.system || undefined,
       for: activeRecipientId,
-      cursor: search.cursor,
     }),
-    [search.q, search.system, activeRecipientId, search.cursor],
+    [search.q, search.system, activeRecipientId],
   );
 
-  const catalogQuery = useQuery(catalogListQueryOptions(listQueryParams));
   const getCatalogItemKey = useCallback((item: CatalogItem) => item.id, []);
   const {
-    query: filteredCatalogQuery,
-    items: allCatalogItems,
-    canLoadMore: filteredCanLoadMore,
+    query: catalogQuery,
+    items: rawItems,
+    canLoadMore,
   } = useInfiniteList({
     getOptions: (cursor) => catalogListQueryOptions({ ...listQueryParams, cursor }),
     getItemKey: getCatalogItemKey,
-    enabled: Boolean(search.hideOwned),
     loadAll: Boolean(search.hideOwned),
   });
 
+  // The draft check loads every page, so it keeps a cache entry apart from the visible list.
   const { query: reconciliationQuery, items: reconciliationItems } = useInfiniteList({
-    getOptions: (cursor) => catalogListQueryOptions({ for: activeRecipientId, cursor }),
+    getOptions: (cursor) => {
+      const list = catalogListQueryOptions({ for: activeRecipientId, cursor });
+      return {
+        queryKey: [...list.queryKey, "reconcile"] as const,
+        queryFn: (context) => {
+          if (!list.queryFn) throw new Error("Missing catalog list queryFn");
+          return list.queryFn({ ...context, queryKey: list.queryKey });
+        },
+      };
+    },
     getItemKey: getCatalogItemKey,
     enabled: Boolean(!picker && draft.items.length > 0),
     loadAll: true,
@@ -301,7 +304,6 @@ export function CatalogView({
     !reconciliationQuery.hasNextPage &&
     !reconciliationQuery.isFetching;
 
-  const rawItems = search.hideOwned ? allCatalogItems : (catalogQuery.data?.items ?? []);
   const filteredItems = useMemo(() => {
     if (!search.hideOwned) return rawItems;
     return rawItems.filter((item) => !item.mine);
@@ -424,7 +426,7 @@ export function CatalogView({
         return (
           <div className="cell-cut">
             <div className="col min-w-0" style={{ gap: 4 }}>
-              <div className="row flex-wrap" style={{ gap: 8 }}>
+              <div className="row flex-wrap gap-2">
                 <Link
                   to={"/catalog/$id" as "/"}
                   params={{ id: String(item.id) } as never}
@@ -448,7 +450,7 @@ export function CatalogView({
                 ) : item.mine && expiring && item.mine.expiresAt ? (
                   <StatusBadge
                     label={t("catalog.mine.expires", {
-                      date: formatDate(item.mine.expiresAt, locale, "short"),
+                      date: formatUtcDate(item.mine.expiresAt, locale),
                     })}
                     shape="clock"
                     tone="warn"
@@ -458,7 +460,7 @@ export function CatalogView({
                     label={
                       item.mine.expiresAt
                         ? t("catalog.alreadyGrantedUntil", {
-                            date: formatDate(item.mine.expiresAt, locale, "short"),
+                            date: formatUtcDate(item.mine.expiresAt, locale),
                           })
                         : t("common.alreadyGranted")
                     }
@@ -613,14 +615,12 @@ export function CatalogView({
 
   const resetAllFilters = () => {
     setSearchInput("");
-    setCursorHistory([]);
     onUpdateSearch(
       (prev) => ({
         ...prev,
         q: undefined,
         system: undefined,
         hideOwned: undefined,
-        cursor: undefined,
       }),
       { replace: true },
     );
@@ -650,7 +650,6 @@ export function CatalogView({
     other: t("catalog.draftBarCountOther", { count: draft.items.length }),
   });
 
-  const nextCursor = catalogQuery.data?.nextCursor ?? null;
   const showDraftBar = draft.items.length > 0 && search.panel !== "cart";
   const canSeeOtherAccessLabels = Boolean(
     me &&
@@ -688,12 +687,10 @@ export function CatalogView({
             label={t("catalog.systemFilterLabel")}
             value={search.system ?? ""}
             onValueChange={(nextSystem) => {
-              setCursorHistory([]);
               onUpdateSearch(
                 (prev) => ({
                   ...prev,
                   system: nextSystem || undefined,
-                  cursor: undefined,
                 }),
                 { replace: true },
               );
@@ -706,12 +703,10 @@ export function CatalogView({
             compact
             value={search.system ?? ""}
             onValueChange={(nextSystem) => {
-              setCursorHistory([]);
               onUpdateSearch(
                 (prev) => ({
                   ...prev,
                   system: nextSystem || undefined,
-                  cursor: undefined,
                 }),
                 { replace: true },
               );
@@ -731,12 +726,10 @@ export function CatalogView({
           }
           checked={Boolean(search.hideOwned)}
           onCheckedChange={(checked) => {
-            setCursorHistory([]);
             onUpdateSearch(
               (prev) => ({
                 ...prev,
                 hideOwned: checked ? true : undefined,
-                cursor: undefined,
               }),
               { replace: true },
             );
@@ -747,7 +740,7 @@ export function CatalogView({
       <span className="sp" />
 
       {!picker ? (
-        <div className="row catalog-group-ctl" style={{ gap: 8 }}>
+        <div className="row catalog-group-ctl">
           <span className="sm mu catalog-group-ctl-label">{t("catalog.groupBy")}</span>
           <PillGroup
             label={t("catalog.groupBy")}
@@ -770,16 +763,7 @@ export function CatalogView({
   );
 
   const renderStatesOr = (content: ReactNode) => {
-    if (search.hideOwned && filteredCatalogQuery.isLoading) return <SkeletonRows rows={6} />;
-    if (search.hideOwned && filteredCatalogQuery.isError && !filteredCatalogQuery.data) {
-      return (
-        <BlockErrorState
-          description={getErrorDisplay(filteredCatalogQuery.error, locale).description}
-          onRetry={() => void filteredCatalogQuery.refetch()}
-        />
-      );
-    }
-    if (catalogQuery.isLoading) {
+    if (catalogQuery.isLoading || (catalogQuery.isPlaceholderData && filteredItems.length === 0)) {
       return <SkeletonRows rows={6} />;
     }
     if (isForbidden) {
@@ -814,12 +798,7 @@ export function CatalogView({
         />
       );
     }
-    if (
-      isFilterEmpty &&
-      search.hideOwned &&
-      filteredCanLoadMore &&
-      !filteredCatalogQuery.isFetchNextPageError
-    ) {
+    if (isFilterEmpty && search.hideOwned && canLoadMore && !catalogQuery.isFetchNextPageError) {
       return <p>{t("common.searchingMore")}</p>;
     }
     if (isFilterEmpty) {
@@ -839,71 +818,39 @@ export function CatalogView({
     return content;
   };
 
+  const visibleCount = filteredItems.length;
+  const footerCount = canLoadMore
+    ? t("catalog.footerMore", { count: formatCountWithMore(visibleCount, canLoadMore, t) })
+    : selectPlural(visibleCount, locale, {
+        one: t("catalog.footerCountOne", { count: visibleCount }),
+        few: t("catalog.footerCountFew", { count: visibleCount }),
+        other: t("catalog.footerCountOther", { count: visibleCount }),
+      });
   const footerNode =
-    rawItems.length > 0 || (search.hideOwned ? filteredCanLoadMore : nextCursor) ? (
+    rawItems.length > 0 || canLoadMore ? (
       <PanelFooter
-        count={
-          (search.hideOwned ? filteredCanLoadMore : nextCursor || cursorHistory.length > 0)
-            ? t("catalog.footerMore", { count: filteredItems.length })
-            : t("catalog.footerRange", {
-                from: 1,
-                to: filteredItems.length,
-                total: filteredItems.length,
-              })
-        }
+        count={footerCount}
         note={
-          search.hideOwned && filteredCatalogQuery.isFetchNextPageError
-            ? getErrorDisplay(filteredCatalogQuery.error, locale).description
-            : search.hideOwned && filteredCanLoadMore
-              ? t("common.searchingMore")
-              : picker
-                ? undefined
-                : effectiveSettings?.accessVisibility === "all"
-                  ? t("catalog.footerNoteAll")
-                  : t("catalog.footerNoteRestricted")
+          catalogQuery.isFetchNextPageError ? (
+            <span className="err-tx">
+              {getErrorDisplay(catalogQuery.error, locale).description}
+            </span>
+          ) : search.hideOwned && canLoadMore ? (
+            t("common.searchingMore")
+          ) : picker ? undefined : effectiveSettings?.accessVisibility === "all" ? (
+            t("catalog.footerNoteAll")
+          ) : (
+            t("catalog.footerNoteRestricted")
+          )
         }
         actions={
-          search.hideOwned && filteredCanLoadMore ? (
+          canLoadMore ? (
             <ShowMoreButton
-              hasMore={filteredCanLoadMore}
-              isFetchingNextPage={filteredCatalogQuery.isFetchingNextPage}
-              isFetchNextPageError={filteredCatalogQuery.isFetchNextPageError}
-              onLoadMore={() => void filteredCatalogQuery.fetchNextPage()}
+              hasMore={canLoadMore}
+              isFetchingNextPage={catalogQuery.isFetchingNextPage}
+              isFetchNextPageError={catalogQuery.isFetchNextPageError}
+              onLoadMore={() => void catalogQuery.fetchNextPage()}
             />
-          ) : !search.hideOwned && (cursorHistory.length > 0 || nextCursor) ? (
-            <div className="row" style={{ gap: 8 }}>
-              {cursorHistory.length > 0 ? (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => {
-                    const prevCursor = cursorHistory[cursorHistory.length - 1];
-                    setCursorHistory((prev) => prev.slice(0, -1));
-                    onUpdateSearch((prev) => ({
-                      ...prev,
-                      cursor: prevCursor || undefined,
-                    }));
-                  }}
-                >
-                  {t("catalog.prevPage")}
-                </Button>
-              ) : null}
-              {nextCursor ? (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => {
-                    setCursorHistory((prev) => [...prev, search.cursor ?? ""]);
-                    onUpdateSearch((prev) => ({
-                      ...prev,
-                      cursor: nextCursor,
-                    }));
-                  }}
-                >
-                  {t("catalog.nextPage")}
-                </Button>
-              ) : null}
-            </div>
           ) : undefined
         }
       />
@@ -934,7 +881,7 @@ export function CatalogView({
                       size={32}
                     />
                     <div className="col min-w-0 flex-1" style={{ gap: 4 }}>
-                      <div className="row flex-wrap" style={{ gap: 8 }}>
+                      <div className="row flex-wrap gap-2">
                         <span className="b cut" title={item.name}>
                           {item.name}
                         </span>
@@ -1000,20 +947,16 @@ export function CatalogView({
         title={t("catalog.title")}
         lead={t("catalog.lead")}
         summary={
-          catalogQuery.isSuccess && totalLoadedCount > 0 ? (
+          catalogQuery.isSuccess && !catalogQuery.isPlaceholderData && totalLoadedCount > 0 ? (
             <section className="summary" aria-label={t("catalog.title")}>
               <div className="sum-top">
                 <span className="sum-n">
-                  {formatCountWithMore(
-                    totalLoadedCount,
-                    search.hideOwned ? filteredCanLoadMore : Boolean(nextCursor),
-                    t,
-                  )}
+                  {formatCountWithMore(totalLoadedCount, canLoadMore, t)}
                 </span>
                 <span className="sum-u">{summaryUnit}</span>
               </div>
               {systemsCount > 0 ? (
-                <div className="row flex-wrap" style={{ gap: 8 }}>
+                <div className="row flex-wrap gap-2">
                   <div className="row" style={{ gap: 4 }}>
                     {systems.slice(0, 5).map((sys) => (
                       <SystemMark
@@ -1056,7 +999,11 @@ export function CatalogView({
       {catalogQuery.isError && catalogQuery.data ? (
         <LostConnectionBanner
           lastDataAt={catalogQuery.dataUpdatedAt}
-          onRetry={() => void catalogQuery.refetch()}
+          onRetry={() =>
+            void (catalogQuery.isFetchNextPageError
+              ? catalogQuery.fetchNextPage()
+              : catalogQuery.refetch())
+          }
         />
       ) : null}
 

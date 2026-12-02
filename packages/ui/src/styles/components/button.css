@@ -1,0 +1,127 @@
+@layer components {
+  /* Buttons: 36, 44, 48 */
+  .btn {
+    flex: none;
+    height: 36px;
+    padding: 0 12px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--ink);
+    font-family: var(--fs);
+    font-size: 13px;
+    line-height: 20px;
+    font-weight: 600;
+    white-space: nowrap;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    text-decoration: none;
+  }
+
+  .btn > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .btn.p {
+    background: var(--btn);
+    border-color: var(--btn);
+    color: var(--onbtn);
+  }
+
+  .btn.p:hover:not(:disabled):not(.off) {
+    opacity: 0.86;
+  }
+
+  .btn.s {
+    border-color: var(--field);
+  }
+
+  .btn.t {
+    color: var(--ink2);
+  }
+
+  .btn.t.inline {
+    height: 24px;
+    padding: 0;
+    font-weight: 500;
+  }
+
+  .btn.d {
+    border-color: var(--field);
+    color: var(--err);
+  }
+
+  .btn.df {
+    background: var(--err);
+    border-color: var(--err);
+    color: var(--onerr);
+  }
+
+  .btn.df:hover:not(:disabled):not(.off) {
+    opacity: 0.86;
+  }
+
+  .btn.m {
+    height: 44px;
+    padding: 0 16px;
+  }
+
+  .btn.l {
+    height: 48px;
+    padding: 0 20px;
+    font-size: 15px;
+  }
+
+  .btn.i {
+    width: 36px;
+    padding: 0;
+  }
+
+  .btn.i.m {
+    width: 44px;
+  }
+
+  .btn.s:hover:not(:disabled):not(.off),
+  .btn.t:hover:not(:disabled):not(.off),
+  .btn.d:hover:not(:disabled):not(.off) {
+    background: var(--sunken);
+  }
+
+  .btn.off,
+  .btn:disabled {
+    background: transparent;
+    border-color: var(--line);
+    color: var(--faint);
+    cursor: default;
+    opacity: 1;
+  }
+
+  .btn[aria-busy="true"] {
+    cursor: wait;
+  }
+
+  @container app (max-width: 767px) {
+    .btn {
+      height: 44px;
+      padding: 0 16px;
+    }
+
+    .btn.i {
+      width: 44px;
+      padding: 0;
+    }
+
+    .btn.l {
+      height: 48px;
+      padding: 0 20px;
+    }
+  }
+}
