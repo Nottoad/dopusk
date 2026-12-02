@@ -6,9 +6,9 @@ export const en = {
   ogLocale: "en_US",
   languageName: "English",
   meta: {
-    title: "dopusk — self-hosted access lifecycle for engineering teams",
+    title: "dopusk — self-hosted access management (open source IGA)",
     description:
-      "Self-hosted access lifecycle for engineering teams: request, approve, grant and revoke access on time, with drift reconciliation and an append-only audit log.",
+      "Keycloak and GitLab access lifecycle: access requests and approvals, automatic grant, expiry revocation, drift reconciliation and append-only audit log.",
   },
   skip: "Skip to content",
   nav: {

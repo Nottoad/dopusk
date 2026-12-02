@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { connectorMark, featureMark, heroArt, stateArt } from "@dopusk/ui/art";
 import { renderArchDiagram } from "./arch-diagram.ts";
 import { icon } from "./icons.ts";
@@ -8,11 +11,60 @@ export const REPO_URL = "https://github.com/Nottoad/dopusk";
 /** Published under a fixed name so that link previews keep working across builds. */
 export const OG_IMAGE = { source: "docs/screens/readme/hero-light.png", width: 1800, height: 1100 };
 
+const PUBLIC_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../public");
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
 const CSP =
   "default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'";
 
 /** Turns a repository path into a URL relative to the page being rendered. */
 export type AssetUrl = (repoPath: string) => string;
+
+const pngSizeCache = new Map<string, { width: number; height: number }>();
+
+function pngSize(publicRelPath: string): { width: number; height: number } {
+  const cached = pngSizeCache.get(publicRelPath);
+  if (cached) return cached;
+  const header = readFileSync(join(PUBLIC_DIR, publicRelPath)).subarray(0, 24);
+  if (
+    header.length < 24 ||
+    !header.subarray(0, 8).equals(PNG_SIGNATURE) ||
+    header.toString("ascii", 12, 16) !== "IHDR"
+  ) {
+    throw new Error(`Invalid PNG header: ${publicRelPath}`);
+  }
+  const size = { width: header.readUInt32BE(16), height: header.readUInt32BE(20) };
+  pngSizeCache.set(publicRelPath, size);
+  return size;
+}
+
+function structuredData(m: Messages): string {
+  const data = {
+    "@context": "https://schema.org",
+    "@type": ["SoftwareApplication", "SoftwareSourceCode"],
+    name: "dopusk",
+    description: m.meta.description,
+    url: `${SITE_URL}${m.path}`,
+    inLanguage: m.locale,
+    applicationCategory: "SecurityApplication",
+    operatingSystem: "Linux, Docker, Kubernetes",
+    isAccessibleForFree: true,
+    offers: {
+      "@type": "Offer",
+      price: "0",
+      priceCurrency: "USD",
+    },
+    license: "https://opensource.org/licenses/Apache-2.0",
+    codeRepository: REPO_URL,
+    programmingLanguage: "TypeScript",
+    image: `${SITE_URL}/og.png`,
+    author: {
+      "@type": "Person",
+      name: "Nikolai Markov",
+    },
+  };
+  return JSON.stringify(data).replaceAll("<", "\\u003c");
+}
 
 function esc(text: string): string {
   return text
@@ -80,10 +132,12 @@ function head(
           .filter((l) => l !== m)
           .map((l) => `<meta property="og:locale:alternate" content="${l.ogLocale}">`),
         `<meta property="og:image" content="${SITE_URL}/og.png">`,
+        '<meta property="og:image:type" content="image/png">',
         `<meta property="og:image:width" content="${OG_IMAGE.width}">`,
         `<meta property="og:image:height" content="${OG_IMAGE.height}">`,
         `<meta property="og:image:alt" content="${esc(m.hero.imageAlt)}">`,
         '<meta name="twitter:card" content="summary_large_image">',
+        `<script type="application/ld+json">${structuredData(m)}</script>`,
       ]
     : ['<meta name="robots" content="noindex">'];
   return [
@@ -151,13 +205,15 @@ export function renderHome(m: Messages, all: readonly Messages[], asset: AssetUr
     .join("");
   const screenFigures = m.panel.screens
     .map((s, i) => {
-      const lightSrc = `/screens/${m.locale}/light/${s.file}`;
-      const darkSrc = `/screens/${m.locale}/dark/${s.file}`;
+      const lightRel = `screens/${m.locale}/light/${s.file}`;
+      const darkRel = `screens/${m.locale}/dark/${s.file}`;
+      const lightSize = pngSize(lightRel);
+      const darkSize = pngSize(darkRel);
       const lazy = i === 0 ? "" : ' loading="lazy"';
       return `<figure class="site-shot-panel" data-screen="${s.id}">
 <div class="site-window">
 <div class="site-window-bar" aria-hidden="true"><span class="site-dot"></span><span class="site-dot"></span><span class="site-dot"></span><span class="site-window-title">${esc(s.label)}</span></div>
-<picture><source media="(prefers-color-scheme: dark)" srcset="${darkSrc}"><img class="site-shot-img" src="${lightSrc}" width="1440" height="900" alt="${esc(s.alt)}"${lazy}></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="/${darkRel}" width="${darkSize.width}" height="${darkSize.height}"><img class="site-shot-img" src="/${lightRel}" width="${lightSize.width}" height="${lightSize.height}" alt="${esc(s.alt)}" decoding="async"${lazy}></picture>
 </div>
 <figcaption class="site-shot-cap">${esc(s.caption)}</figcaption>
 </figure>`;

@@ -6,9 +6,9 @@ export const ru = {
   ogLocale: "ru_RU",
   languageName: "Русский",
   meta: {
-    title: "dopusk\u00a0— self-hosted управление жизненным циклом доступов",
+    title: "dopusk\u00a0— self-hosted управление доступами (open source IGA)",
     description:
-      "Self-hosted сервис управления жизненным циклом доступов: заявки, согласование, выдача, отзыв по\u00a0сроку, сверка drift и\u00a0неизменяемый audit log.",
+      "Self-hosted жизненный цикл доступов в\u00a0Keycloak и\u00a0GitLab: заявки и\u00a0согласование, выдача, отзыв по\u00a0сроку, сверка drift и\u00a0неизменяемый audit log.",
   },
   skip: "Перейти к\u00a0содержимому",
   nav: {

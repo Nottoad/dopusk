@@ -2,7 +2,7 @@
 
 Source of `https://dopusk.dev`: one page in English (`/`) and Russian (`/ru/`) and a `404.html` for both. [`.github/workflows/site.yml`](../../.github/workflows/site.yml) builds and checks it on every pull request, and publishes it to GitHub Pages when a release from `main` is published, when a push to `main` changes a file listed in the `paths` filter of the workflow, or on a manual run ([RELEASING.md](../../docs/RELEASING.md#the-site)).
 
-- **No script, no third-party requests.** Each page is plain HTML with one stylesheet. Its Content Security Policy forbids scripts and anything from another origin. Fonts, styles and pictures come from this repository.
+- **No executable script, no third-party requests.** Each page is plain HTML with one stylesheet (plus a non-executable `application/ld+json` data block for search engines). Its Content Security Policy forbids executable scripts and anything from another origin. Fonts, styles and pictures come from this repository.
 - **Styles from `@dopusk/ui`.** `src/site.css` imports `@dopusk/ui/styles.css`; the landing classes live in [`packages/ui/src/styles/components/site.css`](../../packages/ui/src/styles/components/site.css). The theme follows the system: the build repeats the `.dk.dark` palette of `tokens.css` under `prefers-color-scheme: dark` and fails if that block is missing.
 - **Graphics** come from `@dopusk/ui/art` (`heroArt`, `featureMark`, `connectorMark`, `stateArt`), `src/icons.ts` (panel stroke icons), and `src/arch-diagram.ts` (localized responsive SVG architecture diagram), all themed with CSS tokens and zero inline `style` attributes. `heroArt` and the landing marks (`featureMark`, `connectorMark`) animate via `site.css` under `prefers-reduced-motion: no-preference` and stay static under `prefers-reduced-motion: reduce`.
 - **Copy** lives in `src/messages/en.ts` and `src/messages/ru.ts`, both of the shape in `src/messages/types.ts`, and follows [WRITING.md](../../docs/WRITING.md). Russian copy writes non-breaking spaces as `\u00a0`, like the panel catalogs. Backticks mark inline code.
@@ -14,4 +14,4 @@ Source of `https://dopusk.dev`: one page in English (`/`) and Russian (`/ru/`) a
 |---|---|
 | `bun run site:dev` | Dev server with the same pages |
 | `bun run site:build` | Builds `apps/site/dist` |
-| `bun run site:check` | Checks the build: anchors, local files, sitemap, repository paths and headings behind GitHub links, no script, no resource from another site |
+| `bun run site:check` | Checks the build: anchors, local files, sitemap, repository paths and headings behind GitHub links, no executable script, valid JSON-LD, no resource from another site |
