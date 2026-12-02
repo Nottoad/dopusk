@@ -169,8 +169,7 @@ export const catalogAdmin = {
   "catalogAdmin.err.defaultGtMax": "Срок по\u00a0умолчанию\u00a0— не\u00a0больше максимума",
 
   "catalogAdmin.dialog.removeRoleTitle": "Снять роль? (затронуто: {count})",
-  "catalogAdmin.dialog.removeRoleBody":
-    "Доступ изменится сразу. Затронуто сотрудников: {count}.",
+  "catalogAdmin.dialog.removeRoleBody": "Доступ изменится сразу. Затронуто сотрудников: {count}.",
   "catalogAdmin.dialog.removeRoleConfirm": "Снять роль",
   "catalogAdmin.dialog.enforceTitle": "Включить приведение для «{name}»?",
   "catalogAdmin.dialog.enforceBody":
