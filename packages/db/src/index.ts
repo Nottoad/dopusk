@@ -1,10 +1,12 @@
 export type * from "./generated";
 export {
+  checkSchemaVersion,
   listMigrationNames,
   MIGRATION_NAMES,
   type MigrateDatabaseOptions,
   migrateDatabase,
   migrateToLatest,
+  type SchemaVersionStatus,
 } from "./migrate";
 export {
   type ApiBossOptions,

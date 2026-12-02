@@ -586,7 +586,20 @@ The keys of the image, the ServiceAccounts, the workloads (replicas, ports, prob
 
 ## Operations
 
-- **Upgrade**: raise the chart version. The migrations run first, as a pre-upgrade hook.
+### Upgrade
+
+1. **Back up the database first.** Take a PostgreSQL backup before every upgrade; daily backups and a verified restore are required ([runbooks](runbooks/README.md#requirements)).
+2. **Validate the values.** Check the release notes for removed or renamed keys (step 8) and render locally with the target chart version (`helm template ... -f values.yaml`, step 5).
+3. **Upgrade the chart.** Raise the chart version (`helm upgrade dopusk oci://ghcr.io/nottoad/charts/dopusk --version <chart version> --namespace dopusk -f values.yaml`, or update `targetRevision` in Argo CD and sync). The `migrate` Job runs first as a `pre-upgrade` hook; new `api` and `worker` pods roll out only after `migrate` succeeds. Because new migrations remain compatible with the previous version of the code, running pods stay healthy during `migrate`. If `migrate` fails, the upgrade stops before replacing `api` and `worker`; if a `worker` pod ever starts against a schema older than its migrations, it refuses to start (and its `/healthz` reports a stopped queue with `503`), while `api` `/readyz` returns `503`.
+4. **Verify.** Confirm the `migrate` Job completed, `kubectl -n dopusk rollout status deploy/dopusk-api deploy/dopusk-worker` succeeds, and `GET /readyz` returns `200`.
+
+### Rollback
+
+- **Chart rollback without restoring the database** (when `migrate` failed before changing the schema, or when the applied migrations of the new release are backward-compatible and no incompatible data was written): roll back the chart (`helm rollback dopusk <revision> --namespace dopusk`, or revert `targetRevision` in Argo CD and sync). `job-migrate.yaml` runs on `pre-install` and `pre-upgrade` only, not on `helm rollback`, and dopusk does not run `down` migrations in production. Because `api` `/readyz` and `worker` check only that the migrations they require are present, the previous version of the code can run against a backward-compatible newer schema.
+- **Rollback with database restore** (whenever a failed migration changed the schema or changes written by the new release must be undone): restore the pre-upgrade backup by following [database-restore.md](runbooks/database-restore.md). In short: set `worker.replicas: 0` and `reconcileCeiling: observe`, restore PostgreSQL from the backup, roll back the chart to the version matching that backup's schema, inspect unfinished `outbox_task` rows and expired grants per the runbook, start `worker` in `observe` mode, review drift, and only then remove the override. Otherwise `worker` executes old grants and revocations from the copy, and the reconciler may return access to offboarded people.
+
+### Routine maintenance
+
 - **Rotate a secret**: change the value in the secret store and restart `api` and `worker`, for example through a change in `podAnnotations`: running pods keep the environment they started with. With `secrets.create` a changed `stringData` restarts them by itself on the upgrade. Put the new expiry day into `secretExpiresAt`.
 - **Backups**: daily database backups and a verified restore are required; see [runbooks](runbooks/README.md#requirements).
-- **Restore from a backup**: follow [database-restore.md](runbooks/database-restore.md). In short: start on the restored copy with `worker.replicas: 0` and `reconcileCeiling: observe`. Review the unfinished jobs and the grants past their expiry, start `worker`, review the drift, and only then remove the override. Otherwise the worker executes old grants and revocations from the copy, and the reconciler may return access to offboarded people.
+- **Restore from a backup**: follow [database-restore.md](runbooks/database-restore.md).

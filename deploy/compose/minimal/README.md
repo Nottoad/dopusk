@@ -42,7 +42,8 @@ TLS is terminated in front of dopusk. `api` serves plain HTTP on `127.0.0.1:3000
 
 1. Take a backup ([Backup](#backup)).
 2. Set the new `DOPUSK_VERSION` in `.env`.
-3. `docker compose up -d`: `api` and `worker` are stopped and recreated on the new image, and `migrate` runs on it before they start; the panel is down until then. `migrate` validates the configuration (including `systems[].connection`) before running migrations, so a refused configuration leaves the database untouched. If `migrate` fails, they stay stopped (`created` in `docker compose ps`, the reason in `docker compose logs migrate`). To roll back, set the previous `DOPUSK_VERSION` in `.env` and run `docker compose up -d` again; if the failed migration changed the schema, restore the backup first.
+3. `docker compose up -d`: `api` and `worker` are stopped and recreated on the new image, and `migrate` runs on it before they start; the panel is down until then. `migrate` validates the configuration (including `systems[].connection`) before running migrations, so a refused configuration leaves the database untouched. If `migrate` fails, they stay stopped (`created` in `docker compose ps`, the reason in `docker compose logs migrate`; `worker` also refuses to start on a schema older than its migrations and reports a stopped queue on `/healthz` with `503`).
+4. To roll back, set the previous `DOPUSK_VERSION` in `.env` and run `docker compose up -d` again. If the failed migration changed the schema or data written by the new version must be undone, restore the pre-upgrade backup first by following [database-restore.md](../../../docs/runbooks/database-restore.md).
 
 ## Backup
 

@@ -4,7 +4,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createTestDatabase, type TestDatabase } from "@dopusk/testing";
 import { sql } from "kysely";
-import { listMigrationNames, MIGRATION_NAMES } from "../src/index";
+import {
+  checkSchemaVersion,
+  createKysely,
+  createServicePool,
+  listMigrationNames,
+  MIGRATION_NAMES,
+} from "../src/index";
 
 describe("migration catalog", () => {
   const tempDirs: string[] = [];
@@ -45,5 +51,39 @@ describe("migration catalog", () => {
 
     expect(MIGRATION_NAMES.length).toBeGreaterThan(0);
     expect([...MIGRATION_NAMES]).toEqual(applied.rows.map((row) => row.name));
+  });
+
+  it("checks schema version for matching, newer, older, and unmigrated databases", async () => {
+    const okStatus = await checkSchemaVersion(tdb.appDb);
+    expect(okStatus.ok).toBe(true);
+    expect(okStatus.tableExists).toBe(true);
+    expect(okStatus.missingMigrations).toEqual([]);
+
+    const olderStatus = await checkSchemaVersion(tdb.appDb, [
+      ...MIGRATION_NAMES,
+      "999_missing_migration",
+    ]);
+    expect(olderStatus.ok).toBe(false);
+    expect(olderStatus.tableExists).toBe(true);
+    expect(olderStatus.missingMigrations).toEqual(["999_missing_migration"]);
+
+    const subsetStatus = await checkSchemaVersion(tdb.appDb, MIGRATION_NAMES.slice(0, -1));
+    expect(subsetStatus.ok).toBe(true);
+    expect(subsetStatus.missingMigrations).toEqual([]);
+
+    await sql.raw("CREATE DATABASE check_schema_unmigrated").execute(tdb.ownerDb);
+    const unmigratedUrl = new URL(tdb.url);
+    unmigratedUrl.pathname = "/check_schema_unmigrated";
+    const unmigratedPool = createServicePool({ connectionString: unmigratedUrl.toString() });
+    const unmigratedDb = createKysely(unmigratedPool);
+    try {
+      const unmigratedStatus = await checkSchemaVersion(unmigratedDb);
+      expect(unmigratedStatus.ok).toBe(false);
+      expect(unmigratedStatus.tableExists).toBe(false);
+      expect(unmigratedStatus.missingMigrations).toEqual([...MIGRATION_NAMES]);
+    } finally {
+      await unmigratedDb.destroy().catch(() => {});
+      await sql.raw("DROP DATABASE IF EXISTS check_schema_unmigrated").execute(tdb.ownerDb);
+    }
   });
 });
