@@ -7,7 +7,7 @@ import {
 import { ThemeProvider, ToastProvider } from "@dopusk/ui";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { SnapshotData } from "../../src/features/snapshot/SnapshotData";
@@ -71,15 +71,21 @@ function renderWithBrowserMocks(initialPath: string) {
 
 describe("@dopusk/web dev mocks pagination and #45 table markup", () => {
   it("keeps user role and last sign-in in the primary cell for narrower tables", async () => {
+    const resize: { emit?: (width: number) => void } = {};
     vi.stubGlobal(
       "ResizeObserver",
       class {
-        constructor(private readonly callback: ResizeObserverCallback) {}
+        private readonly callback: ResizeObserverCallback;
+        constructor(callback: ResizeObserverCallback) {
+          this.callback = callback;
+        }
         observe(target: Element) {
-          this.callback(
-            [{ target, contentRect: { width: 900 } } as ResizeObserverEntry],
-            this as ResizeObserver,
-          );
+          resize.emit = (width) =>
+            this.callback(
+              [{ target, contentRect: { width } } as ResizeObserverEntry],
+              this as ResizeObserver,
+            );
+          resize.emit(900);
         }
         unobserve() {}
         disconnect() {}
@@ -90,10 +96,19 @@ describe("@dopusk/web dev mocks pagination and #45 table markup", () => {
     const row = container.querySelector("tbody tr:has(.row-link)");
     expect(row).not.toBeNull();
     const primary = row?.querySelector("td:first-child");
-    expect(primary?.querySelectorAll('.tbl-meta-inline[data-priority="med"]').length).toBe(2);
+    await waitFor(() =>
+      expect(primary?.querySelectorAll('.tbl-meta-inline[data-priority="med"]').length).toBe(2),
+    );
     expect(
       primary?.querySelector('.tbl-meta-inline[data-priority="low"]')?.textContent ?? "",
     ).toContain("Last sign-in");
+    resize.emit?.(1100);
+    await waitFor(() =>
+      expect(primary?.querySelectorAll('.tbl-meta-inline[data-priority="med"]').length).toBe(0),
+    );
+    expect(primary?.querySelectorAll('.tbl-meta-inline[data-priority="low"]').length).toBe(1);
+    resize.emit?.(390);
+    await waitFor(() => expect(primary?.querySelectorAll(".tbl-meta-inline").length).toBe(0));
   });
   it("offers approval as the primary action and rejection in the row menu", async () => {
     const { container } = renderWithBrowserMocks("/approvals");

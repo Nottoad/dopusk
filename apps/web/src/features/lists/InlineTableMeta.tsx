@@ -4,8 +4,9 @@ import "./inline-meta.css";
 type MetaCell = { id: string; column: { id: string } };
 
 const listeners = new Set<() => void>();
-let width = Number.POSITIVE_INFINITY;
+let visibility = 0;
 let observer: ResizeObserver | undefined;
+let scheduledFrame: number | undefined;
 
 function subscribe(listener: () => void) {
   listeners.add(listener);
@@ -14,10 +15,16 @@ function subscribe(listener: () => void) {
     if (container) {
       observer = new ResizeObserver((entries) => {
         const nextWidth = entries[0]?.contentRect.width;
-        if (nextWidth && nextWidth !== width) {
-          width = nextWidth;
+        if (!nextWidth) return;
+        const nextVisibility =
+          nextWidth <= 767 ? 0 : nextWidth <= 1023 ? 2 : nextWidth <= 1279 ? 1 : 0;
+        if (scheduledFrame !== undefined) cancelAnimationFrame(scheduledFrame);
+        scheduledFrame = requestAnimationFrame(() => {
+          scheduledFrame = undefined;
+          if (nextVisibility === visibility) return;
+          visibility = nextVisibility;
           for (const notify of listeners) notify();
-        }
+        });
       });
       observer.observe(container);
     }
@@ -27,13 +34,15 @@ function subscribe(listener: () => void) {
     if (listeners.size === 0) {
       observer?.disconnect();
       observer = undefined;
-      width = Number.POSITIVE_INFINITY;
+      if (scheduledFrame !== undefined) cancelAnimationFrame(scheduledFrame);
+      scheduledFrame = undefined;
+      visibility = 0;
     }
   };
 }
 
-function getWidth() {
-  return width;
+function getVisibility() {
+  return visibility;
 }
 
 export function InlineTableMeta<TCell extends MetaCell>({
@@ -47,13 +56,12 @@ export function InlineTableMeta<TCell extends MetaCell>({
   labelFor: (id: string) => string | undefined;
   render: (cell: TCell) => ReactNode;
 }) {
-  const containerWidth = useSyncExternalStore(subscribe, getWidth, () => Number.POSITIVE_INFINITY);
+  const visiblePriorities = useSyncExternalStore(subscribe, getVisibility, () => 0);
   return cells.map((cell) => {
     const cls = classFor(cell.column.id);
     const priority = cls?.includes("col-p-low") ? "low" : cls?.includes("col-p-med") ? "med" : null;
-    if (!priority || containerWidth <= 767 || containerWidth > (priority === "low" ? 1279 : 1023)) {
+    if (!priority || visiblePriorities === 0 || (priority === "med" && visiblePriorities < 2))
       return null;
-    }
     return (
       <div className="tbl-meta-inline sm mu" data-priority={priority} key={cell.id}>
         {labelFor(cell.column.id)}: {render(cell)}
