@@ -2,15 +2,17 @@ import type { ItemDecisionBody, ItemDecisionResponse } from "@dopusk/contract";
 import type { DopuskDatabase } from "@dopusk/db";
 import type { Actor } from "../actor";
 import { type ApprovalNotifier, notifyItemApproved } from "../approvals/notifications";
-import { type ApprovalDecisionOptions, decideRequestItem } from "../approvals/service";
+import {
+  type ApprovalDecisionOptions,
+  decideRequestItem,
+  type ExtensionApprovalHook,
+} from "../approvals/service";
 import { AUDIT_ACTION, AUDIT_OBJECT_TYPE } from "../audit";
 import { recalculateRequestStatuses } from "../catalog/request-status";
 import { AppError } from "../errors";
 import type { OutboxService } from "../outbox";
 import { cancelPendingExtensions } from "./cancel";
 import type { ExtensionNotifier } from "./notifications";
-
-type ExtensionHook = NonNullable<ApprovalDecisionOptions["onExtensionApproved"]>;
 
 interface ExtensionHookOptions {
   outbox: OutboxService;
@@ -31,7 +33,7 @@ interface RevokedExtension {
 function extensionApproval(
   revoked: RevokedExtension[],
   options: ExtensionHookOptions,
-): ExtensionHook {
+): ExtensionApprovalHook {
   return async (trx, ctx, record) => {
     const grant = await trx
       .selectFrom("access_grant")
@@ -165,13 +167,11 @@ export async function decideRequestItemWithExtension(
   const revoked: RevokedExtension[] = [];
   const result = await decideRequestItem(db, actor, itemId, body, {
     ...options,
-    onExtensionApproved:
-      options.onExtensionApproved ??
-      extensionApproval(revoked, {
-        outbox: options.outbox,
-        approvalNotify: options.notify,
-        extensionNotify,
-      }),
+    onExtensionApproved: extensionApproval(revoked, {
+      outbox: options.outbox,
+      approvalNotify: options.notify,
+      extensionNotify,
+    }),
   });
   const [item] = revoked;
   if (item) {

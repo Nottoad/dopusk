@@ -10,7 +10,7 @@ import { type Actor, DEFAULT_ADMIN_SETTINGS, getSettings } from "@dopusk/core";
 import { type DopuskDatabase, syncTargetSystems } from "@dopusk/db";
 import { createTestDatabase, ManualClock, type TestDatabase } from "@dopusk/testing";
 import type { PgBoss } from "pg-boss";
-import { createApp } from "../src/index";
+import { createTestApp } from "./app";
 import { createTestBoss, prepareTestQueue } from "./boss";
 import { blockOutboundNetwork } from "./offline";
 
@@ -137,7 +137,7 @@ describe("Settings HTTP API (/api/admin/settings and /api/settings/effective)", 
   }, 60_000);
 
   function createSettingsTestApp(actorMap: Record<string, Actor>) {
-    return createApp({
+    return createTestApp({
       boss,
       config: makeTestConfig(),
       db,

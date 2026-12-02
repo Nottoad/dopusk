@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { createApp, generateOpenApiDocument, ROUTES } from "../src/index";
+import { generateOpenApiDocument, getContractRoutes } from "../src/app";
+import { ROUTES } from "../src/index";
 import { parseApiMarkdownRoutes } from "../testing/api-doc";
 
 function formatKey(method: string, path: string): string {
@@ -28,9 +29,8 @@ export function checkContractConsistency(rootDir: string): string[] {
     }
   }
 
-  const app = createApp();
   const appRouteSet = new Set(
-    app.routes.map((r) => {
+    getContractRoutes().map((r) => {
       const m = r.method === "ALL" ? "*" : r.method.toUpperCase();
       return formatKey(m, r.path);
     }),

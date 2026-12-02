@@ -4,7 +4,8 @@ import { errorEnvelopeSchema, metricsReportResponseSchema } from "@dopusk/contra
 import type { Actor } from "@dopusk/core";
 import { type DopuskDatabase, syncTargetSystems } from "@dopusk/db";
 import { createTestDatabase, ManualClock, type TestDatabase } from "@dopusk/testing";
-import { type ApiApp, createApp } from "../src/index";
+import type { ApiApp } from "../src/index";
+import { createTestApp } from "./app";
 import { createIdleBoss } from "./boss";
 import { blockOutboundNetwork } from "./offline";
 
@@ -136,7 +137,7 @@ describe("Metrics report API", () => {
       })
       .execute();
 
-    app = createApp({
+    app = createTestApp({
       boss: createIdleBoss(),
       config: makeTestConfig(),
       db,

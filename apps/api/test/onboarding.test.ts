@@ -13,7 +13,7 @@ import {
   applySystemSnapshot,
   createOnboardingApprovalHook,
   createOutbox,
-  decideRequestItem,
+  decideRequestItemWithExtension,
   enrichOnboardingRequestDetail,
   getRequestDetail,
   handleOnboardingEnsureAccountFailure,
@@ -29,8 +29,9 @@ import { createNotifier } from "@dopusk/notify";
 import { createTestDatabase, ManualClock, type TestDatabase } from "@dopusk/testing";
 import { sql } from "kysely";
 import type { PgBoss } from "pg-boss";
-import { type ApiApp, createApp } from "../src/index";
+import type { ApiApp } from "../src/index";
 import { createOnboardingHandlers } from "../src/onboarding";
+import { createTestApp } from "./app";
 import { blockOutboundNetwork } from "./offline";
 
 blockOutboundNetwork();
@@ -206,7 +207,7 @@ describe("Onboarding HTTP API (/api/onboarding)", () => {
       bossReady: async () => true,
     });
 
-    app = createApp({
+    app = createTestApp({
       config,
       db,
       clock,
@@ -221,12 +222,19 @@ describe("Onboarding HTTP API (/api/onboarding)", () => {
         },
         "requestItems.decision": async ({ request, params, body }) => {
           const actor = await resolveActor(request);
-          return decideRequestItem(db, actor, params.id, body, {
-            clock,
-            outbox,
-            notify: (trx, event) => notifier.notify(trx, event),
-            onOnboardingFirstItemApproved: createOnboardingApprovalHook({ config, outbox }),
-          });
+          return decideRequestItemWithExtension(
+            db,
+            actor,
+            params.id,
+            body,
+            {
+              clock,
+              outbox,
+              notify: (trx, event) => notifier.notify(trx, event),
+              onOnboardingFirstItemApproved: createOnboardingApprovalHook({ config, outbox }),
+            },
+            (trx, event) => notifier.notify(trx, event),
+          );
         },
       },
     });
