@@ -58,7 +58,7 @@ jobs:
           set -euo pipefail
           LOG_FILE="${RUNNER_TEMP}/bun-test.log"
           set +e
-          bun test --coverage --timeout 60000 apps/api apps/worker apps/cli packages scripts 2>&1 | tee "$LOG_FILE"
+          bun test --coverage --timeout 60000 apps/api apps/worker apps/cli apps/site packages scripts 2>&1 | tee "$LOG_FILE"
           TEST_EXIT=${PIPESTATUS[0]}
           set -e
           bun run scripts/ci-test-summary.ts "$LOG_FILE"

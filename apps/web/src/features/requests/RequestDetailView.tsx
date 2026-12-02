@@ -25,10 +25,11 @@ import {
   useToast,
 } from "@dopusk/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useRouter } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import { type ReactNode, useMemo, useState } from "react";
 import { ApiError, getErrorDisplay } from "../../lib/errors";
 import { useI18n } from "../../lib/i18n";
+import { SpaHrefLink } from "../../lib/SpaHrefLink";
 import {
   cancelRequestItemMutationOptions,
   cancelRequestMutationOptions,
@@ -87,23 +88,13 @@ function CatalogCartLink({
   className?: string;
   children: ReactNode;
 }) {
-  const router = useRouter();
-  const href = `/catalog?panel=cart&items=${encodeURIComponent(itemIds)}`;
-
   return (
-    <a
-      href={href}
+    <SpaHrefLink
+      href={`/catalog?panel=cart&items=${encodeURIComponent(itemIds)}`}
       className={className}
-      onClick={(e) => {
-        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) {
-          return;
-        }
-        e.preventDefault();
-        void router.navigate({ href });
-      }}
     >
       {children}
-    </a>
+    </SpaHrefLink>
   );
 }
 
