@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { Readable } from "node:stream";
-import { loadConfig } from "@dopusk/config";
+import { fileURLToPath } from "node:url";
+import { loadConfig, systemClock } from "@dopusk/config";
 import {
   driftAcceptResponseSchema,
   grantsMineResponseSchema,
@@ -17,6 +18,7 @@ import {
   createAgentAuthenticator,
   createRequest,
   digestAgentToken,
+  registerAgentCredential,
 } from "@dopusk/core";
 import { createApiBoss, grantAppRolePrivileges, migratePgBoss } from "@dopusk/db";
 import { configureLogging } from "@dopusk/observability";
@@ -24,6 +26,7 @@ import { createTestDatabase, ManualClock, type TestDatabase } from "@dopusk/test
 import type { PgBoss } from "pg-boss";
 import { z } from "zod";
 import { createMcpHttpHandler, runMcpStdio } from "../src/index";
+import { createPgAgentCredentials } from "../src/token-storage";
 
 const replySchema = z.object({
   result: z
@@ -41,17 +44,19 @@ describe("MCP Streamable HTTP", () => {
   const clock = new ManualClock("2026-07-01T10:00:00.000Z");
   const tokens = new Map<string, AgentTokenRecord>();
   const authenticate = createAgentAuthenticator(
-    async (digest) => tokens.get(digest) ?? null,
+    async (digest) => tokens.get(digest) ?? store.lookup(digest),
     clock,
   );
-  const config = loadConfig({
+  const configEnv = {
     DOPUSK_ENV: "test",
     DOPUSK_APP_BASE_URL: "https://dopusk.example.com",
     DOPUSK_AUTH_ISSUER: "https://idp.example.com/realms/main",
     DOPUSK_AUTH_CLIENT_ID: "dopusk",
     DOPUSK_AUTH_IDENTITY_SYSTEM: "keycloak",
-  });
+  };
+  const config = loadConfig(configEnv);
   let testDb: TestDatabase;
+  let store: ReturnType<typeof createPgAgentCredentials>;
   let boss: PgBoss;
   let server: Bun.Server<undefined>;
   let requester: Actor & { kind: "user" };
@@ -87,12 +92,25 @@ describe("MCP Streamable HTTP", () => {
     return { kind: "user" as const, personId: Number(identity.id), userId, role, login };
   }
 
+  function newCredential(): string {
+    return `dpsk_ag_${Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url")}`;
+  }
+
   async function issueToken(
     person: typeof requester,
     scopes: readonly AgentScope[],
-    overrides: Partial<AgentTokenRecord> = {},
+    overrides?: Partial<AgentTokenRecord>,
   ): Promise<string> {
-    const token = `dpsk_ag_${Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url")}`;
+    const token = newCredential();
+    if (!overrides) {
+      await registerAgentCredential(
+        testDb.appDb,
+        person,
+        { personId: person.personId, token, scopes, ttlDays: 30 },
+        { clock, store },
+      );
+      return token;
+    }
     const digest = await digestAgentToken(token);
     if (!digest) {
       throw new Error("Missing token digest");
@@ -201,8 +219,9 @@ describe("MCP Streamable HTTP", () => {
     token: string | undefined,
     body: unknown,
     headers: Record<string, string> = {},
+    baseUrl = server.url,
   ): Request {
-    return new Request(new URL("/mcp", server.url), {
+    return new Request(new URL("/mcp", baseUrl), {
       method: "POST",
       headers: {
         accept: "application/json, text/event-stream",
@@ -253,18 +272,86 @@ describe("MCP Streamable HTTP", () => {
     return output;
   }
 
-  async function expectAudit(action: string, objectId: number, personId: number) {
+  async function seedSession(
+    user: typeof requester,
+    expiresAt: Date,
+    impersonatedBy?: string,
+  ): Promise<string> {
+    const token = crypto.randomUUID();
+    await testDb.appDb
+      .insertInto("auth_session")
+      .values({
+        id: crypto.randomUUID(),
+        user_id: user.userId,
+        token,
+        expires_at: expiresAt,
+        ...(impersonatedBy ? { impersonated_by: impersonatedBy } : {}),
+      })
+      .execute();
+    return token;
+  }
+
+  function spawnCommand(
+    args: readonly string[],
+    options: { credential?: string; session?: string } = {},
+  ) {
+    const entry = fileURLToPath(new URL("../src/main.ts", import.meta.url));
+    return Bun.spawn([process.execPath, "--no-env-file", "run", entry, ...args], {
+      env: {
+        ...configEnv,
+        DOPUSK_DATABASE_URL: testDb.appUrl,
+        DOPUSK_MCP_PORT: "0",
+        ...(options.credential ? { DOPUSK_MCP_TOKEN: options.credential } : {}),
+        ...(options.session ? { DOPUSK_MCP_SESSION_TOKEN: options.session } : {}),
+      },
+      stdin: "pipe",
+      stdout: "pipe",
+      stderr: "pipe",
+      signal: AbortSignal.timeout(15_000),
+    });
+  }
+
+  async function runCommand(
+    args: readonly string[],
+    options: { credential?: string; session?: string; input?: string } = {},
+  ) {
+    const child = spawnCommand(args, options);
+    if (options.input) {
+      child.stdin.write(options.input);
+    }
+    child.stdin.end();
+    const [exitCode, stdout, stderr] = await Promise.all([
+      child.exited,
+      new Response(child.stdout).text(),
+      new Response(child.stderr).text(),
+    ]);
+    for (const value of [options.credential, options.session, testDb.appUrl]) {
+      if (value) {
+        expect(stdout.includes(value) || stderr.includes(value)).toBe(false);
+      }
+    }
+    return { exitCode, stdout };
+  }
+
+  async function expectAudit(action: string, objectId: number, personId: number, token: string) {
+    const credential = await store.lookup((await digestAgentToken(token)) ?? "");
+    expect(credential).not.toBeNull();
     const event = await testDb.appDb
       .selectFrom("audit_event")
-      .select(["actor_kind", "actor_id"])
+      .select(["actor_kind", "actor_id", "details"])
       .where("action", "=", action)
       .where("object_id", "=", String(objectId))
       .executeTakeFirstOrThrow();
-    expect(event).toEqual({ actor_kind: "agent", actor_id: String(personId) });
+    expect(event).toMatchObject({
+      actor_kind: "agent",
+      actor_id: String(personId),
+      details: { credentialId: credential?.id },
+    });
   }
 
   beforeAll(async () => {
     testDb = await createTestDatabase();
+    store = createPgAgentCredentials(testDb.appDb);
     await migratePgBoss(testDb.url);
     await grantAppRolePrivileges(testDb.ownerDb);
     boss = createApiBoss(testDb.appUrl);
@@ -323,6 +410,7 @@ describe("MCP Streamable HTTP", () => {
       (await post(readToken, { jsonrpc: "2.0", method: "notifications/initialized" })).status,
     ).toBe(202);
     expect((await post(undefined, {})).status).toBe(401);
+    expect((await post(newCredential(), {})).status).toBe(401);
     expect((await post(readToken, {}, { origin: "https://other.example.com" })).status).toBe(403);
     expect((await post(readToken, {}, { accept: "application/json" })).status).toBe(406);
     expect((await fetch(new URL("/mcp", server.url))).status).toBe(405);
@@ -367,6 +455,136 @@ describe("MCP Streamable HTTP", () => {
     });
   });
 
+  it("uses real user sessions to register and revoke credentials and starts stdio", async () => {
+    const now = systemClock.now();
+    const later = new Date(now.getTime() + 3_600_000);
+    const session = await seedSession(requester, later);
+    const adminSession = await seedSession(admin, later);
+    const expiredSession = await seedSession(requester, now);
+    const impersonatedSession = await seedSession(requester, later, admin.userId);
+    const credential = newCredential();
+    expect(
+      (await runCommand(["register-token"], { credential, session: expiredSession })).exitCode,
+    ).toBe(1);
+    expect(
+      (await runCommand(["register-token"], { credential, session: impersonatedSession })).exitCode,
+    ).toBe(1);
+    const registration = await runCommand(["register-token"], { credential, session });
+    expect(registration.exitCode).toBe(0);
+    const { id } = z
+      .object({ id: z.uuid(), expiresAt: z.iso.datetime() })
+      .parse(JSON.parse(registration.stdout));
+    const stored = await testDb.appDb
+      .selectFrom("agent_token")
+      .select(["person_id", "token_hash", "scopes"])
+      .where("id", "=", id)
+      .executeTakeFirstOrThrow();
+    expect(stored.person_id).toBe(String(requester.personId));
+    expect(stored.token_hash === (await digestAgentToken(credential))).toBe(true);
+    expect(stored.scopes).toEqual(["mcp:read"]);
+
+    const initialize = {
+      jsonrpc: "2.0",
+      id: 1,
+      method: "initialize",
+      params: {
+        protocolVersion: "2025-11-25",
+        capabilities: {},
+        clientInfo: { name: "integration test", version: "1" },
+      },
+    };
+    const ping = { jsonrpc: "2.0", id: 2, method: "ping" };
+    const lines = [initialize, { jsonrpc: "2.0", method: "notifications/initialized" }, ping];
+    const response = await runCommand(["stdio"], {
+      credential,
+      input: lines.map((line) => `${JSON.stringify(line)}\n`).join(""),
+    });
+    expect(response.exitCode).toBe(0);
+    expect(
+      response.stdout
+        .trimEnd()
+        .split("\n")
+        .map((line) => JSON.parse(line)),
+    ).toMatchObject([
+      { id: 1, result: { protocolVersion: "2025-11-25" } },
+      { id: 2, result: {} },
+    ]);
+    expect((await runCommand(["revoke-token", id], { session })).exitCode).toBe(1);
+    expect((await post(credential, ping)).status).toBe(200);
+    expect((await runCommand(["revoke-token", id], { session: adminSession })).exitCode).toBe(0);
+    expect((await post(credential, ping)).status).toBe(401);
+    expect(await stdio(credential, [ping])).toMatchObject([{ id: 2, error: { code: -32001 } }]);
+
+    const audit = await testDb.appDb
+      .selectFrom("audit_event")
+      .select(["actor_kind", "actor_id", "details"])
+      .where("action", "=", AUDIT_ACTION.CLI_COMMAND_EXECUTED)
+      .orderBy("id")
+      .execute();
+    expect(audit.filter(({ details }) => JSON.stringify(details).includes(id))).toMatchObject([
+      {
+        actor_kind: "user",
+        actor_id: String(requester.personId),
+        details: { command: "mcp register-token", credentialId: id },
+      },
+      {
+        actor_kind: "user",
+        actor_id: String(admin.personId),
+        details: { command: "mcp revoke-token", credentialId: id },
+      },
+    ]);
+  });
+
+  it("serves persisted credentials from the HTTP entrypoint and shuts down on SIGTERM", async () => {
+    const token = newCredential();
+    await registerAgentCredential(
+      testDb.appDb,
+      requester,
+      { personId: requester.personId, token, scopes: ["mcp:read"], ttlDays: 30 },
+      { clock: systemClock, store },
+    );
+    const child = spawnCommand(["http"]);
+    child.stdin.end();
+    const reader = child.stderr.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let port: number | undefined;
+    try {
+      for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
+        buffer += decoder.decode(chunk.value, { stream: true });
+        const lines = buffer.split("\n");
+        buffer = lines.pop() ?? "";
+        const ready = lines.find((line) => line.includes('"message":"MCP HTTP server listening"'));
+        if (ready) {
+          expect(ready.includes(testDb.appUrl)).toBe(false);
+          port = z.object({ port: z.number().int().positive() }).parse(JSON.parse(ready)).port;
+          break;
+        }
+      }
+      if (!port) {
+        throw new Error("MCP process did not start listening");
+      }
+      const request = makeRequest(
+        token,
+        { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "list_my_grants" } },
+        {},
+        new URL(`http://127.0.0.1:${port}`),
+      );
+      const response = await fetch(request);
+      expect(response.status).toBe(200);
+      const reply = replySchema.parse(await response.json());
+      expect(
+        grantsMineResponseSchema.parse(reply.result?.structuredContent).items.map((g) => g.id),
+      ).toEqual([ownGrantId]);
+    } finally {
+      reader.releaseLock();
+      child.kill("SIGTERM");
+      await child.exited;
+    }
+    expect(child.exitCode).toBe(0);
+    expect(await new Response(child.stdout).text()).toBe("");
+  });
+
   it.each([
     ["revoked", (): Partial<AgentTokenRecord> => ({ revokedAt: clock.now() })],
     ["expired", (): Partial<AgentTokenRecord> => ({ expiresAt: clock.now() })],
@@ -386,17 +604,78 @@ describe("MCP Streamable HTTP", () => {
   });
 
   it("uses the current role on every call", async () => {
-    const token = await issueToken(admin, ["mcp:drift"]);
+    const delegate = await seedPerson("delegated-admin", "admin");
+    const token = await issueToken(delegate, ["mcp:drift"]);
     expect((await rpc(token, "tools/list")).result?.tools?.map(({ name }) => name)).toContain(
       "enforce_drift",
     );
-    const digest = await digestAgentToken(token);
-    const record = tokens.get(digest ?? "");
-    if (!record) {
-      throw new Error("Missing token record");
-    }
-    record.role = "user";
+    await testDb.appDb
+      .updateTable("auth_user")
+      .set({ role: "user" })
+      .where("id", "=", delegate.userId)
+      .execute();
     expect((await call(token, "enforce_drift", { id: 1 })).error?.code).toBe(-32001);
+    await testDb.appDb
+      .updateTable("auth_user")
+      .set({ role: "unknown" })
+      .where("id", "=", delegate.userId)
+      .execute();
+    expect((await post(token, { jsonrpc: "2.0", id: 1, method: "ping" })).status).toBe(401);
+  });
+
+  it("expires a PostgreSQL credential at the exact deadline", async () => {
+    const credential = await issueToken(requester, ["mcp:read"]);
+    const record = await store.lookup((await digestAgentToken(credential)) ?? "");
+    if (!(record?.expiresAt instanceof Date)) {
+      throw new Error("Missing test credential");
+    }
+    const ping = { jsonrpc: "2.0", id: 1, method: "ping" };
+    const before = clock.now();
+    try {
+      clock.set(record.expiresAt.getTime() - 1);
+      expect((await post(credential, ping)).status).toBe(200);
+      clock.set(record.expiresAt);
+      expect((await post(credential, ping)).status).toBe(401);
+      expect(await stdio(credential, [ping])).toMatchObject([{ id: 1, error: { code: -32001 } }]);
+    } finally {
+      clock.set(before);
+    }
+  });
+
+  it("permanently invalidates PostgreSQL credentials after a ban or deactivation", async () => {
+    const delegate = await seedPerson("credential-lifecycle");
+    const ping = { jsonrpc: "2.0", id: 1, method: "ping" };
+    const first = await issueToken(delegate, ["mcp:read"]);
+    expect((await post(first, ping)).status).toBe(200);
+    await testDb.appDb
+      .updateTable("auth_user")
+      .set({ banned: true })
+      .where("id", "=", delegate.userId)
+      .execute();
+    expect((await post(first, ping)).status).toBe(401);
+    await testDb.appDb
+      .updateTable("auth_user")
+      .set({ banned: false })
+      .where("id", "=", delegate.userId)
+      .execute();
+    expect((await post(first, ping)).status).toBe(401);
+    expect(await stdio(first, [ping])).toMatchObject([{ id: 1, error: { code: -32001 } }]);
+
+    const current = await issueToken(delegate, ["mcp:read"]);
+    expect((await post(current, ping)).status).toBe(200);
+    await testDb.appDb
+      .updateTable("person")
+      .set({ status: "disabled", disabled_at: clock.now() })
+      .where("id", "=", String(delegate.personId))
+      .execute();
+    expect((await post(current, ping)).status).toBe(401);
+    await testDb.appDb
+      .updateTable("person")
+      .set({ status: "active", disabled_at: null })
+      .where("id", "=", String(delegate.personId))
+      .execute();
+    expect((await post(current, ping)).status).toBe(401);
+    expect(await stdio(current, [ping])).toMatchObject([{ id: 1, error: { code: -32001 } }]);
   });
 
   it("logs an authentication failure without credentials and continues stdio", async () => {
@@ -487,7 +766,7 @@ describe("MCP Streamable HTTP", () => {
     const request = requestDetailSchema.parse(reply.result?.structuredContent);
     expect(request.author.id).toBe(requester.personId);
     expect(request.beneficiary.id).toBe(requester.personId);
-    await expectAudit(AUDIT_ACTION.REQUEST_SENT, request.id, requester.personId);
+    await expectAudit(AUDIT_ACTION.REQUEST_SENT, request.id, requester.personId, requestToken);
   });
 
   it("rejects a credential accidentally pasted into a tool argument", async () => {
@@ -593,7 +872,7 @@ describe("MCP Streamable HTTP", () => {
     expect(reply.result?.isError).toBe(false);
     const { item } = itemDecisionResponseSchema.parse(reply.result?.structuredContent);
     expect(item.id).toBe(itemId);
-    await expectAudit(AUDIT_ACTION.DECISION_RECORDED, item.id, owner.personId);
+    await expectAudit(AUDIT_ACTION.DECISION_RECORDED, item.id, owner.personId, ownerToken);
   });
 
   it.each(["privileged", "onboarding"] as const)(
@@ -639,7 +918,7 @@ describe("MCP Streamable HTTP", () => {
     expect(driftAcceptResponseSchema.parse(reply.result?.structuredContent).drift.resolution).toBe(
       "accepted",
     );
-    await expectAudit(AUDIT_ACTION.DRIFT_RESOLVED, id, admin.personId);
+    await expectAudit(AUDIT_ACTION.DRIFT_RESOLVED, id, admin.personId, adminToken);
   });
 
   it("enforces drift with an agent audit event and rejects the delegated person's own account", async () => {
@@ -656,6 +935,6 @@ describe("MCP Streamable HTTP", () => {
       .where("id", "=", String(taskId))
       .executeTakeFirstOrThrow();
     expect(task.requested_by).toBe(String(admin.personId));
-    await expectAudit(AUDIT_ACTION.DRIFT_ENFORCE_ENQUEUED, id, admin.personId);
+    await expectAudit(AUDIT_ACTION.DRIFT_ENFORCE_ENQUEUED, id, admin.personId, adminToken);
   });
 });

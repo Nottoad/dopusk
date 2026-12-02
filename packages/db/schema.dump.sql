@@ -186,6 +186,38 @@ CREATE FUNCTION public.audit_event_append_only() RETURNS trigger
 
 
 --
+-- Name: revoke_agent_tokens_for_person(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.revoke_agent_tokens_for_person() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog'
+    AS $$
+    BEGIN
+      UPDATE public.agent_token SET revoked_at = CURRENT_TIMESTAMP
+       WHERE person_id = NEW.id AND revoked_at IS NULL;
+      RETURN NEW;
+    END;
+    $$;
+
+
+--
+-- Name: revoke_agent_tokens_for_user(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.revoke_agent_tokens_for_user() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog'
+    AS $$
+    BEGIN
+      UPDATE public.agent_token SET revoked_at = CURRENT_TIMESTAMP
+       WHERE auth_user_id = NEW.id AND revoked_at IS NULL;
+      RETURN NEW;
+    END;
+    $$;
+
+
+--
 -- Name: chain_head; Type: TABLE; Schema: dopusk_audit; Owner: -
 --
 
@@ -234,6 +266,25 @@ ALTER TABLE public.access_grant ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY
     NO MINVALUE
     NO MAXVALUE
     CACHE 1
+);
+
+
+--
+-- Name: agent_token; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.agent_token (
+    id uuid NOT NULL,
+    person_id bigint NOT NULL,
+    auth_user_id text NOT NULL,
+    token_hash text NOT NULL,
+    scopes text[] NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    expires_at timestamp with time zone NOT NULL,
+    revoked_at timestamp with time zone,
+    CONSTRAINT agent_token_check CHECK ((isfinite(created_at) AND isfinite(expires_at) AND (expires_at > created_at) AND (expires_at <= (created_at + '2160:00:00'::interval)))),
+    CONSTRAINT agent_token_scopes_check CHECK (((array_ndims(scopes) = 1) AND ((cardinality(scopes) >= 1) AND (cardinality(scopes) <= 4)) AND (scopes <@ ARRAY['mcp:read'::text, 'mcp:request'::text, 'mcp:approve'::text, 'mcp:drift'::text]))),
+    CONSTRAINT agent_token_token_hash_check CHECK ((token_hash ~ '^[0-9a-f]{64}$'::text))
 );
 
 
@@ -837,6 +888,22 @@ ALTER TABLE ONLY public.access_grant
 
 
 --
+-- Name: agent_token agent_token_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.agent_token
+    ADD CONSTRAINT agent_token_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: agent_token agent_token_token_hash_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.agent_token
+    ADD CONSTRAINT agent_token_token_hash_key UNIQUE (token_hash);
+
+
+--
 -- Name: approval approval_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1146,6 +1213,20 @@ CREATE UNIQUE INDEX access_grant_open_uq ON public.access_grant USING btree (per
 
 
 --
+-- Name: agent_token_auth_user_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX agent_token_auth_user_idx ON public.agent_token USING btree (auth_user_id);
+
+
+--
+-- Name: agent_token_person_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX agent_token_person_idx ON public.agent_token USING btree (person_id);
+
+
+--
 -- Name: audit_event_correlation_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -1272,6 +1353,20 @@ CREATE INDEX request_item_pending_idx ON public.request_item USING btree (entitl
 
 
 --
+-- Name: person agent_token_person_deactivated; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER agent_token_person_deactivated AFTER UPDATE OF status ON public.person FOR EACH ROW WHEN (((old.status = 'active'::text) AND (new.status <> 'active'::text))) EXECUTE FUNCTION public.revoke_agent_tokens_for_person();
+
+
+--
+-- Name: auth_user agent_token_user_changed; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER agent_token_user_changed AFTER UPDATE OF banned, ban_expires, person_id ON public.auth_user FOR EACH ROW WHEN (((old.person_id IS DISTINCT FROM new.person_id) OR (new.banned AND ((NOT old.banned) OR (old.ban_expires IS DISTINCT FROM new.ban_expires))))) EXECUTE FUNCTION public.revoke_agent_tokens_for_user();
+
+
+--
 -- Name: audit_event audit_event_chain_advance; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -1321,6 +1416,22 @@ ALTER TABLE ONLY public.access_grant
 
 ALTER TABLE ONLY public.access_grant
     ADD CONSTRAINT access_grant_request_item_id_fkey FOREIGN KEY (request_item_id) REFERENCES public.request_item(id);
+
+
+--
+-- Name: agent_token agent_token_auth_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.agent_token
+    ADD CONSTRAINT agent_token_auth_user_id_fkey FOREIGN KEY (auth_user_id) REFERENCES public.auth_user(id) ON DELETE CASCADE;
+
+
+--
+-- Name: agent_token agent_token_person_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.agent_token
+    ADD CONSTRAINT agent_token_person_id_fkey FOREIGN KEY (person_id) REFERENCES public.person(id) ON DELETE CASCADE;
 
 
 --

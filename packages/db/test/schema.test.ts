@@ -6,6 +6,7 @@ import { MIGRATION_NAMES, migrateToLatest } from "../src/index";
 
 const EXPECTED_TABLES = [
   "access_grant",
+  "agent_token",
   "approval",
   "audit_event",
   "auth_account",
@@ -240,7 +241,7 @@ describe("PostgreSQL schema migrations and constraints", () => {
     expect(secondRun).toEqual([]);
   });
 
-  it("keeps token and password columns exclusively on auth_account and stores no secrets", async () => {
+  it("keeps token and password columns within the authentication schema", async () => {
     const secretColumns = await sql<{ table_name: string; column_name: string }>`
       SELECT table_name, column_name
       FROM information_schema.columns
@@ -254,6 +255,7 @@ describe("PostgreSQL schema migrations and constraints", () => {
     `.execute(tdb.ownerDb);
 
     expect(secretColumns.rows).toEqual([
+      { table_name: "agent_token", column_name: "token_hash" },
       { table_name: "auth_account", column_name: "access_token" },
       { table_name: "auth_account", column_name: "access_token_expires_at" },
       { table_name: "auth_account", column_name: "id_token" },

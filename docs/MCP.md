@@ -2,22 +2,35 @@
 
 The MCP adapter lets an agent submit access requests, read grants, decide request items and resolve drift on behalf of a person in dopusk. The HTTP and stdio transports expose the same tools and apply the same authorization rules.
 
-## Transports
+## Run the adapter
 
-The transport handlers use a credential lookup port. The PostgreSQL store and process entrypoint are pending. To exercise the handlers against PostgreSQL with a test credential provider, run `bun test --timeout 60000 apps/mcp`.
+From the source workspace, install dependencies and apply the dopusk migrations, including `008_agent_tokens`. Use the same `DOPUSK_CONFIG` and application-role database connection as the API. The worker processes jobs enqueued by MCP.
 
-| Transport | Client protocol |
-|---|---|
-| Streamable HTTP | `POST /mcp` with `Authorization: Bearer <credential>` and `Accept: application/json, text/event-stream` |
-| stdio | Send one UTF-8 JSON-RPC message per line. The caller passes the credential to the handler at startup. |
+| Transport | Command | Client configuration |
+|---|---|---|
+| Streamable HTTP | `bun run apps/mcp/src/main.ts http` | `POST /mcp` with `Authorization: Bearer <credential>` and `Accept: application/json, text/event-stream` |
+| stdio | `bun run apps/mcp/src/main.ts stdio` | Inject the MCP credential as `DOPUSK_MCP_TOKEN` and send one UTF-8 JSON-RPC message per line. |
+
+HTTP listens on `127.0.0.1:3001` by default. Override the address with `DOPUSK_MCP_HOST` and `DOPUSK_MCP_PORT`. For remote clients, use a TLS reverse proxy with a request limit per client address. `DOPUSK_MCP_ALLOWED_ORIGINS` sets a comma-separated allowlist of exact origins. The default allowlist is empty.
 
 HTTP returns JSON responses and accepts notifications with an empty `202` response. `GET /mcp` returns `405`. Initialize with protocol version `2025-11-25` and send the negotiated version in `MCP-Protocol-Version` on subsequent HTTP requests. The HTTP handler rejects supplied origins outside the configured allowlist.
 
-## Delegated credentials
+Server logs go to stderr. Stdout carries JSON-RPC messages in stdio mode.
 
-The authentication port looks up credentials by SHA-256 digest and checks expiration, revocation, the person's current role, active status and sign-in ban on every call. The registration use case accepts a random 32-byte value encoded as unpadded base64url with the prefix `dpsk_ag_` and a lifetime from 1 to 90 days. Registration and revocation send the storage mutation and a `cli.command` audit event through one transaction. The storage port receives the digest and the audit event carries the credential ID and metadata.
+## Register and revoke credentials
 
-Signed-in people, including administrators, can register credentials only for themselves. Administrators can revoke a credential issued by another person.
+For management commands, inject the opaque token of an active dopusk user session as `DOPUSK_MCP_SESSION_TOKEN` through the process secret environment. A signed-in person, including an administrator, can register a credential only for themselves. Only a signed-in administrator can revoke a credential.
+
+For registration, generate 32 cryptographically random bytes, encode them as unpadded base64url and prepend `dpsk_ag_`. Keep the credential in a secret store and inject it as `DOPUSK_MCP_TOKEN`. Use the stored MCP credential in the client.
+
+```sh
+bun run apps/mcp/src/main.ts register-token [<comma-separated-scopes>] [<ttl-days>]
+bun run apps/mcp/src/main.ts revoke-token <credential-id>
+```
+
+Registration returns the credential ID and expiration timestamp. It defaults to `mcp:read` for 30 days and accepts a lifetime from 1 to 90 days. PostgreSQL stores the SHA-256 digest and lifecycle metadata. The adapter checks expiration, revocation, current role, active status and sign-in ban on every call. A sign-in ban or deactivation revokes existing credentials permanently.
+
+The management CLI records registration and revocation as `cli.command` events with the authenticated person's identity and credential metadata. The storage change and its audit event commit together.
 
 ## Tools and scopes
 
@@ -32,4 +45,4 @@ Signed-in people, including administrators, can register credentials only for th
 
 The delegated person cannot decide their own request, decide another step of the same item, or resolve drift on their own account. `tools/list` reflects the current role and scopes. Each process allows up to 60 read calls and 10 mutation calls per credential per minute and accepts messages up to 64 KiB.
 
-Tool execution errors contain a code and, when available, a domain reason code. Standard mutation audit events record the person as the actor ID and `agent` as the actor kind. Business writes, audit records and any queue enqueue commit in the same transaction. Read tools use the existing access visibility policy.
+Tool execution errors contain a code and, when available, a domain reason code. Mutation audit events record the person as the actor ID, `agent` as the actor kind and the credential ID in the details. Business writes, audit records and any queue enqueue commit in the same transaction. Read tools use the existing access visibility policy.

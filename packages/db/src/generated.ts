@@ -39,6 +39,17 @@ export interface AccessGrant {
   valid_from: Generated<Timestamp>;
 }
 
+export interface AgentToken {
+  auth_user_id: string;
+  created_at: Timestamp;
+  expires_at: Timestamp;
+  id: string;
+  person_id: Int8;
+  revoked_at: Timestamp | null;
+  scopes: string[];
+  token_hash: string;
+}
+
 export interface Approval {
   approver_id: Int8;
   comment: string | null;
@@ -296,6 +307,7 @@ export interface TargetSystem {
 
 export interface DB {
   access_grant: AccessGrant;
+  agent_token: AgentToken;
   approval: Approval;
   audit_event: AuditEvent;
   auth_account: AuthAccount;
