@@ -8,8 +8,6 @@
   overflow-wrap: anywhere;
 }
 
-@container app (min-width: 768px) {
-  .tbl .catalog-owners {
-    width: 25%;
-  }
+.tbl th.catalog-owners {
+  width: 25%;
 }

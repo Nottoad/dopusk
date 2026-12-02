@@ -5,6 +5,7 @@ import { Link } from "@tanstack/react-router";
 import { createColumnHelper, tableFeatures, useTable } from "@tanstack/react-table";
 import { useMemo } from "react";
 import { useI18n } from "../../lib/i18n";
+import "../lists/row-link.css";
 import {
   buildMembersReportCsv,
   NumericCell,
@@ -52,7 +53,7 @@ export function CatalogImportSummaryStep({
               <Link
                 to="/admin/catalog/$id"
                 params={{ id: String(id) }}
-                className="b cut"
+                className="b cut row-link"
                 title={name}
               >
                 {name}

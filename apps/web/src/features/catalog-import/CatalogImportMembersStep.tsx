@@ -25,6 +25,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { z } from "zod";
 import { getErrorDisplay } from "../../lib/errors";
 import { useI18n } from "../../lib/i18n";
+import "../lists/row-link.css";
 import {
   catalogKeys,
   importMembersApplyMutationOptions,
@@ -376,7 +377,7 @@ function MembersStepInner({
               <Link
                 to="/admin/catalog/$id"
                 params={{ id: String(grant.entitlementId) }}
-                className="b cut"
+                className="b cut row-link"
                 title={grant.entitlementName}
               >
                 {grant.entitlementName}
