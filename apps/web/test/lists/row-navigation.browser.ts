@@ -59,7 +59,19 @@ try {
     await title.focus();
     await page.keyboard.press("Enter");
     await expect(page).toHaveURL(`${origin}/catalog/10`, { timeout: 5000 });
-    console.log("Row navigation, request action and Enter: passed");
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`${origin}/catalog`);
+    const mobileRow = page
+      .getByRole("row")
+      .filter({ has: page.getByRole("link", { name: "Grafana Editor" }) });
+    const mobileCell = mobileRow.getByRole("cell").nth(2);
+    await mobileCell.scrollIntoViewIfNeeded();
+    const mobileBox = await mobileCell.boundingBox();
+    if (!mobileBox) throw new Error("Mobile owner cell is not visible");
+    await page.mouse.click(mobileBox.x + mobileBox.width / 2, mobileBox.y + mobileBox.height / 2);
+    await expect(page).toHaveURL(`${origin}/catalog/10`, { timeout: 5000 });
+    console.log("Row navigation on desktop and mobile, request action and Enter: passed");
   } finally {
     await browser.close();
   }
