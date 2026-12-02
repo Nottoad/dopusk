@@ -32,6 +32,8 @@ import {
   personDetailQueryOptions,
   systemsQueryOptions,
 } from "../../services";
+import { formatCountWithMore, ShowMoreButton } from "../lists/ShowMoreButton";
+import { useInfiniteList } from "../lists/useInfiniteList";
 import { BlockErrorState, LostConnectionBanner } from "../shell/StateScreens";
 import { CartPanel } from "./CartPanel";
 import { catalogItemToDraftItem, type DraftPerson, useRequestDraft } from "./draftStore";
@@ -240,6 +242,17 @@ export function CatalogView({
   );
 
   const catalogQuery = useQuery(catalogListQueryOptions(listQueryParams));
+  const getCatalogItemKey = useCallback((item: CatalogItem) => item.id, []);
+  const {
+    query: filteredCatalogQuery,
+    items: allCatalogItems,
+    canLoadMore: filteredCanLoadMore,
+  } = useInfiniteList({
+    getOptions: (cursor) => catalogListQueryOptions({ ...listQueryParams, cursor }),
+    getItemKey: getCatalogItemKey,
+    enabled: Boolean(search.hideOwned),
+    loadAll: Boolean(search.hideOwned),
+  });
 
   const isFilteredOrPaged = Boolean(search.q || search.system || search.cursor);
   const unfilteredCatalogQuery = useQuery({
@@ -257,19 +270,25 @@ export function CatalogView({
     for (const item of unfilteredItems) {
       map.set(item.id, item);
     }
-    if (isFilteredOrPaged) {
-      for (const item of catalogQuery.data?.items ?? []) {
+    if (isFilteredOrPaged || search.hideOwned) {
+      for (const item of search.hideOwned ? allCatalogItems : (catalogQuery.data?.items ?? [])) {
         map.set(item.id, item);
       }
     }
     return map;
-  }, [unfilteredItems, isFilteredOrPaged, catalogQuery.data?.items]);
+  }, [
+    unfilteredItems,
+    isFilteredOrPaged,
+    catalogQuery.data?.items,
+    search.hideOwned,
+    allCatalogItems,
+  ]);
 
   const catalogReconciledLoaded = isFilteredOrPaged
     ? unfilteredCatalogQuery.isSuccess
     : catalogQuery.isSuccess;
 
-  const rawItems = catalogQuery.data?.items ?? [];
+  const rawItems = search.hideOwned ? allCatalogItems : (catalogQuery.data?.items ?? []);
   const filteredItems = useMemo(() => {
     if (!search.hideOwned) return rawItems;
     return rawItems.filter((item) => !item.mine);
@@ -687,15 +706,17 @@ export function CatalogView({
               : t("catalog.hideOwnedSelf")
           }
           checked={Boolean(search.hideOwned)}
-          onCheckedChange={(checked) =>
+          onCheckedChange={(checked) => {
+            setCursorHistory([]);
             onUpdateSearch(
               (prev) => ({
                 ...prev,
                 hideOwned: checked ? true : undefined,
+                cursor: undefined,
               }),
               { replace: true },
-            )
-          }
+            );
+          }}
         />
       ) : null}
 
@@ -710,6 +731,15 @@ export function CatalogView({
   );
 
   const renderStatesOr = (content: ReactNode) => {
+    if (search.hideOwned && filteredCatalogQuery.isLoading) return <SkeletonRows rows={6} />;
+    if (search.hideOwned && filteredCatalogQuery.isError && !filteredCatalogQuery.data) {
+      return (
+        <BlockErrorState
+          description={getErrorDisplay(filteredCatalogQuery.error, locale).description}
+          onRetry={() => void filteredCatalogQuery.refetch()}
+        />
+      );
+    }
     if (catalogQuery.isLoading) {
       return <SkeletonRows rows={6} />;
     }
@@ -745,6 +775,14 @@ export function CatalogView({
         />
       );
     }
+    if (
+      isFilterEmpty &&
+      search.hideOwned &&
+      filteredCanLoadMore &&
+      !filteredCatalogQuery.isFetchNextPageError
+    ) {
+      return <p>{t("common.searchingMore")}</p>;
+    }
     if (isFilterEmpty) {
       return (
         <EmptyState
@@ -763,10 +801,10 @@ export function CatalogView({
   };
 
   const footerNode =
-    rawItems.length > 0 ? (
+    rawItems.length > 0 || (search.hideOwned ? filteredCanLoadMore : nextCursor) ? (
       <PanelFooter
         count={
-          nextCursor || cursorHistory.length > 0
+          (search.hideOwned ? filteredCanLoadMore : nextCursor || cursorHistory.length > 0)
             ? t("catalog.footerMore", { count: filteredItems.length })
             : t("catalog.footerRange", {
                 from: 1,
@@ -775,14 +813,25 @@ export function CatalogView({
               })
         }
         note={
-          picker
-            ? undefined
-            : effectiveSettings?.accessVisibility === "all"
-              ? t("catalog.footerNoteAll")
-              : t("catalog.footerNoteRestricted")
+          search.hideOwned && filteredCatalogQuery.isFetchNextPageError
+            ? getErrorDisplay(filteredCatalogQuery.error, locale).description
+            : search.hideOwned && filteredCanLoadMore
+              ? t("common.searchingMore")
+              : picker
+                ? undefined
+                : effectiveSettings?.accessVisibility === "all"
+                  ? t("catalog.footerNoteAll")
+                  : t("catalog.footerNoteRestricted")
         }
         actions={
-          cursorHistory.length > 0 || nextCursor ? (
+          search.hideOwned && filteredCanLoadMore ? (
+            <ShowMoreButton
+              hasMore={filteredCanLoadMore}
+              isFetchingNextPage={filteredCatalogQuery.isFetchingNextPage}
+              isFetchNextPageError={filteredCatalogQuery.isFetchNextPageError}
+              onLoadMore={() => void filteredCatalogQuery.fetchNextPage()}
+            />
+          ) : !search.hideOwned && (cursorHistory.length > 0 || nextCursor) ? (
             <div className="row" style={{ gap: 8 }}>
               {cursorHistory.length > 0 ? (
                 <Button
@@ -907,7 +956,13 @@ export function CatalogView({
           catalogQuery.isSuccess && totalLoadedCount > 0 ? (
             <section className="summary" aria-label={t("catalog.title")}>
               <div className="sum-top">
-                <span className="sum-n">{totalLoadedCount}</span>
+                <span className="sum-n">
+                  {formatCountWithMore(
+                    totalLoadedCount,
+                    search.hideOwned ? filteredCanLoadMore : Boolean(nextCursor),
+                    t,
+                  )}
+                </span>
                 <span className="sum-u">{summaryUnit}</span>
               </div>
               {systemsCount > 0 ? (

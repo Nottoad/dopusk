@@ -7,7 +7,7 @@ import {
 import { ThemeProvider, ToastProvider } from "@dopusk/ui";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { SnapshotData } from "../../src/features/snapshot/SnapshotData";
@@ -69,6 +69,17 @@ function renderWithBrowserMocks(initialPath: string) {
 }
 
 describe("@dopusk/web dev mocks pagination and #45 table markup", () => {
+  it("offers approval as the primary action and rejection in the row menu", async () => {
+    const { container } = renderWithBrowserMocks("/approvals");
+    await screen.findByText("Grafana Editor");
+    const cell = container.querySelector("td.act");
+    expect(cell).not.toBeNull();
+    if (!cell) throw new Error("Missing action cell");
+    expect(within(cell as HTMLElement).getByRole("button", { name: "Approve" })).toBeDefined();
+    expect(within(cell as HTMLElement).queryByRole("button", { name: "Reject" })).toBeNull();
+    fireEvent.click(within(cell as HTMLElement).getByRole("button", { name: /More actions/ }));
+    expect(screen.getByRole("menuitem", { name: "Reject" })).toBeDefined();
+  });
   it("dev mock handlers return >50 rows and nextCursor across the 8 paginated lists", async () => {
     mockServer.use(...browserMockHandlers);
 

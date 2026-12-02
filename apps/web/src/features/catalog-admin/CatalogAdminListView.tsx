@@ -793,23 +793,27 @@ export function CatalogAdminListView({ filters, onFiltersChange }: CatalogAdminL
               unit={t("catalogAdmin.summaryUnit")}
               tone={failedCount > 0 ? "err" : "default"}
               ariaLabel={t("catalogAdmin.summaryUnit")}
-              segments={[
-                {
-                  tone: "ink" as const,
-                  value: appliedCount,
-                  label: t("catalogAdmin.summaryApplied"),
-                },
-                {
-                  tone: "now" as const,
-                  value: pendingCount,
-                  label: t("catalogAdmin.summaryPending"),
-                },
-                {
-                  tone: "err" as const,
-                  value: failedCount,
-                  label: t("catalogAdmin.summaryFailed"),
-                },
-              ].filter((seg) => seg.value > 0)}
+              segments={
+                canLoadMore
+                  ? []
+                  : [
+                      {
+                        tone: "ink" as const,
+                        value: appliedCount,
+                        label: t("catalogAdmin.summaryApplied"),
+                      },
+                      {
+                        tone: "now" as const,
+                        value: pendingCount,
+                        label: t("catalogAdmin.summaryPending"),
+                      },
+                      {
+                        tone: "err" as const,
+                        value: failedCount,
+                        label: t("catalogAdmin.summaryFailed"),
+                      },
+                    ].filter((seg) => seg.value > 0)
+              }
             />
           ) : undefined
         }
@@ -1015,7 +1019,7 @@ export function CatalogAdminListView({ filters, onFiltersChange }: CatalogAdminL
           )}
         </PanelBody>
 
-        {items.length > 0 ? (
+        {items.length > 0 || canLoadMore ? (
           <PanelFooter
             count={t("catalogAdmin.footerCount", {
               count: formatCountWithMore(items.length, canLoadMore, t),

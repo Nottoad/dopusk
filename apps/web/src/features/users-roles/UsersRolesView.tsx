@@ -95,6 +95,7 @@ export function UsersRolesView({
       }),
     getItemKey: getUsersItemKey,
     enabled: isAdmin,
+    loadAll: blockedOnly,
   });
 
   const [grantTarget, setGrantTarget] = useState<AdminUser | null>(null);
@@ -432,20 +433,24 @@ export function UsersRolesView({
               ariaLabel={t("users.summary.aria")}
               figure={formatCountWithMore(sortedUsers.length, canLoadMore, t)}
               unit={summaryUnit}
-              segments={[
-                ...(adminsCount > 0
-                  ? [{ tone: "ink" as const, value: adminsCount, label: summaryAdminsLabel }]
-                  : []),
-                ...(regularCount > 0
-                  ? [
-                      {
-                        tone: "neutral" as const,
-                        value: regularCount,
-                        label: summaryRegularLabel,
-                      },
+              segments={
+                canLoadMore
+                  ? []
+                  : [
+                      ...(adminsCount > 0
+                        ? [{ tone: "ink" as const, value: adminsCount, label: summaryAdminsLabel }]
+                        : []),
+                      ...(regularCount > 0
+                        ? [
+                            {
+                              tone: "neutral" as const,
+                              value: regularCount,
+                              label: summaryRegularLabel,
+                            },
+                          ]
+                        : []),
                     ]
-                  : []),
-              ]}
+              }
             />
           ) : undefined
         }
@@ -502,6 +507,11 @@ export function UsersRolesView({
               description={getErrorDisplay(usersQuery.error, locale).description}
               onRetry={() => void usersQuery.refetch()}
             />
+          ) : blockedOnly &&
+            canLoadMore &&
+            !usersQuery.isFetchNextPageError &&
+            sortedUsers.length === 0 ? (
+            <p>{t("common.searchingMore")}</p>
           ) : sortedUsers.length === 0 ? (
             hasActiveFilter ? (
               <EmptyState
@@ -564,7 +574,7 @@ export function UsersRolesView({
           )}
         </PanelBody>
 
-        {sortedUsers.length > 0 ? (
+        {sortedUsers.length > 0 || canLoadMore ? (
           <PanelFooter
             count={t("users.footerCount", {
               count: formatCountWithMore(sortedUsers.length, canLoadMore, t),
@@ -574,6 +584,8 @@ export function UsersRolesView({
                 <span className="err-tx">
                   {getErrorDisplay(usersQuery.error, locale).description}
                 </span>
+              ) : blockedOnly && canLoadMore ? (
+                t("common.searchingMore")
               ) : (
                 t("users.footerNote")
               )

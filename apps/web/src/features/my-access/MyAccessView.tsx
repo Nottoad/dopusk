@@ -120,6 +120,7 @@ export function MyAccessView({
   } = useInfiniteList({
     getOptions: (cursor) => grantsMineQueryOptions(cursor ? { cursor } : undefined),
     getItemKey: getGrantKey,
+    loadAll: tab === "active" && (Boolean(queryText.trim()) || filter !== "all"),
   });
 
   const {
@@ -131,6 +132,7 @@ export function MyAccessView({
       grantsMineQueryOptions(cursor ? { history: true, cursor } : { history: true }),
     getItemKey: getGrantKey,
     enabled: tab === "history",
+    loadAll: tab === "history" && Boolean(queryText.trim()),
   });
 
   const effectiveSettingsQuery = useEffectiveSettings();
@@ -569,10 +571,18 @@ export function MyAccessView({
               unit={t("myAccess.summary.unit")}
               tone="default"
               ariaLabel={t("myAccess.summary.aria")}
-              segments={[
-                { tone: "ink", value: noExpiryCount, label: t("myAccess.summary.noExpiry") },
-                { tone: "warn", value: withExpiryCount, label: t("myAccess.summary.withExpiry") },
-              ]}
+              segments={
+                activeCanLoadMore
+                  ? []
+                  : [
+                      { tone: "ink", value: noExpiryCount, label: t("myAccess.summary.noExpiry") },
+                      {
+                        tone: "warn",
+                        value: withExpiryCount,
+                        label: t("myAccess.summary.withExpiry"),
+                      },
+                    ]
+              }
             />
           ) : undefined
         }
@@ -693,6 +703,11 @@ export function MyAccessView({
                   </Link>
                 }
               />
+            ) : hasActiveFilters &&
+              activeCanLoadMore &&
+              !activeQuery.isFetchNextPageError &&
+              filteredActive.length === 0 ? (
+              <p>{t("common.searchingMore")}</p>
             ) : filteredActive.length === 0 ? (
               <EmptyState
                 art="search"
@@ -808,6 +823,11 @@ export function MyAccessView({
                 </Link>
               }
             />
+          ) : hasActiveFilters &&
+            historyCanLoadMore &&
+            !historyQuery.isFetchNextPageError &&
+            filteredHistory.length === 0 ? (
+            <p>{t("common.searchingMore")}</p>
           ) : filteredHistory.length === 0 ? (
             <EmptyState
               art="search"
@@ -867,7 +887,7 @@ export function MyAccessView({
           )}
         </PanelBody>
 
-        {tab === "active" && allActive.length > 0 ? (
+        {tab === "active" && (allActive.length > 0 || activeCanLoadMore) ? (
           <PanelFooter
             count={t("myAccess.footerCount", {
               shown: filteredActive.length,
@@ -878,6 +898,8 @@ export function MyAccessView({
                 <span className="err-tx">
                   {getErrorDisplay(activeQuery.error, locale).description}
                 </span>
+              ) : hasActiveFilters && activeCanLoadMore ? (
+                t("common.searchingMore")
               ) : (
                 t("myAccess.footerNote")
               )
@@ -893,7 +915,7 @@ export function MyAccessView({
               ) : undefined
             }
           />
-        ) : tab === "history" && allHistory.length > 0 ? (
+        ) : tab === "history" && (allHistory.length > 0 || historyCanLoadMore) ? (
           <PanelFooter
             count={t("myAccess.footerCount", {
               shown: filteredHistory.length,
@@ -904,6 +926,8 @@ export function MyAccessView({
                 <span className="err-tx">
                   {getErrorDisplay(historyQuery.error, locale).description}
                 </span>
+              ) : hasActiveFilters && historyCanLoadMore ? (
+                t("common.searchingMore")
               ) : (
                 t("myAccess.historyFooterNote")
               )

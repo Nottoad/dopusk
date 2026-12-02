@@ -8,7 +8,7 @@ import {
   useInfiniteQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 
 export interface CursorListPage<TItem> {
   items: readonly TItem[];
@@ -50,10 +50,12 @@ export function useInfiniteList<
   enabled = true,
   refetchInterval,
   refetchIntervalInBackground,
+  loadAll = false,
 }: {
   getOptions: (cursor?: string) => CursorQueryOptions<TPage, TQueryKey>;
   getItemKey: (item: TItem) => TItemKey;
   enabled?: boolean;
+  loadAll?: boolean;
   refetchInterval?:
     | number
     | false
@@ -104,6 +106,19 @@ export function useInfiniteList<
   );
 
   const canLoadMore = !query.isPlaceholderData && Boolean(query.hasNextPage);
+
+  useEffect(() => {
+    if (enabled && loadAll && canLoadMore && !query.isFetching && !query.isFetchNextPageError) {
+      void query.fetchNextPage();
+    }
+  }, [
+    enabled,
+    loadAll,
+    canLoadMore,
+    query.isFetching,
+    query.isFetchNextPageError,
+    query.fetchNextPage,
+  ]);
 
   return {
     query,

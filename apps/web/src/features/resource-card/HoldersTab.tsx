@@ -287,7 +287,7 @@ export function HoldersTab({ detail, canRevoke, accessVisibility }: HoldersTabPr
             </div>
           )}
         </PanelBody>
-        {!isVisibilityForbidden && items.length > 0 ? (
+        {!isVisibilityForbidden && (items.length > 0 || canLoadMore) ? (
           <PanelFooter
             count={
               canLoadMore

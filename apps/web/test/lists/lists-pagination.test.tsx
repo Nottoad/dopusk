@@ -13,6 +13,7 @@ import {
   createPersonSummary,
   createReconcileRun,
   createReconcileSummaryResponse,
+  createRequestListItem,
   createSetupCompletion,
   createSetupState,
   createSystemSummaryRef,
@@ -81,6 +82,207 @@ function mockAdminContext() {
 }
 
 describe("@dopusk/web infinite lists pagination (#61)", () => {
+  it("finds a blocked user on a later page when the filter is active", async () => {
+    const cursors: Array<string | null> = [];
+    mockServer.use(
+      ...mockAdminContext(),
+      http.get("*/api/admin/users", ({ request }) => {
+        const cursor = new URL(request.url).searchParams.get("cursor");
+        cursors.push(cursor);
+        return cursor
+          ? HttpResponse.json({
+              items: [createAdminUser({ id: "blocked", name: "Blocked Page Two", banned: true })],
+              nextCursor: null,
+            })
+          : HttpResponse.json({
+              items: [createAdminUser({ id: "normal", name: "Normal User", banned: false })],
+              nextCursor: "next",
+            });
+      }),
+    );
+    renderRoute("/admin/users?blocked=true");
+    await screen.findByText("Blocked Page Two");
+    expect(cursors).toEqual([null, "next"]);
+  });
+
+  it("marks user segment totals as incomplete while another page exists", async () => {
+    mockServer.use(
+      ...mockAdminContext(),
+      http.get("*/api/admin/users", () =>
+        HttpResponse.json({
+          items: [createAdminUser({ id: "user", name: "Regular User", role: "user" })],
+          nextCursor: "next",
+        }),
+      ),
+    );
+    renderRoute("/admin/users");
+    await screen.findByText("Regular User");
+    expect(document.querySelector(".summary .sleg")).toBeNull();
+  });
+
+  it("keeps pagination available when the first user page is empty", async () => {
+    mockServer.use(
+      ...mockAdminContext(),
+      http.get("*/api/admin/users", ({ request }) => {
+        const cursor = new URL(request.url).searchParams.get("cursor");
+        return cursor
+          ? HttpResponse.json({
+              items: [createAdminUser({ id: "later", name: "Later User" })],
+              nextCursor: null,
+            })
+          : HttpResponse.json({ items: [], nextCursor: "next" });
+      }),
+    );
+    renderRoute("/admin/users");
+    fireEvent.click(await screen.findByRole("button", { name: "Show more" }));
+    await screen.findByText("Later User");
+  });
+
+  it("offers retry when automatic loading of filtered users fails", async () => {
+    let attempts = 0;
+    mockServer.use(
+      ...mockAdminContext(),
+      http.get("*/api/admin/users", ({ request }) => {
+        if (!new URL(request.url).searchParams.get("cursor"))
+          return HttpResponse.json({ items: [], nextCursor: "next" });
+        attempts += 1;
+        return attempts === 1
+          ? new HttpResponse(null, { status: 500 })
+          : HttpResponse.json({
+              items: [
+                createAdminUser({ id: "blocked", name: "Blocked After Retry", banned: true }),
+              ],
+              nextCursor: null,
+            });
+      }),
+    );
+    renderRoute("/admin/users?blocked=true");
+    const buttons = await screen.findAllByRole("button", { name: "Retry" });
+    fireEvent.click(buttons[buttons.length - 1]);
+    await screen.findByText("Blocked After Retry");
+    expect(attempts).toBe(2);
+  });
+
+  it.each(["drift", "closed", "runs"])("searches later pages in %s", async (tab) => {
+    const cursors: Array<string | null> = [];
+    const sys = createSystemSummaryRef();
+    mockServer.use(
+      ...mockAdminContext(),
+      http.get("*/api/reconcile/summary", () =>
+        HttpResponse.json(createReconcileSummaryResponse()),
+      ),
+      http.get("*/api/drift", ({ request }) => {
+        const url = new URL(request.url);
+        const cursor = url.searchParams.get("cursor");
+        if (tab !== "runs" && url.searchParams.get("open") === (tab === "drift" ? "true" : "false"))
+          cursors.push(cursor);
+        return HttpResponse.json({
+          items: [
+            createDriftItem({
+              id: cursor ? 2 : 1,
+              entitlement: {
+                id: cursor ? 2 : 1,
+                code: "item",
+                name: cursor ? "Needle Access" : "Other Access",
+                system: sys,
+              },
+            }),
+          ],
+          nextCursor: cursor ? null : "next",
+        });
+      }),
+      http.get("*/api/reconcile/runs", ({ request }) => {
+        const cursor = new URL(request.url).searchParams.get("cursor");
+        cursors.push(cursor);
+        return HttpResponse.json({
+          items: [
+            createReconcileRun({
+              id: cursor ? 2 : 1,
+              system: createSystemSummaryRef({ name: cursor ? "Needle System" : "Other System" }),
+            }),
+          ],
+          nextCursor: cursor ? null : "next",
+        });
+      }),
+    );
+    renderRoute(`/drift?tab=${tab}&q=needle`);
+    await screen.findByText(tab === "runs" ? "Needle System" : "Needle Access");
+    expect(cursors).toContain("next");
+  });
+
+  it("searches later pages of access history", async () => {
+    mockServer.use(
+      ...mockAdminContext(),
+      http.get("*/api/grants/mine", ({ request }) => {
+        const url = new URL(request.url);
+        if (!url.searchParams.get("history"))
+          return HttpResponse.json({ items: [], nextCursor: null });
+        const cursor = url.searchParams.get("cursor");
+        return HttpResponse.json({
+          items: [
+            createMyGrant({
+              id: cursor ? 2 : 1,
+              status: "revoked",
+              entitlement: {
+                id: cursor ? 2 : 1,
+                code: "access",
+                name: cursor ? "Needle History" : "Other History",
+                approvalClass: "standard",
+                term: { perpetual: true },
+              },
+            }),
+          ],
+          nextCursor: cursor ? null : "next",
+        });
+      }),
+    );
+    renderRoute("/?tab=history&q=needle");
+    await screen.findByText("Needle History");
+  });
+
+  it("finds unowned access on a later catalog page", async () => {
+    mockServer.use(
+      ...mockAdminContext(),
+      http.get("*/api/catalog", ({ request }) => {
+        const cursor = new URL(request.url).searchParams.get("cursor");
+        return HttpResponse.json({
+          items: [
+            createCatalogItem({
+              id: cursor ? 2 : 1,
+              name: cursor ? "Unowned Page Two" : "Owned Page One",
+              mine: cursor ? undefined : { grantId: 1 },
+            }),
+          ],
+          nextCursor: cursor ? null : "next",
+        });
+      }),
+    );
+    renderRoute("/catalog?hideOwned=true");
+    await screen.findByText("Unowned Page Two");
+    expect(screen.queryByText("Owned Page One")).toBeNull();
+  });
+
+  it("finds requests for the current person on later pages", async () => {
+    const me = createMeResponse({ role: "admin", adminCount: 2 });
+    mockServer.use(
+      ...mockAdminContext(),
+      http.get("*/api/requests", ({ request }) => {
+        const cursor = new URL(request.url).searchParams.get("cursor");
+        return HttpResponse.json({
+          items: [
+            createRequestListItem({
+              id: cursor ? 222 : 111,
+              author: createPersonSummary({ id: cursor ? 9 : me.person.id }),
+              beneficiary: createPersonSummary({ id: cursor ? me.person.id : 9 }),
+            }),
+          ],
+          nextCursor: cursor ? null : "next",
+        });
+      }),
+    );
+    renderRoute("/requests?tab=forMe");
+    await screen.findByText("0222");
+  });
   it("loads the second page in UsersRolesView and shows N+ count while truncated", async () => {
     const requestedCursors: Array<string | null> = [];
     mockServer.use(

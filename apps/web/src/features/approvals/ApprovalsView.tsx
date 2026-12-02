@@ -540,7 +540,7 @@ export function ApprovalsView({ tab, onTabChange }: ApprovalsViewProps) {
         </div>
       ) : null;
 
-    if (queueItems.length === 0) {
+    if (queueItems.length === 0 && !approvalsCanLoadMore) {
       return (
         <>
           {newItemsBar}
@@ -652,7 +652,7 @@ export function ApprovalsView({ tab, onTabChange }: ApprovalsViewProps) {
       );
     }
 
-    if (decidedItems.length === 0) {
+    if (decidedItems.length === 0 && !decidedCanLoadMore) {
       return (
         <PanelBody>
           <EmptyState

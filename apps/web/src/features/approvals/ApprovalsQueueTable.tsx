@@ -1,6 +1,15 @@
 import type { ApprovalQueueItem, MeResponse } from "@dopusk/contract";
 import { formatDate } from "@dopusk/i18n";
-import { Avatar, Button, SystemMark, TableCheckbox, Tag, TwoApprovals } from "@dopusk/ui";
+import {
+  Avatar,
+  Button,
+  MoreHorizontalIcon,
+  PopoverMenu,
+  SystemMark,
+  TableCheckbox,
+  Tag,
+  TwoApprovals,
+} from "@dopusk/ui";
 import { Link } from "@tanstack/react-router";
 import { createColumnHelper, tableFeatures, useTable } from "@tanstack/react-table";
 import { Fragment, useMemo } from "react";
@@ -194,14 +203,6 @@ export function ApprovalsQueueTable({
           return (
             <span style={{ gap: 8 }}>
               <Button
-                variant="tertiary"
-                size="sm"
-                disabled={disabled}
-                onClick={() => onReject(item)}
-              >
-                {t("common.reject")}
-              </Button>
-              <Button
                 variant="secondary"
                 size="sm"
                 disabled={disabled && !isApproving}
@@ -211,6 +212,19 @@ export function ApprovalsQueueTable({
               >
                 {t("common.approve")}
               </Button>
+              <PopoverMenu
+                trigger={<MoreHorizontalIcon />}
+                triggerClassName="btn t i"
+                triggerLabel={`${t("common.moreActions")}: ${item.entitlement.name}`}
+                items={[
+                  {
+                    id: "reject",
+                    label: t("common.reject"),
+                    disabled,
+                    onSelect: () => onReject(item),
+                  },
+                ]}
+              />
             </span>
           );
         },

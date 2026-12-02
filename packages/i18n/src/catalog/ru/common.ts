@@ -1,4 +1,5 @@
 export const common = {
+  "common.searchingMore": "Загружаем остальные страницы для поиска по\u00a0всем результатам…",
   // Общие контролы
   "common.save": "Сохранить",
   "common.cancel": "Отмена",

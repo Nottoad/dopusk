@@ -108,6 +108,7 @@ export function DriftView({ filters, onFiltersChange }: DriftViewProps) {
 
   const meQuery = useQuery(meQueryOptions());
   const isAdmin = meQuery.data?.role === "admin";
+  const normalizedQuery = (filters.q ?? "").trim().toLowerCase();
 
   const summaryQuery = useQuery({
     ...reconcileSummaryQueryOptions(),
@@ -158,6 +159,7 @@ export function DriftView({ filters, onFiltersChange }: DriftViewProps) {
       driftListQueryOptions(cursor ? { ...openApiQuery, cursor } : openApiQuery),
     getItemKey: getDriftItemKey,
     enabled: isAdmin && filters.tab === "drift",
+    loadAll: Boolean(normalizedQuery),
   });
 
   const {
@@ -169,6 +171,7 @@ export function DriftView({ filters, onFiltersChange }: DriftViewProps) {
       driftListQueryOptions(cursor ? { ...closedApiQuery, cursor } : closedApiQuery),
     getItemKey: getDriftItemKey,
     enabled: isAdmin && filters.tab === "closed",
+    loadAll: Boolean(normalizedQuery),
   });
 
   const {
@@ -180,6 +183,7 @@ export function DriftView({ filters, onFiltersChange }: DriftViewProps) {
       reconcileRunsQueryOptions(cursor ? { ...runsApiQuery, cursor } : runsApiQuery),
     getItemKey: getRunItemKey,
     enabled: isAdmin && filters.tab === "runs",
+    loadAll: Boolean(normalizedQuery),
   });
 
   const refreshMutation = useMutation(refreshSystemSnapshotMutationOptions());
@@ -198,8 +202,6 @@ export function DriftView({ filters, onFiltersChange }: DriftViewProps) {
 
   const summary = summaryQuery.data;
   const openUnfilteredItems = openUnfilteredQuery.data?.items ?? [];
-
-  const normalizedQuery = (filters.q ?? "").trim().toLowerCase();
 
   const filteredOpenItems = useMemo(
     () => rawOpenItems.filter((item) => matchesDriftQuery(item, normalizedQuery)),
@@ -476,7 +478,7 @@ export function DriftView({ filters, onFiltersChange }: DriftViewProps) {
               tone="warn"
               ariaLabel={t("drift.summary.aria")}
               segments={
-                extraOpenCount + missingOpenCount > 0
+                !openUnfilteredQuery.data?.nextCursor && extraOpenCount + missingOpenCount > 0
                   ? [
                       {
                         tone: "warn",
@@ -608,6 +610,11 @@ export function DriftView({ filters, onFiltersChange }: DriftViewProps) {
                 description={getErrorDisplay(openDriftQuery.error, locale).description}
                 onRetry={() => void openDriftQuery.refetch()}
               />
+            ) : normalizedQuery &&
+              openCanLoadMore &&
+              !openDriftQuery.isFetchNextPageError &&
+              filteredOpenItems.length === 0 ? (
+              <p>{t("common.searchingMore")}</p>
             ) : filteredOpenItems.length === 0 ? (
               hasActiveFilters ? (
                 <EmptyState
@@ -649,6 +656,11 @@ export function DriftView({ filters, onFiltersChange }: DriftViewProps) {
                 description={getErrorDisplay(closedDriftQuery.error, locale).description}
                 onRetry={() => void closedDriftQuery.refetch()}
               />
+            ) : normalizedQuery &&
+              closedCanLoadMore &&
+              !closedDriftQuery.isFetchNextPageError &&
+              filteredClosedItems.length === 0 ? (
+              <p>{t("common.searchingMore")}</p>
             ) : filteredClosedItems.length === 0 ? (
               hasActiveFilters ? (
                 <EmptyState
@@ -689,6 +701,11 @@ export function DriftView({ filters, onFiltersChange }: DriftViewProps) {
               description={getErrorDisplay(runsQuery.error, locale).description}
               onRetry={() => void runsQuery.refetch()}
             />
+          ) : normalizedQuery &&
+            runsCanLoadMore &&
+            !runsQuery.isFetchNextPageError &&
+            filteredRuns.length === 0 ? (
+            <p>{t("common.searchingMore")}</p>
           ) : filteredRuns.length === 0 ? (
             hasActiveFilters ? (
               <EmptyState
@@ -713,7 +730,7 @@ export function DriftView({ filters, onFiltersChange }: DriftViewProps) {
           )}
         </PanelBody>
 
-        {activeRowCount > 0 ? (
+        {activeRowCount > 0 || activeCanLoadMore ? (
           <PanelFooter
             count={t("drift.footerCount", {
               count: formatCountWithMore(activeRowCount, activeCanLoadMore, t),
@@ -723,6 +740,8 @@ export function DriftView({ filters, onFiltersChange }: DriftViewProps) {
                 <span className="err-tx">
                   {getErrorDisplay(activeTabQuery.error, locale).description}
                 </span>
+              ) : normalizedQuery && activeCanLoadMore ? (
+                t("common.searchingMore")
               ) : (
                 <>
                   {t("drift.footerNotePrefix")}
