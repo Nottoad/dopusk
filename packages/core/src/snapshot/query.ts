@@ -9,7 +9,7 @@ import type {
 } from "@dopusk/contract";
 import { DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT } from "@dopusk/contract";
 import type { DB, DopuskDatabase, Json } from "@dopusk/db";
-import type { Transaction } from "kysely";
+import { sql, type Transaction } from "kysely";
 import type { Actor } from "../actor";
 import { requireAdmin, requireAuth } from "../auth";
 import { AppError } from "../errors";
@@ -233,7 +233,10 @@ export async function listSnapshotObjects(
     if (trimmed.length > 0) {
       const pattern = `%${escapeLikePattern(trimmed)}%`;
       builder = builder.where((eb) =>
-        eb.or([eb("name", "ilike", pattern), eb("external_id", "ilike", pattern)]),
+        eb.or([
+          eb(sql<string>`${sql.ref("name")} collate "und-x-icu"`, "ilike", pattern),
+          eb(sql<string>`${sql.ref("external_id")} collate "und-x-icu"`, "ilike", pattern),
+        ]),
       );
     }
   }

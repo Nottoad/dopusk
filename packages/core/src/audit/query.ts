@@ -190,15 +190,19 @@ export async function listAuditEvents(
     if (POSITIVE_INT_RE.test(actorFilter) && BigInt(actorFilter) <= MAX_PG_BIGINT) {
       builder = builder.where((eb) =>
         eb.or([
-          eb(sql`lower(${sql.ref("actor_login")})`, "=", actorFilter.toLowerCase()),
+          eb(
+            sql`lower(${sql.ref("actor_login")} collate "und-x-icu")`,
+            "=",
+            sql`lower(${actorFilter}::text collate "und-x-icu")`,
+          ),
           eb("actor_id", "=", actorFilter),
         ]),
       );
     } else {
       builder = builder.where(
-        sql`lower(${sql.ref("actor_login")})`,
+        sql`lower(${sql.ref("actor_login")} collate "und-x-icu")`,
         "=",
-        actorFilter.toLowerCase(),
+        sql`lower(${actorFilter}::text collate "und-x-icu")`,
       );
     }
   }

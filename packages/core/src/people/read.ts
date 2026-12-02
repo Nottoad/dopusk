@@ -227,13 +227,13 @@ export async function listPeople(
 
   if (query.q !== undefined) {
     const q = assertNoNulByte(query.q, "q");
-    const pattern = `%${escapeLikePattern(q.toLowerCase())}%`;
+    const pattern = `%${escapeLikePattern(q)}%`;
     const targets = [
-      sql<string>`lower(${sql.ref("person.login")})`,
-      sql<string>`lower(${sql.ref("person.full_name")})`,
-      ...(caller.isAdmin ? [sql<string>`lower(${sql.ref("person.email")})`] : []),
+      sql<string>`${sql.ref("person.login")}`,
+      sql<string>`${sql.ref("person.full_name")}`,
+      ...(caller.isAdmin ? [sql<string>`${sql.ref("person.email")}`] : []),
     ];
-    const conditions = targets.map((target) => sql`${target} like ${pattern}`);
+    const conditions = targets.map((target) => sql`${target} collate "und-x-icu" ilike ${pattern}`);
     builder = builder.where(sql<boolean>`(${sql.join(conditions, sql` or `)})`);
   }
 
