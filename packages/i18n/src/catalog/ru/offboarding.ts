@@ -50,8 +50,8 @@ export const offboarding = {
   "offboarding.now.completedTitleNoDate": "Отключён",
   "offboarding.now.completedBody": "Вход закрыт, все учётные записи отключены, доступы отозваны.",
   "offboarding.now.openSteps": "Открыть отключение",
-  "offboarding.reactivateNote":
-    "Ошиблись? Обратного действия в\u00a0панели нет\u00a0— восстановление командой CLI: {command} (см.\u00a0runbook).",
+  "offboarding.reactivateHint":
+    "Отключили по\u00a0ошибке? Верните сотрудника\u00a0— статус станет «активен», вход разрешится, а\u00a0доступы нужно запросить заново.",
   "offboarding.stepsTitle": "Шаги по\u00a0системам",
   "offboarding.stepsAutoUpdate": "обновляется само",
   "offboarding.stepsFooter":
@@ -74,7 +74,6 @@ export const offboarding = {
   "offboarding.sidebar.closedAt": "Завершено",
   "offboarding.sidebar.signIn": "Вход",
   "offboarding.sidebar.request": "Заявка",
-  "offboarding.sidebar.recovery": "Восстановление",
   "offboarding.status.inProgress": "Идёт",
   "offboarding.status.completed": "Завершено",
   "offboarding.status.failed": "Ошибка",

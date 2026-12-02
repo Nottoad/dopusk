@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { dirname, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import tailwindcss from "@tailwindcss/vite";
@@ -6,7 +5,7 @@ import { defineConfig, type Plugin } from "vite";
 import { en } from "./src/messages/en.ts";
 import { ru } from "./src/messages/ru.ts";
 import type { Messages } from "./src/messages/types.ts";
-import { OG_IMAGE, renderHome, renderNotFound } from "./src/render.ts";
+import { renderHome, renderNotFound } from "./src/render.ts";
 
 const siteDir = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(siteDir, "../..");
@@ -47,22 +46,8 @@ function systemDark(): Plugin {
   };
 }
 
-function ogImage(): Plugin {
-  return {
-    name: "dopusk-site-og-image",
-    apply: "build",
-    generateBundle() {
-      this.emitFile({
-        type: "asset",
-        fileName: "og.png",
-        source: readFileSync(resolve(repoRoot, OG_IMAGE.source)),
-      });
-    },
-  };
-}
-
 export default defineConfig({
-  plugins: [pages(), tailwindcss(), systemDark(), ogImage()],
+  plugins: [pages(), tailwindcss(), systemDark()],
   build: {
     // Inlined assets would become data: URLs, which the page's CSP does not allow.
     assetsInlineLimit: 0,

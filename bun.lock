@@ -66,6 +66,7 @@
       "version": "0.0.0",
       "devDependencies": {
         "@dopusk/ui": "workspace:*",
+        "@playwright/test": "catalog:",
         "@tailwindcss/vite": "catalog:",
         "@types/bun": "catalog:",
         "tailwindcss": "catalog:",

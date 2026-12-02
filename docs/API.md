@@ -31,9 +31,12 @@ Caller: **all** — any signed-in user; **visibility** — per the "other people
 | Method | Path | Caller | DTO |
 |---|---|---|---|
 | GET | `/healthz`, `/readyz` | public | `200` / `503` |
-| * | `/api/auth/*` | public | better-auth routes: OIDC sign-in, callback, sign-out, session; admin plugin routes other than list endpoints are closed |
-| GET | `/api/me` | all | `{ person, role, locale: ru|en, owns: entitlementId[], adminCount? }` (`adminCount` for admin only); `locale` is the UI language from the profile (on first sign-in from `Accept-Language`, or `defaultLanguage` if unsupported) |
-| PATCH | `/api/me` | all | `{ locale: ru|en }` → profile; header language switcher |
+| * | `/api/auth/*` | public | better-auth routes: OIDC sign-in, callback, sign-out, session; session listing and revocation routes and admin plugin mutation routes are closed |
+| GET | `/api/me` | all | `{ person, email, role, locale: ru|en, theme: light|dark|system, owns: entitlementId[], adminCount? }` (`email` is the sign-in email, `adminCount` for admin only); `locale` is the UI language from the profile (on first sign-in from `Accept-Language`, or `defaultLanguage` if unsupported); theme defaults to `system` |
+| PATCH | `/api/me` | all | `{ locale?: ru|en, theme?: light|dark|system, expectedPersonId? }` → profile; `locale` or `theme` is required; sidebar language switcher; `expectedPersonId` other than the session's `person.id` → `conflict` (`session_user_changed`), profile unchanged |
+| GET | `/api/me/sessions` | all | `{ items: [{ id, createdAt, expiresAt, ipAddress?, userAgent?, current }] }`; own unexpired sessions only, current first |
+| POST | `/api/me/sessions/:id/revoke` | all | Revoke one other session → `{ revoked }`; foreign or missing session → `not_found`, current → `conflict` (`current_session`) |
+| POST | `/api/me/sessions/revoke-others` | all | Revoke all own unexpired sessions except the current one → `{ revoked }` |
 | GET | `/api/tasks/:id` | requester, admin | `{ id, operation, status, attempts, result?, error?, createdAt, finishedAt? }` |
 
 ## Catalog
@@ -89,6 +92,7 @@ Caller: **all** — any signed-in user; **visibility** — per the "other people
 | GET | `/api/onboarding/check` | admin | `?login=&email=` → `{ takenInDopusk, takenInSnapshot, snapshotAt, snapshotMissing }` |
 | POST | `/api/onboarding/:requestId/retry-account` | admin | retry `ensure_account` → `202 { taskId }` |
 | POST | `/api/people/:id/resend-invite` | admin | → `202 { taskId }` |
+| POST | `/api/people/:id/reactivate` | admin (not self) | Reactivate a disabled person, unblock sign-in and restore disabled accounts → `{ personId, login, previousStatus, userUnblocked, accountsReenabled }`; other statuses → `conflict` |
 | POST | `/api/people/:id/offboard` | admin (not self, not last admin) | `{ justification }` → `offboarding` request |
 | POST | `/api/people/:id/offboard/retry` | admin | retry failed `disable_account` and revocations → `202 { tasks: taskId[] }` |
 

@@ -7,6 +7,8 @@ export interface PersonAdminActionsProps {
   card: PersonCard;
   me: MeResponse | undefined;
   isOwnPage: boolean;
+  onEditClick: () => void;
+  onReactivateClick: () => void;
   onOffboardClick: () => void;
   onOpenOffboardingTab: () => void;
   showProgressShortcut: boolean;
@@ -16,6 +18,8 @@ export function PersonAdminActions({
   card,
   me,
   isOwnPage,
+  onEditClick,
+  onReactivateClick,
   onOffboardClick,
   onOpenOffboardingTab,
   showProgressShortcut,
@@ -24,30 +28,67 @@ export function PersonAdminActions({
   const isAdmin = me?.role === "admin";
   if (!isAdmin) return null;
 
-  if (card.offboarding) {
-    if (!showProgressShortcut) return null;
+  const editButton = (
+    <Button variant="secondary" size="sm" onClick={onEditClick}>
+      {t("people.admin.edit.action")}
+    </Button>
+  );
+
+  if (card.person.status === "disabled") {
     return (
-      <Button variant="secondary" size="sm" onClick={onOpenOffboardingTab}>
-        {t("offboarding.action.openProgress")}
-      </Button>
+      <>
+        {editButton}
+        {!isOwnPage ? (
+          <Button variant="secondary" size="sm" onClick={onReactivateClick}>
+            {t("people.admin.reactivate.action")}
+          </Button>
+        ) : null}
+        {card.offboarding && showProgressShortcut ? (
+          <Button variant="secondary" size="sm" onClick={onOpenOffboardingTab}>
+            {t("offboarding.action.openProgress")}
+          </Button>
+        ) : null}
+      </>
     );
   }
 
-  if (card.person.status === "disabled") {
-    return null;
+  if (card.offboarding) {
+    return (
+      <>
+        {editButton}
+        {showProgressShortcut ? (
+          <Button variant="secondary" size="sm" onClick={onOpenOffboardingTab}>
+            {t("offboarding.action.openProgress")}
+          </Button>
+        ) : null}
+      </>
+    );
   }
 
   if (isOwnPage) {
-    return <span className="sm mu">{t("people.admin.cannotOffboardSelf")}</span>;
+    return (
+      <>
+        {editButton}
+        <span className="sm mu">{t("people.admin.cannotOffboardSelf")}</span>
+      </>
+    );
   }
 
   if (isLastAdminTarget(card, me)) {
-    return <span className="sm mu">{t("reason.auth.last_admin")}</span>;
+    return (
+      <>
+        {editButton}
+        <span className="sm mu">{t("reason.auth.last_admin")}</span>
+      </>
+    );
   }
 
   return (
-    <Button variant="danger" size="sm" onClick={onOffboardClick}>
-      {t("offboarding.action.start")}
-    </Button>
+    <>
+      {editButton}
+      <Button variant="danger" size="sm" onClick={onOffboardClick}>
+        {t("offboarding.action.start")}
+      </Button>
+    </>
   );
 }

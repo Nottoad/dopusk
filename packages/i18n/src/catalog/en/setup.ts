@@ -17,6 +17,12 @@ export const setup = {
   "setup.discard": "Discard changes",
   "setup.moreActions": "More actions",
   "setup.notDoneHint": "Step not done — you can return to it from the summary",
+  "setup.hint.signIn": "save or confirm settings",
+  "setup.hint.systemsNone": "no systems configured",
+  "setup.hint.systemsNotReady": "ready: {ready} of {total}",
+  "setup.hint.importEmpty": "catalog is empty",
+  "setup.hint.needSecondAdmin": "need a second admin",
+  "setup.hint.withoutOwners": "access items without an owner: {count}",
   "setup.signIn.helpTitle": "How it works",
   "setup.signIn.helpFirstSignIn":
     "The rule applies to the first sign-in only. People who have already signed in keep signing in.",
@@ -24,7 +30,7 @@ export const setup = {
     "The first admin from the configuration signs in in any mode while there are no admins.",
   "setup.signIn.languageTitle": "Default language",
   "setup.signIn.languageHint":
-    "Language of channel notifications and of the interface when the browser is neither Russian nor English. Everyone can change their own language in the header.",
+    "Language of channel notifications and of the interface when the browser is neither Russian nor English. Everyone can change their own language at the bottom of the side menu.",
   "setup.systems.title": "Systems",
   "setup.systems.subtitle": "connection and snapshot",
   "setup.systems.check": "Check",

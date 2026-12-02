@@ -1,4 +1,14 @@
 import { z } from "zod";
+
+export const reactivatePersonResponseSchema = z.object({
+  personId: z.number().int().positive(),
+  login: z.string(),
+  previousStatus: z.string(),
+  userUnblocked: z.boolean(),
+  accountsReenabled: z.number().int().nonnegative(),
+});
+export type ReactivatePersonResponse = z.infer<typeof reactivatePersonResponseSchema>;
+
 import {
   connectorErrorReasonSchema,
   createListQuerySchema,

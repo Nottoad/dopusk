@@ -1,4 +1,5 @@
 import {
+  createAdminSettingsResponse,
   createMeResponse,
   createSetupCompletion,
   createSetupState,
@@ -65,7 +66,23 @@ function renderApp(initialPath: string) {
 function mockAdminWithSetupOpen(openSteps = 2) {
   mockServer.use(
     http.get("*/api/me", () => HttpResponse.json(createMeResponse({ role: "admin" }))),
-    http.get("*/api/admin/setup", () => HttpResponse.json(createSetupState({ openSteps }))),
+    http.get("*/api/admin/settings", () =>
+      HttpResponse.json(createAdminSettingsResponse({ revision: 2 })),
+    ),
+    http.get("*/api/admin/setup", () =>
+      HttpResponse.json(
+        createSetupState(
+          openSteps === 0
+            ? {
+                openSteps,
+                systems: { total: 2, ready: 2 },
+                catalog: { entitlements: 15, notRequestable: 0, withoutOwners: 0, bySystem: [] },
+                admins: 2,
+              }
+            : { openSteps },
+        ),
+      ),
+    ),
   );
 }
 
@@ -132,6 +149,10 @@ describe("initial setup: summary step", () => {
       }),
     );
     renderApp("/admin/setup?step=summary");
+    const signInRow = (
+      await screen.findByText("Sign-in and language", { selector: ".setup-facts .b" })
+    ).closest(".setup-row") as HTMLElement;
+    await within(signInRow).findByText("Done");
 
     fireEvent.click(
       (await screen.findAllByRole("button", { name: "Finish setup" }))[0] as HTMLElement,
@@ -155,6 +176,10 @@ describe("initial setup: summary step", () => {
       }),
     );
     renderApp("/admin/setup?step=summary");
+    const signInRow = (
+      await screen.findByText("Sign-in and language", { selector: ".setup-facts .b" })
+    ).closest(".setup-row") as HTMLElement;
+    await within(signInRow).findByText("Done");
 
     fireEvent.click(
       (await screen.findAllByRole("button", { name: "Finish setup" }))[0] as HTMLElement,
@@ -171,6 +196,10 @@ describe("initial setup: summary step", () => {
       ),
     );
     renderApp("/admin/setup?step=summary");
+    const signInRow = (
+      await screen.findByText("Sign-in and language", { selector: ".setup-facts .b" })
+    ).closest(".setup-row") as HTMLElement;
+    await within(signInRow).findByText("Done");
 
     fireEvent.click(
       (await screen.findAllByRole("button", { name: "Finish setup" }))[0] as HTMLElement,

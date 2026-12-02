@@ -23,6 +23,7 @@ import { Route as OnboardingRouteImport } from "./routes/onboarding";
 import { Route as PeopleRouteImport } from "./routes/people";
 import { Route as AdminCatalogRouteImport } from "./routes/admin/catalog";
 import { Route as AdminImportRouteImport } from "./routes/admin/import";
+import { Route as AdminMetricsRouteImport } from "./routes/admin/metrics";
 import { Route as AdminSettingsRouteImport } from "./routes/admin/settings";
 import { Route as AdminSetupRouteImport } from "./routes/admin/setup";
 import { Route as AdminSystemsRouteImport } from "./routes/admin/systems";
@@ -88,6 +89,11 @@ const AdminCatalogRoute = AdminCatalogRouteImport.update({
 const AdminImportRoute = AdminImportRouteImport.update({
   id: "/admin/import",
   path: "/admin/import",
+  getParentRoute: () => rootRouteImport,
+} as any);
+const AdminMetricsRoute = AdminMetricsRouteImport.update({
+  id: "/admin/metrics",
+  path: "/admin/metrics",
   getParentRoute: () => rootRouteImport,
 } as any);
 const AdminSettingsRoute = AdminSettingsRouteImport.update({
@@ -182,6 +188,7 @@ export interface FileRoutesByFullPath {
   "/people": typeof PeopleRouteWithChildren;
   "/admin/catalog": typeof AdminCatalogRouteWithChildren;
   "/admin/import": typeof AdminImportRoute;
+  "/admin/metrics": typeof AdminMetricsRoute;
   "/admin/settings": typeof AdminSettingsRoute;
   "/admin/setup": typeof AdminSetupRoute;
   "/admin/systems": typeof AdminSystemsRoute;
@@ -208,6 +215,7 @@ export interface FileRoutesByTo {
   "/login": typeof LoginRoute;
   "/onboarding": typeof OnboardingRoute;
   "/admin/import": typeof AdminImportRoute;
+  "/admin/metrics": typeof AdminMetricsRoute;
   "/admin/settings": typeof AdminSettingsRoute;
   "/admin/setup": typeof AdminSetupRoute;
   "/admin/systems": typeof AdminSystemsRoute;
@@ -237,6 +245,7 @@ export interface FileRoutesById {
   "/people": typeof PeopleRouteWithChildren;
   "/admin/catalog": typeof AdminCatalogRouteWithChildren;
   "/admin/import": typeof AdminImportRoute;
+  "/admin/metrics": typeof AdminMetricsRoute;
   "/admin/settings": typeof AdminSettingsRoute;
   "/admin/setup": typeof AdminSetupRoute;
   "/admin/systems": typeof AdminSystemsRoute;
@@ -267,6 +276,7 @@ export interface FileRouteTypes {
     | "/people"
     | "/admin/catalog"
     | "/admin/import"
+    | "/admin/metrics"
     | "/admin/settings"
     | "/admin/setup"
     | "/admin/systems"
@@ -293,6 +303,7 @@ export interface FileRouteTypes {
     | "/login"
     | "/onboarding"
     | "/admin/import"
+    | "/admin/metrics"
     | "/admin/settings"
     | "/admin/setup"
     | "/admin/systems"
@@ -321,6 +332,7 @@ export interface FileRouteTypes {
     | "/people"
     | "/admin/catalog"
     | "/admin/import"
+    | "/admin/metrics"
     | "/admin/settings"
     | "/admin/setup"
     | "/admin/systems"
@@ -350,6 +362,7 @@ export interface RootRouteChildren {
   PeopleRoute: typeof PeopleRouteWithChildren;
   AdminCatalogRoute: typeof AdminCatalogRouteWithChildren;
   AdminImportRoute: typeof AdminImportRoute;
+  AdminMetricsRoute: typeof AdminMetricsRoute;
   AdminSettingsRoute: typeof AdminSettingsRoute;
   AdminSetupRoute: typeof AdminSetupRoute;
   AdminSystemsRoute: typeof AdminSystemsRoute;
@@ -433,6 +446,13 @@ declare module "@tanstack/react-router" {
       path: "/admin/import";
       fullPath: "/admin/import";
       preLoaderRoute: typeof AdminImportRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
+    "/admin/metrics": {
+      id: "/admin/metrics";
+      path: "/admin/metrics";
+      fullPath: "/admin/metrics";
+      preLoaderRoute: typeof AdminMetricsRouteImport;
       parentRoute: typeof rootRouteImport;
     };
     "/admin/settings": {
@@ -587,6 +607,7 @@ const rootRouteChildren: RootRouteChildren = {
   PeopleRoute: PeopleRouteWithChildren,
   AdminCatalogRoute: AdminCatalogRouteWithChildren,
   AdminImportRoute: AdminImportRoute,
+  AdminMetricsRoute: AdminMetricsRoute,
   AdminSettingsRoute: AdminSettingsRoute,
   AdminSetupRoute: AdminSetupRoute,
   AdminSystemsRoute: AdminSystemsRoute,

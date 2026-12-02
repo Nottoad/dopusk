@@ -625,7 +625,7 @@ describe("core request timeline", () => {
     });
   });
 
-  it("enforces requestVisibility=participants and flags noApprover when pool is empty", async () => {
+  it("enforces requestVisibility=participants and shows escalation to admins", async () => {
     const req = await db
       .insertInto("request")
       .values({
@@ -670,10 +670,14 @@ describe("core request timeline", () => {
       );
       expect(ownerDetail.items[0]?.canDecide).toBe(false);
       expect(ownerDetail.items[0]?.currentApprovers).toMatchObject({
-        kind: "owners",
-        noApprover: true,
-        people: [],
+        kind: "admins",
+        noApprover: false,
+        people: [{ id: admin1.personId }, { id: admin2.personId }],
       });
+      const adminDetail = requestDetailSchema.parse(
+        await getRequestTimelineDetail(db, admin1, Number(req.id), { clock }),
+      );
+      expect(adminDetail.items[0]?.canDecide).toBe(true);
     } finally {
       const latest = await getSettingsState(db);
       settingsRevision = latest.revision;

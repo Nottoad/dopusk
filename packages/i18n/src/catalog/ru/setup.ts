@@ -16,7 +16,13 @@ export const setup = {
   "setup.back": "Назад",
   "setup.discard": "Отменить изменения",
   "setup.moreActions": "Ещё действия",
-  "setup.notDoneHint": "Шаг не завершён — вернуться можно из итога",
+  "setup.notDoneHint": "Шаг не\u00a0завершён\u00a0— вернуться можно из\u00a0итога",
+  "setup.hint.signIn": "сохраните или подтвердите настройки",
+  "setup.hint.systemsNone": "системы не\u00a0настроены",
+  "setup.hint.systemsNotReady": "готовы: {ready} из\u00a0{total}",
+  "setup.hint.importEmpty": "каталог пуст",
+  "setup.hint.needSecondAdmin": "нужен второй администратор",
+  "setup.hint.withoutOwners": "доступов без владельца: {count}",
   "setup.signIn.helpTitle": "Как это работает",
   "setup.signIn.helpFirstSignIn":
     "Правило действует только на первый вход. Кто уже входил, входит дальше.",
@@ -24,7 +30,7 @@ export const setup = {
     "Первый администратор из конфигурации входит в любом режиме, пока админов нет.",
   "setup.signIn.languageTitle": "Язык по умолчанию",
   "setup.signIn.languageHint":
-    "Язык уведомлений в канал и интерфейса, если язык браузера не русский и не английский. Свой язык каждый меняет в шапке.",
+    "Язык уведомлений в канал и интерфейса, если язык браузера не русский и не английский. Свой язык каждый меняет внизу бокового меню.",
   "setup.systems.title": "Системы",
   "setup.systems.subtitle": "связь и снимок",
   "setup.systems.check": "Проверить",

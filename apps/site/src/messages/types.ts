@@ -68,6 +68,8 @@ export interface Messages {
   locale: Locale;
   path: string;
   ogLocale: string;
+  /** Link preview in `public/`, built by `scripts/social.ts`. */
+  ogImage: string;
   languageName: string;
   meta: { title: string; description: string };
   skip: string;

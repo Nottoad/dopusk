@@ -79,6 +79,8 @@ export const reason = {
   "reason.auth.owner_required": "Доступно только владельцу ресурса",
   "reason.auth.owner_or_admin_required": "Доступно владельцам ресурсов и\u00a0администраторам",
   "reason.auth.session_required": "Действие доступно только из\u00a0сессии сотрудника",
+  "reason.auth.current_session": "Чтобы завершить текущую сессию, выйдите из\u00a0аккаунта",
+  "reason.auth.session_user_changed": "Вошёл другой пользователь. Перечитайте страницу.",
   "reason.auth.previous_step_approver": "Вы уже решили предыдущий шаг: решает другой согласующий",
   "reason.auth.not_eligible": "Эту позицию решают другие согласующие",
   "reason.auth.holder_only": "Продлить может только держатель",

@@ -76,6 +76,8 @@ export const reason = {
   "reason.auth.owner_required": "Available to the resource owner only",
   "reason.auth.owner_or_admin_required": "Available to resource owners and admins only",
   "reason.auth.session_required": "Available only in a person's session",
+  "reason.auth.current_session": "Use sign out to end the current session",
+  "reason.auth.session_user_changed": "Another user signed in. Reload the page.",
   "reason.auth.previous_step_approver":
     "You already decided an earlier step: another approver decides",
   "reason.auth.not_eligible": "Other approvers decide this item",
