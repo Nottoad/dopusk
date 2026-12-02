@@ -2,7 +2,7 @@ export const offboarding = {
   // Отключение сотрудника (27_person-offboarding)
   "offboarding.action.start": "Отключить сотрудника",
   "offboarding.action.openProgress": "Ход отключения",
-  "offboarding.action.retryFailedCount": "Повторить {count}\u00a0упавших",
+  "offboarding.action.retryFailedCount": "Повторить шаги с\u00a0ошибкой ({count})",
   "offboarding.leadInProgress":
     "Идёт отключение: выполнено {done}\u00a0из\u00a0{total}\u00a0шагов.",
   "offboarding.leadFailed":
