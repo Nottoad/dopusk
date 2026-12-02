@@ -54,12 +54,16 @@ export interface AuditEvent {
   actor_id: Int8 | null;
   actor_kind: string;
   actor_login: string;
+  chain_position: Generated<Int8>;
   correlation_id: string | null;
   details: Generated<Json>;
+  event_hash: Generated<Buffer>;
   id: Generated<Int8>;
   object_id: Int8 | null;
   object_type: string;
   occurred_at: Generated<Timestamp>;
+  previous_event_id: Int8 | null;
+  previous_hash: Buffer | null;
 }
 
 export interface AuthAccount {
@@ -114,6 +118,13 @@ export interface AuthVerification {
   identifier: string;
   updated_at: Generated<Timestamp>;
   value: string;
+}
+
+export interface DopuskAuditChainHead {
+  chain_position: Int8;
+  event_hash: Buffer | null;
+  event_id: Int8 | null;
+  singleton: Generated<boolean>;
 }
 
 export interface DriftEvent {
@@ -291,6 +302,7 @@ export interface DB {
   auth_session: AuthSession;
   auth_user: AuthUser;
   auth_verification: AuthVerification;
+  "dopusk_audit.chain_head": DopuskAuditChainHead;
   drift_event: DriftEvent;
   entitlement: Entitlement;
   entitlement_owner: EntitlementOwner;

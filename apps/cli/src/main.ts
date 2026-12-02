@@ -10,6 +10,7 @@ import {
 import { bootstrapFirstAdmin } from "@dopusk/core";
 import { createApiBoss, migrateDatabase } from "@dopusk/db";
 import { createNotifier, type Notifier } from "@dopusk/notify";
+import { verifyAuditChain } from "./audit";
 import { withDatabase } from "./database";
 import { createCli, executeAdminCommand } from "./index";
 import { keycloakSetup } from "./keycloak-setup/command";
@@ -96,7 +97,8 @@ async function main(): Promise<void> {
     process.exitCode = await runKeycloakSetup(argv.slice(1));
     return;
   }
-  const profile = argv[0] === "migrate" || argv[0] === "admin" ? "migrate" : "none";
+  const profile =
+    argv[0] === "migrate" || argv[0] === "admin" || argv[0] === "audit" ? "migrate" : "none";
 
   try {
     const config = loadConfig(process.env, { profile });
@@ -128,6 +130,16 @@ async function main(): Promise<void> {
         withDatabase(config, (db) =>
           withCliNotifier(config, (notify) => executeAdminCommand(db, config, args, clock, notify)),
         ),
+      runAuditVerify: async () => {
+        try {
+          return await withDatabase(config, verifyAuditChain);
+        } catch (error) {
+          const sanitize = createSanitizer(getConfigSecretValues(config));
+          const message = error instanceof Error ? error.message : String(error);
+          console.error(`Audit verification failed: ${sanitize(message)}`);
+          return 1;
+        }
+      },
     });
     const exitCode = await cli.run(argv);
     if (exitCode !== 0) {

@@ -22,6 +22,7 @@ Goal — finish the MVP quickly rather than chase coverage. Test only what is ex
   - initial setup state: open steps computed from data, idempotent completion with one audit event, settings revision unaffected;
   - visibility of other people's access and requests per settings;
   - audit log is append-only;
+  - The audit hash chain stays intact through concurrent inserts and upgrades of populated journals. `dopusk audit verify` reports altered or missing events and exits with a nonzero status.
   - email delivery over SMTP against a local SMTP stub: one message with a text and an HTML part, subject and body in the recipient's language (RU and EN) with the default language as fallback, no external resources and escaped slots in the HTML;
   - emails to request participants, through the worker to the SMTP stub: every event of the recipients table reaches exactly its people; a request for oneself gives one email; people without an email or not `active` get none; a shared address gets one email while anyone there may still see the event; a repeated event creates no second email and a worker restart does not resend an email already marked sent (an SMTP transfer cut off before that mark may arrive twice with the same `Message-ID`, at-least-once — [ARCHITECTURE.md](ARCHITECTURE.md) §4);
   - `api` has no connector secrets, route permissions match [API.md](API.md).
