@@ -54,6 +54,8 @@ const requestListItemSchema = z.object({
   beneficiary: personSummarySchema,
   itemsCount: z.number().int().nonnegative(),
   grantedCount: z.number().int().nonnegative(),
+  systems: z.array(systemSummaryRefSchema).max(2).optional(),
+  systemsCount: z.number().int().nonnegative().optional(),
   status: requestStatusSchema,
   createdAt: isoDatetimeSchema,
   closedAt: isoDatetimeSchema.optional(),
@@ -80,13 +82,25 @@ const itemDecisionEntrySchema = z.object({
 });
 export type ItemDecisionEntry = z.infer<typeof itemDecisionEntrySchema>;
 
+const approvalEscalationSchema = z.literal("no_other_owner");
+
 const currentApproversSchema = z.object({
   kind: z.enum(["owners", "admins", "owners_or_admins"]),
   people: z.array(personSummarySchema).optional(),
   noApprover: z.boolean().optional(),
-  escalationReason: z.literal("no_other_owner").optional(),
+  escalationReason: approvalEscalationSchema.optional(),
+  escalation: approvalEscalationSchema.optional(),
 });
 export type CurrentApprovers = z.infer<typeof currentApproversSchema>;
+
+const decisionStageFields = {
+  step: z.union([z.literal(1), z.literal(2)]),
+  at: isoDatetimeSchema,
+  actor: personSummarySchema,
+  comment: z.string().optional(),
+  role: z.enum(["owner", "systemOwner", "admin"]).optional(),
+  escalation: approvalEscalationSchema.optional(),
+};
 
 const timelineStepSchema = z.discriminatedUnion("stage", [
   z.object({
@@ -102,30 +116,28 @@ const timelineStepSchema = z.discriminatedUnion("stage", [
   }),
   z.object({
     stage: z.literal("approved"),
-    step: z.union([z.literal(1), z.literal(2)]),
-    at: isoDatetimeSchema,
-    actor: personSummarySchema,
-    comment: z.string().optional(),
+    ...decisionStageFields,
   }),
   z.object({
     stage: z.literal("rejected"),
-    step: z.union([z.literal(1), z.literal(2)]),
-    at: isoDatetimeSchema,
-    actor: personSummarySchema,
-    comment: z.string().optional(),
+    ...decisionStageFields,
   }),
   z.object({
     stage: z.literal("provisioning"),
     at: isoDatetimeSchema.optional(),
+    attempts: z.number().int().nonnegative().optional(),
+    reason: connectorErrorReasonSchema.optional(),
   }),
   z.object({
     stage: z.literal("provisioned"),
     at: isoDatetimeSchema,
+    outcome: z.enum(["changed", "already"]).optional(),
   }),
   z.object({
     stage: z.literal("failed"),
     at: isoDatetimeSchema.optional(),
     reason: connectorErrorReasonSchema,
+    attempts: z.number().int().nonnegative().optional(),
   }),
   z.object({
     stage: z.literal("cancelled"),
