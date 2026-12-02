@@ -293,6 +293,7 @@ describe("@dopusk/web Person card (#63)", () => {
     expect(container.querySelector(".overflow-x-auto")).toBeNull();
 
     const grantsTable = accessScroll?.querySelector("table.tbl");
+    expect(grantsTable?.querySelector("td.col-main .cell-cut a.b.cut")).not.toBeNull();
     expect(
       grantsTable?.querySelector("td.col-main .tbl-meta.tbl-meta-low.tbl-meta-med"),
     ).not.toBeNull();
@@ -310,13 +311,22 @@ describe("@dopusk/web Person card (#63)", () => {
 
     const accountsTable = container.querySelector(".tbl-scroll table.tbl");
     expect(
+      accountsTable?.querySelector(
+        "td.col-main .cell-cut span.mono.cut[title='kc-elena-sokolova']",
+      ),
+    ).not.toBeNull();
+    expect(
       accountsTable?.querySelector("td.col-main .tbl-meta.tbl-meta-low.tbl-meta-med"),
     ).not.toBeNull();
     expect(accountsTable?.querySelector("td[data-label='Login'] .cell-cut")).not.toBeNull();
     expect(
       accountsTable?.querySelector("td.col-p-low[data-label='Email'] .cell-cut"),
     ).not.toBeNull();
-    expect(accountsTable?.querySelector("td.col-p-low[data-label='Origin']")).not.toBeNull();
+    expect(
+      accountsTable?.querySelector("td.col-p-low.col-fit[data-label='Origin'] .tag"),
+    ).not.toBeNull();
+    expect(screen.getByText("created", { selector: ".tag" })).toBeDefined();
+    expect(screen.getByText("linked", { selector: ".tag" })).toBeDefined();
     expect(accountsTable?.querySelector("td.col-fit[data-label='Status']")).not.toBeNull();
 
     fireEvent.click(screen.getByRole("tab", { name: /Owns/ }));
@@ -326,7 +336,7 @@ describe("@dopusk/web Person card (#63)", () => {
     });
 
     const ownsTable = container.querySelector(".tbl-scroll table.tbl");
-    expect(ownsTable?.querySelector("td.col-main")).not.toBeNull();
+    expect(ownsTable?.querySelector("td.col-main .cell-cut a.b.cut")).not.toBeNull();
     expect(ownsTable?.querySelector("th.col-fit")).not.toBeNull();
     expect(ownsTable?.querySelector("td.col-fit[data-label='Ownership']")).not.toBeNull();
   });

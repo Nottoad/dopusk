@@ -114,6 +114,8 @@ export const people = {
   "people.colAccountOrigin": "Создание",
   "people.accountCreatedByDopusk": "Создана в\u00a0dopusk",
   "people.accountExisting": "Привязана существующая",
+  "people.accountOriginCreatedShort": "создана",
+  "people.accountOriginLinkedShort": "привязана",
   "people.accountDisabled": "Отключена",
   "people.signInNoneTitle": "Пользователя входа нет",
   "people.signInNoneBody": "Этот человек ещё не\u00a0входил в\u00a0dopusk.",

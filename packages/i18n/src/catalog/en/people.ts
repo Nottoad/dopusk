@@ -110,6 +110,8 @@ export const people = {
   "people.colAccountOrigin": "Origin",
   "people.accountCreatedByDopusk": "Created by dopusk",
   "people.accountExisting": "Linked existing",
+  "people.accountOriginCreatedShort": "created",
+  "people.accountOriginLinkedShort": "linked",
   "people.accountDisabled": "Disabled",
   "people.signInNoneTitle": "No sign-in account",
   "people.signInNoneBody": "This person has not signed in to dopusk yet.",

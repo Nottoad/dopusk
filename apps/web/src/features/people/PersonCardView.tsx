@@ -280,19 +280,23 @@ function GrantsTable({
                 iconAt={sys.iconAt}
                 size={32}
               />
-              <div className="col" style={{ minWidth: 0 }}>
-                <SpaHrefLink
-                  href={`/catalog/${grant.entitlement.id}`}
-                  className="b cut"
-                  title={grant.entitlement.name}
-                >
-                  {grant.entitlement.name}
-                </SpaHrefLink>
-                <span className="sm mu cut" title={subtitle}>
-                  {sys.name}
-                  {"\u00a0· "}
-                  <span className="mono">{grant.entitlement.code}</span>
-                </span>
+              <div className="col flex-1 min-w-0">
+                <div className="cell-cut">
+                  <SpaHrefLink
+                    href={`/catalog/${grant.entitlement.id}`}
+                    className="b cut"
+                    title={grant.entitlement.name}
+                  >
+                    {grant.entitlement.name}
+                  </SpaHrefLink>
+                </div>
+                <div className="cell-cut">
+                  <span className="sm mu cut" title={subtitle}>
+                    {sys.name}
+                    {"\u00a0· "}
+                    <span className="mono">{grant.entitlement.code}</span>
+                  </span>
+                </div>
                 <span className="tbl-meta tbl-meta-low tbl-meta-med">
                   {t(getGrantOriginLabelKey(grant.origin))}
                 </span>
@@ -506,15 +510,19 @@ function OwnsTable({ items }: { items: readonly OwnedResource[] }) {
                 iconAt={item.system.iconAt}
                 size={32}
               />
-              <div className="col" style={{ minWidth: 0 }}>
-                <SpaHrefLink href={`/catalog/${item.id}`} className="b cut" title={item.name}>
-                  {item.name}
-                </SpaHrefLink>
-                <span className="sm mu cut" title={subtitle}>
-                  {item.system.name}
-                  {"\u00a0· "}
-                  <span className="mono">{item.code}</span>
-                </span>
+              <div className="col flex-1 min-w-0">
+                <div className="cell-cut">
+                  <SpaHrefLink href={`/catalog/${item.id}`} className="b cut" title={item.name}>
+                    {item.name}
+                  </SpaHrefLink>
+                </div>
+                <div className="cell-cut">
+                  <span className="sm mu cut" title={subtitle}>
+                    {item.system.name}
+                    {"\u00a0· "}
+                    <span className="mono">{item.code}</span>
+                  </span>
+                </div>
               </div>
             </div>
           );
@@ -587,6 +595,9 @@ function AccountsTable({ accounts }: { accounts: readonly ExternalAccount[] }) {
         header: () => t("people.colSystem"),
         cell: ({ row }) => {
           const account = row.original;
+          const originShort = account.createdByDopusk
+            ? t("people.accountOriginCreatedShort")
+            : t("people.accountOriginLinkedShort");
           return (
             <div className="row" style={{ gap: 12, minWidth: 0 }}>
               <SystemMark
@@ -596,18 +607,18 @@ function AccountsTable({ accounts }: { accounts: readonly ExternalAccount[] }) {
                 iconAt={account.system.iconAt}
                 size={32}
               />
-              <div className="col" style={{ minWidth: 0 }}>
-                <span className="b cut" title={account.system.name}>
-                  {account.system.name}
-                </span>
-                <span className="sm mu mono cut" title={account.externalId}>
-                  {account.externalId}
-                </span>
-                <span className="tbl-meta tbl-meta-low tbl-meta-med">
-                  {account.createdByDopusk
-                    ? t("people.accountCreatedByDopusk")
-                    : t("people.accountExisting")}
-                </span>
+              <div className="col flex-1 min-w-0">
+                <div className="cell-cut">
+                  <span className="b cut" title={account.system.name}>
+                    {account.system.name}
+                  </span>
+                </div>
+                <div className="cell-cut">
+                  <span className="sm mu mono cut" title={account.externalId}>
+                    {account.externalId}
+                  </span>
+                </div>
+                <span className="tbl-meta tbl-meta-low tbl-meta-med">{originShort}</span>
               </div>
             </div>
           );
@@ -645,10 +656,18 @@ function AccountsTable({ accounts }: { accounts: readonly ExternalAccount[] }) {
         id: "origin",
         header: () => t("people.colAccountOrigin"),
         cell: ({ row }) => (
-          <span>
-            {row.original.createdByDopusk
-              ? t("people.accountCreatedByDopusk")
-              : t("people.accountExisting")}
+          <span
+            title={
+              row.original.createdByDopusk
+                ? t("people.accountCreatedByDopusk")
+                : t("people.accountExisting")
+            }
+          >
+            <Tag>
+              {row.original.createdByDopusk
+                ? t("people.accountOriginCreatedShort")
+                : t("people.accountOriginLinkedShort")}
+            </Tag>
           </span>
         ),
       }),
@@ -675,8 +694,9 @@ function AccountsTable({ accounts }: { accounts: readonly ExternalAccount[] }) {
   const getAccountHeaderClass = (columnId: string): string | undefined => {
     switch (columnId) {
       case "email":
-      case "origin":
         return "col-p-low";
+      case "origin":
+        return "col-p-low col-fit";
       case "status":
         return "col-fit";
       default:
@@ -689,8 +709,9 @@ function AccountsTable({ accounts }: { accounts: readonly ExternalAccount[] }) {
       case "system":
         return "col-main";
       case "email":
-      case "origin":
         return "col-p-low";
+      case "origin":
+        return "col-p-low col-fit";
       case "status":
         return "col-fit";
       default:
