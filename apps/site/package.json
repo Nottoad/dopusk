@@ -8,8 +8,9 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "check": "bun run scripts/check.ts",
+    "check": "bun run scripts/check.ts && bun run scripts/readme-dial-check.ts",
     "social": "bun run scripts/social.ts",
+    "readme-dial": "bun run social/readme-dial.ts",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
