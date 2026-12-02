@@ -19,7 +19,7 @@ Without Kubernetes, [`deploy/compose/minimal`](../deploy/compose/minimal/README.
 - **Kubernetes** with a CNI that enforces NetworkPolicy: the chart ships a NetworkPolicy per process and enables them by default. The panel is exposed over HTTPS by an Ingress or by a Gateway API `HTTPRoute` (see [Exposing the panel](#exposing-the-panel)).
 - **Argo CD**, or **Helm** for a command-line install (the chart is validated with Helm 4.3.1).
 - **External Secrets Operator**, or any other way to create the three Secrets the chart reads; for a trial the chart can create them from the values (step 4).
-- **PostgreSQL 18**: one database and two roles (step 1).
+- **PostgreSQL 18**, built with ICU support (included in official packages and images and CloudNativePG images): one database and two roles (step 1).
 - **Keycloak 26.8.2 or newer**: the realm for sign-in (step 2).
 - **GitLab**: a dedicated administrator account and a token (step 3).
 - **The image and the chart** on GHCR: `ghcr.io/nottoad/dopusk` and `oci://ghcr.io/nottoad/charts/dopusk`, directly or through the registry pull-through cache of the installation (step 6). The image is published for `linux/amd64` and `linux/arm64`: one tag is a multi-architecture index, and the container runtime pulls the variant that matches the node.
