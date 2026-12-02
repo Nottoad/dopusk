@@ -68,7 +68,6 @@ export const kit = {
   "kit.controls.pillPrivileged": "Privileged",
 
   "kit.table.colAccess": "Access",
-  "kit.table.colGroup": "Group",
   "kit.table.colHolder": "Holder",
   "kit.table.colDuration": "Expires",
   "kit.table.colStatus": "Status",
@@ -147,9 +146,7 @@ export const kit = {
   "kit.mono.login": "elena.sokolova",
   "kit.mono.serviceLogin": "svc-gitlab-runner",
   "kit.mono.guestLogin": "alex.contractor",
-  "kit.mono.samplePerson": "Elena Sokolova",
   "kit.mono.sampleApprover": "Oleg Kuznetsov",
   "kit.mono.sampleSystem": "Grafana",
   "kit.mono.sampleResource": "Dashboard editor",
-  "kit.mono.sampleGroup": "grafana-editors",
 } as const;

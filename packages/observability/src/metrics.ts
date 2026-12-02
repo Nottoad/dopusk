@@ -8,7 +8,7 @@ import {
 } from "@opentelemetry/api";
 import { PrometheusExporter, PrometheusSerializer } from "@opentelemetry/exporter-prometheus";
 
-export interface PoolStatsSnapshot {
+interface PoolStatsSnapshot {
   total: number;
   idle: number;
   waiting: number;
@@ -54,7 +54,7 @@ const DURATION_BUCKET_BOUNDARIES_SECONDS = [
   0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10,
 ];
 
-export function normalizeMetricPrefix(prefix: string = PRODUCT_NAME): string {
+function normalizeMetricPrefix(prefix: string = PRODUCT_NAME): string {
   return prefix.replace(/_+$/, "");
 }
 

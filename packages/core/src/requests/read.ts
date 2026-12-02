@@ -46,7 +46,7 @@ export interface ItemDetailRow {
   system_icon_at: Date | null;
 }
 
-export interface ApprovalRow extends PersonSummaryRow {
+interface ApprovalRow extends PersonSummaryRow {
   request_item_id: string;
   step: number;
   decision: string;
@@ -54,10 +54,7 @@ export interface ApprovalRow extends PersonSummaryRow {
   decided_at: Date;
 }
 
-export async function loadItemDetailRows(
-  db: RequestsDb,
-  requestId: string,
-): Promise<ItemDetailRow[]> {
+async function loadItemDetailRows(db: RequestsDb, requestId: string): Promise<ItemDetailRow[]> {
   return db
     .selectFrom("request_item")
     .innerJoin("entitlement", "entitlement.id", "request_item.entitlement_id")
@@ -84,7 +81,7 @@ export async function loadItemDetailRows(
     .execute();
 }
 
-export async function loadApprovalRows(db: RequestsDb, requestId: string): Promise<ApprovalRow[]> {
+async function loadApprovalRows(db: RequestsDb, requestId: string): Promise<ApprovalRow[]> {
   return db
     .selectFrom("approval")
     .innerJoin("request_item", "request_item.id", "approval.request_item_id")

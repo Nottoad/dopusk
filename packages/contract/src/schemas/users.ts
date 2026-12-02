@@ -36,7 +36,7 @@ export const adminUserIdParamsSchema = z.object({
   id: paramUserIdSchema,
 });
 
-export const userSessionSchema = z.object({
+const userSessionSchema = z.object({
   id: z.string().min(1),
   createdAt: isoDatetimeSchema,
   expiresAt: isoDatetimeSchema,

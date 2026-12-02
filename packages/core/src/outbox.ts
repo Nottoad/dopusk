@@ -23,8 +23,8 @@ import { AppError } from "./errors";
 
 export { OUTBOX_OPERATIONS, type OutboxOperation };
 
-export const OUTBOX_TASK_STATUSES = ["queued", "done", "failed"] as const;
-export type OutboxTaskStatus = (typeof OUTBOX_TASK_STATUSES)[number];
+const OUTBOX_TASK_STATUSES = ["queued", "done", "failed"] as const;
+type OutboxTaskStatus = (typeof OUTBOX_TASK_STATUSES)[number];
 
 export type TaskFailureKind = "retryable" | "permanent";
 
@@ -48,7 +48,7 @@ export type DbId = string | number | bigint;
 
 export type OutboxPayload = Record<string, JsonValue | undefined>;
 
-export type OutboxTaskSubject =
+type OutboxTaskSubject =
   | {
       operation: "sync_grant";
       grantId: DbId;
@@ -126,7 +126,7 @@ export type OutboxTaskSubject =
       notificationId?: never;
     };
 
-export interface OutboxRetryConfig {
+interface OutboxRetryConfig {
   retryLimit: number;
   retryDelay: number;
   retryDelayMax: number;
@@ -156,7 +156,7 @@ export type OutboxTaskInput = OutboxKeyedSubject & {
   requestedBy?: DbId | null;
 } & OutboxJobOptions;
 
-export interface OutboxTaskBase {
+interface OutboxTaskBase {
   id: string;
   operation: OutboxOperation;
   grantId: string | null;
@@ -176,7 +176,7 @@ export interface OutboxTaskBase {
   finishedAt: Date | null;
 }
 
-export interface OutboxTaskByOperation {
+interface OutboxTaskByOperation {
   sync_grant: OutboxTaskBase & { operation: "sync_grant"; grantId: string };
   ensure_account: OutboxTaskBase & {
     operation: "ensure_account";
@@ -561,14 +561,14 @@ export interface OutboxFailureInfo {
   code?: string;
 }
 
-export type OutboxOperationHandler<Op extends OutboxOperation = OutboxOperation> = (
+type OutboxOperationHandler<Op extends OutboxOperation = OutboxOperation> = (
   task: OutboxTaskFor<Op>,
   ctx: OutboxHandlerContext,
 ) => Promise<JsonValue | undefined> | Promise<void>;
 
 // Runs after the failed status commits, potentially more than once or after a newer task.
 // Implementations must be idempotent and check that the task is still the latest for its key.
-export type OutboxFailureHandler<Op extends OutboxOperation = OutboxOperation> = (
+type OutboxFailureHandler<Op extends OutboxOperation = OutboxOperation> = (
   trx: Transaction<DB>,
   task: OutboxTaskFor<Op>,
   error: OutboxFailureInfo,
@@ -634,7 +634,7 @@ export function createOutboxRegistry(): OutboxRegistry {
   return registry;
 }
 
-export interface ScheduleHandlerContext {
+interface ScheduleHandlerContext {
   db: DopuskDatabase;
   clock: Clock;
   signal: AbortSignal;

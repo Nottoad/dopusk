@@ -1,24 +1,22 @@
 import { z } from "zod";
 import { ENV_PREFIX } from "./name";
 
-export const RUNTIME_ENVS = ["production", "stand", "test"] as const;
-export type RuntimeEnv = (typeof RUNTIME_ENVS)[number];
+const RUNTIME_ENVS = ["production", "stand", "test"] as const;
 
-export const RECONCILE_MODES = ["off", "observe", "enforce"] as const;
+const RECONCILE_MODES = ["off", "observe", "enforce"] as const;
 export type ReconcileMode = (typeof RECONCILE_MODES)[number];
 
-export const RECONCILE_OVERRIDES = ["off", "observe"] as const;
+const RECONCILE_OVERRIDES = ["off", "observe"] as const;
 export type ReconcileOverride = (typeof RECONCILE_OVERRIDES)[number];
 
-export const PROCESS_PROFILES = ["api", "worker", "migrate", "none"] as const;
+const PROCESS_PROFILES = ["api", "worker", "migrate", "none"] as const;
 export type ProcessProfile = (typeof PROCESS_PROFILES)[number];
 
-export const NOTIFY_ADAPTERS = ["pachka", "webhook", "log", "none"] as const;
-export type NotifyAdapter = (typeof NOTIFY_ADAPTERS)[number];
+const NOTIFY_ADAPTERS = ["pachka", "webhook", "log", "none"] as const;
 
 export const NOTIFY_EMAIL_CHANNEL = "email";
 
-export const SMTP_SECURITY_MODES = ["starttls", "tls", "none"] as const;
+const SMTP_SECURITY_MODES = ["starttls", "tls", "none"] as const;
 export type SmtpSecurity = (typeof SMTP_SECURITY_MODES)[number];
 
 const RECONCILE_RANK: Record<ReconcileMode, number> = {
@@ -47,7 +45,7 @@ const DURATION_UNITS_MS: Record<string, number> = {
   d: 86_400_000,
 };
 
-export function parseDurationMs(value: unknown): number | null {
+function parseDurationMs(value: unknown): number | null {
   if (typeof value === "number") {
     if (Number.isFinite(value) && value > 0) {
       return Math.round(value);
@@ -224,7 +222,7 @@ function findSecretLikeKey(value: unknown, path: string[] = []): string | undefi
   return undefined;
 }
 
-export const systemConfigSchema = z
+const systemConfigSchema = z
   .object({
     code: z.string().trim().min(1, "System code is required"),
     name: z.string().trim().min(1, "System name is required"),
@@ -252,7 +250,7 @@ export const systemConfigSchema = z
 
 export type SystemConfig = z.infer<typeof systemConfigSchema>;
 
-export const notifyChannelConfigSchema = z
+const notifyChannelConfigSchema = z
   .object({
     name: z.string().trim().min(1, "Channel name is required"),
     adapter: z.enum(NOTIFY_ADAPTERS),
@@ -289,7 +287,7 @@ export function parseMailbox(value: string): Mailbox | undefined {
   return name === "" ? { address } : { name, address };
 }
 
-export const notifyEmailConfigSchema = z
+const notifyEmailConfigSchema = z
   .object({
     enabled: z.boolean().default(false),
     from: z.string().trim().min(1).optional(),
@@ -332,9 +330,7 @@ export const notifyEmailConfigSchema = z
     }
   });
 
-export type NotifyEmailConfig = z.infer<typeof notifyEmailConfigSchema>;
-
-export const notifyConfigSchema = z
+const notifyConfigSchema = z
   .object({
     channels: z.array(notifyChannelConfigSchema).default([]),
     routes: z.record(z.string().trim().min(1), z.string().trim().min(1)).default({}),

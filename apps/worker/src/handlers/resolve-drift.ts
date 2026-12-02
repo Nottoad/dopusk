@@ -37,7 +37,6 @@ export interface ResolveDriftHandlerDeps {
   config: AppConfig;
   resolveConnector: (systemCode: string) => Connector;
   notifier: Notifier;
-  protectedAccounts?: readonly string[];
   secretValues?: readonly string[];
   logger?: WorkerLogger;
   onSecretRejected?: (systemCode: string, error: unknown) => Promise<void>;
@@ -106,7 +105,6 @@ export function registerResolveDriftHandler(
   deps: ResolveDriftHandlerDeps,
 ): OutboxRegistry {
   const secretValues = deps.secretValues ?? [];
-  const globalProtected = deps.protectedAccounts ?? [];
 
   registry.register("resolve_drift", {
     execute: async (task, ctx) => {
@@ -230,7 +228,6 @@ export function registerResolveDriftHandler(
         const configuredProtected = protectedAccountsForSystem(
           deps.config,
           entitlement.system_code,
-          globalProtected,
         );
         const protectedSet = normalizeProtectedAccounts([
           ...configuredProtected,

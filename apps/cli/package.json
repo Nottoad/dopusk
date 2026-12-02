@@ -24,7 +24,6 @@
   "devDependencies": {
     "@dopusk/testing": "workspace:*",
     "@types/bun": "catalog:",
-    "@types/pg": "catalog:",
     "kysely": "catalog:",
     "typescript": "catalog:"
   }

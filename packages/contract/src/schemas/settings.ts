@@ -14,7 +14,7 @@ import {
   systemMarkSchema,
 } from "../common";
 
-export const effectiveTermConfigSchema = z.object({
+const effectiveTermConfigSchema = z.object({
   perpetualDefault: z.boolean(),
   defaultDays: z.number().int().positive().optional(),
   maxDays: z.number().int().positive().optional(),
@@ -36,7 +36,7 @@ export const effectiveSettingsResponseSchema = z.object({
 });
 export type EffectiveSettingsResponse = z.infer<typeof effectiveSettingsResponseSchema>;
 
-export const classTermSettingSchema = effectiveTermConfigSchema.extend({
+const classTermSettingSchema = effectiveTermConfigSchema.extend({
   reminderDays: z.array(z.number().int().positive()),
 });
 export type ClassTermSetting = z.infer<typeof classTermSettingSchema>;
@@ -84,7 +84,6 @@ export const registrationSettingSchema = z
       });
     }
   });
-export type RegistrationSetting = z.infer<typeof registrationSettingSchema>;
 
 export const MAX_EXTENSION_WINDOW_DAYS = 365;
 const extensionWindowDaysSchema = z.number().int().min(1).max(MAX_EXTENSION_WINDOW_DAYS);
@@ -109,7 +108,7 @@ export const adminSettingsSchema = z.object({
 });
 export type AdminSettings = z.infer<typeof adminSettingsSchema>;
 
-export const readonlyConfigSummarySchema = z.object({
+const readonlyConfigSummarySchema = z.object({
   systems: z.array(
     z.object({
       code: z.string().min(1),
@@ -136,7 +135,6 @@ export const settingsUpdatedBySchema = z.object({
   login: z.string().min(1),
   fullName: z.string().min(1),
 });
-export type SettingsUpdatedBy = z.infer<typeof settingsUpdatedBySchema>;
 
 export const adminSettingsResponseSchema = z.object({
   settings: adminSettingsSchema,
@@ -147,7 +145,7 @@ export const adminSettingsResponseSchema = z.object({
 });
 export type AdminSettingsResponse = z.infer<typeof adminSettingsResponseSchema>;
 
-export const classTermPatchSchema = z.object({
+const classTermPatchSchema = z.object({
   perpetualDefault: z.boolean().optional(),
   defaultDays: z.number().int().positive().optional(),
   maxDays: z.number().int().positive().nullable().optional(),

@@ -33,7 +33,6 @@ export const common = {
   "common.sendReminder": "Send reminder",
   "common.awaitingAccount": "Awaiting account",
   "common.alreadyGranted": "Already granted",
-  "common.inRequest": "In request",
   "common.needsYourDecision": "Needs your decision",
   "common.snapshotOlder": "snapshot older than an hour",
   "common.dataAsOf": "Data as of {time}",

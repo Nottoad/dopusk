@@ -1,4 +1,4 @@
-export type RouteMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "*";
+type RouteMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "*";
 
 export type RouteAccess =
   | "public"
@@ -18,7 +18,6 @@ export interface RouteMeta {
   readonly path: string;
   readonly access: RouteAccess;
   readonly caller: string;
-  readonly notSelf?: boolean;
 }
 
 export const ROUTES = {
@@ -197,7 +196,6 @@ export const ROUTES = {
     path: "/api/request-items/:id/decision",
     access: "approver",
     caller: "current step approver (not author, not beneficiary, not prior step)",
-    notSelf: true,
   },
 
   "grants.mine": {
@@ -278,7 +276,6 @@ export const ROUTES = {
     path: "/api/people/:id/offboard",
     access: "admin",
     caller: "admin (not self, not last admin)",
-    notSelf: true,
   },
   "people.offboardRetry": {
     method: "POST",
@@ -304,28 +301,24 @@ export const ROUTES = {
     path: "/api/admin/users/:id/grant-admin",
     access: "admin",
     caller: "admin (not self)",
-    notSelf: true,
   },
   "adminUsers.revokeAdmin": {
     method: "POST",
     path: "/api/admin/users/:id/revoke-admin",
     access: "admin",
     caller: "admin (not self, not last admin)",
-    notSelf: true,
   },
   "adminUsers.ban": {
     method: "POST",
     path: "/api/admin/users/:id/ban",
     access: "admin",
     caller: "admin (not self, not last admin)",
-    notSelf: true,
   },
   "adminUsers.unban": {
     method: "POST",
     path: "/api/admin/users/:id/unban",
     access: "admin",
     caller: "admin (not self, not last admin)",
-    notSelf: true,
   },
   "adminUsers.revokeSessions": {
     method: "POST",
@@ -407,21 +400,18 @@ export const ROUTES = {
     path: "/api/drift/:id/accept",
     access: "admin",
     caller: "admin (not self)",
-    notSelf: true,
   },
   "drift.enforce": {
     method: "POST",
     path: "/api/drift/:id/enforce",
     access: "admin",
     caller: "admin (not self)",
-    notSelf: true,
   },
   "externalAccounts.link": {
     method: "POST",
     path: "/api/external-accounts/:id/link",
     access: "admin",
     caller: "admin (not self, matching email)",
-    notSelf: true,
   },
 
   "settings.effective": {

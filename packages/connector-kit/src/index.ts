@@ -3,23 +3,29 @@ export type {
   ConnectionCheck,
   Connector,
   ConnectorAccount,
-  ConnectorCapability,
   ConnectorPerson,
   ConnectorSchema,
   ExternalMember,
   ExternalObject,
-  ExternalObjectKind,
   ExternalRef,
   GrantOptions,
   MutationResult,
 } from "./connector";
-export type { ConnectorErrorKind, ConnectorErrorReason } from "./error";
-export { CONNECTOR_ERROR_REASONS, ConnectorError } from "./error";
-export type { ConnectorContext, ConnectorFactory, ConnectorRegistry } from "./registry";
-export { createConnector, UnknownConnectorTypeError } from "./registry";
+export type { ConnectorErrorReason } from "./error";
+export {
+  CONNECTOR_ERROR_REASONS,
+  ConnectorError,
+} from "./error";
 export type {
-  ConnectorSchemaMap,
-  ConnectorValidationIssue,
-  ValidatedExternalRef,
+  ConnectorContext,
+  ConnectorRegistry,
+} from "./registry";
+export {
+  createConnector,
+  UnknownConnectorTypeError,
+} from "./registry";
+export type { ConnectorSchemaMap } from "./validation";
+export {
+  ConnectorValidationError,
+  validateExternalRef,
 } from "./validation";
-export { ConnectorValidationError, validateExternalRef } from "./validation";

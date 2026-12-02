@@ -61,81 +61,23 @@ import { createWorkerMetricsMonitor } from "./metrics";
 export {
   createDefaultConnectorRegistry,
   createSystemConnectorResolver,
-  validateConfiguredConnectorTypes,
 } from "./connectors";
+export type { ResendEmailConnector } from "./handlers/accounts";
+
+export { EXPIRY_SCHEDULE } from "./handlers/expiry";
 export {
-  type AccountHandlerDeps,
-  type ResendEmailConnector,
-  registerAccountHandlers,
-} from "./handlers/accounts";
-export {
-  type ApplyHandlerDeps,
-  registerApplyHandler,
-} from "./handlers/apply";
-export {
-  createExpirySchedule,
-  EXPIRY_SCHEDULE,
-  type ExpiryScheduleDeps,
-} from "./handlers/expiry";
-export {
-  DEFAULT_FAVICON_TIMEOUT_MS,
-  detectFaviconType,
   extractFaviconLinksFromHtml,
-  type FaviconFetchFn,
-  type FaviconMimeType,
-  type FetchFaviconResult,
-  type FetchSystemFaviconOptions,
   fetchSystemFavicon,
-  MAX_FAVICON_HTML_BYTES,
-  MAX_FAVICON_ICON_BYTES,
-  MAX_FAVICON_LINKS,
 } from "./handlers/favicon";
-export { type GrantHandlerDeps, registerGrantHandlers } from "./handlers/grants";
-export {
-  type OffboardingHandlerDeps,
-  wrapRegistryWithOffboardingHooks,
-} from "./handlers/offboarding";
-export {
-  type OnboardingHandlerDeps,
-  onOnboardingEnsureAccountFailure,
-  onOnboardingEnsureAccountSuccess,
-  registerOnboardingAccountHandlers,
-} from "./handlers/onboarding";
-export {
-  protectedAccountsForSystem,
-  type ReconcileHandlerDeps,
-  withReconcileAfterSnapshot,
-} from "./handlers/reconcile";
-export {
-  createRemindersSchedule,
-  REMINDERS_CRON,
-  REMINDERS_SCHEDULE,
-  type RemindersScheduleDeps,
-} from "./handlers/reminders";
-export {
-  type ResolveDriftHandlerDeps,
-  registerResolveDriftHandler,
-} from "./handlers/resolve-drift";
-export {
-  createExpiredGrantsMonitor,
-  type ExpiredGrantsMonitor,
-  type ExpiredGrantsMonitorDeps,
-} from "./handlers/revoke";
+
+export { REMINDERS_SCHEDULE } from "./handlers/reminders";
+
 export {
   SECRET_EXPIRY_CRON,
   SECRET_EXPIRY_SCHEDULE,
 } from "./handlers/secrets";
-export {
-  createSnapshotRefreshSchedule,
-  intervalMsToCron,
-  registerSnapshotHandlers,
-  type SnapshotHandlerDeps,
-} from "./handlers/snapshot";
-export {
-  createWorkerHealthHandler,
-  type WorkerHealthOptions,
-  type WorkerHealthPayload,
-} from "./health";
+export { createSnapshotRefreshSchedule } from "./handlers/snapshot";
+export { createWorkerHealthHandler } from "./health";
 
 export interface WorkerDeps {
   config: AppConfig;

@@ -30,7 +30,7 @@ export interface SetupViewProps {
   onStepChange: (step: SetupStep) => void;
 }
 
-export function stepHref(step: SummaryStepId): StepLink {
+function stepHref(step: SummaryStepId): StepLink {
   return { to: "/admin/setup", search: { step } };
 }
 

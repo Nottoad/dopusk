@@ -38,7 +38,7 @@ export function mailboxOf(payload: unknown): EmailMailbox {
   return mailboxPayloadSchema.parse(payload).mailbox;
 }
 
-export function escapeHtml(value: string): string {
+function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (char) => HTML_ESCAPES[char] ?? char);
 }
 

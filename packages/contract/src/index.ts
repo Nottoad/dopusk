@@ -3,9 +3,6 @@ export {
   type ContractHandlers,
   createApp,
   generateOpenApiDocument,
-  type HandlerBaseContext,
-  type OpenApiDocument,
-  type RouteHandler,
 } from "./app";
 export * from "./common";
 export {
@@ -13,8 +10,6 @@ export {
   ROUTES,
   type RouteAccess,
   type RouteKey,
-  type RouteMeta,
-  type RouteMethod,
 } from "./routes";
 export * from "./schemas/audit";
 export * from "./schemas/auth";

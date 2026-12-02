@@ -4,11 +4,7 @@ import { type Actor, type Clock, type OutboxService, resendInvite } from "@dopus
 import type { DopuskDatabase } from "@dopusk/db";
 import { getAuditCorrelationId } from "../audit";
 
-export {
-  createPeopleReadHandlers,
-  type PeopleReadHandlerKeys,
-  type PeopleReadHandlersDeps,
-} from "./read";
+export { createPeopleReadHandlers } from "./read";
 
 export interface PeopleHandlersDeps {
   db: DopuskDatabase;

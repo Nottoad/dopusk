@@ -30,7 +30,7 @@ const SIGN_IN_DENIED_REASONS = new Set<string>([
   "account_not_linked",
 ]);
 
-export function isSignInDeniedReason(value: string | undefined): value is SignInDeniedReason {
+function isSignInDeniedReason(value: string | undefined): value is SignInDeniedReason {
   return typeof value === "string" && SIGN_IN_DENIED_REASONS.has(value);
 }
 

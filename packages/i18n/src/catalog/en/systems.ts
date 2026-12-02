@@ -5,7 +5,6 @@ export const systems = {
   "systems.searchPlaceholder": "System name or code",
   "systems.searchAria": "Filter systems",
   "systems.colSystem": "System",
-  "systems.colConnection": "Connection",
   "systems.colCeiling": "Mode ceiling",
   "systems.colSnapshot": "Snapshot",
   "systems.colCheck": "Check",

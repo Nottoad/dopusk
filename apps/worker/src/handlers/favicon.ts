@@ -1,14 +1,14 @@
 import { redactSecrets } from "@dopusk/config";
 
-export const DEFAULT_FAVICON_TIMEOUT_MS = 5000;
-export const MAX_FAVICON_HTML_BYTES = 512 * 1024;
-export const MAX_FAVICON_ICON_BYTES = 64 * 1024;
-export const MAX_FAVICON_LINKS = 5;
+const DEFAULT_FAVICON_TIMEOUT_MS = 5000;
+const MAX_FAVICON_HTML_BYTES = 512 * 1024;
+const MAX_FAVICON_ICON_BYTES = 64 * 1024;
+const MAX_FAVICON_LINKS = 5;
 const MAX_REDIRECTS = 5;
 
 const PNG_MAGIC = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] as const;
 
-export type FaviconMimeType = "image/png" | "image/x-icon";
+type FaviconMimeType = "image/png" | "image/x-icon";
 
 export type FetchFaviconResult =
   | {
@@ -128,7 +128,7 @@ export function extractFaviconLinksFromHtml(
   return links;
 }
 
-export function detectFaviconType(bytes: Uint8Array): FaviconMimeType | null {
+function detectFaviconType(bytes: Uint8Array): FaviconMimeType | null {
   if (bytes.length >= PNG_MAGIC.length) {
     let isPng = true;
     for (let i = 0; i < PNG_MAGIC.length; i += 1) {

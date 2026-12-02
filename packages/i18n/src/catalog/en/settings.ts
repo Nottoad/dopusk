@@ -68,11 +68,9 @@ export const settings = {
   "settings.justification.privileged": "Privileged only",
 
   "settings.section.terms": "Durations by class",
-  "settings.terms.colClass": "Class",
   "settings.terms.colDefault": "Default duration",
   "settings.terms.colMax": "Maximum",
   "settings.terms.colReminders": "Remind before",
-  "settings.terms.daysSuffix": "days",
   "settings.terms.perpetualDefault": "No expiry by default",
   "settings.terms.defaultDays": "Default duration, days",
   "settings.terms.maxDays": "Maximum, days",

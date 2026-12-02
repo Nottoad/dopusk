@@ -20,7 +20,7 @@ export const AUDIT_ACTION_SET: ReadonlySet<string> = new Set(AUDIT_ACTIONS);
 export const AUDIT_OBJECT_TYPE_SET: ReadonlySet<string> = new Set(AUDIT_OBJECT_TYPES);
 
 // Closed catalog of system reason codes from docs/WRITING.md section 4.
-export const AUDIT_REASON_CODES = [
+const AUDIT_REASON_CODES = [
   "author_cancelled",
   "retired",
   "auto_cancel_timeout",

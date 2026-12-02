@@ -3,14 +3,12 @@ import {
   ERROR_CODES,
   type ErrorCode,
   type ErrorEnvelope,
-  REJECTION_REASONS,
   type ValidationIssue,
 } from "@dopusk/core";
 import { z } from "zod";
 import { SECURITY_HEADERS } from "./security";
 
-export const errorCodeSchema = z.enum(ERROR_CODES);
-export const rejectionReasonSchema = z.enum(REJECTION_REASONS);
+const errorCodeSchema = z.enum(ERROR_CODES);
 
 export const errorEnvelopeSchema = z.object({
   code: errorCodeSchema,
@@ -18,7 +16,7 @@ export const errorEnvelopeSchema = z.object({
   details: z.record(z.string(), z.unknown()).optional(),
 });
 
-export const ERROR_HTTP_STATUS: Record<ErrorCode, number> = {
+const ERROR_HTTP_STATUS: Record<ErrorCode, number> = {
   unauthenticated: 401,
   forbidden: 403,
   not_found: 404,
@@ -53,7 +51,7 @@ function extractValidationIssues(error: unknown): ValidationIssue[] {
   return issues;
 }
 
-export function jsonErrorResponse(status: number, body: ErrorEnvelope): Response {
+function jsonErrorResponse(status: number, body: ErrorEnvelope): Response {
   return new Response(JSON.stringify(body), {
     status,
     headers: {

@@ -2,7 +2,7 @@ import type { EffectiveSettingsResponse, MyGrant } from "@dopusk/contract";
 import type { Locale } from "@dopusk/i18n";
 import { formatUnitDays } from "@dopusk/i18n";
 
-export const EXPIRING_THRESHOLD_DAYS = 14;
+const EXPIRING_THRESHOLD_DAYS = 14;
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
 export function parseServerTimeMs(serverTime?: string, fallbackUpdatedAt?: number): number {
@@ -18,11 +18,11 @@ export function parseServerTimeMs(serverTime?: string, fallbackUpdatedAt?: numbe
   return Date.now();
 }
 
-export function utcDayIndex(ms: number): number {
+function utcDayIndex(ms: number): number {
   return Math.floor(ms / MS_PER_DAY);
 }
 
-export function toUtcDateString(ms: number): string {
+function toUtcDateString(ms: number): string {
   const d = new Date(ms);
   const year = d.getUTCFullYear();
   const month = String(d.getUTCMonth() + 1).padStart(2, "0");
@@ -74,7 +74,7 @@ export function utcCalendarDateForFormat(value: string | number): Date | null {
   return new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
 }
 
-export function addDaysToDateString(dateStr: string, days: number): string {
+function addDaysToDateString(dateStr: string, days: number): string {
   const baseMs = parseDateStringUtcMs(dateStr);
   if (baseMs === null) {
     return dateStr;
@@ -151,7 +151,7 @@ export interface ExtensionBounds {
   presets: readonly DurationPresetOption[];
 }
 
-export function clampDateString(value: string, min: string, max: string): string {
+function clampDateString(value: string, min: string, max: string): string {
   if (value < min) return min;
   if (value > max) return max;
   return value;

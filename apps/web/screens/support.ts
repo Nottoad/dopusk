@@ -13,7 +13,7 @@ export interface StandView {
   theme: "light" | "dark";
 }
 
-export interface MeData {
+interface MeData {
   person: { id: number; login: string };
   role: string;
   locale: Locale;

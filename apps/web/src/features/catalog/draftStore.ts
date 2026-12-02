@@ -24,7 +24,7 @@ export interface DraftPerson {
   team?: string;
 }
 
-export type DraftDurationMode = "days" | "date" | "perpetual";
+type DraftDurationMode = "days" | "date" | "perpetual";
 
 export interface DraftCatalogItem {
   entitlementId: number;
@@ -96,7 +96,7 @@ const requestDraftSchema = z.object({
   updatedAt: z.number().finite(),
 });
 
-export function createEmptyDraft(now = Date.now()): RequestDraft {
+function createEmptyDraft(now = Date.now()): RequestDraft {
   return {
     recipientMode: "me",
     recipient: null,
@@ -110,7 +110,7 @@ export function isItemPerpetual(term: CatalogTerm): boolean {
   return term.perpetual && term.maxDays === undefined;
 }
 
-export function getDefaultDurationForTerm(term: CatalogTerm): {
+function getDefaultDurationForTerm(term: CatalogTerm): {
   durationMode: DraftDurationMode;
   durationDays?: number;
 } {
@@ -164,7 +164,7 @@ export function getMaxDateStr(
   return toLocalIsoDate(addDaysLocal(now, maxDays));
 }
 
-export function parseLocalIsoDate(dateStr: string): Date | null {
+function parseLocalIsoDate(dateStr: string): Date | null {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr);
   if (!match) return null;
   const year = Number(match[1]);
@@ -212,7 +212,7 @@ function notifyDraftChanged(userId: number): void {
   window.dispatchEvent(new CustomEvent(DRAFT_CHANGED_EVENT, { detail: { userId } }));
 }
 
-export function readRequestDraft(userId: number | undefined, now = Date.now()): RequestDraft {
+function readRequestDraft(userId: number | undefined, now = Date.now()): RequestDraft {
   if (userId === undefined || typeof window === "undefined") {
     return createEmptyDraft(now);
   }
@@ -262,7 +262,7 @@ export function writeRequestDraft(userId: number, draft: RequestDraft): void {
   notifyDraftChanged(userId);
 }
 
-export function clearRequestDraft(userId: number): void {
+function clearRequestDraft(userId: number): void {
   if (typeof window === "undefined") return;
   try {
     window.localStorage.removeItem(getDraftStorageKey(userId));

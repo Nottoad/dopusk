@@ -37,9 +37,9 @@ import {
   getRequestTypeLabel,
 } from "./requestFormatters";
 
-export type RequestsTab = "sent" | "forMe" | "all";
-export type RequestsStatusFilter = "all" | "in_progress" | "completed";
-export type RequestsTypeFilter = "all" | "access" | "extension" | "onboarding" | "offboarding";
+type RequestsTab = "sent" | "forMe" | "all";
+type RequestsStatusFilter = "all" | "in_progress" | "completed";
+type RequestsTypeFilter = "all" | "access" | "extension" | "onboarding" | "offboarding";
 
 export interface RequestsSearchState {
   tab: RequestsTab;

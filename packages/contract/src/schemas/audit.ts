@@ -158,7 +158,7 @@ export const metricsReportQuerySchema = z.object({
 });
 export type MetricsReportQuery = z.infer<typeof metricsReportQuerySchema>;
 
-export const durationStatsSchema = z.object({
+const durationStatsSchema = z.object({
   medianMs: z.number().nonnegative().nullable(),
   p90Ms: z.number().nonnegative().nullable(),
   maxMs: z.number().nonnegative().nullable(),

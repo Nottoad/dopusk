@@ -9,7 +9,7 @@ import type { Clock } from "../clock";
 import { AppError } from "../errors";
 import { loadAdminUserById, queryAllUsers } from "./users";
 
-export type CliNotifierEvent =
+type CliNotifierEvent =
   | {
       event: "cli.role_changed";
       dedupeKey: string;

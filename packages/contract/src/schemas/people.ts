@@ -63,7 +63,7 @@ export const externalAccountSchema = z.object({
 });
 export type ExternalAccount = z.infer<typeof externalAccountSchema>;
 
-export const personGrantSchema = z.object({
+const personGrantSchema = z.object({
   id: positiveIdSchema,
   entitlement: z.object({
     id: positiveIdSchema,
@@ -79,7 +79,7 @@ export const personGrantSchema = z.object({
 });
 export type PersonGrant = z.infer<typeof personGrantSchema>;
 
-export const personHistoryEntrySchema = z.object({
+const personHistoryEntrySchema = z.object({
   id: positiveIdSchema,
   kind: z.enum(["request", "grant", "extension", "revocation"]),
   at: isoDatetimeSchema,
@@ -100,7 +100,7 @@ export const personHistoryEntrySchema = z.object({
 });
 export type PersonHistoryEntry = z.infer<typeof personHistoryEntrySchema>;
 
-export const offboardingProgressSchema = z.object({
+const offboardingProgressSchema = z.object({
   requestId: positiveIdSchema,
   status: requestStatusSchema,
   startedAt: isoDatetimeSchema,

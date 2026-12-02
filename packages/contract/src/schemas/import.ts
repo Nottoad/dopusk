@@ -6,10 +6,10 @@ export const importGroupsPreviewQuerySchema = z.object({
 });
 export type ImportGroupsPreviewQuery = z.infer<typeof importGroupsPreviewQuerySchema>;
 
-export const importGroupSkipReasonSchema = z.enum(["forbidden_role"]);
+const importGroupSkipReasonSchema = z.enum(["forbidden_role"]);
 export type ImportGroupSkipReason = z.infer<typeof importGroupSkipReasonSchema>;
 
-export const importGroupPreviewItemSchema = z.object({
+const importGroupPreviewItemSchema = z.object({
   path: z.string().min(1),
   name: z.string().min(1),
   state: z.enum(["new", "exists", "excluded"]),
@@ -49,7 +49,7 @@ export const importMembersPreviewQuerySchema = z.object({
 });
 export type ImportMembersPreviewQuery = z.infer<typeof importMembersPreviewQuerySchema>;
 
-export const importMemberOrphanSchema = z.object({
+const importMemberOrphanSchema = z.object({
   entitlementId: positiveIdSchema,
   externalId: z.string().min(1),
   login: z.string().optional(),

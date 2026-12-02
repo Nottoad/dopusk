@@ -97,7 +97,3 @@ export const WRITING_REASON_CODES = {
     "cross_origin_request",
   ],
 } as const;
-
-export type WritingReasonKey = {
-  [G in keyof typeof WRITING_REASON_CODES]: `reason.${G}.${(typeof WRITING_REASON_CODES)[G][number]}`;
-}[keyof typeof WRITING_REASON_CODES];

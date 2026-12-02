@@ -6,7 +6,7 @@ import type { Clock } from "./clock";
 import { AppError } from "./errors";
 import { readRegistrationSetting, type SettingReadLogger } from "./settings/read-key";
 
-export type SignInRejectionCode =
+type SignInRejectionCode =
   | "person_disabled"
   | "sign_in_blocked"
   | "registration_closed"

@@ -68,7 +68,7 @@ export interface OnboardingApprovalHookContext {
   now: Date;
 }
 
-export interface ExtensionApprovalHookContext {
+interface ExtensionApprovalHookContext {
   requestId: number;
   itemId: number;
   grantId: number;

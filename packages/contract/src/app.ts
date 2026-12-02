@@ -208,14 +208,12 @@ import {
   userSessionsResponseSchema,
 } from "./schemas/users";
 
-export interface HandlerBaseContext {
+interface HandlerBaseContext {
   request: Request;
   headers: Record<string, string | undefined>;
 }
 
-export type RouteHandler<TCtx extends HandlerBaseContext, TRes> = (
-  ctx: TCtx,
-) => TRes | Promise<TRes>;
+type RouteHandler<TCtx extends HandlerBaseContext, TRes> = (ctx: TCtx) => TRes | Promise<TRes>;
 
 // Elysia validates the DTO against the response schema and passes a raw `Response` as is.
 type RouteHandlerWithRawResponse<TCtx extends HandlerBaseContext, TRes> = (

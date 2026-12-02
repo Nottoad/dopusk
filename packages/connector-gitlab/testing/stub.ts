@@ -1,11 +1,11 @@
 import type { Server } from "bun";
 
-export interface GitLabStubIdentity {
+interface GitLabStubIdentity {
   readonly provider: string;
   readonly extern_uid: string;
 }
 
-export interface GitLabStubUser {
+interface GitLabStubUser {
   id: number;
   username: string;
   name: string;
@@ -14,7 +14,7 @@ export interface GitLabStubUser {
   identities: GitLabStubIdentity[];
 }
 
-export interface GitLabStubGroup {
+interface GitLabStubGroup {
   id: number;
   name: string;
   path: string;
@@ -22,7 +22,7 @@ export interface GitLabStubGroup {
   web_url?: string;
 }
 
-export interface GitLabStubProject {
+interface GitLabStubProject {
   id: number;
   name: string;
   path: string;
@@ -30,13 +30,13 @@ export interface GitLabStubProject {
   web_url?: string;
 }
 
-export interface GitLabStubMemberEntry {
+interface GitLabStubMemberEntry {
   userId: number;
   accessLevel: number;
   expiresAt: string | null;
 }
 
-export interface GitLabStubFault {
+interface GitLabStubFault {
   readonly method?: string;
   readonly pathPrefix?: string;
   readonly status: number;
@@ -44,7 +44,7 @@ export interface GitLabStubFault {
   readonly body?: unknown;
 }
 
-export interface GitLabStubRequestRecord {
+interface GitLabStubRequestRecord {
   readonly method: string;
   readonly path: string;
   readonly query: string;
@@ -75,7 +75,7 @@ export interface GitLabStubOptions {
   readonly inheritedProjectMembers?: Readonly<Record<string, readonly GitLabStubMemberEntry[]>>;
 }
 
-export interface GitLabStubState {
+interface GitLabStubState {
   token: string;
   version: string;
   tokenScopes: string[];
@@ -200,7 +200,7 @@ function seedMemberMap(
   return result;
 }
 
-export function createDefaultGitLabStubData(): Required<
+function createDefaultGitLabStubData(): Required<
   Pick<
     GitLabStubOptions,
     "users" | "groups" | "projects" | "groupMembers" | "inheritedGroupMembers" | "projectMembers"

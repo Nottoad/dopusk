@@ -23,7 +23,7 @@ export type WorkerBossOptions = Omit<
   "connectionString" | "migrate" | "createSchema" | "supervise" | "schedule"
 >;
 
-export function createMigratorBoss(connectionString: string): PgBoss {
+function createMigratorBoss(connectionString: string): PgBoss {
   return new PgBoss({
     connectionString,
     migrate: true,

@@ -5,7 +5,6 @@ export const systems = {
   "systems.searchPlaceholder": "Название или код системы",
   "systems.searchAria": "Фильтр систем",
   "systems.colSystem": "Система",
-  "systems.colConnection": "Подключение",
   "systems.colCeiling": "Потолок сверки",
   "systems.colSnapshot": "Снимок",
   "systems.colCheck": "Проверка",

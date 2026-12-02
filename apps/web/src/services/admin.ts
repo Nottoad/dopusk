@@ -6,7 +6,6 @@ import type {
   ImportGroupsPreviewQuery,
   ImportMembersApplyBody,
   ImportMembersPreviewQuery,
-  MetricsReportQuery,
   UnbanUserBody,
 } from "@dopusk/contract";
 import { mutationOptions, queryOptions } from "@tanstack/react-query";
@@ -21,7 +20,6 @@ export const adminKeys = {
   importMembersPreview: (query: ImportMembersPreviewQuery) =>
     ["admin", "importMembersPreview", query] as const,
   audit: (query?: AuditListQuery) => ["admin", "audit", query ?? {}] as const,
-  metrics: (query?: MetricsReportQuery) => ["admin", "metrics", query ?? {}] as const,
 };
 
 export function adminUsersQueryOptions(query?: AdminUsersListQuery) {
@@ -116,12 +114,5 @@ export function auditListQueryOptions(query?: AuditListQuery) {
   return queryOptions({
     queryKey: adminKeys.audit(query),
     queryFn: async () => unwrapEden(await api.api.audit.get({ query: query ?? {} })),
-  });
-}
-
-export function metricsReportQueryOptions(query?: MetricsReportQuery) {
-  return queryOptions({
-    queryKey: adminKeys.metrics(query),
-    queryFn: async () => unwrapEden(await api.api.metrics.report.get({ query: query ?? {} })),
   });
 }

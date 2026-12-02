@@ -26,13 +26,11 @@ export type WorkerReconcileDb = DopuskDatabase | DbTransaction;
 export interface ReconcileHandlerDeps {
   config: AppConfig;
   boss: PgBoss;
-  // Optional extra protected accounts merged with per-system lists.
-  protectedAccounts?: readonly string[];
   secretValues?: readonly string[];
   logger?: WorkerLogger;
 }
 
-export function isSnapshotTokenAccount(attrs: Json | null | undefined): boolean {
+function isSnapshotTokenAccount(attrs: Json | null | undefined): boolean {
   return (
     attrs !== null &&
     attrs !== undefined &&
@@ -168,7 +166,6 @@ export async function loadDefaultProtectedAccounts(
 export function protectedAccountsForSystem(
   config: AppConfig,
   systemCode: string,
-  globalAccounts: readonly string[],
 ): readonly string[] {
   const system = config.systems.find((entry) => entry.code === systemCode);
   if (!system) {
@@ -180,22 +177,9 @@ export function protectedAccountsForSystem(
     : [];
   const defaults =
     system.type === GITLAB_CONNECTOR_TYPE ? [...DEFAULT_GITLAB_PROTECTED_ACCOUNTS] : [];
-  return [...new Set([...defaults, ...perSystem, ...globalAccounts])]
+  return [...new Set([...defaults, ...perSystem])]
     .map((value) => value.trim().toLowerCase())
     .filter((value) => value.length > 0);
-}
-
-export async function loadProtectedAccountsForSystem(
-  db: WorkerReconcileDb,
-  config: AppConfig,
-  systemId: string,
-  systemCode: string,
-  globalAccounts: readonly string[],
-  clock: Clock = systemClock,
-): Promise<readonly string[]> {
-  const configured = protectedAccountsForSystem(config, systemCode, globalAccounts);
-  const defaults = await loadDefaultProtectedAccounts(db, config, systemId, clock);
-  return [...normalizeProtectedAccounts([...configured, ...defaults.identifiers])];
 }
 
 export function withReconcileAfterSnapshot(
@@ -208,7 +192,6 @@ export function withReconcileAfterSnapshot(
   }
 
   const secretValues = deps.secretValues ?? [];
-  const globalProtectedAccounts = deps.protectedAccounts ?? [];
   const outbox = createOutbox({ boss: deps.boss, outboxConfig: deps.config.outbox });
   const notifier = createNotifier({
     boss: deps.boss,
@@ -228,11 +211,7 @@ export function withReconcileAfterSnapshot(
     }
 
     const defaults = await loadDefaultProtectedAccounts(ctx.db, deps.config, systemId, ctx.clock);
-    const configured = protectedAccountsForSystem(
-      deps.config,
-      system.code,
-      globalProtectedAccounts,
-    );
+    const configured = protectedAccountsForSystem(deps.config, system.code);
     const protectedAccounts = [
       ...normalizeProtectedAccounts([...configured, ...defaults.identifiers]),
     ];

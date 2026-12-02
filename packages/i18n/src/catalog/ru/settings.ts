@@ -69,11 +69,9 @@ export const settings = {
   "settings.justification.privileged": "Только для привилегированных",
 
   "settings.section.terms": "Сроки по\u00a0классу",
-  "settings.terms.colClass": "Класс",
   "settings.terms.colDefault": "Срок по\u00a0умолчанию",
   "settings.terms.colMax": "Максимум",
   "settings.terms.colReminders": "Напоминать за",
-  "settings.terms.daysSuffix": "дней",
   "settings.terms.perpetualDefault": "Бессрочно по\u00a0умолчанию",
   "settings.terms.defaultDays": "Срок по\u00a0умолчанию, дней",
   "settings.terms.maxDays": "Максимум, дней",

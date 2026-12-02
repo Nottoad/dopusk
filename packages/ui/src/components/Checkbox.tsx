@@ -57,7 +57,7 @@ export function Switch({ label, checked, onCheckedChange, disabled = false, id }
   );
 }
 
-export interface RadioOption<T extends string = string> {
+interface RadioOption<T extends string = string> {
   value: T;
   label: string;
 }

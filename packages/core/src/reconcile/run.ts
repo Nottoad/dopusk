@@ -24,10 +24,7 @@ export interface ReconcileNotifierEvent {
   };
 }
 
-export type ReconcileNotifier = (
-  trx: Transaction<DB>,
-  event: ReconcileNotifierEvent,
-) => Promise<unknown>;
+type ReconcileNotifier = (trx: Transaction<DB>, event: ReconcileNotifierEvent) => Promise<unknown>;
 
 export interface ReconcileDriftDetails {
   readonly level?: { readonly actual: string; readonly expected: string };
@@ -106,7 +103,7 @@ export function parseDriftDetails(raw: Json): ReconcileDriftDetails {
   };
 }
 
-export function driftDetailsKey(details: ReconcileDriftDetails): string {
+function driftDetailsKey(details: ReconcileDriftDetails): string {
   if (details.group_missing === true) {
     return "group_missing";
   }

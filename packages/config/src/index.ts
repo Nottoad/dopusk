@@ -1,28 +1,24 @@
 import { readFileSync } from "node:fs";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import type { z } from "zod";
-import type { ClockLike, OffsetFileClockOptions } from "./clock";
-import { createClock, createOffsetFileClock, parseClockOffsetMs, systemClock } from "./clock";
+import type { ClockLike } from "./clock";
+import { createClock, createOffsetFileClock, systemClock } from "./clock";
 import {
   CONTAINER_IMAGE,
   DB_APP_ROLE,
   ENV_PREFIX,
   IMAGE_NAME,
   METRICS_PREFIX,
-  PRODUCT_IDENTITY,
   PRODUCT_NAME,
 } from "./name";
 import type {
   Mailbox,
-  NotifyAdapter,
   NotifyChannelConfig,
   NotifyConfig,
-  NotifyEmailConfig,
   ParsedRawConfig,
   ProcessProfile,
   ReconcileMode,
   ReconcileOverride,
-  RuntimeEnv,
   SmtpSecurity,
   SystemConfig,
 } from "./schema";
@@ -30,36 +26,20 @@ import {
   DEFAULT_METRICS_PORT,
   getEffectiveSystemCeiling,
   isSecretKeyName,
-  NOTIFY_ADAPTERS,
   NOTIFY_EMAIL_CHANNEL,
-  notifyChannelConfigSchema,
-  notifyConfigSchema,
-  notifyEmailConfigSchema,
-  PROCESS_PROFILES,
-  parseDurationMs,
   parseMailbox,
-  RECONCILE_MODES,
-  RECONCILE_OVERRIDES,
-  RUNTIME_ENVS,
   rawConfigSchema,
-  SMTP_SECURITY_MODES,
   scheduleIntervalToCron,
   splitKeyWords,
-  systemConfigSchema,
 } from "./schema";
 
 export type {
   ClockLike,
   Mailbox,
-  NotifyAdapter,
   NotifyChannelConfig,
   NotifyConfig,
-  NotifyEmailConfig,
-  OffsetFileClockOptions,
-  ProcessProfile,
   ReconcileMode,
   ReconcileOverride,
-  RuntimeEnv,
   SmtpSecurity,
   SystemConfig,
 };
@@ -74,26 +54,12 @@ export {
   IMAGE_NAME,
   isSecretKeyName,
   METRICS_PREFIX,
-  NOTIFY_ADAPTERS,
   NOTIFY_EMAIL_CHANNEL,
-  notifyChannelConfigSchema,
-  notifyConfigSchema,
-  notifyEmailConfigSchema,
-  PROCESS_PROFILES,
-  PRODUCT_IDENTITY,
   PRODUCT_NAME,
-  parseClockOffsetMs,
-  parseDurationMs,
   parseMailbox,
-  RECONCILE_MODES,
-  RECONCILE_OVERRIDES,
-  RUNTIME_ENVS,
-  rawConfigSchema,
-  SMTP_SECURITY_MODES,
   scheduleIntervalToCron,
   splitKeyWords,
   systemClock,
-  systemConfigSchema,
 };
 
 export interface ConfigIssue {
@@ -111,7 +77,7 @@ export class ConfigError extends Error {
   }
 }
 
-export interface ProcessSecrets {
+interface ProcessSecrets {
   dbUrl?: string;
   sessionSecret?: string;
   oidcClientSecret?: string;

@@ -15,7 +15,7 @@ import type { TechnicalMetrics } from "./metrics";
 
 export type SpanProcessorLike = NonNullable<NodeSDKConfiguration["spanProcessors"]>[number];
 
-export interface PgClientLike {
+interface PgClientLike {
   query: (...args: unknown[]) => unknown;
   release?: (err?: Error | boolean) => void;
 }
@@ -28,7 +28,7 @@ export interface PgPoolLike {
   connect: (...args: unknown[]) => unknown;
 }
 
-export const NOOP_SPAN_PROCESSOR: SpanProcessorLike = {
+const NOOP_SPAN_PROCESSOR: SpanProcessorLike = {
   onStart: () => {},
   onEnd: () => {},
   forceFlush: async () => {},
@@ -86,7 +86,7 @@ export function createTracingSdk(options: CreateTracingSdkOptions): NodeSDK {
   return new NodeSDK(sdkConfig);
 }
 
-export async function withSpan<T>(
+async function withSpan<T>(
   name: string,
   options: {
     kind?: SpanKind;

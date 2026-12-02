@@ -1,4 +1,4 @@
-export const SIGN_IN_PATH = "/login";
+const SIGN_IN_PATH = "/login";
 const SESSION_EXPIRED_KEY = "dopusk.sessionExpired";
 
 export function markSessionExpired(): void {

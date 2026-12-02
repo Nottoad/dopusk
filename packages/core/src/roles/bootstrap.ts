@@ -18,7 +18,7 @@ import {
 } from "../auth";
 import type { Clock } from "../clock";
 
-export interface FirstAdminNotifyEvent {
+interface FirstAdminNotifyEvent {
   event: "role.first_admin";
   dedupeKey: string;
   payload: {
@@ -61,7 +61,7 @@ export interface EvaluateBootstrapSignInParams extends EvaluateOidcSignInParams 
   bootstrapAdmin?: string;
 }
 
-export async function hasAnyAdmin(db: DopuskDatabase | Transaction<DB>): Promise<boolean> {
+async function hasAnyAdmin(db: DopuskDatabase | Transaction<DB>): Promise<boolean> {
   const row = await db
     .selectFrom("auth_user")
     .select(["id"])
