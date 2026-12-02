@@ -1,8 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { type AppConfig, loadConfig } from "@dopusk/config";
 import {
+  type ApplyState,
   adminCatalogListResponseSchema,
   adminEntitlementDetailSchema,
+  type ConnectorErrorReason,
   catalogDetailSchema,
   catalogListResponseSchema,
   errorEnvelopeSchema,
@@ -438,6 +440,23 @@ describe("Catalog reading, access cards and owners", () => {
     expect(mine.items[2]).not.toHaveProperty("pendingRequestId");
 
     expect((await list("?q=OPS")).items.map((item) => item.name)).toEqual(["Alpha Ops"]);
+    expect((await list("?q=repository")).items.map((item) => item.name)).toEqual(["Beta Repo"]);
+    await db
+      .updateTable("entitlement")
+      .set({ code: "unique-search-code" })
+      .where("id", "=", String(ids.epsilon))
+      .execute();
+    try {
+      expect((await list("?q=unique-search-code")).items.map((item) => item.name)).toEqual([
+        "Epsilon Enforce",
+      ]);
+    } finally {
+      await db
+        .updateTable("entitlement")
+        .set({ code: "epsilon" })
+        .where("id", "=", String(ids.epsilon))
+        .execute();
+    }
     expect((await list("?q=team%2Fbeta")).items.map((item) => item.name)).toEqual(["Beta Repo"]);
     expect((await list("?q=%25")).items).toEqual([]);
     expect((await list("?system=gitlab")).items.map((item) => item.name)).toEqual([
@@ -628,7 +647,7 @@ describe("Catalog reading, access cards and owners", () => {
       holdersVisible: true,
       holdersCount: 0,
       owners: [owner("read.sysowner", true)],
-      applyState: "pending",
+      applyState: "imported",
     });
 
     const draftCard = catalogDetailSchema.parse(
@@ -691,10 +710,10 @@ describe("Catalog reading, access cards and owners", () => {
     ).toEqual([
       ["Alpha Ops", "applied", false, false],
       ["Beta Repo", "failed", false, false],
-      ["Delta Retired", "pending", false, true],
+      ["Delta Retired", "imported", false, true],
       ["Epsilon Enforce", "failed", false, false],
-      ["Gamma Draft", "pending", true, false],
-      ["Zeta Enforce", "pending", false, false],
+      ["Gamma Draft", "imported", true, false],
+      ["Zeta Enforce", "imported", false, false],
     ]);
     expect(adminAll.items[0]).toEqual({
       id: ids.alpha,
@@ -760,6 +779,16 @@ describe("Catalog reading, access cards and owners", () => {
     expect((await adminList("?draft=false")).items).toHaveLength(5);
     expect((await adminList("?noOwners=true")).items.map((item) => item.name)).toEqual([
       "Epsilon Enforce",
+    ]);
+    expect((await adminList("?noDescription=true")).items.map((item) => item.name)).toEqual([
+      "Delta Retired",
+      "Epsilon Enforce",
+      "Gamma Draft",
+      "Zeta Enforce",
+    ]);
+    expect((await adminList("?noDescription=false")).items.map((item) => item.name)).toEqual([
+      "Alpha Ops",
+      "Beta Repo",
     ]);
     expect((await adminList("?noOwners=false")).items.map((item) => item.name)).toEqual([
       "Alpha Ops",
@@ -982,6 +1011,62 @@ describe("Catalog reading, access cards and owners", () => {
       (await call("PUT", "/api/admin/systems/gitlab/owners", "admin", { personIds: [-1] })).status,
     ).toBe(422);
     expect(await auditRows("target_system", Number(systemId))).toHaveLength(1);
+  });
+
+  it("reports the latest apply task across catalog reads", async () => {
+    const id = ids.zeta;
+    const check = async (state: ApplyState, error?: ConnectorErrorReason) => {
+      const card = catalogDetailSchema.parse(
+        (await call("GET", `/api/catalog/${id}`, "admin")).body,
+      );
+      const detail = adminEntitlementDetailSchema.parse(
+        (await call("GET", `/api/admin/entitlements/${id}`, "admin")).body,
+      );
+      const item = (await adminList("?q=zeta")).items[0];
+      for (const result of [card, detail, item]) {
+        expect(result?.applyState).toBe(state);
+        expect(result?.lastApplyError).toBe(error);
+      }
+    };
+    await check("imported");
+    const task = await db
+      .insertInto("outbox_task")
+      .values({
+        operation: "apply_entitlement",
+        entitlement_id: String(id),
+        idempotency_key: `apply-test:${id}`,
+        status: "queued",
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    await check("pending");
+    await db
+      .updateTable("outbox_task")
+      .set({
+        attempts: 1,
+        last_error: "unavailable",
+        result: { kind: "retryable" },
+      })
+      .where("id", "=", task.id)
+      .execute();
+    await check("retrying", "system_unavailable");
+    await db
+      .updateTable("outbox_task")
+      .set({
+        status: "done",
+        result: { result: "skipped" },
+        finished_at: clock.now(),
+        last_error: null,
+      })
+      .where("id", "=", task.id)
+      .execute();
+    await check("not_needed");
+    await db
+      .updateTable("outbox_task")
+      .set({ status: "failed", result: { kind: "permanent", code: "system_denied" } })
+      .where("id", "=", task.id)
+      .execute();
+    await check("failed", "system_denied");
   });
 
   it("inherits two approvals for standard items in catalog reads when standardMode is owner_then_admin", async () => {

@@ -194,7 +194,14 @@ export type ReconcileMode = z.infer<typeof reconcileModeSchema>;
 export const reconcileCeilingOverrideSchema = z.enum(["off", "observe"]);
 export type ReconcileCeilingOverride = z.infer<typeof reconcileCeilingOverrideSchema>;
 
-export const applyStateSchema = z.enum(["pending", "applied", "failed"]);
+export const applyStateSchema = z.enum([
+  "imported",
+  "pending",
+  "retrying",
+  "applied",
+  "not_needed",
+  "failed",
+]);
 export type ApplyState = z.infer<typeof applyStateSchema>;
 
 export const requestKindSchema = z.enum(["access", "onboarding", "offboarding"]);

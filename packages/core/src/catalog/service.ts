@@ -28,6 +28,7 @@ import type { Clock } from "../clock";
 import { AppError, type ValidationIssue } from "../errors";
 import type { OutboxService } from "../outbox";
 import { getSettings } from "../settings";
+import { applyStateOf } from "./apply-state";
 import {
   assertSnapshotRolesAllowed,
   externalObject,
@@ -323,6 +324,7 @@ function auditSnapshot(row: EntitlementRow, systemCode: string): Record<string, 
     code: row.code,
     name: row.name,
     description: row.description,
+    details: row.details,
     externalRef: toContractExternalRef(row.external_ref),
     approvalClass: asApprovalClass(row.approval_class),
     termPolicy: asTermPolicy(row.term_policy),
@@ -353,7 +355,7 @@ export async function loadDetail(
       .executeTakeFirst(),
     db
       .selectFrom("outbox_task")
-      .select("status")
+      .select(["status", "last_error", "result"])
       .where("entitlement_id", "=", row.id)
       .where("operation", "=", "apply_entitlement")
       .orderBy("id", "desc")
@@ -378,6 +380,7 @@ export async function loadDetail(
     code: row.code,
     name: row.name,
     ...(row.description !== null ? { description: row.description } : {}),
+    ...(row.details !== null ? { details: row.details } : {}),
     externalObject: externalObject(row.external_ref) ?? "",
     externalRef: externalRef ?? { object: externalObject(row.external_ref) ?? "" },
     owners,
@@ -393,12 +396,7 @@ export async function loadDetail(
     reconcileMode,
     effectiveMode: capMode(reconcileMode, ceiling),
     ceiling,
-    applyState:
-      latestTask?.status === "done"
-        ? "applied"
-        : latestTask?.status === "failed"
-          ? "failed"
-          : "pending",
+    ...applyStateOf(latestTask),
     revision: row.revision,
     retired: row.retired_at !== null,
     ...(row.retired_at !== null ? { retiredAt: row.retired_at.toISOString() } : {}),
@@ -434,6 +432,7 @@ export async function createEntitlement(
           code: input.code,
           name: input.name,
           description: input.description ?? null,
+          details: input.details ?? null,
           external_ref: externalRef,
           approval_class: input.approvalClass,
           term_policy: term.termPolicy,
@@ -534,6 +533,7 @@ export async function updateEntitlement(
         .set({
           name: input.name ?? current.name,
           description: input.description === undefined ? current.description : input.description,
+          details: input.details === undefined ? current.details : input.details,
           external_ref: externalRef,
           approval_class: input.approvalClass ?? current.approval_class,
           term_policy: term.termPolicy,
