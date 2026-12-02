@@ -57,7 +57,7 @@ export function Button({
     VARIANT_CLASS[variant],
     SIZE_CLASS[size],
     iconOnly ? "i" : "",
-    inline ? "btn-inline" : "",
+    inline ? "inline" : "",
     disabled && !busy ? "off" : "",
     className ?? "",
   ]

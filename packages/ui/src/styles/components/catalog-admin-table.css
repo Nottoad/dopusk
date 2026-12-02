@@ -15,6 +15,16 @@
   }
 
   @container app (max-width: 1399px) {
+    .tbl.tbl-catalog-admin:not(:has(.col-p-low)) .catalog-admin-ext {
+      display: none;
+    }
+
+    .tbl.tbl-catalog-admin:not(:has(.col-p-low)) .catalog-admin-ext-line {
+      display: block;
+    }
+  }
+
+  @container tbl (max-width: 1040px) {
     .tbl.tbl-catalog-admin .catalog-admin-ext {
       display: none;
     }
@@ -22,5 +32,21 @@
     .catalog-admin-ext-line {
       display: block;
     }
+
+    .tbl td:has(.tbl-meta-inline[data-priority="low"]) .catalog-admin-ext-line {
+      display: none;
+    }
+  }
+
+  @container app (max-width: 767px) {
+    .tbl.tbl-catalog-admin .catalog-admin-ext-line {
+      display: none;
+    }
+  }
+}
+
+@layer utilities {
+  .catalog-admin-name.min-w-0 {
+    min-width: 48px;
   }
 }

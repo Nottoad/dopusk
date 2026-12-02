@@ -3,6 +3,7 @@
     min-width: 0;
     max-width: 100%;
     overflow-x: auto;
+    container: tbl / inline-size;
   }
 
   .cell-cut {
@@ -15,12 +16,72 @@
     display: none;
   }
 
-  @container app (max-width: 1279px) {
+  .tbl th.col-fit,
+  .tbl td.col-fit {
+    width: 1%;
+    white-space: nowrap;
+  }
+
+  .tbl th.act {
+    text-align: right;
+  }
+
+  .tbl td.col-main > :first-child {
+    min-width: 13rem;
+  }
+
+  .tbl td.col-main .b.cut {
+    display: -webkit-box;
+    overflow-wrap: break-word;
+    white-space: normal;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+
+  .tbl td.col-main .row:has(> .b.cut + .tag) {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+
+  .tbl .cell-wrap {
+    max-width: 20rem;
+  }
+
+  .tbl .cell-wrap .st {
+    white-space: normal;
+  }
+
+  .tbl-meta {
+    display: none;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .avs.overlap {
+    gap: 0;
+  }
+
+  .avs.overlap > * + * {
+    margin-inline-start: -4px;
+  }
+
+  .avs.overlap .av {
+    box-shadow: 0 0 0 2px var(--card);
+  }
+
+  @container tbl (max-width: 1040px) {
     .tbl th.col-p-low,
     .tbl td.col-p-low {
       display: none;
     }
     .tbl-meta-inline[data-priority="low"] {
+      display: block;
+    }
+    .tbl-meta-low {
       display: block;
     }
     .tbl th,
@@ -29,12 +90,18 @@
     }
   }
 
-  @container app (max-width: 1023px) {
+  @container tbl (max-width: 767px) {
     .tbl th.col-p-med,
     .tbl td.col-p-med {
       display: none;
     }
     .tbl-meta-inline[data-priority="med"] {
+      display: block;
+    }
+    .tbl-meta-low {
+      display: none;
+    }
+    .tbl-meta-med {
       display: block;
     }
   }
@@ -52,5 +119,22 @@
     .tbl td:empty {
       display: none;
     }
+    .tbl:has(.tbl-meta) tbody td.col-p-low,
+    .tbl:has(.tbl-meta) tbody td.col-p-med {
+      display: none;
+    }
+    .tbl-meta-med {
+      display: block;
+      white-space: normal;
+    }
+    .tbl td.col-fit {
+      width: auto;
+    }
+  }
+}
+
+@layer utilities {
+  .btn.inline {
+    display: inline-flex;
   }
 }
