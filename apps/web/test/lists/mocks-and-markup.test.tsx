@@ -93,7 +93,7 @@ describe("@dopusk/web dev mocks pagination and #45 table markup", () => {
     );
     const { container } = renderWithBrowserMocks("/admin/users");
     await screen.findByRole("columnheader", { name: "Last sign-in" });
-    const row = container.querySelector("tbody tr:has(.row-link)");
+    const row = container.querySelector("tbody tr:not(.grp-row)");
     expect(row).not.toBeNull();
     const primary = row?.querySelector("td:first-child");
     await waitFor(() =>
