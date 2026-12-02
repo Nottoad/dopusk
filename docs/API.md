@@ -126,8 +126,8 @@ The `provisioning` and `failed` steps include `attempts` when the associated out
 
 | Method | Path | Caller | DTO |
 |---|---|---|---|
-| GET | `/api/admin/catalog/import/preview` | admin | `?system=` → `{ system, snapshotAt, snapshotMissing, groups }`, each group is `{ path, name, state: new|exists|excluded, skipReason? (forbidden_role — apply will skip the group), roles[], members }` |
-| POST | `/api/admin/catalog/import/apply` | admin | `{ system, paths[] }` → `{ created, skipped, disappeared }` |
+| GET | `/api/admin/catalog/import/preview` | admin | `?system=` → `{ system, snapshotAt, snapshotMissing, groups }`, each group is `{ path, name, state: new\|exists\|excluded, skipReason?, roles[], members, suggestedAccessLevel? }`. Apply skips groups marked `forbidden_role`. For GitLab, `suggestedAccessLevel` is the most common supported level among direct members in scope, or `null` when none exists. |
+| POST | `/api/admin/catalog/import/apply` | admin | `{ system, paths[], accessLevels? }` → `{ created, skipped, disappeared }`. For GitLab, `accessLevels` maps selected paths to `guest\|reporter\|developer\|maintainer\|owner`. A path without a choice uses the suggested level from the current snapshot, or is skipped if no level is suggested. |
 | GET | `/api/admin/catalog/import/members/preview` | admin | `?entitlement=` (repeatable) → `{ snapshotAt, snapshotMissing, grants, orphans[], termRange }` |
 | POST | `/api/admin/catalog/import/members/apply` | admin | `{ entitlementIds[] }` → report `{ created, skipped, byEntitlement, orphans, emptyEntitlements }` (JSON; `?format=csv`) |
 
@@ -138,7 +138,7 @@ The `provisioning` and `failed` steps include `attempts` when the associated out
 | GET | `/api/drift` | admin | `?system=&entitlement=&kind=&open=` → `{ id, kind: extra|missing, entitlement, effectiveMode, account?, person?, grantId?, level?: { actual, expected }, lastError?, runId, detectedAt, resolvedAt?, resolution?, isOwnAccount }`; `level` indicates "different level" (GitLab) on `missing`; `lastError` is the failure reason code (`account_missing`, `group_missing`, etc., `WRITING.md`, 4.4) after final retry exhaustion; the panel displays "Not granted: …" |
 | GET | `/api/reconcile/runs` | admin | `?system=` → runs with counters and error |
 | GET | `/api/reconcile/summary` | admin | `{ systems: { system, ceiling, lastRun?, snapshotAt, snapshotMissing, openDriftCount }[], globalCeiling? }`: latest run and snapshot per system, open drift count, `ceiling` is the system's effective ceiling; `globalCeiling?: observe|off` is the reconciliation override when set |
-| POST | `/api/drift/:id/accept` | admin (not self) | `extra` only: creates an `import` grant for the account's person → `{ drift, grantId }`, drift marked `accepted`; `missing` returns `conflict` (missing access cannot be accepted) |
+| POST | `/api/drift/:id/accept` | admin (not self) | `extra` only: creates an `import` grant for the account's person → `{ drift, grantId }`, drift marked `accepted`. Missing access returns `409 missing_not_acceptable`. A GitLab membership level that differs from the catalog access level returns `409 access_level_mismatch`. |
 | POST | `/api/drift/:id/enforce` | admin (not self) | manual enforcement, works even in `observe`: `extra` removes access; `missing` triggers "Grant again" / "Retry" (`sync_grant`) → `202 { taskId }` |
 | POST | `/api/external-accounts/:id/link` | admin (not self, matching email) | `{ personId }` → account |
 
