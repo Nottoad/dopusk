@@ -74,29 +74,23 @@
   }
 
   @container tbl (max-width: 1040px) {
-    .tbl th.col-p-low,
-    .tbl td.col-p-low {
+    .tbl:has(.tbl-meta) th.col-p-low,
+    .tbl:has(.tbl-meta) td.col-p-low {
       display: none;
-    }
-    .tbl-meta-inline[data-priority="low"] {
-      display: block;
     }
     .tbl-meta-low {
       display: block;
     }
-    .tbl th,
-    .tbl td {
+    .tbl:has(.tbl-meta) th,
+    .tbl:has(.tbl-meta) td {
       padding-inline: 8px;
     }
   }
 
   @container tbl (max-width: 767px) {
-    .tbl th.col-p-med,
-    .tbl td.col-p-med {
+    .tbl:has(.tbl-meta) th.col-p-med,
+    .tbl:has(.tbl-meta) td.col-p-med {
       display: none;
-    }
-    .tbl-meta-inline[data-priority="med"] {
-      display: block;
     }
     .tbl-meta-low {
       display: none;
@@ -106,7 +100,35 @@
     }
   }
 
+  @container app (max-width: 1279px) {
+    .tbl:not(:has(.tbl-meta)) th.col-p-low,
+    .tbl:not(:has(.tbl-meta)) td.col-p-low {
+      display: none;
+    }
+    .tbl-meta-inline[data-priority="low"] {
+      display: block;
+    }
+    .tbl:not(:has(.tbl-meta)) th,
+    .tbl:not(:has(.tbl-meta)) td {
+      padding-inline: 8px;
+    }
+  }
+
+  @container app (max-width: 1023px) {
+    .tbl:not(:has(.tbl-meta)) th.col-p-med,
+    .tbl:not(:has(.tbl-meta)) td.col-p-med {
+      display: none;
+    }
+    .tbl-meta-inline[data-priority="med"] {
+      display: block;
+    }
+  }
+
   @container app (max-width: 767px) {
+    .tbl:not(:has(.tbl-meta)) td,
+    .tbl:has(.tbl-meta) td {
+      padding-inline: 0;
+    }
     .tbl td.col-p-low,
     .tbl td.col-p-med {
       display: block;

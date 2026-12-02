@@ -25,11 +25,11 @@
   }
 
   @container tbl (max-width: 1040px) {
-    .tbl.tbl-catalog-admin .catalog-admin-ext {
+    .tbl.tbl-catalog-admin:has(.tbl-meta) .catalog-admin-ext {
       display: none;
     }
 
-    .catalog-admin-ext-line {
+    .tbl.tbl-catalog-admin:has(.tbl-meta) .catalog-admin-ext-line {
       display: block;
     }
 
@@ -39,7 +39,7 @@
   }
 
   @container app (max-width: 767px) {
-    .tbl.tbl-catalog-admin .catalog-admin-ext-line {
+    .tbl.tbl-catalog-admin:not(:has(.tbl-meta)) .catalog-admin-ext-line {
       display: none;
     }
   }
