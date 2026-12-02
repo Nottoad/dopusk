@@ -130,6 +130,7 @@ describe("@dopusk/contract", () => {
   it("allows replacing individual stubs with typed handlers", async () => {
     const app = createApp({
       "me.get": () => ({
+        email: "sam.reed@example.com",
         person: {
           id: 7,
           login: "sam.reed",
