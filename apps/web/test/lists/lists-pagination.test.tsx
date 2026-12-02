@@ -85,6 +85,70 @@ function mockAdminContext() {
 }
 
 describe("@dopusk/web infinite lists pagination (#61)", () => {
+  it("shows catalog status badges and actions for each access state", async () => {
+    const expiresAt = new Date(Date.now() + 8 * 86_400_000).toISOString();
+    const items = [
+      createCatalogItem({ id: 1, name: "Available" }),
+      createCatalogItem({ id: 2, name: "Permanent", mine: { grantId: 12 } }),
+      createCatalogItem({ id: 3, name: "Expiring", mine: { grantId: 13, expiresAt } }),
+      createCatalogItem({ id: 4, name: "Pending Access", pendingItemId: 14, pendingRequestId: 44 }),
+      createCatalogItem({
+        id: 5,
+        name: "Extension",
+        mine: { grantId: 15, expiresAt },
+        pendingItemId: 15,
+        pendingRequestId: 45,
+      }),
+      createCatalogItem({ id: 6, name: "Pending without request", pendingItemId: 16 }),
+    ];
+    mockServer.use(
+      ...mockAdminContext(),
+      http.get("*/api/catalog", () => HttpResponse.json({ items, nextCursor: null })),
+    );
+    renderRoute("/catalog");
+    const rowFor = async (name: string) => {
+      const row = (await screen.findByRole("link", { name })).closest("tr");
+      if (!(row instanceof HTMLElement)) throw new Error(`Missing row for ${name}`);
+      return within(row);
+    };
+    const permanent = await rowFor("Permanent");
+    expect(
+      permanent.getByText("Already granted").closest(".st")?.querySelector("svg"),
+    ).toBeTruthy();
+    expect(permanent.queryByRole("button", { name: "Request" })).toBeNull();
+    const expiring = await rowFor("Expiring");
+    expect(
+      expiring
+        .getByText(/^Expires /)
+        .closest(".st.warn")
+        ?.querySelector("svg"),
+    ).toBeTruthy();
+    expect(expiring.getByRole("link", { name: "Extend" }).getAttribute("href")).toContain(
+      "extend=13",
+    );
+    const pending = await rowFor("Pending Access");
+    expect(pending.getByText("Pending").closest(".st")?.querySelector("svg")).toBeTruthy();
+    expect(pending.getByRole("link", { name: "Open request" }).getAttribute("href")).toBe(
+      "/requests/44",
+    );
+    const extension = await rowFor("Extension");
+    expect(
+      extension.getByText("Extension pending").closest(".st")?.querySelector("svg"),
+    ).toBeTruthy();
+    expect(extension.getByRole("link", { name: "Open request" }).getAttribute("href")).toBe(
+      "/requests/45",
+    );
+    expect(
+      (await rowFor("Pending without request")).queryByRole("button", { name: "Request" }),
+    ).toBeNull();
+    const available = await rowFor("Available");
+    fireEvent.click(available.getByRole("button", { name: "Request" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Close" }));
+    expect(
+      available.getByRole("button", { name: "Remove from request: Available" }).textContent?.trim(),
+    ).toBe("In request");
+  });
+
   it("waits for the full recipient catalog before proceeding and retries a failed page", async () => {
     const first = createCatalogItem({ id: 1, name: "Available Access" });
     let releasePage: (() => void) | undefined;

@@ -14,8 +14,10 @@ import {
   SearchIcon,
   SelectField,
   SkeletonRows,
+  StatusBadge,
   SystemMark,
   Tag,
+  XIcon,
 } from "@dopusk/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -36,6 +38,7 @@ import { OwnerNames } from "../lists/OwnerNames";
 import { formatCountWithMore, ShowMoreButton } from "../lists/ShowMoreButton";
 import "../lists/row-link.css";
 import { useInfiniteList } from "../lists/useInfiniteList";
+import { isExpiringSoon } from "../my-access/grantDates";
 import { BlockErrorState, LostConnectionBanner } from "../shell/StateScreens";
 import { CartPanel } from "./CartPanel";
 import { catalogItemToDraftItem, type DraftPerson, useRequestDraft } from "./draftStore";
@@ -399,6 +402,7 @@ export function CatalogView({
       header: () => t("catalog.colAccess"),
       cell: ({ row }) => {
         const item = row.original;
+        const expiring = item.mine && isExpiringSoon(item.mine, Date.now());
         return (
           <div className="cell-cut">
             <div className="col min-w-0" style={{ gap: 4 }}>
@@ -414,6 +418,36 @@ export function CatalogView({
                 {item.approvalsRequired === 2 ? (
                   <span className="sm mu">{t("catalog.approvalsCount", { count: 2 })}</span>
                 ) : null}
+                {item.mine && item.pendingItemId !== undefined ? (
+                  <StatusBadge label={t("status.extensionPending")} shape="clock" />
+                ) : item.mine && expiring && item.mine.expiresAt ? (
+                  <StatusBadge
+                    label={t("catalog.mine.expires", {
+                      date: formatDate(item.mine.expiresAt, locale, "short"),
+                    })}
+                    shape="clock"
+                    tone="warn"
+                  />
+                ) : item.mine ? (
+                  <StatusBadge
+                    label={
+                      item.mine.expiresAt
+                        ? t("catalog.alreadyGrantedUntil", {
+                            date: formatDate(item.mine.expiresAt, locale, "short"),
+                          })
+                        : t("common.alreadyGranted")
+                    }
+                    shape="check"
+                  />
+                ) : item.pendingItemId !== undefined ? (
+                  item.pendingRequestId !== undefined ? (
+                    <Link to="/requests/$id" params={{ id: String(item.pendingRequestId) }}>
+                      <StatusBadge label={t("status.pending")} shape="clock" />
+                    </Link>
+                  ) : (
+                    <StatusBadge label={t("status.pending")} shape="clock" />
+                  )
+                ) : null}
               </div>
               <span className="sm mu mono cut">
                 {item.system.name} · {item.code}
@@ -422,27 +456,6 @@ export function CatalogView({
                 <span className="sm mu cut" title={item.description}>
                   {item.description}
                 </span>
-              ) : null}
-              {item.mine ? (
-                <Link to="/" className="sm">
-                  {item.mine.expiresAt
-                    ? t("catalog.alreadyGrantedUntil", {
-                        date: formatDate(item.mine.expiresAt, locale, "short"),
-                      })
-                    : t("common.alreadyGranted")}
-                </Link>
-              ) : item.pendingItemId !== undefined ? (
-                item.pendingRequestId !== undefined ? (
-                  <Link
-                    to="/requests/$id"
-                    params={{ id: String(item.pendingRequestId) }}
-                    className="sm"
-                  >
-                    {t("status.pending")}
-                  </Link>
-                ) : (
-                  <span className="sm">{t("status.pending")}</span>
-                )
               ) : null}
             </div>
           </div>
@@ -516,9 +529,24 @@ export function CatalogView({
                 aria-label={t("catalog.removeFromRequestAria", { resource: item.name })}
                 onClick={() => handleRemoveFromCart(item.id)}
               >
-                {t("catalog.inRequestBtn")} · ✕
+                {t("catalog.inRequestBtn")} <XIcon />
               </Button>
-            ) : (
+            ) : item.pendingRequestId !== undefined && item.pendingItemId !== undefined ? (
+              <Link
+                to="/requests/$id"
+                params={{ id: String(item.pendingRequestId) }}
+                className="btn t"
+              >
+                {t("catalog.openRequest")}
+              </Link>
+            ) : item.mine &&
+              item.pendingItemId === undefined &&
+              draft.recipientMode === "me" &&
+              isExpiringSoon(item.mine, Date.now()) ? (
+              <Link to="/" search={{ extend: item.mine.grantId }} className="btn s">
+                {t("common.extend")}
+              </Link>
+            ) : item.mine || item.pendingItemId !== undefined ? null : (
               <Button variant="secondary" size="sm" onClick={() => handleAddToCart(item)}>
                 {t("common.request")}
               </Button>
@@ -896,7 +924,7 @@ export function CatalogView({
                         aria-label={t("catalog.removeFromRequestAria", { resource: item.name })}
                         onClick={() => picker.onToggleItem(item)}
                       >
-                        {t("catalog.inRequestBtn")} · ✕
+                        {t("catalog.inRequestBtn")} <XIcon />
                       </Button>
                     ) : (
                       <Button

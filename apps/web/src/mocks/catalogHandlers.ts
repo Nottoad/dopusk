@@ -236,7 +236,8 @@ export const BASE_CATALOG_ITEMS: readonly CatalogItem[] = [
 const GRANTS_BY_PERSON: Record<number, Record<number, { grantId: number; expiresAt?: string }>> = {
   1: {
     12: { grantId: 101 },
-    15: { grantId: 102, expiresAt: "2027-02-25T00:00:00Z" },
+    15: { grantId: 102, expiresAt: new Date(Date.now() + 8 * 86_400_000).toISOString() },
+    16: { grantId: 103 },
   },
   2: {
     10: { grantId: 201, expiresAt: "2027-01-20T00:00:00Z" },
@@ -252,7 +253,7 @@ const GRANTS_BY_PERSON: Record<number, Record<number, { grantId: number; expires
 };
 
 const PENDING_BY_PERSON: Record<number, Record<number, number>> = {
-  1: { 18: 214 },
+  1: { 12: 215, 18: 214 },
   2: { 11: 215 },
   3: { 14: 216 },
   5: { 10: 217 },
@@ -264,7 +265,7 @@ function enrichCatalogForPerson(item: CatalogItem, personId: number): CatalogIte
   return {
     ...item,
     ...(mine ? { mine } : {}),
-    ...(pendingItemId ? { pendingItemId } : {}),
+    ...(pendingItemId ? { pendingItemId, pendingRequestId: pendingItemId } : {}),
   };
 }
 
