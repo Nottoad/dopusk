@@ -164,6 +164,17 @@ ${lead ? `<p class="site-lead">${inline(lead)}</p>` : ""}
 </div>`;
 }
 
+/** Title on the left, lead on the right: breaks the run of stacked headings on wide screens. */
+function splitHead(id: string, eyebrow: string, title: string, lead: string): string {
+  return `<div class="site-head-split">
+<div class="site-head">
+<span class="site-kicker">${esc(eyebrow)}</span>
+<h2 id="${id}-h" class="site-h2">${esc(title)}</h2>
+</div>
+<p class="site-lead">${inline(lead)}</p>
+</div>`;
+}
+
 export function renderHome(m: Messages, all: readonly Messages[], asset: AssetUrl): string {
   const other = all.filter((l) => l !== m);
   const year = String(new Date().getFullYear());
@@ -174,6 +185,7 @@ export function renderHome(m: Messages, all: readonly Messages[], asset: AssetUr
     ["connectors", m.nav.connectors],
     ["how-it-runs", m.nav.runs],
     ["install", m.nav.install],
+    ["setup", m.nav.setup],
   ]
     .map(([id, label]) => `<a href="#${id}">${esc(label ?? "")}</a>`)
     .join("");
@@ -191,33 +203,66 @@ export function renderHome(m: Messages, all: readonly Messages[], asset: AssetUr
   });
   const dialStripHtml = m.hero.stations.map((s) => `<li>${esc(s)}</li>`).join("");
 
-  const screenRadios = m.panel.screens
+  const screen = (file: string, alt: string, cls: string, lazy: boolean): string => {
+    const lightRel = `screens/${m.locale}/light/${file}`;
+    const darkRel = `screens/${m.locale}/dark/${file}`;
+    const lightSize = pngSize(lightRel);
+    const darkSize = pngSize(darkRel);
+    return `<picture><source media="(prefers-color-scheme: dark)" srcset="/${darkRel}" width="${darkSize.width}" height="${darkSize.height}"><img class="${cls}" src="/${lightRel}" width="${lightSize.width}" height="${lightSize.height}" alt="${esc(alt)}" decoding="async"${lazy ? ' loading="lazy"' : ""}></picture>`;
+  };
+  const windowBar = (title: string): string =>
+    `<div class="site-window-bar" aria-hidden="true"><span class="site-dot"></span><span class="site-dot"></span><span class="site-dot"></span><span class="site-window-title">${esc(title)}</span></div>`;
+
+  const groupRadios = m.panel.groups
     .map(
-      (s, i) =>
-        `<input class="site-shot-radio" type="radio" name="panel-screen" id="shot-${s.id}"${i === 0 ? " checked" : ""}>`,
+      (g, i) =>
+        `<input class="site-grp-radio" type="radio" name="panel-group" id="grp-${g.id}"${i === 0 ? " checked" : ""}>`,
     )
     .join("");
-  const screenTabs = m.panel.screens
+  const groupTabs = m.panel.groups
     .map(
-      (s) =>
-        `<label class="site-shot-tab" for="shot-${s.id}">${icon(s.icon, 16)}<span>${esc(s.label)}</span></label>`,
+      (g) =>
+        `<label class="site-grp-tab" for="grp-${g.id}"><span class="site-ic sm">${icon(g.icon, 16)}</span><span class="site-grp-tx"><span class="site-grp-name">${esc(g.label)}</span><span class="site-grp-hint">${esc(g.hint)}</span></span></label>`,
     )
     .join("");
-  const screenFigures = m.panel.screens
-    .map((s, i) => {
-      const lightRel = `screens/${m.locale}/light/${s.file}`;
-      const darkRel = `screens/${m.locale}/dark/${s.file}`;
-      const lightSize = pngSize(lightRel);
-      const darkSize = pngSize(darkRel);
-      const lazy = i === 0 ? "" : ' loading="lazy"';
-      return `<figure class="site-shot-panel" data-screen="${s.id}">
-<div class="site-window">
-<div class="site-window-bar" aria-hidden="true"><span class="site-dot"></span><span class="site-dot"></span><span class="site-dot"></span><span class="site-window-title">${esc(s.label)}</span></div>
-<picture><source media="(prefers-color-scheme: dark)" srcset="/${darkRel}" width="${darkSize.width}" height="${darkSize.height}"><img class="site-shot-img" src="/${lightRel}" width="${lightSize.width}" height="${lightSize.height}" alt="${esc(s.alt)}" decoding="async"${lazy}></picture>
-</div>
+  const groupPanels = m.panel.groups
+    .map((g, gi) => {
+      const radios = g.screens
+        .map(
+          (s, i) =>
+            `<input class="site-gal-radio" type="radio" name="panel-${g.id}" id="shot-${s.id}"${i === 0 ? " checked" : ""}>`,
+        )
+        .join("");
+      const frames = g.screens
+        .map(
+          (s, i) => `<figure class="site-gal-frame" data-screen="${s.id}">
+<div class="site-window">${windowBar(s.label)}${screen(s.file, s.alt, "site-shot-img", gi > 0 || i > 0)}</div>
 <figcaption class="site-shot-cap">${esc(s.caption)}</figcaption>
-</figure>`;
+</figure>`,
+        )
+        .join("");
+      const thumbs = g.screens
+        .map(
+          (s) =>
+            `<label class="site-thumb" for="shot-${s.id}"><span class="site-thumb-img">${screen(s.file, s.label, "site-thumb-pic", true)}</span><span class="site-thumb-tx" aria-hidden="true">${esc(s.label)}</span></label>`,
+        )
+        .join("");
+      return `<div class="site-gal" data-group="${g.id}">
+${radios}
+<div class="site-gal-stage">${frames}</div>
+<div class="site-gal-thumbs" role="group" aria-label="${esc(g.label)}">${thumbs}</div>
+</div>`;
     })
+    .join("");
+
+  const setupSteps = m.setup.steps
+    .map(
+      (step, i) => `<li class="site-step">
+<span class="site-step-n" aria-hidden="true">${String(i + 1).padStart(2, "0")}</span>
+<h3 class="site-h3">${esc(step.title)}</h3>
+<p class="site-tx">${inline(step.text)}</p>
+</li>`,
+    )
     .join("");
 
   const featureCards = m.features.cards
@@ -307,32 +352,32 @@ ${wordmark(asset, m.path)}
 
 <section id="panel" class="site-band surface" aria-labelledby="panel-h">
 <div class="site-wrap site-stack">
-${sectionHead("panel", m.panel.eyebrow, m.panel.title, m.panel.lead)}
+${splitHead("panel", m.panel.eyebrow, m.panel.title, m.panel.lead)}
 <div class="site-shots">
-${screenRadios}
-<div class="site-shot-tabs" role="group" aria-label="${esc(m.panel.switcherLabel)}">${screenTabs}</div>
-<div class="site-shot-stage">${screenFigures}</div>
+${groupRadios}
+<div class="site-grp-tabs" role="group" aria-label="${esc(m.panel.switcherLabel)}">${groupTabs}</div>
+<div class="site-grp-panels">${groupPanels}</div>
 </div>
 </div>
 </section>
 
 <section id="features" class="site-band" aria-labelledby="features-h">
 <div class="site-wrap site-stack">
-${sectionHead("features", m.features.eyebrow, m.features.title, m.features.lead)}
+${splitHead("features", m.features.eyebrow, m.features.title, m.features.lead)}
 <div class="site-cards">${featureCards}</div>
 </div>
 </section>
 
 <section id="connectors" class="site-band surface" aria-labelledby="connectors-h">
 <div class="site-wrap site-stack">
-${sectionHead("connectors", m.connectors.eyebrow, m.connectors.title, m.connectors.lead)}
+${splitHead("connectors", m.connectors.eyebrow, m.connectors.title, m.connectors.lead)}
 <div class="site-conns">${connectorCards}</div>
 </div>
 </section>
 
 <section id="how-it-runs" class="site-band" aria-labelledby="how-it-runs-h">
 <div class="site-wrap site-stack">
-${sectionHead("how-it-runs", m.runs.eyebrow, m.runs.title, m.runs.lead)}
+${splitHead("how-it-runs", m.runs.eyebrow, m.runs.title, m.runs.lead)}
 ${archHtml}
 <ul class="site-facts">${archFacts}</ul>
 <p class="site-link-row">${repoLink(m.runs.link, "site-link")}</p>
@@ -347,6 +392,30 @@ ${sectionHead("install", m.install.eyebrow, m.install.title, m.install.lead)}
 ${installRadios}
 <div class="site-inst-tabs" role="group" aria-label="${esc(m.install.switcherLabel)}">${installTabs}</div>
 <div class="site-inst-stage">${installPanels}</div>
+</div>
+</div>
+</div>
+</section>
+
+<section id="setup" class="site-band" aria-labelledby="setup-h">
+<div class="site-wrap site-stack">
+<div class="site-setup">
+<div class="site-setup-copy">
+${sectionHead("setup", m.setup.eyebrow, m.setup.title, m.setup.lead)}
+<p class="site-link-row">${repoLink(m.setup.link, "site-link")}</p>
+</div>
+<figure class="site-setup-shot">
+<div class="site-window">${windowBar(m.setup.screen.label)}${screen("setup.png", m.setup.screen.alt, "site-shot-img", true)}</div>
+</figure>
+</div>
+<div class="site-steps">
+<ol class="site-step-list">${setupSteps}</ol>
+<div class="site-result">
+<span class="site-ic site-result-ic">${icon("inbox", 18)}</span>
+<div class="site-result-tx">
+<h3 class="site-h3">${esc(m.setup.result.title)}</h3>
+<p class="site-tx">${inline(m.setup.result.text)}</p>
+</div>
 </div>
 </div>
 </div>

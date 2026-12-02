@@ -22,13 +22,26 @@ export interface ConnectorCard {
   text: string;
 }
 
-export interface ScreenTab {
+export interface Screen {
   id: string;
-  icon: IconName;
   label: string;
   caption: string;
   file: string;
   alt: string;
+}
+
+/** Screens one audience works with; the first one opens by default. */
+export interface ScreenGroup {
+  id: string;
+  icon: IconName;
+  label: string;
+  hint: string;
+  screens: Screen[];
+}
+
+export interface SetupStep {
+  title: string;
+  text: string;
 }
 
 export interface ArchLabels {
@@ -80,6 +93,7 @@ export interface Messages {
     connectors: string;
     runs: string;
     install: string;
+    setup: string;
     github: string;
   };
   hero: {
@@ -98,7 +112,7 @@ export interface Messages {
     title: string;
     lead: string;
     switcherLabel: string;
-    screens: ScreenTab[];
+    groups: ScreenGroup[];
   };
   features: {
     eyebrow: string;
@@ -126,6 +140,15 @@ export interface Messages {
     lead: string;
     switcherLabel: string;
     methods: InstallMethod[];
+  };
+  setup: {
+    eyebrow: string;
+    title: string;
+    lead: string;
+    steps: readonly [SetupStep, SetupStep, SetupStep, SetupStep];
+    result: { title: string; text: string };
+    screen: { label: string; alt: string };
+    link: RepoLink;
   };
   docs: {
     title: string;
