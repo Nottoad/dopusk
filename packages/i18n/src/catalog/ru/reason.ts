@@ -108,6 +108,8 @@ export const reason = {
     "Удалить нельзя: изменения доступа ещё применяются. Повторите позже.",
   "reason.auth.already_resolved": "Расхождение уже закрыто",
   "reason.auth.missing_not_acceptable": "Принять можно только лишнее право",
+  "reason.auth.access_level_mismatch":
+    "Уровень членства в\u00a0GitLab отличается от\u00a0уровня доступа в\u00a0каталоге.",
   "reason.auth.open_grant_exists": "У\u00a0сотрудника уже есть этот доступ",
   "reason.auth.protected_account": "Защищённую учётную запись менять нельзя",
   "reason.auth.no_external_account": "У\u00a0расхождения нет учётной записи в\u00a0системе",

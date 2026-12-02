@@ -276,6 +276,7 @@ Source: `details.reason` on `forbidden`, `conflict`, and `unauthenticated` respo
 | `apply_running` | Cannot delete: changes to the access are still being applied. Retry later. | Same |
 | `already_resolved` | The drift item is already closed | Reconciliation |
 | `missing_not_acceptable` | Only extra access can be accepted | Same |
+| `access_level_mismatch` | The GitLab membership level differs from the catalog access level. | Reconciliation |
 | `open_grant_exists` | The person already has this access | Request step 3, reconciliation, retry |
 | `protected_account` | A protected account cannot be changed | Reconciliation |
 | `no_external_account` | The drift item has no account in the system | Same |

@@ -104,6 +104,8 @@ export const reason = {
     "Cannot delete: changes to the access are still being applied. Retry later.",
   "reason.auth.already_resolved": "The drift item is already closed",
   "reason.auth.missing_not_acceptable": "Only extra access can be accepted",
+  "reason.auth.access_level_mismatch":
+    "The GitLab membership level differs from the catalog access level.",
   "reason.auth.open_grant_exists": "The person already has this access",
   "reason.auth.protected_account": "A protected account cannot be changed",
   "reason.auth.no_external_account": "The drift item has no account in the system",
