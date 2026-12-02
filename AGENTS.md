@@ -19,11 +19,11 @@ If the answer is not in `docs/` or the issue contradicts `docs/ARCHITECTURE.md`,
 
 Enforced by `bun run layers:check` (`scripts/check-layers.ts` + `scripts/package-layers.json`):
 
-- **Tiers (bottom-up):** `0: config, i18n` → `1: observability, connector-kit, contract` → `2: db` → `3: core` → `4: connector-keycloak, connector-gitlab, notify, ui` → `apps` (`api`, `worker`, `web`, `cli`).
+- **Tiers (bottom-up):** `0: config, i18n` → `1: observability, connector-kit, contract` → `2: db` → `3: core` → `4: connector-keycloak, connector-gitlab, notify, ui` → `apps` (`api`, `worker`, `web`, `cli`, `site`).
 - **Direction:** Packages import only their own or lower tiers; dependency cycles and `apps`-to-`apps` imports are forbidden.
 - **Connectors:** `core` and `apps/api` may import from `connector-*` only the `/schema` subpath (no network code).
 - **Runtime purity:** `packages/core` forbids `Bun.*`, runtime `node:*` (type-only allowed), `fetch`, and `elysia`; `elysia` is allowed only in `packages/contract` and `apps/api`.
-- **Exports:** Packages expose only `./src/index.ts` (`connector-keycloak` and `connector-gitlab` also expose `./schema: ./src/schema.ts`); deep imports and cross-package relative imports are forbidden. A package may also expose `./testing: ./testing/index.ts` with test doubles, importable only from test files (`test/`, `*.test.ts`), never from `src/`.
+- **Exports:** Packages expose only `./src/index.ts` (`connector-keycloak` and `connector-gitlab` also expose `./schema: ./src/schema.ts`; `ui` also exposes `./styles.css: ./src/styles/index.css` for the script-free landing page); deep imports and cross-package relative imports are forbidden. A package may also expose `./testing: ./testing/index.ts` with test doubles, importable only from test files (`test/`, `*.test.ts`), never from `src/`.
 - **Dependencies:** Inter-package imports use `@dopusk/*` with `workspace:*`; external dependencies use `catalog:`.
 - **Composition root:** `apps/*/src/main.ts` is the only entry that reads `env`, loads config, wires adapters, and starts `createApp`/`worker` under `if (import.meta.main)`.
 - **Environment:** `process.env` and `Bun.env` are allowed only in `packages/config` and `apps/*/src/main.ts`.
