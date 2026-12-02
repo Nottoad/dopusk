@@ -19,7 +19,7 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { createColumnHelper, tableFeatures, useTable } from "@tanstack/react-table";
-import { Fragment, useMemo } from "react";
+import { Fragment, useCallback, useMemo } from "react";
 import { ApiError, getErrorDisplay } from "../../lib/errors";
 import { useI18n } from "../../lib/i18n";
 import {
@@ -27,6 +27,8 @@ import {
   meQueryOptions,
   peopleListQueryOptions,
 } from "../../services";
+import { formatCountWithMore, ShowMoreButton } from "../lists/ShowMoreButton";
+import { useInfiniteList } from "../lists/useInfiniteList";
 import { BlockErrorState, LostConnectionBanner, NoAccessState } from "../shell/StateScreens";
 import {
   getDirectoryLeadKey,
@@ -43,12 +45,10 @@ export interface PeopleDirectoryViewProps {
   statusFilter: PeopleStatusFilter;
   kindFilter: PeopleKindFilter;
   showOffboarded: boolean;
-  cursor?: string;
   onQueryChange: (nextQuery: string | undefined) => void;
   onStatusChange: (nextStatus: PeopleStatusFilter) => void;
   onKindChange: (nextKind: PeopleKindFilter) => void;
   onShowOffboardedChange: (nextShow: boolean) => void;
-  onCursorChange: (nextCursor: string | undefined) => void;
   onResetFilters: () => void;
 }
 
@@ -66,12 +66,10 @@ export function PeopleDirectoryView({
   statusFilter,
   kindFilter,
   showOffboarded,
-  cursor,
   onQueryChange,
   onStatusChange,
   onKindChange,
   onShowOffboardedChange,
-  onCursorChange,
   onResetFilters,
 }: PeopleDirectoryViewProps) {
   const { t, locale } = useI18n();
@@ -84,27 +82,32 @@ export function PeopleDirectoryView({
   const apiStatus = statusFilter === "all" ? undefined : statusFilter;
   const apiKind = kindFilter === "all" ? undefined : kindFilter;
 
-  const peopleQuery = useQuery(
-    peopleListQueryOptions({
-      q: normalizedQuery || undefined,
-      status: apiStatus,
-      kind: apiKind,
-      cursor,
-    }),
-  );
+  const getPersonKey = useCallback((person: PersonDirectoryItem) => person.id, []);
+  const {
+    query: peopleQuery,
+    items: loadedPeople,
+    canLoadMore,
+  } = useInfiniteList({
+    getOptions: (cursor) =>
+      peopleListQueryOptions({
+        q: normalizedQuery || undefined,
+        status: apiStatus,
+        kind: apiKind,
+        cursor,
+      }),
+    getItemKey: getPersonKey,
+  });
 
   const includeDisabled = showOffboarded || statusFilter === "disabled";
   const hasActiveFilters =
     normalizedQuery.length > 0 || statusFilter !== "all" || kindFilter !== "all" || showOffboarded;
 
-  const rawItems = peopleQuery.data?.items ?? [];
-
   const visiblePeople = useMemo(() => {
     const filtered = includeDisabled
-      ? rawItems
-      : rawItems.filter((person) => person.status !== "disabled");
+      ? loadedPeople
+      : loadedPeople.filter((person) => person.status !== "disabled");
     return [...filtered].sort((a, b) => STATUS_ORDER[a.status] - STATUS_ORDER[b.status]);
-  }, [rawItems, includeDisabled]);
+  }, [loadedPeople, includeDisabled]);
 
   const statusCounts = useMemo(() => {
     const counts: Record<PersonStatus, number> = {
@@ -129,8 +132,7 @@ export function PeopleDirectoryView({
   const summarySegments = useMemo(() => {
     if (
       !peopleQuery.data ||
-      peopleQuery.data.nextCursor !== null ||
-      cursor !== undefined ||
+      peopleQuery.isPlaceholderData ||
       hasActiveFilters ||
       visiblePeople.length === 0
     ) {
@@ -138,6 +140,8 @@ export function PeopleDirectoryView({
     }
     const activePeople = visiblePeople.filter((p) => p.status === "active");
     if (activePeople.length === 0) return null;
+    const figure = formatCountWithMore(activePeople.length, canLoadMore, t);
+    if (canLoadMore) return { figure, segments: [] };
     const employees = activePeople.filter(
       (p) => p.kind === "employee" || p.kind === "legacy",
     ).length;
@@ -151,10 +155,17 @@ export function PeopleDirectoryView({
         : []),
     ];
     return {
-      figure: activePeople.length,
+      figure,
       segments,
     };
-  }, [peopleQuery.data, cursor, hasActiveFilters, visiblePeople, t]);
+  }, [
+    peopleQuery.data,
+    peopleQuery.isPlaceholderData,
+    canLoadMore,
+    hasActiveFilters,
+    visiblePeople,
+    t,
+  ]);
 
   const columns = useMemo(() => {
     const base = [
@@ -312,7 +323,11 @@ export function PeopleDirectoryView({
       {peopleQuery.isError && peopleQuery.data ? (
         <LostConnectionBanner
           lastDataAt={peopleQuery.dataUpdatedAt}
-          onRetry={() => void peopleQuery.refetch()}
+          onRetry={() =>
+            void (peopleQuery.isFetchNextPageError
+              ? peopleQuery.fetchNextPage()
+              : peopleQuery.refetch())
+          }
         />
       ) : null}
 
@@ -367,7 +382,8 @@ export function PeopleDirectoryView({
         </PanelHeader>
 
         <PanelBody>
-          {peopleQuery.isLoading ? (
+          {peopleQuery.isLoading ||
+          (peopleQuery.isPlaceholderData && visiblePeople.length === 0) ? (
             <SkeletonRows rows={5} />
           ) : peopleQuery.isError && !peopleQuery.data ? (
             <BlockErrorState
@@ -442,28 +458,28 @@ export function PeopleDirectoryView({
           )}
         </PanelBody>
 
-        {peopleQuery.data && (visiblePeople.length > 0 || cursor !== undefined) ? (
+        {visiblePeople.length > 0 || canLoadMore ? (
           <PanelFooter
-            count={t("people.footerCount", { count: visiblePeople.length })}
-            note={t("people.footerNote")}
+            count={t("people.footerCount", {
+              count: formatCountWithMore(visiblePeople.length, canLoadMore, t),
+            })}
+            note={
+              peopleQuery.isFetchNextPageError ? (
+                <span className="err-tx">
+                  {getErrorDisplay(peopleQuery.error, locale).description}
+                </span>
+              ) : (
+                t("people.footerNote")
+              )
+            }
             actions={
-              cursor || peopleQuery.data.nextCursor ? (
-                <div className="acts">
-                  {cursor ? (
-                    <Button variant="secondary" size="sm" onClick={() => onCursorChange(undefined)}>
-                      {t("people.firstPage")}
-                    </Button>
-                  ) : null}
-                  {peopleQuery.data.nextCursor ? (
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      onClick={() => onCursorChange(peopleQuery.data?.nextCursor ?? undefined)}
-                    >
-                      {t("people.nextPage")}
-                    </Button>
-                  ) : null}
-                </div>
+              canLoadMore ? (
+                <ShowMoreButton
+                  hasMore={canLoadMore}
+                  isFetchingNextPage={peopleQuery.isFetchingNextPage}
+                  isFetchNextPageError={peopleQuery.isFetchNextPageError}
+                  onLoadMore={() => void peopleQuery.fetchNextPage()}
+                />
               ) : undefined
             }
           />
