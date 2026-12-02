@@ -28,6 +28,7 @@ import { useI18n } from "../../lib/i18n";
 import { meQueryOptions, requestsListQueryOptions, useEffectiveSettings } from "../../services";
 import { formatCountWithMore, ShowMoreButton } from "../lists/ShowMoreButton";
 import { useInfiniteList } from "../lists/useInfiniteList";
+import "../lists/row-link.css";
 import { BlockErrorState, LostConnectionBanner, NoAccessState } from "../shell/StateScreens";
 import {
   formatItemsCountLabel,
@@ -85,7 +86,7 @@ function RequestListTable({
             <div className="row" style={{ gap: 12 }}>
               <Avatar seed={anchorPerson.login} kind={getAvatarKind(anchorPerson)} size={32} />
               <div className="col" style={{ minWidth: 0 }}>
-                <Link to="/requests/$id" params={{ id: String(req.id) }} className="nom b">
+                <Link to="/requests/$id" params={{ id: String(req.id) }} className="nom b row-link">
                   {formatRequestNumberPrefix(locale)}
                   <span className="mono13">{formatRequestNumber(req.id)}</span>
                 </Link>

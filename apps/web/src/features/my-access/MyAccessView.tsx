@@ -30,6 +30,7 @@ import { useI18n } from "../../lib/i18n";
 import { grantsMineQueryOptions, useEffectiveSettings } from "../../services";
 import { formatCountWithMore, ShowMoreButton } from "../lists/ShowMoreButton";
 import { useInfiniteList } from "../lists/useInfiniteList";
+import "../lists/row-link.css";
 import { BlockErrorState, LostConnectionBanner } from "../shell/StateScreens";
 import { ExtendGrantDialog } from "./ExtendGrantDialog";
 import { GiveUpGrantDialog } from "./GiveUpGrantDialog";
@@ -266,9 +267,13 @@ export function MyAccessView({
               />
               <div className="col flex-1 min-w-0">
                 <div className="row" style={{ gap: 8, minWidth: 0 }}>
-                  <span className="b cut" title={grant.entitlement.name}>
+                  <Link
+                    to={`/catalog/${grant.entitlement.id}` as "/"}
+                    className="b cut row-link"
+                    title={grant.entitlement.name}
+                  >
                     {grant.entitlement.name}
-                  </span>
+                  </Link>
                   {grant.entitlement.approvalClass === "privileged" ? (
                     <Tag>{t("common.privileged")}</Tag>
                   ) : null}
@@ -433,9 +438,13 @@ export function MyAccessView({
                 size={32}
               />
               <div className="col flex-1 min-w-0">
-                <span className="b cut" title={grant.entitlement.name}>
+                <Link
+                  to={`/catalog/${grant.entitlement.id}` as "/"}
+                  className="b cut row-link"
+                  title={grant.entitlement.name}
+                >
                   {grant.entitlement.name}
-                </span>
+                </Link>
                 <span className="sm mu mono cut" title={subtitle}>
                   {subtitle}
                 </span>

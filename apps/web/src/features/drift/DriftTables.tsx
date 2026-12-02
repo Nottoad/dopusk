@@ -20,6 +20,7 @@ import { Link } from "@tanstack/react-router";
 import { createColumnHelper, tableFeatures, useTable } from "@tanstack/react-table";
 import { Fragment, useMemo } from "react";
 import { useI18n } from "../../lib/i18n";
+import "../lists/row-link.css";
 import {
   getAccountLabel,
   getClosedResolutionText,
@@ -81,7 +82,7 @@ export function DriftItemsTable({
                   <Link
                     to="/admin/catalog/$id"
                     params={{ id: String(item.entitlement.id) }}
-                    className="b cut"
+                    className="b cut row-link"
                     title={item.entitlement.name}
                   >
                     {item.entitlement.name}
@@ -484,9 +485,14 @@ export function ReconcileRunsTable({ runs }: ReconcileRunsTableProps) {
                   iconAt={run.system.iconAt}
                   size={32}
                 />
-                <span className="b cut" title={run.system.name}>
+                <Link
+                  to="/systems/$code"
+                  params={{ code: run.system.code }}
+                  className="b cut row-link"
+                  title={run.system.name}
+                >
                   {run.system.name}
-                </span>
+                </Link>
               </div>
             </div>
           );

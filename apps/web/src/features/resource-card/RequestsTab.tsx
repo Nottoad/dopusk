@@ -16,6 +16,7 @@ import { createColumnHelper, tableFeatures, useTable } from "@tanstack/react-tab
 import { useMemo } from "react";
 import { getErrorDisplay } from "../../lib/errors";
 import { useI18n } from "../../lib/i18n";
+import "../lists/row-link.css";
 import { requestsListQueryOptions } from "../../services";
 import { BlockErrorState } from "../shell/StateScreens";
 
@@ -64,7 +65,7 @@ export function RequestsTab({ entitlementId }: RequestsTabProps) {
           const req = row.original;
           const formattedNum = String(req.id).padStart(4, "0");
           return (
-            <Link to={`/requests/${req.id}` as "/"} className="nom b">
+            <Link to={`/requests/${req.id}` as "/"} className="nom b row-link">
               {t("resourceCard.requests.numberPrefix")}
               <span className="mono">{formattedNum}</span>
             </Link>

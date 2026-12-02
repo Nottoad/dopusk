@@ -17,6 +17,7 @@ import { createColumnHelper, tableFeatures, useTable } from "@tanstack/react-tab
 import { useMemo } from "react";
 import { ApiError, getErrorDisplay } from "../../lib/errors";
 import { useI18n } from "../../lib/i18n";
+import "../lists/row-link.css";
 import { driftListQueryOptions } from "../../services";
 import { BlockErrorState } from "../shell/StateScreens";
 
@@ -66,7 +67,7 @@ export function DriftTab({ entitlementId, isAdmin }: DriftTabProps) {
                   <div className="col flex-1 min-w-0">
                     <Link
                       to={`/people/${person.id}` as "/"}
-                      className="b cut"
+                      className="b cut row-link"
                       title={person.fullName}
                     >
                       {person.fullName}

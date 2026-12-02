@@ -25,6 +25,7 @@ import { useI18n } from "../../lib/i18n";
 import { entitlementHoldersQueryOptions } from "../../services";
 import { ShowMoreButton } from "../lists/ShowMoreButton";
 import { useInfiniteList } from "../lists/useInfiniteList";
+import "../lists/row-link.css";
 import {
   computeDaysLeft,
   computeTotalDays,
@@ -93,7 +94,7 @@ export function HoldersTab({ detail, canRevoke, accessVisibility }: HoldersTabPr
                 <div className="col flex-1 min-w-0">
                   <Link
                     to={`/people/${person.id}` as "/"}
-                    className="b cut"
+                    className="b cut row-link"
                     title={person.fullName}
                   >
                     {person.fullName}

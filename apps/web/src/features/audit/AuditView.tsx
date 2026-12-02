@@ -26,6 +26,7 @@ import { ApiError, getErrorDisplay } from "../../lib/errors";
 import { useI18n } from "../../lib/i18n";
 import { auditListQueryOptions, meQueryOptions } from "../../services";
 import { ShowMoreButton } from "../lists/ShowMoreButton";
+import "../lists/row-link.css";
 import { BlockErrorState, LostConnectionBanner, NoAccessState } from "../shell/StateScreens";
 import { AuditExpandedDetails } from "./AuditExpandedDetails";
 import { AuditFilterForm } from "./AuditFilterForm";
@@ -156,9 +157,14 @@ export function AuditView({ search, onSearchChange, onReset }: AuditViewProps) {
       id: "action",
       header: () => t("audit.col.action"),
       cell: ({ row }) => (
-        <span className="b whitespace-nowrap">
+        <button
+          type="button"
+          className="b whitespace-nowrap row-link"
+          aria-expanded={Boolean(expandedIds[row.original.id])}
+          onClick={() => toggleExpanded(row.original.id)}
+        >
           {resolveAuditActionLabel(row.original.action, t)}
-        </span>
+        </button>
       ),
     }),
     columnHelper.display({

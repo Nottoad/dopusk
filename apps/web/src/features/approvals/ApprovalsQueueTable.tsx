@@ -14,6 +14,7 @@ import { Link } from "@tanstack/react-router";
 import { createColumnHelper, tableFeatures, useTable } from "@tanstack/react-table";
 import { Fragment, useMemo } from "react";
 import { useI18n } from "../../lib/i18n";
+import "../lists/row-link.css";
 import {
   formatElapsedDuration,
   formatRequestNumber,
@@ -116,9 +117,13 @@ export function ApprovalsQueueTable({
                 />
                 <div className="col flex-1 min-w-0">
                   <div className="row" style={{ gap: 8, minWidth: 0 }}>
-                    <span className={own ? "b mu cut" : "b cut"} title={entitlement.name}>
+                    <Link
+                      to={`/requests/${item.requestId}` as "/"}
+                      className={own ? "b mu cut row-link" : "b cut row-link"}
+                      title={entitlement.name}
+                    >
                       {entitlement.name}
-                    </span>
+                    </Link>
                     {entitlement.approvalClass === "privileged" ? (
                       <Tag>{t("common.privileged")}</Tag>
                     ) : null}

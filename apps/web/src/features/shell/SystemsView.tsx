@@ -20,6 +20,7 @@ import { createColumnHelper, tableFeatures, useTable } from "@tanstack/react-tab
 import { useMemo, useState } from "react";
 import { ApiError, getErrorDisplay } from "../../lib/errors";
 import { useI18n } from "../../lib/i18n";
+import "../lists/row-link.css";
 import {
   adminSystemsQueryOptions,
   checkSystemConnectionMutationOptions,
@@ -191,7 +192,7 @@ export function SystemsView({ queryText = "", onQueryChange }: SystemsViewProps)
                 <Link
                   to="/systems/$code"
                   params={{ code: sys.code }}
-                  className="b cut"
+                  className="b cut row-link"
                   title={sys.name}
                 >
                   {sys.name}

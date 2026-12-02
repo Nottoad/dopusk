@@ -50,6 +50,7 @@ import {
 } from "../../services";
 import { formatCountWithMore, ShowMoreButton } from "../lists/ShowMoreButton";
 import { useInfiniteList } from "../lists/useInfiniteList";
+import "../lists/row-link.css";
 import { BlockErrorState, LostConnectionBanner, NoAccessState } from "../shell/StateScreens";
 import { useJobPoll } from "../tasks/useJobPoll";
 import { openItemsForRequests } from "./bulkOpen";
@@ -499,7 +500,11 @@ export function CatalogAdminListView({ filters, onFiltersChange }: CatalogAdminL
                   size={32}
                 />
                 <div className="cell-cut catalog-admin-cut catalog-admin-name flex-1 min-w-0">
-                  <Link to={`/catalog/${item.id}` as "/"} className="b cut" title={item.name}>
+                  <Link
+                    to={`/catalog/${item.id}` as "/"}
+                    className="b cut row-link"
+                    title={item.name}
+                  >
                     {item.name}
                   </Link>
                   <span className="sm mu mono cut" title={`${item.system.name} · ${item.code}`}>

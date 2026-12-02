@@ -4,6 +4,7 @@ import { Avatar, StatusBadge, SystemMark, Tag } from "@dopusk/ui";
 import { Link } from "@tanstack/react-router";
 import { createColumnHelper, tableFeatures, useTable } from "@tanstack/react-table";
 import { useI18n } from "../../lib/i18n";
+import "../lists/row-link.css";
 import { formatRequestNumber, mapPersonKindToAvatar } from "./utils";
 
 const decidedFeatures = tableFeatures({});
@@ -49,7 +50,7 @@ export function DecidedTable({ items }: DecidedTableProps) {
                   </span>
                   <Link
                     to={`/requests/${requestId}` as "/"}
-                    className="nom"
+                    className="nom row-link"
                     aria-label={`${t("approvals.requestLinkAria")} ${formatRequestNumber(requestId)}`}
                   >
                     {locale === "ru" ? "№\u00a0" : "#"}

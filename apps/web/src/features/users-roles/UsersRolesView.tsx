@@ -29,6 +29,7 @@ import { useI18n } from "../../lib/i18n";
 import { adminUsersQueryOptions, meQueryOptions } from "../../services";
 import { formatCountWithMore, ShowMoreButton } from "../lists/ShowMoreButton";
 import { useInfiniteList } from "../lists/useInfiniteList";
+import "../lists/row-link.css";
 import { BlockErrorState, LostConnectionBanner, NoAccessState } from "../shell/StateScreens";
 import { type AdminRoleChange, ProtectedAccountsNote } from "./ProtectedAccountsNote";
 import {
@@ -178,9 +179,14 @@ export function UsersRolesView({
                 size={32}
               />
               <div className="col flex-1 min-w-0">
-                <span className="b cut" title={user.name}>
+                <button
+                  type="button"
+                  className="b cut row-link"
+                  title={user.name}
+                  onClick={() => onSessionsChange?.(user.id)}
+                >
                   {user.name}
-                </span>
+                </button>
                 <span className="sm mu cut" title={user.email}>
                   {user.email}
                 </span>

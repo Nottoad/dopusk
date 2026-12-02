@@ -33,6 +33,7 @@ import {
   systemsQueryOptions,
 } from "../../services";
 import { formatCountWithMore, ShowMoreButton } from "../lists/ShowMoreButton";
+import "../lists/row-link.css";
 import { useInfiniteList } from "../lists/useInfiniteList";
 import { BlockErrorState, LostConnectionBanner } from "../shell/StateScreens";
 import { CartPanel } from "./CartPanel";
@@ -413,7 +414,7 @@ export function CatalogView({
                 <Link
                   to={"/catalog/$id" as "/"}
                   params={{ id: String(item.id) } as never}
-                  className="b cut"
+                  className="b cut row-link"
                   title={item.name}
                 >
                   {item.name}
