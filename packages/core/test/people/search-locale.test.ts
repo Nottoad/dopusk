@@ -1,12 +1,15 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import { loadConfig } from "@dopusk/config";
 import { createKysely, createServicePool, type DopuskDatabase, migrateToLatest } from "@dopusk/db";
 import { type StartedPostgres, startPostgres } from "@dopusk/testing";
 import { sql } from "kysely";
 import {
   type Actor,
+  AppError,
   AUDIT_ACTION,
   AUDIT_OBJECT_TYPE,
   auditedTransaction,
+  listAdminCatalog,
   listAdminUsers,
   listAuditEvents,
   listCatalog,
@@ -16,6 +19,19 @@ import {
 } from "../../src/index";
 
 describe("people search in a C locale database", () => {
+  const config = loadConfig(
+    {
+      DOPUSK_ENV: "test",
+      DOPUSK_APP_BASE_URL: "https://dopusk.example.com",
+      DOPUSK_AUTH_ISSUER: "https://idp.example.com/realms/main",
+      DOPUSK_AUTH_CLIENT_ID: "dopusk-web",
+      DOPUSK_AUTH_IDENTITY_SYSTEM: "keycloak",
+      DOPUSK_DATABASE_URL: "postgres://user:pass@127.0.0.1:5432/dopusk",
+      DOPUSK_AUTH_SECRET: "test-session-secret-value",
+      DOPUSK_OIDC_CLIENT_SECRET: "test-oidc-secret-value",
+    },
+    { profile: "api" },
+  );
   let postgres: StartedPostgres;
   let db: DopuskDatabase;
   const actor: Actor = {
@@ -69,7 +85,7 @@ describe("people search in a C locale database", () => {
       .insertInto("entitlement")
       .values({
         system_id: system.id,
-        code: "sample",
+        code: "ПРАВО",
         name: "Доступ к проекту",
         external_ref: JSON.stringify({ object: "/sample" }),
         approval_class: "standard",
@@ -89,6 +105,17 @@ describe("people search in a C locale database", () => {
         email_verified: true,
         role: "user",
         person_id: person.id,
+        locale: "en",
+      })
+      .execute();
+    await db
+      .insertInto("auth_user")
+      .values({
+        id: "another-user",
+        name: "Алексей Петров",
+        email: "another@example.com",
+        email_verified: true,
+        role: "user",
         locale: "en",
       })
       .execute();
@@ -129,9 +156,23 @@ describe("people search in a C locale database", () => {
     expect(result.items.map((user) => user.id)).toEqual(["sample-user"]);
   });
 
+  it("paginates Cyrillic user names in the C locale", async () => {
+    const first = await listAdminUsers(db, actor, { limit: 1 });
+    expect(first.items.map((user) => user.name)).toEqual(["Алексей Петров"]);
+    expect(first.nextCursor).not.toBeNull();
+    const second = await listAdminUsers(db, actor, { limit: 1, cursor: first.nextCursor ?? "" });
+    expect(second.items.map((user) => user.name)).toEqual(["Николай Марков"]);
+    expect(second.nextCursor).toBeNull();
+  });
+
   it("finds catalog items by case-insensitive name", async () => {
     const result = await listCatalog(db, actor, { q: "доступ" });
     expect(result.items.map((item) => item.name)).toEqual(["Доступ к проекту"]);
+  });
+
+  it("finds admin catalog items by case-insensitive Cyrillic code", async () => {
+    const result = await listAdminCatalog(db, actor, { q: "право" }, { config });
+    expect(result.items.map((item) => item.code)).toEqual(["ПРАВО"]);
   });
 
   it("finds requests by case-insensitive person name", async () => {
@@ -158,11 +199,31 @@ describe("people search in a C locale database", () => {
   });
 
   it("rejects NUL bytes in search filters", async () => {
-    await expect(listPeople(db, actor, { q: "\0" })).rejects.toThrow();
-    await expect(listCatalog(db, actor, { q: "\0" })).rejects.toThrow();
-    await expect(listRequests(db, actor, { q: "\0", scope: "all" })).rejects.toThrow();
-    await expect(listAdminUsers(db, actor, { q: "\0" })).rejects.toThrow();
-    await expect(listAuditEvents(db, actor, { actor: "\0" })).rejects.toThrow();
-    await expect(listSnapshotObjects(db, actor, "sample", { q: "\0" })).rejects.toThrow();
+    for (const search of [
+      () => listPeople(db, actor, { q: "\0" }),
+      () => listCatalog(db, actor, { q: "\0" }),
+      () => listRequests(db, actor, { q: "\0", scope: "all" }),
+      () => listAdminUsers(db, actor, { q: "\0" }),
+      () => listAuditEvents(db, actor, { actor: "\0" }),
+      () => listSnapshotObjects(db, actor, "sample", { q: "\0" }),
+      () => listAdminCatalog(db, actor, { q: "\0" }, { config }),
+    ]) {
+      const error: unknown = await search().then(
+        () => null,
+        (caught: unknown) => caught,
+      );
+      expect(error).toBeInstanceOf(AppError);
+      expect(error).toHaveProperty("code", "validation");
+    }
+  });
+
+  it.each(["%", "_", "\\"])("finds a literal %s in user names", async (q) => {
+    await db
+      .updateTable("auth_user")
+      .set({ name: "Алексей 100%_\\" })
+      .where("id", "=", "another-user")
+      .execute();
+    const result = await listAdminUsers(db, actor, { q });
+    expect(result.items.map((user) => user.id)).toEqual(["another-user"]);
   });
 });
