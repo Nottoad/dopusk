@@ -17,6 +17,8 @@ HTTP returns JSON responses and accepts notifications with an empty `202` respon
 
 The authentication port looks up credentials by SHA-256 digest and checks expiration, revocation, the person's current role, active status and sign-in ban on every call. The registration use case accepts a random 32-byte value encoded as unpadded base64url with the prefix `dpsk_ag_` and a lifetime from 1 to 90 days. Registration and revocation send the storage mutation and a `cli.command` audit event through one transaction. The storage port receives the digest and the audit event carries the credential ID and metadata.
 
+Signed-in people, including administrators, can register credentials only for themselves. Administrators can revoke a credential issued by another person.
+
 ## Tools and scopes
 
 | Tool | Scope | Input and behavior |

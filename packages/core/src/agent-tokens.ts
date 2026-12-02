@@ -6,7 +6,7 @@ import { AUDIT_ACTION, AUDIT_OBJECT_TYPE, auditedTransaction } from "./audit";
 import { isUserBanned, requireAdmin } from "./auth";
 import type { Clock } from "./clock";
 import { AppError } from "./errors";
-import type { RequestPrincipal } from "./requests/common";
+import { type RequestPrincipal, requireUser } from "./requests/common";
 
 export const AGENT_SCOPES = ["mcp:read", "mcp:request", "mcp:approve", "mcp:drift"] as const;
 export type AgentScope = (typeof AGENT_SCOPES)[number];
@@ -24,7 +24,7 @@ export interface AgentTokenRecord {
   role: string;
   banned: boolean;
   banExpires: Date | null;
-  expiresAt: Date;
+  expiresAt: Date | number; // PostgreSQL represents infinite timestamps as numbers.
   revokedAt: Date | null;
   scopes: readonly string[];
 }
@@ -109,17 +109,18 @@ export function createAgentAuthenticator(lookup: AgentTokenLookup, clock: Clock 
   };
 }
 
-function requireCredentialOperator(actor: Actor | null): Actor {
-  return actor?.kind === "system" && actor.login === "cli" ? actor : requireAdmin(actor);
-}
-
 export async function registerAgentCredential(
   db: DopuskDatabase,
   actor: Actor | null,
   input: { personId: number; token: string; scopes: readonly AgentScope[]; ttlDays: number },
   options: CredentialOptions,
 ): Promise<{ id: string; expiresAt: Date }> {
-  const operator = requireCredentialOperator(actor);
+  const issuer = requireUser(actor);
+  if (issuer.personId !== input.personId) {
+    throw new AppError("forbidden", "You can only register credentials for yourself", {
+      reason: "owner_required",
+    });
+  }
   const digest = await digestAgentToken(input.token);
   const scopes = [...new Set(input.scopes)];
   if (
@@ -135,7 +136,7 @@ export async function registerAgentCredential(
     throw new AppError("validation", "Invalid agent credential");
   }
 
-  return auditedTransaction(db, { actor: operator, clock: options.clock }, async (ctx) => {
+  return auditedTransaction(db, { actor: issuer, clock: options.clock }, async (ctx) => {
     const personId = String(input.personId);
     const person = await ctx.trx
       .selectFrom("person")
@@ -146,6 +147,7 @@ export async function registerAgentCredential(
     const user = await ctx.trx
       .selectFrom("auth_user")
       .select(["id", "role", "banned", "ban_expires"])
+      .where("id", "=", issuer.userId)
       .where("person_id", "=", personId)
       .forUpdate()
       .executeTakeFirst();
@@ -192,7 +194,7 @@ export async function revokeAgentCredential(
   id: string,
   options: CredentialOptions,
 ): Promise<void> {
-  const operator = requireCredentialOperator(actor);
+  const operator = requireAdmin(actor);
   await auditedTransaction(db, { actor: operator, clock: options.clock }, async (ctx) => {
     const credential = await options.store.revoke(ctx.trx, id, ctx.clock.now());
     if (!credential) {

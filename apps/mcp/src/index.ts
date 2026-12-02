@@ -1,3 +1,4 @@
+import { logMcpFailure } from "./logging";
 import {
   type AuthenticateAgent,
   createDispatcher,
@@ -116,5 +117,3 @@ export function createMcpHttpHandler(
     }
   };
 }
-
-import { logMcpFailure } from "./logging";

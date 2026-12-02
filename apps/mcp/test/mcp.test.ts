@@ -197,12 +197,12 @@ describe("MCP Streamable HTTP", () => {
     return Number(id);
   }
 
-  async function post(
+  function makeRequest(
     token: string | undefined,
     body: unknown,
     headers: Record<string, string> = {},
-  ): Promise<Response> {
-    return fetch(new URL("/mcp", server.url), {
+  ): Request {
+    return new Request(new URL("/mcp", server.url), {
       method: "POST",
       headers: {
         accept: "application/json, text/event-stream",
@@ -213,6 +213,10 @@ describe("MCP Streamable HTTP", () => {
       },
       body: JSON.stringify(body),
     });
+  }
+
+  function post(token: string | undefined, body: unknown, headers?: Record<string, string>) {
+    return fetch(makeRequest(token, body, headers));
   }
 
   async function rpc(token: string, method: string, params = {}) {
@@ -367,8 +371,13 @@ describe("MCP Streamable HTTP", () => {
     ["revoked", (): Partial<AgentTokenRecord> => ({ revokedAt: clock.now() })],
     ["expired", (): Partial<AgentTokenRecord> => ({ expiresAt: clock.now() })],
     ["invalid expiration", (): Partial<AgentTokenRecord> => ({ expiresAt: new Date(Number.NaN) })],
+    [
+      "infinite expiration",
+      (): Partial<AgentTokenRecord> => ({ expiresAt: Number.POSITIVE_INFINITY }),
+    ],
     ["disabled person", (): Partial<AgentTokenRecord> => ({ personStatus: "disabled" })],
     ["blocked sign-in", (): Partial<AgentTokenRecord> => ({ banned: true })],
+    ["unknown role", (): Partial<AgentTokenRecord> => ({ role: "unknown" })],
   ] as const)("rejects an otherwise valid credential with %s", async (_label, overrides) => {
     const token = await issueToken(requester, ["mcp:read"], overrides());
     const ping = { jsonrpc: "2.0", id: 1, method: "ping" };
@@ -414,6 +423,54 @@ describe("MCP Streamable HTTP", () => {
         { id: 2, result: {} },
       ]);
       expect(logs.some((log) => log.includes("authentication"))).toBe(true);
+      expect(logs.some((log) => log.includes(readToken))).toBe(false);
+    } finally {
+      await dispose();
+    }
+  });
+
+  it("reports HTTP and tool failures with safe diagnostics", async () => {
+    const logs: string[] = [];
+    const dispose = await configureLogging({
+      component: "mcp-test",
+      writeLine: (line) => logs.push(line),
+    });
+    const failure = Object.assign(new Error(readToken), { code: "08006" });
+    const options = { db: testDb.appDb, config, clock, boss, authenticate };
+    try {
+      const handleAuthFailure = createMcpHttpHandler({
+        ...options,
+        authenticate: async () => {
+          throw failure;
+        },
+      });
+      const ping = makeRequest(readToken, { jsonrpc: "2.0", id: 1, method: "ping" });
+      const unavailable = await handleAuthFailure(ping).catch(() => undefined);
+      expect(unavailable?.status).toBe(500);
+      expect((await unavailable?.text())?.includes(readToken)).toBe(false);
+
+      const db = testDb.appDb.withPlugin({
+        transformQuery: () => {
+          throw failure;
+        },
+        transformResult: async ({ result }) => result,
+      });
+      const handleToolFailure = createMcpHttpHandler({ ...options, db });
+      const invocation = makeRequest(readToken, {
+        jsonrpc: "2.0",
+        id: 2,
+        method: "tools/call",
+        params: { name: "list_my_grants" },
+      });
+      const reply = await handleToolFailure(invocation).catch(() => undefined);
+      expect(reply?.status).toBe(200);
+      const body = await reply?.text();
+      expect(body?.includes(readToken)).toBe(false);
+      expect(replySchema.parse(JSON.parse(body ?? "")).error?.code).toBe(-32603);
+      expect(logs.some((log) => log.includes("HTTP request") && log.includes("08006"))).toBe(true);
+      expect(logs.some((log) => log.includes("tool execution") && log.includes("08006"))).toBe(
+        true,
+      );
       expect(logs.some((log) => log.includes(readToken))).toBe(false);
     } finally {
       await dispose();
