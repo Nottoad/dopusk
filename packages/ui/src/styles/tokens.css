@@ -1060,6 +1060,7 @@
     position: sticky;
     top: 0;
     height: 100vh;
+    height: 100dvh;
     overflow-y: auto;
     flex: none;
     width: 240px;
@@ -1192,6 +1193,9 @@
   }
 
   .app-top {
+    position: sticky;
+    top: env(safe-area-inset-top, 0px);
+    z-index: 40;
     flex: none;
     height: 52px;
     padding: 0 32px;
