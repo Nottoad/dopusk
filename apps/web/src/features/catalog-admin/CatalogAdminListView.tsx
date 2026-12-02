@@ -47,6 +47,15 @@ import {
   systemsQueryOptions,
   updateEntitlementMutationOptions,
 } from "../../services";
+import {
+  CATALOG_ADMIN_GROUP_MODE_STORAGE_KEY,
+  CATALOG_GROUP_THRESHOLD,
+  type CatalogGroupMode,
+  groupCatalogRows,
+  parseAccessCode,
+  readStoredGroupMode,
+  writeStoredGroupMode,
+} from "../catalog/grouping";
 import { OwnerNames } from "../lists/OwnerNames";
 import { formatCountWithMore, ShowMoreButton } from "../lists/ShowMoreButton";
 import { TableMeta } from "../lists/TableMeta";
@@ -226,6 +235,13 @@ export function CatalogAdminListView({ filters, onFiltersChange }: CatalogAdminL
   const [applyTaskIds, setApplyTaskIds] = useState<Record<number, number>>({});
   const [applyErrors, setApplyErrors] = useState<Record<number, ConnectorErrorReason | null>>({});
   const [dialog, setDialog] = useState<PendingDialogState | null>(null);
+  const [groupMode, setGroupMode] = useState<CatalogGroupMode>(() =>
+    readStoredGroupMode(CATALOG_ADMIN_GROUP_MODE_STORAGE_KEY),
+  );
+  const handleGroupModeChange = useCallback((next: CatalogGroupMode) => {
+    setGroupMode(next);
+    writeStoredGroupMode(CATALOG_ADMIN_GROUP_MODE_STORAGE_KEY, next);
+  }, []);
 
   const systems = systemsQuery.data?.items ?? [];
 
@@ -496,6 +512,7 @@ export function CatalogAdminListView({ filters, onFiltersChange }: CatalogAdminL
         header: () => t("catalogAdmin.colResource"),
         cell: ({ row }) => {
           const item = row.original;
+          const role = parseAccessCode(item.code).role;
           return (
             <div className="cell-cut">
               <div className="row" style={{ gap: 12, minWidth: 0 }}>
@@ -511,6 +528,13 @@ export function CatalogAdminListView({ filters, onFiltersChange }: CatalogAdminL
                     <Link to={`/catalog/${item.id}` as "/"} className="b cut row-link">
                       {item.name}
                     </Link>
+                    {role ? (
+                      <Tag>
+                        <span className="mono" title={role}>
+                          {role}
+                        </span>
+                      </Tag>
+                    ) : null}
                     {!item.isRequestable ? <Tag>{t("common.notRequestableTag")}</Tag> : null}
                   </div>
                   <span className="sm mu mono cut">
@@ -754,20 +778,17 @@ export function CatalogAdminListView({ filters, onFiltersChange }: CatalogAdminL
   const isDialogBusy =
     retireMutation.isPending || restoreMutation.isPending || deleteMutation.isPending;
 
-  const groupedBySystem = useMemo(() => {
-    if (items.length < 7) return null;
-    const map = new Map<string, { title: string; rows: typeof items }>();
-    for (const row of table.getCoreRowModel().rows) {
-      const sys = row.original.system;
-      const existing = map.get(sys.code);
-      if (existing) {
-        existing.rows.push(row.original);
-      } else {
-        map.set(sys.code, { title: sys.name, rows: [row.original] });
-      }
-    }
-    return map;
-  }, [items, table]);
+  const tableRows = table.getCoreRowModel().rows;
+  const shouldGroup = tableRows.length >= CATALOG_GROUP_THRESHOLD;
+  const otherGroupLabel = t("catalogAdmin.groupOther");
+
+  const groupedRows = useMemo(() => {
+    if (!shouldGroup) return [];
+    return groupCatalogRows(tableRows, (row) => row.original, {
+      mode: groupMode,
+      otherLabel: otherGroupLabel,
+    });
+  }, [shouldGroup, tableRows, groupMode, otherGroupLabel]);
 
   const columnLabels: Record<string, string | undefined> = {
     externalObject: t("catalogAdmin.colExternalObject"),
@@ -926,6 +947,18 @@ export function CatalogAdminListView({ filters, onFiltersChange }: CatalogAdminL
             }
           />
           <span className="sp" />
+          <div className="row catalog-group-ctl" style={{ gap: 8 }}>
+            <span className="sm mu catalog-group-ctl-label">{t("catalogAdmin.groupBy")}</span>
+            <PillGroup
+              label={t("catalogAdmin.groupBy")}
+              value={groupMode}
+              onValueChange={handleGroupModeChange}
+              options={[
+                { value: "app", label: t("catalogAdmin.groupByApp") },
+                { value: "system", label: t("catalogAdmin.groupBySystem") },
+              ]}
+            />
+          </div>
         </PanelHeader>
 
         <PanelBody>
@@ -980,37 +1013,35 @@ export function CatalogAdminListView({ filters, onFiltersChange }: CatalogAdminL
                   ))}
                 </thead>
                 <tbody>
-                  {groupedBySystem
-                    ? Array.from(groupedBySystem.entries()).map(([sysCode, group], gIdx) => (
-                        <Fragment key={sysCode}>
-                          <tr className="grp-row">
+                  {shouldGroup
+                    ? groupedRows.map((group, gIdx) => (
+                        <Fragment key={group.key}>
+                          <tr className="grp-row catalog-grp-row">
                             <td colSpan={columns.length}>
                               <GroupHeader
                                 title={group.title}
                                 count={group.rows.length}
+                                note={group.note}
                                 first={gIdx === 0}
                               />
                             </td>
                           </tr>
-                          {table
-                            .getCoreRowModel()
-                            .rows.filter((r) => r.original.system.code === sysCode)
-                            .map((row) => (
-                              <tr key={row.id}>
-                                {row.getAllCells().map((cell) => (
-                                  <td
-                                    key={cell.id}
-                                    className={getCellClass(cell.column.id)}
-                                    data-label={columnLabels[cell.column.id]}
-                                  >
-                                    <table.FlexRender cell={cell} />
-                                  </td>
-                                ))}
-                              </tr>
-                            ))}
+                          {group.rows.map((row) => (
+                            <tr key={row.id}>
+                              {row.getAllCells().map((cell) => (
+                                <td
+                                  key={cell.id}
+                                  className={getCellClass(cell.column.id)}
+                                  data-label={columnLabels[cell.column.id]}
+                                >
+                                  <table.FlexRender cell={cell} />
+                                </td>
+                              ))}
+                            </tr>
+                          ))}
                         </Fragment>
                       ))
-                    : table.getCoreRowModel().rows.map((row) => (
+                    : tableRows.map((row) => (
                         <tr key={row.id}>
                           {row.getAllCells().map((cell) => (
                             <td

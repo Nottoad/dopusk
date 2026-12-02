@@ -41,6 +41,15 @@ import { isExpiringSoon } from "../my-access/grantDates";
 import { BlockErrorState, LostConnectionBanner } from "../shell/StateScreens";
 import { CartPanel } from "./CartPanel";
 import { catalogItemToDraftItem, type DraftPerson, useRequestDraft } from "./draftStore";
+import {
+  CATALOG_GROUP_MODE_STORAGE_KEY,
+  CATALOG_GROUP_THRESHOLD,
+  type CatalogGroupMode,
+  groupCatalogRows,
+  parseAccessCode,
+  readStoredGroupMode,
+  writeStoredGroupMode,
+} from "./grouping";
 import { HoldersPanel } from "./HoldersPanel";
 
 export interface CatalogViewSearchState {
@@ -133,6 +142,13 @@ export function CatalogView({
   const [recipientResetNotice, setRecipientResetNotice] = useState(false);
   const [searchInput, setSearchInput] = useState(search.q ?? "");
   const [cursorHistory, setCursorHistory] = useState<string[]>([]);
+  const [groupMode, setGroupMode] = useState<CatalogGroupMode>(() =>
+    readStoredGroupMode(CATALOG_GROUP_MODE_STORAGE_KEY),
+  );
+  const handleGroupModeChange = useCallback((next: CatalogGroupMode) => {
+    setGroupMode(next);
+    writeStoredGroupMode(CATALOG_GROUP_MODE_STORAGE_KEY, next);
+  }, []);
 
   useEffect(() => {
     setSearchInput(search.q ?? "");
@@ -404,6 +420,7 @@ export function CatalogView({
       cell: ({ row }) => {
         const item = row.original;
         const expiring = item.mine && isExpiringSoon(item.mine, Date.now());
+        const role = parseAccessCode(item.code).role;
         return (
           <div className="cell-cut">
             <div className="col min-w-0" style={{ gap: 4 }}>
@@ -415,6 +432,13 @@ export function CatalogView({
                 >
                   {item.name}
                 </Link>
+                {role ? (
+                  <Tag>
+                    <span className="mono" title={role}>
+                      {role}
+                    </span>
+                  </Tag>
+                ) : null}
                 {item.approvalClass === "privileged" ? <Tag>{t("common.privileged")}</Tag> : null}
                 {item.approvalsRequired === 2 ? (
                   <span className="sm mu">{t("catalog.approvalsCount", { count: 2 })}</span>
@@ -567,24 +591,16 @@ export function CatalogView({
   });
 
   const tableRows = table.getCoreRowModel().rows;
-  const shouldGroup = tableRows.length >= 7;
+  const shouldGroup = tableRows.length >= CATALOG_GROUP_THRESHOLD;
+  const otherGroupLabel = t("catalog.groupOther");
 
   const groupedRows = useMemo(() => {
     if (!shouldGroup) return [];
-    const groups: Array<{ code: string; name: string; rows: typeof tableRows }> = [];
-    const byCode = new Map<string, { code: string; name: string; rows: typeof tableRows }>();
-    for (const row of tableRows) {
-      const sys = row.original.system;
-      let grp = byCode.get(sys.code);
-      if (!grp) {
-        grp = { code: sys.code, name: sys.name, rows: [] };
-        byCode.set(sys.code, grp);
-        groups.push(grp);
-      }
-      grp.rows.push(row);
-    }
-    return groups;
-  }, [shouldGroup, tableRows]);
+    return groupCatalogRows(tableRows, (row) => row.original, {
+      mode: groupMode,
+      otherLabel: otherGroupLabel,
+    });
+  }, [shouldGroup, tableRows, groupMode, otherGroupLabel]);
 
   const hasActiveFilters = Boolean(search.q || search.system || search.hideOwned);
   const isCatalogEmpty =
@@ -729,6 +745,21 @@ export function CatalogView({
       ) : null}
 
       <span className="sp" />
+
+      {!picker ? (
+        <div className="row catalog-group-ctl" style={{ gap: 8 }}>
+          <span className="sm mu catalog-group-ctl-label">{t("catalog.groupBy")}</span>
+          <PillGroup
+            label={t("catalog.groupBy")}
+            value={groupMode}
+            onValueChange={handleGroupModeChange}
+            options={[
+              { value: "app", label: t("catalog.groupByApp") },
+              { value: "system", label: t("catalog.groupBySystem") },
+            ]}
+          />
+        </div>
+      ) : null}
 
       {hasActiveFilters ? (
         <Button variant="tertiary" size="sm" onClick={resetAllFilters}>
@@ -892,6 +923,7 @@ export function CatalogView({
             <div className="col">
               {filteredItems.map((item) => {
                 const inPicker = picker.selectedIds.has(item.id);
+                const role = parseAccessCode(item.code).role;
                 return (
                   <div key={item.id} className="li" style={{ flexWrap: "wrap" }}>
                     <SystemMark
@@ -906,6 +938,13 @@ export function CatalogView({
                         <span className="b cut" title={item.name}>
                           {item.name}
                         </span>
+                        {role ? (
+                          <Tag>
+                            <span className="mono" title={role}>
+                              {role}
+                            </span>
+                          </Tag>
+                        ) : null}
                         {item.approvalClass === "privileged" ? (
                           <Tag>{t("common.privileged")}</Tag>
                         ) : null}
@@ -1082,12 +1121,13 @@ export function CatalogView({
                 <tbody>
                   {shouldGroup
                     ? groupedRows.map((group, gIdx) => (
-                        <Fragment key={group.code}>
-                          <tr className="grp-row">
+                        <Fragment key={group.key}>
+                          <tr className="grp-row catalog-grp-row">
                             <td colSpan={columns.length}>
                               <GroupHeader
-                                title={group.name}
+                                title={group.title}
                                 count={group.rows.length}
+                                note={group.note}
                                 first={gIdx === 0}
                               />
                             </td>

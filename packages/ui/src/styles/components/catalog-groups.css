@@ -1,0 +1,17 @@
+@layer components {
+  .catalog-group-ctl {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .catalog-group-ctl-label {
+    white-space: nowrap;
+  }
+
+  .catalog-grp-row .grp {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+}
