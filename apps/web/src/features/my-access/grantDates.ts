@@ -46,25 +46,6 @@ export function parseDateStringUtcMs(dateStr: string): number | null {
   return ms;
 }
 
-export function parseDateStringLocalDate(dateStr: string): Date | null {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
-    return null;
-  }
-  const [yRaw, mRaw, dRaw] = dateStr.split("-");
-  const y = Number(yRaw);
-  const m = Number(mRaw);
-  const d = Number(dRaw);
-  const localDate = new Date(y, m - 1, d);
-  if (
-    localDate.getFullYear() !== y ||
-    localDate.getMonth() !== m - 1 ||
-    localDate.getDate() !== d
-  ) {
-    return null;
-  }
-  return localDate;
-}
-
 export function utcCalendarDateForFormat(value: string | number): Date | null {
   const ms = typeof value === "number" ? value : Date.parse(value);
   if (!Number.isFinite(ms)) {

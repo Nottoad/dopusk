@@ -166,9 +166,8 @@ export const catalogAdmin = {
   "catalogAdmin.err.maxDaysPositive": "Maximum must be a positive number of days",
   "catalogAdmin.err.defaultGtMax": "Default duration must not exceed maximum",
 
-  "catalogAdmin.dialog.removeRoleTitle": "Remove the role from {count} people?",
-  "catalogAdmin.dialog.removeRoleBody":
-    "Removing the role changes access for {count} people right away.",
+  "catalogAdmin.dialog.removeRoleTitle": "Remove the role? ({count} affected)",
+  "catalogAdmin.dialog.removeRoleBody": "Access changes immediately. People affected: {count}.",
   "catalogAdmin.dialog.removeRoleConfirm": "Remove role",
   "catalogAdmin.dialog.enforceTitle": "Turn on enforce mode for “{name}”?",
   "catalogAdmin.dialog.enforceBody":

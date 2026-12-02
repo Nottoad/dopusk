@@ -63,5 +63,7 @@ export const common = {
   "common.snapshotOlder": "снимок старше часа",
   "common.dataAsOf": "данные на\u00a0{time}",
   "common.noDataYet": "данные ещё не\u00a0получены",
-  "common.ofItems": "{count}\u00a0доступа",
+  "common.ofItemsOne": "{count}\u00a0доступ",
+  "common.ofItemsFew": "{count}\u00a0доступа",
+  "common.ofItemsOther": "{count}\u00a0доступов",
 } as const;

@@ -22,7 +22,7 @@ export const approvals = {
   "approvals.tabDecided": "Решённые мной",
   "approvals.tabNoApprover": "Без согласующего",
   "approvals.newItemsOne": "Появилась {count}\u00a0новая позиция",
-  "approvals.newItemsFew": "Появилось {count}\u00a0новые позиции",
+  "approvals.newItemsFew": "Появились {count}\u00a0новые позиции",
   "approvals.newItemsOther": "Появилось {count}\u00a0новых позиций",
   "approvals.showNewItems": "Показать",
   "approvals.selectAll": "Выбрать все доступные",
@@ -53,10 +53,10 @@ export const approvals = {
   "approvals.footerNote":
     "Чтобы отклонить, нужен комментарий. Каждое решение\u00a0— отдельная запись в\u00a0журнале аудита.",
   "approvals.footerNotePrivilegedTwoSteps":
-    "Чтобы отклонить, нужен комментарий. Если у привилегированного доступа два шага согласования, решения принимают разные администраторы.",
+    "Чтобы отклонить, нужен комментарий. Если у\u00a0привилегированного доступа два шага согласования, решения принимают разные администраторы.",
   "approvals.decidedFooterNote": "Решение изменить нельзя.",
   "approvals.noApproverFooterNote":
-    "Позиции остаются здесь, пока не появится согласующий для текущего шага.",
+    "Позиции остаются здесь, пока не\u00a0появится согласующий для текущего шага.",
   "approvals.emptyTitle": "Нечего согласовывать",
   "approvals.emptyBody":
     "Все позиции, которые ждали Вас, решены. Новые появятся здесь, а\u00a0счётчик в\u00a0меню покажет их число.",
@@ -111,7 +111,9 @@ export const approvals = {
   "approvals.bulkPrivilegedHint":
     "Это первое согласование из\u00a0двух. Доступ выдадут после решения второго администратора.",
   "approvals.bulkPrivilegedFinalHint": "Финальное согласование: доступ начнёт выдаваться сразу.",
-  "approvals.bulkCommentLabel": "Комментарий\u00a0— один на\u00a0все выбранные позиции ({count})",
+  "approvals.bulkCommentLabelOne": "Комментарий для {count}\u00a0выбранной позиции",
+  "approvals.bulkCommentLabelFew": "Комментарий для {count}\u00a0выбранных позиций",
+  "approvals.bulkCommentLabelOther": "Комментарий для {count}\u00a0выбранных позиций",
   "approvals.bulkSending": "Отправляем {done}\u00a0из\u00a0{total}…",
   "approvals.bulkKeepOpen": "Не\u00a0закрывайте окно: решения отправляются по\u00a0одному.",
   "approvals.bulkResultApproved": "Согласовано {ok}\u00a0из\u00a0{total}",
@@ -122,6 +124,6 @@ export const approvals = {
   "approvals.decidedAwaitingSecond": "Ждёт второго согласования",
   "approvals.decidedGranting": "Согласовано, выдаётся",
   "approvals.noApproverStep2": "Нужен второй администратор (шаг 2\u00a0из\u00a02)",
-  "approvals.noApproverNoOwner": "Нет другого владельца или второго администратора",
+  "approvals.noApproverNoOwner": "Нет владельца или администратора, который может согласовать",
   "approvals.openUsers": "Пользователи и\u00a0роли",
 } as const;

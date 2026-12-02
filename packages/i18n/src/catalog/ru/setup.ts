@@ -63,7 +63,7 @@ export const setup = {
   "setup.summary.signInFacts": "{rule} · {language}",
   "setup.summary.systemsFacts": "{ready} из {total}: связь есть, снимок получен",
   "setup.summary.systemsNone": "Системы не настроены",
-  "setup.summary.importFacts": "В каталоге доступов: {count}",
+  "setup.summary.importFacts": "В\u00a0каталоге: {items}",
   "setup.summary.importNone": "Каталог пуст",
   "setup.summary.peopleFacts": "Администраторов: {admins} · доступов без владельца: {count}",
   "setup.summary.finish": "Завершить настройку",

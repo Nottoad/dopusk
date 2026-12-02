@@ -20,8 +20,12 @@ export const systemDetail = {
   "systemDetail.owners.undo": "Undo",
   "systemDetail.owners.saveError": "Could not update owners. Changes were reverted.",
   "systemDetail.owners.lastDialogTitle": "Remove the last owner of {system}?",
-  "systemDetail.owners.lastDialogBody":
-    "{count} access items will have no owner: requests for them go to admins.",
+  "systemDetail.owners.lastDialogBodyOne":
+    "{count} access item will have no owner. Admins will approve its requests.",
+  "systemDetail.owners.lastDialogBodyFew":
+    "{count} access items will have no owner. Admins will approve their requests.",
+  "systemDetail.owners.lastDialogBodyOther":
+    "{count} access items will have no owner. Admins will approve their requests.",
   "systemDetail.owners.lastDialogBodyZero":
     "There will be no system owners left: requests without custom owners go to admins.",
   "systemDetail.owners.lastDialogConfirm": "Remove {person}",

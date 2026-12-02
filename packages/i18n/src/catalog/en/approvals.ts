@@ -108,7 +108,9 @@ export const approvals = {
   "approvals.bulkPrivilegedHint":
     "This is the first of two approvals. Access is granted after a second admin decides.",
   "approvals.bulkPrivilegedFinalHint": "Final approval: access granting starts right away.",
-  "approvals.bulkCommentLabel": "Comment — one for all selected items ({count})",
+  "approvals.bulkCommentLabelOne": "Comment for {count} selected item",
+  "approvals.bulkCommentLabelFew": "Comment for {count} selected items",
+  "approvals.bulkCommentLabelOther": "Comment for {count} selected items",
   "approvals.bulkSending": "Sending {done} of {total}…",
   "approvals.bulkKeepOpen": "Keep this window open: decisions are sent one by one.",
   "approvals.bulkResultApproved": "Approved {ok} of {total}",
@@ -119,6 +121,6 @@ export const approvals = {
   "approvals.decidedAwaitingSecond": "Awaiting second approval",
   "approvals.decidedGranting": "Approved, granting",
   "approvals.noApproverStep2": "Needs a second admin (step 2 of 2)",
-  "approvals.noApproverNoOwner": "No other owner or second admin",
+  "approvals.noApproverNoOwner": "No eligible owner or admin",
   "approvals.openUsers": "Users and roles",
 } as const;
