@@ -1133,7 +1133,15 @@ export function createWorkerRunner(deps: WorkerRunnerDeps): WorkerRunner {
 
     await deps.boss.createQueue(reg.name);
     const { pollingIntervalSeconds: customPoll, ...scheduleOptions } = reg.options ?? {};
-    await deps.boss.schedule(reg.name, reg.cron, {}, scheduleOptions);
+    await deps.boss.schedule(
+      reg.name,
+      reg.cron,
+      {},
+      {
+        ...(reg.cron.trim().split(/\s+/).length === 6 ? { precision: "second" as const } : {}),
+        ...scheduleOptions,
+      },
+    );
     await deps.boss.work(
       reg.name,
       {
