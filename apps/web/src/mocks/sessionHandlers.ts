@@ -70,21 +70,31 @@ function setStoredLocale(locale: Locale): void {
 }
 
 export const sessionDevHandlers = [
-  http.get("*/api/me/sessions", () => HttpResponse.json({ items: sessions })),
+  http.get("*/api/me/sessions", () => {
+    if (getMockScenario() !== "default") return undefined;
+    return HttpResponse.json({ items: sessions });
+  }),
   http.post("*/api/me/sessions/revoke-others", () => {
+    if (getMockScenario() !== "default") return undefined;
     const revoked = sessions.filter((item) => !item.current).length;
     sessions = sessions.filter((item) => item.current);
     return HttpResponse.json({ revoked });
   }),
   http.post("*/api/me/sessions/:id/revoke", ({ params }) => {
+    if (getMockScenario() !== "default") return undefined;
     const item = sessions.find((session) => session.id === params.id);
-    if (item?.current)
+    if (!item)
+      return HttpResponse.json(
+        { code: "not_found", message: "Session not found" },
+        { status: 404 },
+      );
+    if (item.current)
       return HttpResponse.json(
         { code: "conflict", message: "Current session", details: { reason: "current_session" } },
         { status: 409 },
       );
     sessions = sessions.filter((session) => session.id !== params.id);
-    return HttpResponse.json({ revoked: item ? 1 : 0 });
+    return HttpResponse.json({ revoked: 1 });
   }),
   http.post("*/api/auth/sign-in/social", () => {
     if (getMockScenario() !== "default") return undefined;

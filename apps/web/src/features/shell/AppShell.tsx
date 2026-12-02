@@ -38,7 +38,7 @@ import { Link, useRouter, useRouterState } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError } from "../../lib/errors";
 import { useI18n } from "../../lib/i18n";
-import { createLocalePreference, type LocalePreference } from "../../lib/localePreference";
+import { createProfilePreference, type ProfilePreference } from "../../lib/profilePreference";
 import {
   approvalsListQueryOptions,
   catalogListQueryOptions,
@@ -80,6 +80,8 @@ function renderNavIcon(name: NavIconName) {
       return <GitCompareIcon />;
     case "audit":
       return <FileTextIcon />;
+    case "metrics":
+      return <GitCompareIcon />;
     case "catalogAdmin":
       return <FolderIcon />;
     case "users":
@@ -206,7 +208,7 @@ export interface AppShellProps {
 
 export function AppShell({ productName, children }: AppShellProps) {
   const { locale, setLocale, t } = useI18n();
-  const { theme, setTheme } = useTheme();
+  const { setTheme } = useTheme();
   const router = useRouter();
   const queryClient = useQueryClient();
   const pathname = useRouterState({ select: (state) => state.location.pathname });
@@ -279,15 +281,15 @@ export function AppShell({ productName, children }: AppShellProps) {
   });
   const saveTheme = saveThemeMutation.mutateAsync;
   const [localeSaveFailed, setLocaleSaveFailed] = useState(false);
-  const [localePreference, setLocalePreference] = useState<LocalePreference>();
-  const [themePreference, setThemePreference] = useState<LocalePreference<Theme>>();
+  const [localePreference, setLocalePreference] = useState<ProfilePreference>();
+  const [themePreference, setThemePreference] = useState<ProfilePreference<Theme>>();
   const [themeMode, setThemeMode] = useState<Theme>("light");
   const [themeSaveFailed, setThemeSaveFailed] = useState(false);
   const setThemeRef = useRef(setTheme);
   setThemeRef.current = setTheme;
 
   useEffect(() => {
-    const preference = createLocalePreference<Theme>({
+    const preference = createProfilePreference<Theme>({
       apply: (next) => {
         setThemeMode(next);
         try {
@@ -326,7 +328,7 @@ export function AppShell({ productName, children }: AppShellProps) {
   }, [themeMode]);
 
   useEffect(() => {
-    const preference = createLocalePreference({
+    const preference = createProfilePreference({
       apply: setLocale,
       remember: (userId, nextLocale) =>
         queryClient.setQueryData<MeResponse>(meKeys.all, (cached) =>
@@ -500,21 +502,21 @@ export function AppShell({ productName, children }: AppShellProps) {
           className="side-foot-btn"
           variant="secondary"
           size="sm"
-          aria-label={t("app.theme.switch")}
+          aria-label={t("shell.themeSwitch", { mode: t(`shell.themeShort.${themeMode}`) })}
           onClick={() =>
             themePreference?.choose(
               themeMode === "light" ? "dark" : themeMode === "dark" ? "system" : "light",
             )
           }
         >
-          {theme === "light" ? <MoonIcon /> : <SunIcon />}
-          <span>
-            {themeMode === "light"
-              ? t("shell.themeShort.dark")
-              : themeMode === "dark"
-                ? t("shell.themeShort.system")
-                : t("shell.themeShort.light")}
-          </span>
+          {themeMode === "light" ? (
+            <SunIcon />
+          ) : themeMode === "dark" ? (
+            <MoonIcon />
+          ) : (
+            <GlobeIcon />
+          )}
+          <span>{t(`shell.themeShort.${themeMode}`)}</span>
         </Button>
       </div>
       {me?.role === "admin" && productName === "dopusk" ? (

@@ -1,22 +1,22 @@
 import type { Locale } from "@dopusk/i18n";
 
-export interface LocalePreferenceEffects<T extends string = Locale> {
-  apply: (locale: T) => void;
-  remember: (userId: number, locale: T) => void;
+export interface ProfilePreferenceEffects<T extends string = Locale> {
+  apply: (value: T) => void;
+  remember: (userId: number, value: T) => void;
   /**
    * Saves the choice to the profile of `userId` only. `isCurrent` turns false once the session
    * that started the save has ended.
    */
-  save: (userId: number, locale: T, isCurrent: () => boolean) => Promise<unknown>;
+  save: (userId: number, value: T, isCurrent: () => boolean) => Promise<unknown>;
   /** Whether the latest choice of the current session failed to save. */
   setFailed: (failed: boolean) => void;
 }
 
-export interface LocalePreference<T extends string = Locale> {
-  /** A profile arrived; the first one of a session sets the locale unless the user already chose one. */
-  profileLoaded: (userId: number, locale: T) => void;
-  /** The user chose a locale: it shows at once and is saved in the background, last choice wins. */
-  choose: (locale: T) => void;
+export interface ProfilePreference<T extends string = Locale> {
+  /** A profile arrived; the first one of a session sets the preference unless the user already chose one. */
+  profileLoaded: (userId: number, value: T) => void;
+  /** The user chose a preference: it shows at once and is saved in the background, last choice wins. */
+  choose: (value: T) => void;
   /** Saves the latest choice again after a failure. */
   retry: () => void;
   /** Sign-out or the shell is gone: queued saves are dropped and responses of running ones are ignored. */
@@ -30,9 +30,9 @@ interface Session<T extends string> {
   saving: boolean;
 }
 
-export function createLocalePreference<T extends string = Locale>(
-  effects: LocalePreferenceEffects<T>,
-): LocalePreference<T> {
+export function createProfilePreference<T extends string = Locale>(
+  effects: ProfilePreferenceEffects<T>,
+): ProfilePreference<T> {
   let session: Session<T> | undefined = { saving: false };
 
   const flush = async (owner: Session<T>): Promise<void> => {
@@ -43,12 +43,12 @@ export function createLocalePreference<T extends string = Locale>(
       owner.queued !== undefined
     ) {
       const userId = owner.userId;
-      const locale = owner.queued;
+      const value = owner.queued;
       owner.queued = undefined;
       owner.saving = true;
       let failed = false;
       try {
-        await effects.save(userId, locale, () => owner === session);
+        await effects.save(userId, value, () => owner === session);
       } catch {
         failed = true;
       }
@@ -58,10 +58,10 @@ export function createLocalePreference<T extends string = Locale>(
   };
 
   return {
-    profileLoaded(userId, locale) {
+    profileLoaded(userId, value) {
       if (!session) return;
       if (session.userId === userId) {
-        if (session.chosen !== undefined && session.chosen !== locale) {
+        if (session.chosen !== undefined && session.chosen !== value) {
           effects.remember(userId, session.chosen);
         }
         return;
@@ -72,18 +72,18 @@ export function createLocalePreference<T extends string = Locale>(
       }
       session.userId = userId;
       if (session.chosen === undefined) {
-        effects.apply(locale);
+        effects.apply(value);
         return;
       }
-      if (session.chosen !== locale) effects.remember(userId, session.chosen);
+      if (session.chosen !== value) effects.remember(userId, session.chosen);
       void flush(session);
     },
-    choose(locale) {
+    choose(value) {
       if (!session) return;
-      session.chosen = locale;
-      session.queued = locale;
-      effects.apply(locale);
-      if (session.userId !== undefined) effects.remember(session.userId, locale);
+      session.chosen = value;
+      session.queued = value;
+      effects.apply(value);
+      if (session.userId !== undefined) effects.remember(session.userId, value);
       void flush(session);
     },
     retry() {

@@ -10,6 +10,7 @@ export type NavIconName =
   | "onboarding"
   | "reconciliation"
   | "audit"
+  | "metrics"
   | "catalogAdmin"
   | "users"
   | "systems"
@@ -54,7 +55,7 @@ const ADMIN_ITEMS: readonly NavItem[] = [
   { id: "catalog-admin", to: "/admin/catalog", labelKey: "nav.catalogAdmin", icon: "catalogAdmin" },
   { id: "users-roles", to: "/admin/users", labelKey: "nav.usersRoles", icon: "users" },
   { id: "systems", to: "/admin/systems", labelKey: "nav.systems", icon: "systems" },
-  { id: "metrics", to: "/admin/metrics", labelKey: "nav.metrics", icon: "audit" },
+  { id: "metrics", to: "/admin/metrics", labelKey: "nav.metrics", icon: "metrics" },
   { id: "settings", to: "/admin/settings", labelKey: "nav.settings", icon: "settings" },
 ];
 

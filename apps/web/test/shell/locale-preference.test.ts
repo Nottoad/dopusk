@@ -1,6 +1,6 @@
 import type { Locale } from "@dopusk/i18n";
 import { describe, expect, it } from "vitest";
-import { createLocalePreference } from "../../src/lib/localePreference";
+import { createProfilePreference } from "../../src/lib/profilePreference";
 
 interface PendingSave {
   locale: Locale;
@@ -16,7 +16,7 @@ function setup() {
   const saves: PendingSave[] = [];
   let inFlight = 0;
   let maxInFlight = 0;
-  const preference = createLocalePreference({
+  const preference = createProfilePreference({
     apply: (locale) => applied.push(locale),
     remember: (userId, locale) => remembered.push([userId, locale]),
     save: (_userId, locale, isCurrent) => {

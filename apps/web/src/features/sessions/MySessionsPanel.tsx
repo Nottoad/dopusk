@@ -2,7 +2,7 @@ import { formatDateTime } from "@dopusk/i18n";
 import { Button, ConfirmDialog, SidePanel, SkeletonRows } from "@dopusk/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { getErrorDisplay } from "../../lib/errors";
+import { getErrorDisplay, parseApiError } from "../../lib/errors";
 import { useI18n } from "../../lib/i18n";
 import {
   meKeys,
@@ -52,7 +52,11 @@ export function MySessionsPanel({ open, onClose }: { open: boolean; onClose: () 
   const refresh = () => {
     void client.invalidateQueries({ queryKey: meKeys.sessions });
   };
-  const fail = (err: unknown) => setError(getErrorDisplay(err, locale).description);
+  const fail = (err: unknown) => {
+    const display = getErrorDisplay(err, locale);
+    setError(display.description);
+    if (parseApiError(err).code === "not_found") refresh();
+  };
 
   return (
     <>
