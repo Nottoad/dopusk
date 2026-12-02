@@ -606,6 +606,11 @@ export async function updateMyProfile(
   changes: UpdateMeBody,
   clock: Clock,
 ): Promise<MeResponse> {
+  if (changes.expectedPersonId !== undefined && changes.expectedPersonId !== actor.personId) {
+    throw new AppError("conflict", "The session belongs to another user", {
+      reason: "session_user_changed",
+    });
+  }
   await db
     .updateTable("auth_user")
     .set({

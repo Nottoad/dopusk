@@ -302,6 +302,42 @@ describe("Route access matrix over the contract", () => {
     expect(empty.status).toBe(422);
   });
 
+  it("refuses a profile update meant for another person and keeps the profile", async () => {
+    type Profile = { person: { id: number }; locale: string; theme: string };
+    const readProfile = async (role: Role) =>
+      (await (await callDirect("GET", "/api/me", role)).json()) as Profile;
+    const patchMe = (body: Record<string, unknown>) =>
+      app.handle(
+        new Request("http://localhost/api/me", {
+          method: "PATCH",
+          headers: { cookie: cookies.employee, "content-type": "application/json" },
+          body: JSON.stringify(body),
+        }),
+      );
+    const before = await readProfile("employee");
+    const otherPersonId = (await readProfile("owner")).person.id;
+    expect(otherPersonId).not.toBe(before.person.id);
+
+    const refused = await patchMe({
+      locale: before.locale === "ru" ? "en" : "ru",
+      theme: before.theme === "light" ? "dark" : "light",
+      expectedPersonId: otherPersonId,
+    });
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toMatchObject({
+      code: "conflict",
+      details: { reason: "session_user_changed" },
+    });
+    const after = await readProfile("employee");
+    expect({ locale: after.locale, theme: after.theme }).toEqual({
+      locale: before.locale,
+      theme: before.theme,
+    });
+
+    const accepted = await patchMe({ theme: before.theme, expectedPersonId: before.person.id });
+    expect(accepted.status).toBe(200);
+  });
+
   it("keeps session listing and revocation scoped to the current user", async () => {
     const priorAudits = await db
       .selectFrom("audit_event")
