@@ -12,6 +12,7 @@ export type Env = Readonly<Record<string, string | undefined>>;
 
 export interface CheckPermsConfig {
   readonly protectedUsers: readonly string[];
+  readonly privilegedGroup: string;
   readonly forbiddenRealmRoles: readonly string[];
   readonly forbiddenCompositeRoles: readonly string[];
   readonly benignCompositeRoles: readonly string[];
@@ -186,6 +187,14 @@ export function loadVerifyConfig(env: Env, options: { yaml?: string } = {}): Ver
     throw invalid("keycloak.group must be a single top-level group name");
   }
   const checkPerms = mapping(keycloak, "checkPerms", "keycloak");
+  const protectedUsers = requiredList(checkPerms, "protectedUsers", "keycloak.checkPerms");
+  if (protectedUsers.some((name) => !name.startsWith("dopusk-verify-"))) {
+    throw new VerifyRefusedError("verification accounts must use the dopusk-verify- prefix");
+  }
+  const privilegedGroup = requiredText(checkPerms, "privilegedGroup", "keycloak.checkPerms");
+  if (privilegedGroup === group || privilegedGroup.includes("/")) {
+    throw invalid("keycloak.checkPerms.privilegedGroup must name a distinct top-level group");
+  }
 
   return {
     emailDomain,
@@ -198,7 +207,8 @@ export function loadVerifyConfig(env: Env, options: { yaml?: string } = {}): Ver
       group,
       role: requiredText(keycloak, "role", "keycloak"),
       checkPerms: {
-        protectedUsers: requiredList(checkPerms, "protectedUsers", "keycloak.checkPerms"),
+        protectedUsers,
+        privilegedGroup,
         forbiddenRealmRoles: requiredList(checkPerms, "forbiddenRealmRoles", "keycloak.checkPerms"),
         forbiddenCompositeRoles: requiredList(
           checkPerms,

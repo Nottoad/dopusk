@@ -1,6 +1,13 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { setupKeycloakPermissions } from "../../apps/cli/src/keycloak-setup/setup-permissions";
 import { checkKeycloakPerms } from "../verify-connectors/kc-check-perms";
 import { type KeycloakFixture, startKeycloakFixture } from "./fixture";
+import {
+  createProbeFixture,
+  PRIVILEGED_GROUP,
+  PROTECTED_PROBE,
+  UNPROTECTED_PROBE,
+} from "./probe-fixture";
 
 interface GroupRep {
   id: string;
@@ -46,6 +53,12 @@ let fixture: KeycloakFixture;
 
 beforeAll(async () => {
   fixture = await startKeycloakFixture();
+  await createProbeFixture(fixture.adminApi);
+  await setupKeycloakPermissions(fixture.adminApi, {
+    serviceClientId: fixture.serviceClient.clientId,
+    protectedUsernames: fixture.protectedUsers,
+    forbiddenRealmRoleNames: ["realm-admin-custom"],
+  });
 }, 120_000);
 
 afterAll(async () => {
@@ -154,9 +167,10 @@ describe("Keycloak 26.8.2 FGAP v2 realm fixture", () => {
       realm: fixture.realm,
       clientId: fixture.serviceClient.clientId,
       clientSecret: fixture.serviceClient.clientSecret,
-      protectedUsernames: ["dopusk-admin", "break-glass"],
-      unprotectedUsername: "alice",
+      protectedUsernames: [PROTECTED_PROBE],
+      unprotectedUsername: UNPROTECTED_PROBE,
       testGroupName: "dev-team",
+      privilegedGroupName: PRIVILEGED_GROUP,
       forbiddenRealmRoleNames: ["realm-admin-custom"],
       forbiddenCompositeRoleNames: ["composite-forbidden", "composite-forbidden-nested"],
       benignCompositeRoleNames: ["composite-benign"],

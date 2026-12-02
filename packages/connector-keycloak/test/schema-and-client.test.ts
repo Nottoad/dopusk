@@ -825,6 +825,19 @@ describe("Keycloak connector client behavior", () => {
               { status: 200 },
             );
           }
+          if (url.pathname === "/admin/realms/main/clients" && method === "GET") {
+            return new Response(
+              JSON.stringify([{ id: "realm-management-id", clientId: "realm-management" }]),
+              { status: 200 },
+            );
+          }
+          if (
+            /^\/admin\/realms\/main\/users\/[^/]+\/role-mappings\/clients\/realm-management-id\/composite$/.test(
+              url.pathname,
+            )
+          ) {
+            return new Response("[]", { status: 200 });
+          }
           if (url.pathname === "/admin/realms/main/users" && method === "GET") {
             const username = url.searchParams.get("username");
             const matched = [...users.values()].filter((u) => u.username === username);

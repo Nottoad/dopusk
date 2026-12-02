@@ -604,7 +604,7 @@ export async function computeForbiddenRoleIds(
   ]);
 }
 
-async function findPrivilegedTargets(
+export async function findPrivilegedTargets(
   admin: KeycloakAdminClient,
   catalog: RoleCatalog,
   roleIds: readonly string[],

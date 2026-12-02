@@ -89,7 +89,7 @@ Keycloak 26.8.2 or newer: the service client is configured through fine-grained 
 - **Accepted residual risks**: on unprotected accounts Keycloak 26.8.2 cannot separate changing the email (and sending the "set password" email to the new address) and resetting the password from disabling an account, so the service client can do both; the full list is in the ADR.
   The mitigations are the deny on the protected accounts, the read-only email in the profile, the secret on `worker` only, the audit of every operation and the expiry warnings on the secret. Revisit when Keycloak is upgraded.
 
-**Applying the recipe.** The image carries the command that applies it: `dopusk keycloak-setup` (in a checkout, `bun run keycloak:setup`). It signs in to the `master` realm as a Keycloak administrator, writes the policies and permissions of the service client, then signs in as the service client and probes what it may do. It refuses before its first write while the service account holds a `realm-management` role beyond `view-realm`. `--dry-run` prints the plan and writes nothing; `--protect-only` re-syncs only the protected accounts. Exit code: `0` done and verified, `1` a call failed, `2` refused and nothing written, `3` written but a probe found the service client less restricted than required. It reads a YAML file and three variables:
+**Applying the recipe.** The image carries the command that applies it: `dopusk keycloak-setup` (in a checkout, `bun run keycloak:setup`). It signs in to the `master` realm as a Keycloak administrator, writes the policies and permissions of the service client, then signs in as the service client and probes what it may do. It refuses before its first write while the service account holds a `realm-management` role beyond `view-realm`. `--dry-run` prints the plan and writes nothing; `--protect-only` re-syncs protected accounts and privileged groups. Exit code: `0` done and verified, `1` a call failed, `2` refused and nothing written, `3` written but a probe found the service client less restricted than required. It reads a YAML file and three variables:
 
 | Variable | Value |
 |---|---|
@@ -481,7 +481,8 @@ Before the pilot, confirm once that the Keycloak service client and the GitLab t
      group: dopusk-verify # top-level group: created when missing; an existing one must be dedicated to the run
      role: app-viewer     # existing realm role, assigned to the test group
      checkPerms:
-       protectedUsers: [dopusk-admin, break-glass] # accounts the service client must not touch
+       protectedUsers: [dopusk-verify-protected] # disabled fixture account only
+       privilegedGroup: dopusk-verify-privileged  # separate group holding a forbidden role
        forbiddenRealmRoles: [app-admin]            # privileged realm roles that must stay unassignable
        forbiddenCompositeRoles: [ops-lead]         # composite roles that include one of them
        benignCompositeRoles: [app-reader]          # composite roles without privileges
@@ -498,7 +499,7 @@ Before the pilot, confirm once that the Keycloak service client and the GitLab t
 
 Name a Keycloak group dedicated to the run: the run leaves the group with exactly one role, `keycloak.role`, replacing the others, and `kc:check-perms` assigns roles on it. An existing group is refused, with nothing changed, when it has members, subgroups or a role other than `keycloak.role`.
 
-`kc:check-perms` sends the requests that must be denied: changing the service client and the realm, creating a client and an identity provider, assigning roles on the test group and, on every `protectedUsers` account, reading it, disabling it, ending its sessions, adding it to the test group, sending it a "set password" email and resetting its password to a known value. When one of its probes fails, the request was accepted: check the realm, the accounts and the group, and roll the change back by hand.
+Before running, create a disabled fictional account with the `dopusk-verify-` prefix in the separate `privilegedGroup`, assign a forbidden role to that group, and re-run `keycloak-setup`. The ordinary test group must not contain the account. `kc:check-perms` refuses other account names and enabled accounts. It checks ordinary membership can be added and removed, privileged group membership is denied, and account changes are denied using invalid inputs. Use only a test realm.
 
 What a run leaves behind: the Keycloak test group with its role, one disabled Keycloak account and one blocked GitLab user per run, named `<prefix>kc-<id>` and `<prefix>gl-<id>`; the memberships are revoked and GitLab users are never deleted. Only a failed `check` of a system stops its changing steps: when `read objects` fails, the test account of that system is still created. The output carries no address and no secret value, but it names the realm, the client, the roles, the groups and the login prefix: check it before pasting it into a task. The exit code is `0` when every check passed, `1` when one failed and `2` when the suite refused.
 
