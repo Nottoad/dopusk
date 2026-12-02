@@ -275,6 +275,12 @@ describe("@dopusk/web Person card (#63)", () => {
       expect(screen.getByText("Person reactivated · Timur Akhmetov")).toBeDefined();
       expect(screen.getAllByText("Active").length).toBeGreaterThan(0);
       expect(screen.queryByRole("button", { name: "Reactivate" })).toBeNull();
+      expect(
+        screen.queryByText(
+          "Sign-in is blocked, all accounts are disabled and all access is revoked.",
+        ),
+      ).toBeNull();
+      expect(screen.getAllByRole("button", { name: "Offboard person" }).length).toBeGreaterThan(0);
     });
   });
 

@@ -908,6 +908,7 @@ export const devPeopleHandlers = [
         status: "active",
         disabledAt: undefined,
       },
+      offboarding: undefined,
       authUser: card.authUser
         ? {
             ...card.authUser,
