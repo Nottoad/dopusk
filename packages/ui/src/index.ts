@@ -32,6 +32,7 @@ export {
   SignMark,
   StateArt,
   SystemMark,
+  Wordmark,
 } from "./components/Art";
 export {
   CountBadge,
