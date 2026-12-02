@@ -40,7 +40,6 @@ import { deriveOnboardingRequestStatus, findLatestOnboardingAccountTask } from "
 const SYSTEM_ACTOR: Actor = { kind: "system", login: "system" };
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MAX_PG_BIGINT = 9_223_372_036_854_775_807n;
-const EMAIL_SHAPE_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const CONNECTOR_ERROR_REASON_SET: ReadonlySet<string> = new Set(connectorErrorReasonSchema.options);
 
 type EntitlementRow = Selectable<Entitlement>;
@@ -82,6 +81,18 @@ function assertNoNulByte(value: string, path: string): string {
     });
   }
   return value;
+}
+
+function isEmailShape(email: string): boolean {
+  const at = email.indexOf("@");
+  const dot = email.lastIndexOf(".");
+  return (
+    at > 0 &&
+    email.indexOf("@", at + 1) === -1 &&
+    dot > at + 1 &&
+    dot < email.length - 1 &&
+    !/\s/.test(email)
+  );
 }
 
 function normalizePositiveId(id: number, path: string): string {
@@ -313,7 +324,7 @@ export async function createOnboarding(
   if (fullName.length === 0) {
     topIssues.push({ path: "fullName", message: "Full name is required" });
   }
-  if (email.length === 0 || !EMAIL_SHAPE_RE.test(email)) {
+  if (!isEmailShape(email)) {
     topIssues.push({ path: "email", message: "Valid email is required" });
   }
   if (input.kind !== "employee" && input.kind !== "guest") {

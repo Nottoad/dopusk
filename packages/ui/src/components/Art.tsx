@@ -55,7 +55,7 @@ function parseStyle(raw: string): Record<string, string> {
 
 function parseSvgAttributes(rawAttrs: string): Record<string, unknown> {
   const props: Record<string, unknown> = {};
-  const attrRe = /([a-zA-Z0-9_-]+)="([^"]*)"/g;
+  const attrRe = /(?:^|\s)([a-zA-Z0-9_-]+)="([^"]*)"/g;
   for (const match of rawAttrs.matchAll(attrRe)) {
     const name = match[1];
     const value = match[2];
