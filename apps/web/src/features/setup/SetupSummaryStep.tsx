@@ -41,6 +41,7 @@ interface SummaryRow {
 
 export interface SetupSummaryStepProps {
   state: SetupStateResponse | undefined;
+  signInConfirmed: boolean;
   loading: boolean;
   error: unknown;
   onRetry: () => void;
@@ -50,6 +51,7 @@ export interface SetupSummaryStepProps {
 
 export function SetupSummaryStep({
   state,
+  signInConfirmed,
   loading,
   error,
   onRetry,
@@ -100,7 +102,10 @@ export function SetupSummaryStep({
     );
   }
 
-  const statuses = getCheckedStepStatuses(state);
+  const statuses = getCheckedStepStatuses(state, {
+    settingsRevision: settingsQuery.data?.revision,
+    confirmed: signInConfirmed,
+  });
   const settings = settingsQuery.data?.settings;
   const signInFacts = settings
     ? t("setup.summary.signInFacts", {
@@ -117,7 +122,7 @@ export function SetupSummaryStep({
       id: "sign-in",
       label: t("setup.step.signIn"),
       facts: signInFacts,
-      status: "done",
+      status: statuses["sign-in"],
       href: stepHref("sign-in"),
     },
     {
@@ -157,6 +162,7 @@ export function SetupSummaryStep({
     },
   ];
 
+  const openSteps = rows.filter((row) => row.status === "open").length;
   const completed = state.completedAt !== undefined;
   const observing = (driftQuery.data?.systems ?? []).filter((item) => item.ceiling === "observe");
   const observedDrift = observing.reduce((sum, item) => sum + item.openDriftCount, 0);
@@ -174,7 +180,7 @@ export function SetupSummaryStep({
   };
 
   const requestFinish = () => {
-    if (state.openSteps > 0) {
+    if (openSteps > 0) {
       setConfirmOpen(true);
       return;
     }
@@ -282,7 +288,7 @@ export function SetupSummaryStep({
           setConfirmOpen(next);
           if (!next) setDialogError(undefined);
         }}
-        title={t("setup.summary.finishTitle", { count: state.openSteps })}
+        title={t("setup.summary.finishTitle", { count: openSteps })}
         description={t("setup.summary.finishBody")}
         confirmLabel={t("setup.summary.finish")}
         cancelLabel={t("setup.back")}

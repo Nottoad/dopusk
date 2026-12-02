@@ -64,9 +64,11 @@ function toStepValues(settings: AdminSettings): SignInStepValues {
 
 export interface SetupSignInStepProps {
   onNext: () => void;
+  onConfirm: () => void;
+  open?: boolean;
 }
 
-export function SetupSignInStep({ onNext }: SetupSignInStepProps) {
+export function SetupSignInStep({ onNext, onConfirm, open = false }: SetupSignInStepProps) {
   const { t, locale } = useI18n();
   const toast = useToast();
   const queryClient = useQueryClient();
@@ -182,6 +184,11 @@ export function SetupSignInStep({ onNext }: SetupSignInStepProps) {
     preserveEditsOnReloadRef.current = false;
   };
 
+  const confirmAndNext = () => {
+    onConfirm();
+    onNext();
+  };
+
   const openSaveDialog = () => {
     setSubmitAttempted(true);
     setDialogError(undefined);
@@ -215,6 +222,7 @@ export function SetupSignInStep({ onNext }: SetupSignInStepProps) {
         void queryClient.invalidateQueries({ queryKey: settingsKeys.effective });
         form.reset(toStepValues(updated.settings));
         toast.showSuccess(t("settings.toastSaved", { count: dirtyCount }));
+        onConfirm();
         allowNextNavigationRef.current = true;
         onNext();
       },
@@ -328,8 +336,9 @@ export function SetupSignInStep({ onNext }: SetupSignInStepProps) {
                   }
                 : dirtyCount > 0
                   ? { label: t("setup.saveContinue"), onClick: openSaveDialog }
-                  : { label: t("setup.continue"), onClick: onNext }
+                  : { label: t("setup.continue"), onClick: confirmAndNext }
             }
+            hint={open ? t("setup.notDoneHint") : undefined}
             extra={
               dirtyCount > 0 ? (
                 <Button variant="tertiary" size="md" onClick={discard}>
