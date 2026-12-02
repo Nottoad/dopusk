@@ -8,7 +8,7 @@ import {
   AUDIT_OBJECT_TYPE,
   createOutbox,
   createRequest,
-  decideRequestItem,
+  decideRequestItemWithExtension,
   retryGrant,
 } from "@dopusk/core";
 import {
@@ -394,7 +394,7 @@ describe("worker expiry schedule and revoke_grant flow", () => {
     if (!firstItem) {
       throw new Error("Expected request item");
     }
-    await decideRequestItem(
+    await decideRequestItemWithExtension(
       tdb.appDb,
       adminActor,
       firstItem.id,
@@ -404,6 +404,7 @@ describe("worker expiry schedule and revoke_grant flow", () => {
         outbox,
         notify: (trx, ev) => notifier.notify(trx, ev),
       },
+      (trx, event) => notifier.notify(trx, event),
     );
 
     await waitUntil(async () => {

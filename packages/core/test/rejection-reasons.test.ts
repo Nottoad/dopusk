@@ -8,7 +8,7 @@ import {
   cancelRequest,
   closeGrant,
   createRequest,
-  decideRequestItem,
+  decideRequestItemWithExtension,
   type ErrorCode,
   getTaskStatus,
   listMyGrants,
@@ -220,12 +220,13 @@ describe("core refusals carry a reason code", () => {
       { settings: { requestForOthers: "admins" }, revision: 1 },
       { clock },
     );
-    await decideRequestItem(
+    await decideRequestItemWithExtension(
       db,
       admin1,
       secondStepItemId,
       { decision: "approved" },
       { clock, outbox: unusedOutbox, notify },
+      notify,
     );
   }, 120_000);
 
@@ -275,12 +276,13 @@ describe("core refusals carry a reason code", () => {
       code: "forbidden",
       reason: "not_eligible",
       run: () =>
-        decideRequestItem(
+        decideRequestItemWithExtension(
           db,
           owner1,
           notEligibleItemId,
           { decision: "approved" },
           { clock, outbox: unusedOutbox, notify },
+          notify,
         ),
     },
     {
@@ -288,12 +290,13 @@ describe("core refusals carry a reason code", () => {
       code: "forbidden",
       reason: "previous_step_approver",
       run: () =>
-        decideRequestItem(
+        decideRequestItemWithExtension(
           db,
           admin1,
           secondStepItemId,
           { decision: "approved" },
           { clock, outbox: unusedOutbox, notify },
+          notify,
         ),
     },
     {
@@ -301,12 +304,13 @@ describe("core refusals carry a reason code", () => {
       code: "conflict",
       reason: "item_not_pending",
       run: () =>
-        decideRequestItem(
+        decideRequestItemWithExtension(
           db,
           admin1,
           cancelledItemId,
           { decision: "approved" },
           { clock, outbox: unusedOutbox, notify },
+          notify,
         ),
     },
     {

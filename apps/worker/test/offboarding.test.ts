@@ -16,7 +16,7 @@ import {
 import {
   type Actor,
   createOutbox,
-  decideRequestItem,
+  decideRequestItemWithExtension,
   enqueueOutboxTask,
   getPersonCard,
   offboardPerson,
@@ -585,12 +585,13 @@ describe("Offboarding end-to-end (createApp + worker + fake connectors)", () => 
     };
 
     const outbox = createOutbox({ boss: apiBoss });
-    await decideRequestItem(
+    await decideRequestItemWithExtension(
       db,
       adminActor,
       Number(item.id),
       { decision: "approved" },
       { clock, outbox, notify: async () => {} },
+      async () => {},
     );
 
     await grantEntered;

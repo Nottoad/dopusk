@@ -8,7 +8,6 @@ import {
   AUDIT_ACTION,
   approversOf,
   type Clock,
-  decideRequestItem,
   decideRequestItemWithExtension,
   getSettings,
   listDecidedApprovals,
@@ -298,7 +297,14 @@ describe("core approvals", () => {
       [owner1, reqOwnerBeneficiary.itemIds[0] ?? 0],
     ] as const) {
       await expect(
-        decideRequestItem(db, actor, itemId, { decision: "approved" }, { clock, outbox, notify }),
+        decideRequestItemWithExtension(
+          db,
+          actor,
+          itemId,
+          { decision: "approved" },
+          { clock, outbox, notify },
+          async () => {},
+        ),
       ).rejects.toMatchObject({ code: "forbidden", details: { reason: "own_request" } });
 
       const queue = await listPendingApprovals(db, actor, {}, { clock });
@@ -320,21 +326,23 @@ describe("core approvals", () => {
 
     // owner1 owns privEnt1Id (privileged) and stdEntId, NOT stdOtherEntId
     await expect(
-      decideRequestItem(
+      decideRequestItemWithExtension(
         db,
         owner1,
         privItemId,
         { decision: "approved" },
         { clock, outbox, notify },
+        async () => {},
       ),
     ).rejects.toMatchObject({ code: "forbidden" });
     await expect(
-      decideRequestItem(
+      decideRequestItemWithExtension(
         db,
         owner1,
         otherItemId,
         { decision: "approved" },
         { clock, outbox, notify },
+        async () => {},
       ),
     ).rejects.toMatchObject({ code: "forbidden" });
 
@@ -357,12 +365,13 @@ describe("core approvals", () => {
     const itemApproveId = reqApprove.itemIds[0] ?? 0;
 
     // Step 1 by admin1
-    const step1 = await decideRequestItem(
+    const step1 = await decideRequestItemWithExtension(
       db,
       admin1,
       itemApproveId,
       { decision: "approved", comment: "Step 1 ok" },
       { clock, outbox, notify },
+      async () => {},
     );
     expect(step1.step).toBe(1);
     expect(step1.item.status).toBe("pending");
@@ -383,12 +392,13 @@ describe("core approvals", () => {
 
     // Same person cannot decide step 2
     await expect(
-      decideRequestItem(
+      decideRequestItemWithExtension(
         db,
         admin1,
         itemApproveId,
         { decision: "approved" },
         { clock, outbox, notify },
+        async () => {},
       ),
     ).rejects.toMatchObject({ code: "forbidden" });
 
@@ -399,12 +409,13 @@ describe("core approvals", () => {
     expect(admin1Decided.items.some((entry) => entry.item.itemId === itemApproveId)).toBe(true);
 
     // admin2 approves step 2 -> grant + outbox + audit created in one transaction
-    const step2 = await decideRequestItem(
+    const step2 = await decideRequestItemWithExtension(
       db,
       admin2,
       itemApproveId,
       { decision: "approved" },
       { clock, outbox, notify },
+      async () => {},
     );
     expect(step2.step).toBe(2);
     expect(step2.item.status).toBe("approved");
@@ -435,29 +446,32 @@ describe("core approvals", () => {
     });
     const itemRejectId = reqReject.itemIds[0] ?? 0;
 
-    await decideRequestItem(
+    await decideRequestItemWithExtension(
       db,
       admin1,
       itemRejectId,
       { decision: "approved" },
       { clock, outbox, notify },
+      async () => {},
     );
     await expect(
-      decideRequestItem(
+      decideRequestItemWithExtension(
         db,
         admin2,
         itemRejectId,
         { decision: "rejected", comment: "too short" },
         { clock, outbox, notify },
+        async () => {},
       ),
     ).rejects.toMatchObject({ code: "validation", details: { issues: [{ path: "comment" }] } });
 
-    const rejectedRes = await decideRequestItem(
+    const rejectedRes = await decideRequestItemWithExtension(
       db,
       admin2,
       itemRejectId,
       { decision: "rejected", comment: "Excessive privileges for this role" },
       { clock, outbox, notify },
+      async () => {},
     );
     expect(rejectedRes.step).toBe(2);
     expect(rejectedRes.item.status).toBe("rejected");
@@ -486,30 +500,33 @@ describe("core approvals", () => {
       items: [{ entitlementId: stdEntId }, { entitlementId: stdOtherEntId }],
     });
     const [approvedId = 0, rejectedId = 0] = forOther.itemIds;
-    await decideRequestItem(
+    await decideRequestItemWithExtension(
       db,
       admin1,
       approvedId,
       { decision: "approved" },
       { clock, outbox, notify },
+      async () => {},
     );
-    await decideRequestItem(
+    await decideRequestItemWithExtension(
       db,
       admin1,
       rejectedId,
       { decision: "rejected", comment: "Not needed for this project" },
       { clock, outbox, notify },
+      async () => {},
     );
     const forSelf = await seedRequest({
       author: recipient,
       items: [{ entitlementId: stdOtherEntId }],
     });
-    await decideRequestItem(
+    await decideRequestItemWithExtension(
       db,
       admin1,
       forSelf.itemIds[0] ?? 0,
       { decision: "approved" },
       { clock, outbox, notify },
+      async () => {},
     );
 
     const decisions = events.filter(
@@ -537,41 +554,45 @@ describe("core approvals", () => {
 
       // Admin cannot decide step 1
       await expect(
-        decideRequestItem(
+        decideRequestItemWithExtension(
           db,
           admin1,
           thenItemId,
           { decision: "approved" },
           { clock, outbox, notify },
+          async () => {},
         ),
       ).rejects.toMatchObject({ code: "forbidden" });
       // Owner decides step 1
-      const s1 = await decideRequestItem(
+      const s1 = await decideRequestItemWithExtension(
         db,
         owner1,
         thenItemId,
         { decision: "approved" },
         { clock, outbox, notify },
+        async () => {},
       );
       expect(s1.step).toBe(1);
       expect(s1.item.status).toBe("pending");
       // Owner cannot decide step 2
       await expect(
-        decideRequestItem(
+        decideRequestItemWithExtension(
           db,
           owner2,
           thenItemId,
           { decision: "approved" },
           { clock, outbox, notify },
+          async () => {},
         ),
       ).rejects.toMatchObject({ code: "forbidden" });
       // Admin decides step 2
-      const s2 = await decideRequestItem(
+      const s2 = await decideRequestItemWithExtension(
         db,
         admin1,
         thenItemId,
         { decision: "approved" },
         { clock, outbox, notify },
+        async () => {},
       );
       expect(s2.step).toBe(2);
       expect(s2.item.status).toBe("approved");
@@ -586,32 +607,35 @@ describe("core approvals", () => {
       const unownedItemId = reqOwnerOnly.itemIds[1] ?? 0;
 
       await expect(
-        decideRequestItem(
+        decideRequestItemWithExtension(
           db,
           admin1,
           ownedItemId,
           { decision: "approved" },
           { clock, outbox, notify },
+          async () => {},
         ),
       ).rejects.toMatchObject({ code: "forbidden" });
       const unownedPool = await approversOf(db, unownedItemId, { clock });
       expect(unownedPool.approvers?.noOwner).toBe(true);
       expect(unownedPool.approvers?.kind).toBe("admins");
 
-      const ownerOnlyRes = await decideRequestItem(
+      const ownerOnlyRes = await decideRequestItemWithExtension(
         db,
         owner1,
         ownedItemId,
         { decision: "approved" },
         { clock, outbox, notify },
+        async () => {},
       );
       expect(ownerOnlyRes.item.status).toBe("approved");
-      const adminFallbackRes = await decideRequestItem(
+      const adminFallbackRes = await decideRequestItemWithExtension(
         db,
         admin1,
         unownedItemId,
         { decision: "approved" },
         { clock, outbox, notify },
+        async () => {},
       );
       expect(adminFallbackRes.item.status).toBe("approved");
     } finally {
@@ -724,12 +748,13 @@ describe("core approvals", () => {
       expect((await approversOf(db, itemId, { clock })).eligiblePersonIds).toContain(
         admin1.personId,
       );
-      await decideRequestItem(
+      await decideRequestItemWithExtension(
         db,
         admin1,
         itemId,
         { decision: "approved" },
         { clock, outbox, notify },
+        async () => {},
       );
       const audit = await db
         .selectFrom("audit_event")
@@ -742,16 +767,24 @@ describe("core approvals", () => {
         admin1.personId,
       );
       await expect(
-        decideRequestItem(db, admin1, itemId, { decision: "approved" }, { clock, outbox, notify }),
+        decideRequestItemWithExtension(
+          db,
+          admin1,
+          itemId,
+          { decision: "approved" },
+          { clock, outbox, notify },
+          async () => {},
+        ),
       ).rejects.toMatchObject({ code: "forbidden", details: { reason: "previous_step_approver" } });
       expect(
         (
-          await decideRequestItem(
+          await decideRequestItemWithExtension(
             db,
             admin2,
             itemId,
             { decision: "approved" },
             { clock, outbox, notify },
+            async () => {},
           )
         ).step,
       ).toBe(2);
@@ -816,12 +849,13 @@ describe("core approvals", () => {
     const queue = await listPendingApprovals(db, admin1, {}, { clock });
     expect(queue.items.some((entry) => entry.itemId === itemId)).toBe(true);
     const { outbox } = createFakeOutbox();
-    const result = await decideRequestItem(
+    const result = await decideRequestItemWithExtension(
       db,
       admin1,
       itemId,
       { decision: "approved" },
       { clock, outbox, notify: async () => {} },
+      async () => {},
     );
     expect(result.item.status).toBe("approved");
   });
@@ -870,12 +904,13 @@ describe("core approvals", () => {
         });
         const itemId = request.itemIds[0] ?? 0;
         const first = withSystemOwner ? owner2 : admin1;
-        const firstResult = await decideRequestItem(
+        const firstResult = await decideRequestItemWithExtension(
           db,
           first,
           itemId,
           { decision: "approved" },
           { clock, outbox, notify: async () => {} },
+          async () => {},
         );
         expect(firstResult.item.currentApprovers?.escalationReason).toBe("no_other_owner");
         const pool = await approversOf(db, itemId, { clock });
@@ -889,20 +924,22 @@ describe("core approvals", () => {
           escalationReason: "no_other_owner",
         });
         await expect(
-          decideRequestItem(
+          decideRequestItemWithExtension(
             db,
             first,
             itemId,
             { decision: "approved" },
             { clock, outbox, notify: async () => {} },
+            async () => {},
           ),
         ).rejects.toMatchObject({ code: "forbidden" });
-        const result = await decideRequestItem(
+        const result = await decideRequestItemWithExtension(
           db,
           admin2,
           itemId,
           { decision: "approved" },
           { clock, outbox, notify: async () => {} },
+          async () => {},
         );
         expect(result.item.status).toBe("approved");
       }
@@ -1051,12 +1088,13 @@ describe("core approvals", () => {
       expect(afterPool.eligiblePersonIds).not.toContain(admin3.personId);
 
       await expect(
-        decideRequestItem(
+        decideRequestItemWithExtension(
           db,
           { ...admin3, role: "user" },
           itemId,
           { decision: "approved" },
           { clock, outbox, notify },
+          async () => {},
         ),
       ).rejects.toMatchObject({ code: "forbidden" });
     } finally {
@@ -1081,12 +1119,13 @@ describe("core approvals", () => {
       },
     };
     await expect(
-      decideRequestItem(
+      decideRequestItemWithExtension(
         db,
         admin1,
         itemId,
         { decision: "approved" },
         { clock, outbox: failingOutbox, notify: async () => {} },
+        async () => {},
       ),
     ).rejects.toThrow("Simulated queue failure");
 
@@ -1123,8 +1162,22 @@ describe("core approvals", () => {
     const itemId = req.itemIds[0] ?? 0;
 
     const results = await Promise.allSettled([
-      decideRequestItem(db, admin1, itemId, { decision: "approved" }, { clock, outbox, notify }),
-      decideRequestItem(db, admin2, itemId, { decision: "approved" }, { clock, outbox, notify }),
+      decideRequestItemWithExtension(
+        db,
+        admin1,
+        itemId,
+        { decision: "approved" },
+        { clock, outbox, notify },
+        async () => {},
+      ),
+      decideRequestItemWithExtension(
+        db,
+        admin2,
+        itemId,
+        { decision: "approved" },
+        { clock, outbox, notify },
+        async () => {},
+      ),
     ]);
 
     const fulfilled = results.filter((r) => r.status === "fulfilled");
@@ -1165,12 +1218,13 @@ describe("core approvals", () => {
     const expiredItemId = reqExpired.itemIds[0] ?? 0;
 
     clock.advanceBy(120_000);
-    const resExpired = await decideRequestItem(
+    const resExpired = await decideRequestItemWithExtension(
       db,
       admin1,
       expiredItemId,
       { decision: "approved" },
       { clock, outbox, notify },
+      async () => {},
     );
     expect(resExpired.item.status).toBe("cancelled");
     expect(resExpired.item.cancelReason).toBe("term_passed");
@@ -1208,18 +1262,19 @@ describe("core approvals", () => {
       })
       .execute();
 
-    const resDup = await decideRequestItem(
+    const resDup = await decideRequestItemWithExtension(
       db,
       admin1,
       dupItemId,
       { decision: "approved" },
       { clock, outbox, notify },
+      async () => {},
     );
     expect(resDup.item.status).toBe("cancelled");
     expect(resDup.item.cancelReason).toBe("already_granted");
   });
 
-  it("flags privileged item of sole admin as noApprover and supports onboarding/extension hooks", async () => {
+  it("flags privileged item of sole admin as noApprover and runs the onboarding hook once", async () => {
     const { outbox } = createFakeOutbox();
     const notify = async () => {};
     const onbHire = await seedUser("appr.onbhire", "Onboard Hire", "user");
@@ -1271,7 +1326,7 @@ describe("core approvals", () => {
     const onbPrivItemId = reqOnb.itemIds[0] ?? 0;
     const onbStdItemId = reqOnb.itemIds[1] ?? 0;
 
-    await decideRequestItem(
+    await decideRequestItemWithExtension(
       db,
       admin2,
       onbPrivItemId,
@@ -1284,11 +1339,12 @@ describe("core approvals", () => {
           onboardingCalls.push(ctx.itemId);
         },
       },
+      async () => {},
     );
     // Step 1 of 2 must NOT trigger onboarding account creation
     expect(onboardingCalls).toEqual([]);
 
-    await decideRequestItem(
+    await decideRequestItemWithExtension(
       db,
       owner1,
       onbStdItemId,
@@ -1301,11 +1357,12 @@ describe("core approvals", () => {
           onboardingCalls.push(ctx.itemId);
         },
       },
+      async () => {},
     );
     expect(onboardingCalls).toEqual([onbStdItemId]);
 
     // Step 2 of onbPrivItemId must NOT fire onboarding hook a second time
-    await decideRequestItem(
+    await decideRequestItemWithExtension(
       db,
       admin3,
       onbPrivItemId,
@@ -1318,43 +1375,9 @@ describe("core approvals", () => {
           onboardingCalls.push(ctx.itemId);
         },
       },
+      async () => {},
     );
     expect(onboardingCalls).toEqual([onbStdItemId]);
-
-    // Extension item returns not_implemented by default
-    const extUser = await seedUser("appr.extuser", "Ext User", "user");
-    const existingGrant = await db
-      .insertInto("access_grant")
-      .values({
-        person_id: String(extUser.personId),
-        entitlement_id: String(stdEntId),
-        origin: "import",
-        status: "active",
-      })
-      .returning("id")
-      .executeTakeFirstOrThrow();
-
-    const extReq = await seedRequest({
-      author: extUser,
-      items: [
-        {
-          entitlementId: stdEntId,
-          itemKind: "extension",
-          grantId: Number(existingGrant.id),
-          requestedUntil: new Date(clock.now().getTime() + 7 * 86_400_000),
-        },
-      ],
-    });
-
-    await expect(
-      decideRequestItem(
-        db,
-        owner1,
-        extReq.itemIds[0] ?? 0,
-        { decision: "approved" },
-        { clock, outbox, notify },
-      ),
-    ).rejects.toMatchObject({ code: "not_implemented" });
   });
 
   it("respects approvals_required=1 override under owner_then_admin and paginates queues", async () => {
@@ -1393,15 +1416,23 @@ describe("core approvals", () => {
 
       // Admin cannot decide step 1 even with override=1
       await expect(
-        decideRequestItem(db, admin1, itemId, { decision: "approved" }, { clock, outbox, notify }),
+        decideRequestItemWithExtension(
+          db,
+          admin1,
+          itemId,
+          { decision: "approved" },
+          { clock, outbox, notify },
+          async () => {},
+        ),
       ).rejects.toMatchObject({ code: "forbidden" });
       // Owner approves and item is immediately approved (1 of 1)
-      const res = await decideRequestItem(
+      const res = await decideRequestItemWithExtension(
         db,
         owner1,
         itemId,
         { decision: "approved" },
         { clock, outbox, notify },
+        async () => {},
       );
       expect(res.step).toBe(1);
       expect(res.item.stepsTotal).toBe(1);
@@ -1462,19 +1493,21 @@ describe("core approvals", () => {
       const stdItemId = stdReq.itemIds[0] ?? 0;
 
       // Step 1 approved while 2 steps are required
-      await decideRequestItem(
+      await decideRequestItemWithExtension(
         db,
         admin1,
         privItemId,
         { decision: "approved" },
         { clock, outbox, notify },
+        async () => {},
       );
-      await decideRequestItem(
+      await decideRequestItemWithExtension(
         db,
         owner1,
         stdItemId,
         { decision: "approved" },
         { clock, outbox, notify },
+        async () => {},
       );
 
       // Shrink required steps to 1 for both items
@@ -1497,31 +1530,34 @@ describe("core approvals", () => {
 
       // Non-admin and prior step-1 approver cannot decide the stepless item
       await expect(
-        decideRequestItem(
+        decideRequestItemWithExtension(
           db,
           owner2,
           stdItemId,
           { decision: "approved" },
           { clock, outbox, notify },
+          async () => {},
         ),
       ).rejects.toMatchObject({ code: "forbidden" });
       await expect(
-        decideRequestItem(
+        decideRequestItemWithExtension(
           db,
           admin1,
           privItemId,
           { decision: "approved" },
           { clock, outbox, notify },
+          async () => {},
         ),
       ).rejects.toMatchObject({ code: "forbidden" });
 
       // Admin's approval on the stepless privileged item is final
-      const finalApprove = await decideRequestItem(
+      const finalApprove = await decideRequestItemWithExtension(
         db,
         admin2,
         privItemId,
         { decision: "approved" },
         { clock, outbox, notify },
+        async () => {},
       );
       expect(finalApprove.step).toBe(2);
       expect(finalApprove.item.status).toBe("approved");
@@ -1534,12 +1570,13 @@ describe("core approvals", () => {
       expect(grant.status).toBe("pending");
 
       // Admin's rejection on the stepless standard item is final
-      const finalReject = await decideRequestItem(
+      const finalReject = await decideRequestItemWithExtension(
         db,
         admin1,
         stdItemId,
         { decision: "rejected", comment: "Access no longer needed after policy change" },
         { clock, outbox, notify },
+        async () => {},
       );
       expect(finalReject.step).toBe(2);
       expect(finalReject.item.status).toBe("rejected");
