@@ -35,7 +35,7 @@ export interface ReconcileDriftDetails {
 export interface ReconcileRunOptions {
   readonly clock: Clock;
   readonly ceiling: ReconcileMode;
-  readonly protectedAccounts?: readonly string[];
+  readonly membershipProtectedAccounts?: readonly string[];
   readonly outbox?: OutboxService;
   readonly notify?: ReconcileNotifier;
   readonly secretValues?: readonly string[];
@@ -541,7 +541,7 @@ export async function runSystemReconcile(
           .where("reconcile_mode", "!=", "off")
           .execute()
       ).map(parseTarget);
-      const protectedSet = normalizeProtectedAccounts(options.protectedAccounts ?? []);
+      const protectedSet = normalizeProtectedAccounts(options.membershipProtectedAccounts ?? []);
 
       let counts: ReconcileCounts = {
         entitlementsChecked: 0,

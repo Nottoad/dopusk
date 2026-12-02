@@ -113,6 +113,27 @@ test("protects accounts while allowing ordinary membership and denies privileged
     },
     secrets: { clientSecretEnv: fixture.serviceClient.clientSecret },
   });
+  const svcClient = clients.find((client) => client.clientId === fixture.serviceClient.clientId);
+  if (!svcClient) throw new Error("Missing service client");
+  const self = await admin.expectOk<{ id: string }>(
+    `/clients/${svcClient.id}/service-account-user`,
+  );
+  const selfFromService = await service.request<{ id: string }>(
+    `/clients/${svcClient.id}/service-account-user`,
+  );
+  expect(selfFromService.status).toBe(200);
+  expect(selfFromService.data.id).toBe(self.id);
+  const objects = await connector.listObjects();
+  expect(
+    objects.find((entry) => entry.kind === "account" && entry.externalId === self.id)?.attrs,
+  ).toMatchObject({ tokenAccount: true });
+  for (const operation of [connector.grant.bind(connector), connector.revoke.bind(connector)]) {
+    await expect(
+      operation({ externalId: self.id }, { object: "/fgap-ordinary" }),
+    ).rejects.toMatchObject({
+      reason: "protected_account",
+    });
+  }
   await expect(
     connector.revoke({ externalId: user("alice") }, { object: "/fgap-privileged" }),
   ).rejects.toMatchObject({ reason: "system_denied" });

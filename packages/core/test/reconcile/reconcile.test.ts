@@ -214,7 +214,7 @@ describe("core reconcile run", () => {
     return runSystemReconcile(tdb.appDb, systemId, {
       clock: clock,
       ceiling,
-      protectedAccounts: ["Recon.SVC-Bot", "Recon.Jack@example.com"],
+      membershipProtectedAccounts: ["Recon.SVC-Bot", "Recon.Jack@example.com"],
       notify: async (_trx, event) => {
         notifications.push(event);
       },
@@ -545,7 +545,7 @@ describe("core reconcile run", () => {
       const enforceRun = await runSystemReconcile(tdb.appDb, systemId, {
         clock,
         ceiling: "enforce",
-        protectedAccounts: ["Recon.SVC-Bot", "Recon.Jack@example.com"],
+        membershipProtectedAccounts: ["Recon.SVC-Bot", "Recon.Jack@example.com"],
         outbox,
       });
       expect(enforceRun.status).toBe("done");
@@ -573,7 +573,7 @@ describe("core reconcile run", () => {
       const rerunUnchanged = await runSystemReconcile(tdb.appDb, systemId, {
         clock,
         ceiling: "enforce",
-        protectedAccounts: ["Recon.SVC-Bot", "Recon.Jack@example.com"],
+        membershipProtectedAccounts: ["Recon.SVC-Bot", "Recon.Jack@example.com"],
         outbox,
       });
       expect(rerunUnchanged.status).toBe("done");
@@ -600,7 +600,7 @@ describe("core reconcile run", () => {
       const rerunChanged = await runSystemReconcile(tdb.appDb, systemId, {
         clock,
         ceiling: "enforce",
-        protectedAccounts: ["Recon.SVC-Bot", "Recon.Jack@example.com"],
+        membershipProtectedAccounts: ["Recon.SVC-Bot", "Recon.Jack@example.com"],
         outbox,
       });
       expect(rerunChanged.status).toBe("done");
@@ -917,7 +917,7 @@ describe("core reconcile run", () => {
       const res = await runSystemReconcile(tdb.appDb, systemId, {
         clock,
         ceiling: "enforce",
-        protectedAccounts: ["Recon.SVC-Bot", "Recon.Jack@example.com"],
+        membershipProtectedAccounts: ["Recon.SVC-Bot", "Recon.Jack@example.com"],
         outbox,
       });
       expect(res.status).toBe("done");

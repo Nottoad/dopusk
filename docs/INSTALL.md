@@ -174,7 +174,7 @@ When a dopusk administrator is added or removed, update `protectedUsernames` and
 - A personal access token with the scope `api`; with Admin Mode enabled on the instance the token also carries `admin_mode`. The connection check in the panel names a missing scope.
 - Valid for one year. It lives in the secret store, reaches `worker` only and is rotated on expiry or compromise. Put its expiry day into `secretExpiresAt` of the GitLab system: dopusk warns 30 and 7 days before it.
 - The token acts on the whole instance. Limit the connector with `connection.scope`: the groups and projects it may list and change (`groups`, `projects`), and `usernamePrefix` when onboarding or disabling users. On a working instance start with the few groups that are needed.
-- **Protected accounts**: active dopusk administrators and accounts in `systems[].connection.protectedAccounts` are protected from account disabling and password emails; reconciliation and enforcement can change their ordinary memberships. GitLab `root` and the token account remain protected from membership changes. Disabled or banned administrators are not protected from account disabling so offboarding can complete.
+- **Protected accounts**: active dopusk administrators and accounts in `systems[].connection.protectedAccounts` are protected from account disabling and password emails; reconciliation and enforcement can change their ordinary memberships. GitLab `root` and each connector's own service account remain protected from membership changes. Disabled or banned administrators are not protected from account disabling so offboarding can complete.
 - Set `connection.oidcProvider` (and `connection.createAccounts: true` if dopusk should provision missing GitLab accounts).
 
 ### 4. Secrets

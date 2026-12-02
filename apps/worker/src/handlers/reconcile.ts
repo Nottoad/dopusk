@@ -191,7 +191,7 @@ export function withReconcileAfterSnapshot(
     }
 
     const defaults = await loadDefaultProtectedAccounts(ctx.db, deps.config, systemId, ctx.clock);
-    const protectedAccounts = [
+    const membershipProtectedAccounts = [
       ...defaults.tokenAccountExternalIds,
       ...(systemConfig.type === GITLAB_CONNECTOR_TYPE ? DEFAULT_GITLAB_PROTECTED_ACCOUNTS : []),
     ];
@@ -202,7 +202,7 @@ export function withReconcileAfterSnapshot(
         systemConfig.reconcileCeiling,
         deps.config.reconcileCeiling,
       ),
-      protectedAccounts,
+      membershipProtectedAccounts,
       outbox,
       notify: (trx, event) => notifier.notify(trx, event),
       secretValues,

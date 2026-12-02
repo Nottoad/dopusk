@@ -543,7 +543,11 @@ export class KeycloakConnector implements Connector<KeycloakExternalRef> {
       });
     }
 
+    const tokenAccount = await this.getServiceAccountUser();
     const users = await this.paginate<KeycloakUserRep>("/users?briefRepresentation=false");
+    if (!users.some((user) => user.id === tokenAccount.id)) {
+      users.push(tokenAccount);
+    }
     for (const user of users) {
       const title = readUserAttribute(user.attributes, this.personAttributes.title);
       const team = readUserAttribute(user.attributes, this.personAttributes.team);
@@ -553,6 +557,7 @@ export class KeycloakConnector implements Connector<KeycloakExternalRef> {
         name: user.username,
         attrs: {
           login: user.username,
+          ...(user.id === tokenAccount.id ? { tokenAccount: true } : {}),
           enabled: Boolean(user.enabled),
           emailVerified: Boolean(user.emailVerified),
           ...(user.email !== undefined ? { email: user.email } : {}),
@@ -685,6 +690,53 @@ export class KeycloakConnector implements Connector<KeycloakExternalRef> {
     return forbidden;
   }
 
+  private async getServiceAccountUser(): Promise<KeycloakUserRep> {
+    const clients = await this.realmRequestJson<KeycloakClientRep[]>(
+      `/clients?clientId=${encodeURIComponent(this.clientId)}`,
+      { method: "GET" },
+    );
+    const client = Array.isArray(clients)
+      ? clients.find((entry) => entry.clientId === this.clientId)
+      : undefined;
+    if (!client) {
+      throw new ConnectorError("permanent", "system_denied", "Keycloak service client is missing");
+    }
+    const user = await this.realmRequestJson<KeycloakUserRep>(
+      `/clients/${encodeURIComponent(client.id)}/service-account-user`,
+      { method: "GET" },
+    );
+    if (!user?.id || !user.username) {
+      throw new ConnectorError("retryable", "unknown", "Keycloak service account is missing");
+    }
+    return user;
+  }
+
+  async getTokenAccount(): Promise<
+    ConnectorAccount & { readonly login: string; readonly email?: string }
+  > {
+    const user = await this.getServiceAccountUser();
+    return {
+      externalId: user.id,
+      login: user.username,
+      ...(user.email !== undefined ? { email: user.email } : {}),
+    };
+  }
+
+  private async assertNotTokenAccount(account: ConnectorAccount): Promise<void> {
+    const tokenAccount = await this.getTokenAccount();
+    if (
+      tokenAccount.externalId === account.externalId ||
+      (account.login !== undefined &&
+        account.login.trim().toLowerCase() === tokenAccount.login.trim().toLowerCase())
+    ) {
+      throw new ConnectorError(
+        "permanent",
+        "protected_account",
+        "Keycloak service account is protected",
+      );
+    }
+  }
+
   async listMembers(object: string): Promise<readonly ExternalMember[]> {
     const group = await this.resolveGroupByPath(object);
     const members = await this.paginate<KeycloakUserRep>(
@@ -707,6 +759,7 @@ export class KeycloakConnector implements Connector<KeycloakExternalRef> {
     if (!account.externalId || account.externalId.trim() === "") {
       throw new ConnectorError("permanent", "account_missing", "Keycloak user ID is required");
     }
+    await this.assertNotTokenAccount(account);
     const group = await this.resolveGroupByPath(ref.object);
     await this.assertMembershipGroupAllowed(group, ref.object);
     const alreadyMember = await this.isUserMemberOfGroup(account.externalId, group.id);
@@ -724,6 +777,7 @@ export class KeycloakConnector implements Connector<KeycloakExternalRef> {
     if (!account.externalId || account.externalId.trim() === "") {
       throw new ConnectorError("permanent", "account_missing", "Keycloak user ID is required");
     }
+    await this.assertNotTokenAccount(account);
     try {
       const group = await this.resolveGroupByPath(ref.object);
       await this.assertMembershipGroupAllowed(group, ref.object);

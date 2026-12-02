@@ -3,7 +3,7 @@ import { setupKeycloakPermissions } from "../../apps/cli/src/keycloak-setup/setu
 import { checkKeycloakPerms } from "../verify-connectors/kc-check-perms";
 import { type KeycloakFixture, startKeycloakFixture } from "./fixture";
 import {
-  createProbeFixture,
+  ensureProbeFixture,
   PRIVILEGED_GROUP,
   PROTECTED_PROBE,
   UNPROTECTED_PROBE,
@@ -53,7 +53,7 @@ let fixture: KeycloakFixture;
 
 beforeAll(async () => {
   fixture = await startKeycloakFixture();
-  await createProbeFixture(fixture.adminApi);
+  await ensureProbeFixture(fixture.adminApi);
   await setupKeycloakPermissions(fixture.adminApi, {
     serviceClientId: fixture.serviceClient.clientId,
     protectedUsernames: fixture.protectedUsers,
@@ -66,6 +66,22 @@ afterAll(async () => {
 }, 60_000);
 
 describe("Keycloak 26.8.2 FGAP v2 realm fixture", () => {
+  test("reuses only a dedicated disabled verification fixture", async () => {
+    const admin = fixture.adminApi;
+    await ensureProbeFixture(admin);
+    const groups = await admin.expectOk<GroupRep[]>(`/groups?search=${PRIVILEGED_GROUP}`);
+    const group = groups.find((entry) => entry.name === PRIVILEGED_GROUP);
+    const users = await admin.expectOk<UserRep[]>("/users?username=alice&exact=true");
+    const alice = users.find((entry) => entry.username === "alice");
+    if (!group || !alice) throw new Error("Missing verification fixture");
+    await admin.expectOk(`/users/${alice.id}/groups/${group.id}`, { method: "PUT" });
+    try {
+      await expect(ensureProbeFixture(admin)).rejects.toThrow("group must be dedicated");
+    } finally {
+      await admin.expectOk(`/users/${alice.id}/groups/${group.id}`, { method: "DELETE" });
+    }
+  });
+
   test("realm enforces read-only user email, disabled self-registration, and SMTP settings", async () => {
     const svc = fixture.serviceClient.api;
     const realm = await svc.expectOk<RealmRep>("");

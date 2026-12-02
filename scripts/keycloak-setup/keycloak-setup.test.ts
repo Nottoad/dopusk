@@ -13,7 +13,7 @@ import {
   type KeycloakFixture,
   startKeycloakFixture,
 } from "./fixture";
-import { createProbeFixture, PRIVILEGED_GROUP, PROTECTED_PROBE } from "./probe-fixture";
+import { ensureProbeFixture, PRIVILEGED_GROUP, PROTECTED_PROBE } from "./probe-fixture";
 
 const CONFIG = `
 realm: ${FIXTURE_REALM}
@@ -186,7 +186,7 @@ async function findAuthz<T extends { id: string }>(kind: string, name: string): 
 
 beforeAll(async () => {
   fixture = await startKeycloakFixture({ applyPermissions: false });
-  await createProbeFixture(fixture.adminApi);
+  await ensureProbeFixture(fixture.adminApi);
   // The imported realm is already hardened; undo it so the command has the whole recipe to apply.
   await fixture.adminApi.expectOk("", {
     method: "PUT",
