@@ -161,7 +161,7 @@ function toApiApp(
     start: async () => {
       if (server) return;
       await elysia.modules;
-      await lifecycle?.onStart?.().catch(() => {});
+      await lifecycle?.onStart?.();
       server = Bun.serve({
         port,
         hostname,
@@ -174,7 +174,7 @@ function toApiApp(
         server = undefined;
         await active.stop(false);
       }
-      await lifecycle?.onStop?.().catch(() => {});
+      await lifecycle?.onStop?.();
     },
   };
 }
@@ -243,7 +243,7 @@ export function createApp(deps: ApiDeps): ApiApp {
         try {
           await inFlightAdminCount;
         } catch {
-          // Keep the last observed count if the database is temporarily unavailable.
+          logger.warn?.("Failed to refresh the admin count metric");
         }
       }
       if (cachedAdminCount !== undefined) {
@@ -387,10 +387,18 @@ export function createApp(deps: ApiDeps): ApiApp {
   });
   const lifecycle = {
     onStart: async () => {
-      await refreshAdminCount();
+      try {
+        await refreshAdminCount();
+      } catch {
+        logger.error("Failed to refresh the admin count at API startup");
+      }
     },
     onStop: async () => {
-      await deps.boss.stop();
+      try {
+        await deps.boss.stop();
+      } catch {
+        logger.error("Failed to stop pg-boss at API shutdown");
+      }
     },
   };
   const mergedHandlers: ContractHandlers = {
