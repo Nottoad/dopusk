@@ -18,5 +18,12 @@ export function applyStateOf(
   const applyState =
     task.status === "failed" ? "failed" : task.last_error !== null ? "retrying" : "pending";
   const parsed = connectorErrorReasonSchema.safeParse(result?.code);
-  return { applyState, ...(parsed.success ? { lastApplyError: parsed.data } : {}) };
+  return {
+    applyState,
+    ...(parsed.success
+      ? { lastApplyError: parsed.data }
+      : result?.kind === "retryable"
+        ? { lastApplyError: "system_unavailable" as const }
+        : {}),
+  };
 }

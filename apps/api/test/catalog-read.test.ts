@@ -1052,6 +1052,12 @@ describe("Catalog reading, access cards and owners", () => {
     await check("retrying", "system_unavailable");
     await db
       .updateTable("outbox_task")
+      .set({ result: { kind: "retryable" } })
+      .where("id", "=", task.id)
+      .execute();
+    await check("retrying", "system_unavailable");
+    await db
+      .updateTable("outbox_task")
       .set({
         status: "done",
         result: { result: "skipped" },
