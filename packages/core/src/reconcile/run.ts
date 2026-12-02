@@ -76,6 +76,7 @@ interface ReconcileCounts {
 
 interface ReconcileTarget {
   readonly id: string;
+  readonly revision: number;
   readonly reconcileMode: ReconcileMode;
   readonly object: string | null;
   readonly objectRef?: ExternalRef;
@@ -137,17 +138,24 @@ function driftDetailsKey(details: ReconcileDriftDetails): string {
 }
 
 function parseTarget(
-  row: { id: string; reconcile_mode: string; external_ref: Json; retired_at: Date | null },
+  row: {
+    id: string;
+    revision: number;
+    reconcile_mode: string;
+    external_ref: Json;
+    retired_at: Date | null;
+  },
   schema?: ConnectorSchema,
 ): ReconcileTarget {
   const reconcileMode = normalizeReconcileMode(row.reconcile_mode);
   const ref = row.external_ref;
   if (!isPlainRecord(ref) || typeof ref.object !== "string" || ref.object.trim() === "") {
-    return { id: row.id, reconcileMode, object: null };
+    return { id: row.id, revision: row.revision, reconcileMode, object: null };
   }
   const parsed = row.retired_at === null ? schema?.externalRef.safeParse(ref) : undefined;
   return {
     id: row.id,
+    revision: row.revision,
     reconcileMode,
     object: ref.object,
     objectRef: parsed?.data,
@@ -432,6 +440,7 @@ async function applyObservations(
       .updateTable("drift_event")
       .set({ resolved_at: input.now, resolution: "disappeared", last_error: null })
       .where("id", "=", id)
+      .where("resolved_at", "is", null)
       .execute();
   };
 
@@ -464,6 +473,7 @@ async function applyObservations(
           .updateTable("drift_event")
           .set({ details: JSON.stringify(observed.details), last_error: lastError })
           .where("id", "=", drift.id)
+          .where("resolved_at", "is", null)
           .execute();
       }
       continue;
@@ -545,6 +555,8 @@ async function enqueueEnforceTasks(
   trx: Trx,
   outbox: OutboxService,
   enforceEntitlementIds: readonly string[],
+  applyRevisions: ReadonlyMap<string, number>,
+  objectObservations: ObjectObservations,
 ): Promise<number> {
   if (enforceEntitlementIds.length === 0) {
     return 0;
@@ -556,7 +568,9 @@ async function enqueueEnforceTasks(
     .select([
       "drift_event.id",
       "drift_event.kind",
+      "drift_event.entitlement_id",
       "drift_event.grant_id",
+      "drift_event.details",
       "drift_event.last_error",
       "access_grant.status as grant_status",
       "access_grant.expires_at as grant_expires_at",
@@ -566,6 +580,11 @@ async function enqueueEnforceTasks(
     .orderBy("drift_event.id", "asc")
     .execute();
 
+  const missingGroups = new Set(
+    openDrifts
+      .filter((drift) => drift.kind === "object" && parseDriftDetails(drift.details).group_missing)
+      .map((drift) => drift.entitlement_id),
+  );
   let enforced = 0;
   for (const drift of openDrifts) {
     // Leave failed drift items until snapshot observation changes or an admin retries manually.
@@ -580,6 +599,27 @@ async function enqueueEnforceTasks(
         requestedBy: null,
       });
       enforced += 1;
+      continue;
+    }
+
+    const revision = applyRevisions.get(drift.entitlement_id);
+    if (drift.kind === "object") {
+      if (revision !== undefined && objectObservations.get(drift.entitlement_id)) {
+        await outbox.enqueue(trx, {
+          operation: "apply_entitlement",
+          entitlementId: drift.entitlement_id,
+          revision,
+          requestedBy: null,
+        });
+        enforced += 1;
+      }
+      continue;
+    }
+
+    if (
+      missingGroups.has(drift.entitlement_id) ||
+      (revision !== undefined && parseDriftDetails(drift.details).group_missing)
+    ) {
       continue;
     }
 
@@ -636,7 +676,7 @@ export async function runSystemReconcile(
       const targets = (
         await trx
           .selectFrom("entitlement")
-          .select(["id", "reconcile_mode", "external_ref", "retired_at"])
+          .select(["id", "revision", "reconcile_mode", "external_ref", "retired_at"])
           .where("system_id", "=", systemId)
           .where("reconcile_mode", "!=", "off")
           .execute()
@@ -664,16 +704,23 @@ export async function runSystemReconcile(
           objects: observed.objects,
         });
         if (options.outbox) {
-          const enforceIds = targets
-            .filter(
-              (target) =>
-                resolveEffectiveReconcileMode({
-                  entitlementMode: target.reconcileMode,
-                  systemCeiling: options.ceiling,
-                }).mode === "enforce",
-            )
-            .map((target) => target.id);
-          enforced = await enqueueEnforceTasks(trx, options.outbox, enforceIds);
+          const enforceTargets = targets.filter(
+            (target) =>
+              resolveEffectiveReconcileMode({
+                entitlementMode: target.reconcileMode,
+                systemCeiling: options.ceiling,
+              }).mode === "enforce",
+          );
+          const applyTargets = options.schema?.capabilities.includes("ensureEntitlement")
+            ? enforceTargets.filter((target) => target.objectRef !== undefined)
+            : [];
+          enforced = await enqueueEnforceTasks(
+            trx,
+            options.outbox,
+            enforceTargets.map((target) => target.id),
+            new Map(applyTargets.map((target) => [target.id, target.revision])),
+            observed.objects,
+          );
         }
       }
 

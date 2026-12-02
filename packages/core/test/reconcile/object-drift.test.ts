@@ -84,11 +84,15 @@ describe("object drift observation", () => {
       .execute();
   }
 
-  async function run(at = snapshotAt, ceiling: "observe" | "enforce" = "observe") {
+  async function run(
+    at = snapshotAt,
+    ceiling: "observe" | "enforce" = "observe",
+    connector = "keycloak",
+  ) {
     const options = {
       clock,
       ceiling,
-      schema: getConnectorSchema("keycloak"),
+      schema: getConnectorSchema(connector),
       snapshotAt: at,
       outbox: createOutbox({ boss }),
       notify: async (_trx: unknown, event: ReconcileNotifierEvent) => notifications.push(event),
@@ -252,35 +256,81 @@ describe("object drift observation", () => {
   it("skips off, retired and invalid references", async () => {
     const active = await addEntitlement("active", undefined, "enforce");
     await addEntitlement("off", undefined, "off");
-    await addEntitlement("retired", undefined, "observe", snapshotAt);
-    await addEntitlement("invalid", { object: "not-a-group-path" });
+    await addEntitlement("retired", undefined, "enforce", snapshotAt);
+    await addEntitlement("invalid", { object: "not-a-group-path" }, "enforce");
 
     expect(await run(snapshotAt, "enforce")).toMatchObject({
       status: "done",
       objectFound: 1,
-      enforced: 0,
+      enforced: 1,
     });
     expect(await objectRows()).toMatchObject([{ entitlement_id: active }]);
   });
 
   it("records missing and forbidden roles from the snapshot as apply blockers", async () => {
-    const forbidden = await addEntitlement("forbidden", {
-      object: "/forbidden",
-      realmRoles: ["restricted", "allowed"],
-    });
-    const missing = await addEntitlement("role-missing", {
-      object: "/role-missing",
-      realmRoles: ["removed"],
-    });
+    const forbidden = await addEntitlement(
+      "forbidden",
+      { object: "/forbidden", realmRoles: ["restricted", "allowed"] },
+      "enforce",
+    );
+    const missing = await addEntitlement(
+      "role-missing",
+      { object: "/role-missing", realmRoles: ["removed"] },
+      "enforce",
+    );
     await addSnapshotObject("group", "/forbidden", { realmRoles: ["restricted"] });
     await addSnapshotObject("group", "/role-missing");
     await addSnapshotObject("role", "realm:allowed");
     await addSnapshotObject("role", "realm:restricted", { forbidden: true });
 
-    expect(await run()).toMatchObject({ status: "done", objectFound: 2 });
+    expect(await run(snapshotAt, "enforce")).toMatchObject({
+      status: "done",
+      objectFound: 2,
+      enforced: 0,
+    });
     expect(await objectRows()).toMatchObject([
       { entitlement_id: forbidden, last_error: "system_denied" },
       { entitlement_id: missing, last_error: "role_missing" },
     ]);
+  });
+
+  it("only enqueues automatic apply for an enforce system with the connector capability", async () => {
+    const keycloak = await addEntitlement("group-to-apply", undefined, "enforce");
+    const keycloakRun = await run(snapshotAt, "enforce");
+
+    systemId = (
+      await tdb.ownerDb
+        .insertInto("target_system")
+        .values({
+          code: "gitlab-object-drift",
+          name: "GitLab Object Drift",
+          connector_type: "gitlab",
+          mark: 0,
+        })
+        .returning("id")
+        .executeTakeFirstOrThrow()
+    ).id;
+    const gitlab = await addEntitlement(
+      "group-to-observe",
+      { object: "group:sample/missing", accessLevel: "developer" },
+      "enforce",
+    );
+    expect(await run(snapshotAt, "enforce", "gitlab")).toMatchObject({
+      status: "done",
+      objectFound: 1,
+      enforced: 0,
+    });
+    expect(await objectRows()).toMatchObject([
+      { entitlement_id: gitlab, details: { group_missing: true }, resolved_at: null },
+    ]);
+
+    expect(keycloakRun).toMatchObject({ status: "done", objectFound: 1, enforced: 1 });
+    expect(
+      await tdb.appDb
+        .selectFrom("outbox_task")
+        .select(["entitlement_id", "operation", "requested_by"])
+        .where("entitlement_id", "in", [keycloak, gitlab])
+        .execute(),
+    ).toEqual([{ entitlement_id: keycloak, operation: "apply_entitlement", requested_by: null }]);
   });
 });
