@@ -880,7 +880,8 @@ export async function decideRequestItem(
               ...entry,
               details: {
                 ...entry.details,
-                ...(resolution.approvers?.escalationReason
+                ...(entry.action === AUDIT_ACTION.GRANT_EXTENDED &&
+                resolution.approvers?.escalationReason
                   ? { escalationReason: resolution.approvers.escalationReason }
                   : {}),
               },

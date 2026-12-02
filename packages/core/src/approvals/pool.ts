@@ -267,25 +267,6 @@ export function resolveItemStepPool(input: ResolveStepPoolInput): ItemApprovers 
 
   const mode = input.settings.approvals.standardMode;
 
-  if (step === 1 && eligibleOwnOwners.length === 0) {
-    const escalatedOwners = eligibleSystemOwners;
-    const people = escalatedOwners.length > 0 ? escalatedOwners : eligibleAdmins;
-    return {
-      itemId: input.itemId,
-      status: input.status,
-      step,
-      stepsTotal,
-      approvers: {
-        kind: escalatedOwners.length > 0 ? "owners" : "admins",
-        people: toSummaryList(people),
-        noApprover: people.length === 0,
-        noOwner: input.owners.length === 0 && (input.systemOwners?.length ?? 0) === 0,
-        escalationReason: "no_other_owner",
-      },
-      eligiblePersonIds: people.map((person) => Number(person.id)),
-    };
-  }
-
   if (mode === "owner_or_admin") {
     const eligibleAll = mergeUniquePeople(eligibleOwners, eligibleAdmins);
     const noApprover = eligibleAll.length === 0;
@@ -312,23 +293,29 @@ export function resolveItemStepPool(input: ResolveStepPoolInput): ItemApprovers 
     };
   }
 
+  if (
+    (step === 1 && eligibleOwnOwners.length === 0) ||
+    (mode === "owner_only" && step === 2 && eligibleOwners.length === 0)
+  ) {
+    const escalatedOwners = eligibleSystemOwners;
+    const people = escalatedOwners.length > 0 ? escalatedOwners : eligibleAdmins;
+    return {
+      itemId: input.itemId,
+      status: input.status,
+      step,
+      stepsTotal,
+      approvers: {
+        kind: escalatedOwners.length > 0 ? "owners" : "admins",
+        people: toSummaryList(people),
+        noApprover: people.length === 0,
+        noOwner: input.owners.length === 0 && (input.systemOwners?.length ?? 0) === 0,
+        escalationReason: "no_other_owner",
+      },
+      eligiblePersonIds: people.map((person) => Number(person.id)),
+    };
+  }
+
   if (mode === "owner_only") {
-    // An admin cannot decide while at least one active owner exists on the resource.
-    if (input.owners.length === 0 && (input.systemOwners?.length ?? 0) === 0) {
-      return {
-        itemId: input.itemId,
-        status: input.status,
-        step,
-        stepsTotal,
-        approvers: {
-          kind: "admins",
-          people: toSummaryList(eligibleAdmins),
-          noApprover: eligibleAdmins.length === 0,
-          noOwner: true,
-        },
-        eligiblePersonIds: eligibleAdmins.map((admin) => Number(admin.id)),
-      };
-    }
     return {
       itemId: input.itemId,
       status: input.status,

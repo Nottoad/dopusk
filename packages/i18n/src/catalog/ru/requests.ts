@@ -106,7 +106,7 @@ export const requests = {
   "requests.nowDecideOwnersOrAdmins": "Решает: {owners} или администраторы",
   "requests.nowDecideAdmins": "Решают администраторы",
   "requests.nowEscalatedNoOtherOwner":
-    "Нет другого владельца доступа для согласования; заявка передана дальше.",
+    "Нет другого владельца доступа для согласования; заявка передана дальше",
   "requests.nowNoApprover": "Нет назначенного владельца\u00a0— ушло администраторам",
   "requests.nowIsGranting": "{resource} выдаётся в\u00a0{system}",
   "requests.nowGrantingHint":

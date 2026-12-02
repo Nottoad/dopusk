@@ -9,6 +9,7 @@ import {
   approversOf,
   type Clock,
   decideRequestItem,
+  decideRequestItemWithExtension,
   getSettings,
   listDecidedApprovals,
   listPendingApprovals,
@@ -667,8 +668,18 @@ describe("core approvals", () => {
         });
         const itemId = request.itemIds[0] ?? 0;
         const pool = await approversOf(db, itemId, { clock });
-        expect(pool.eligiblePersonIds).toEqual([owner2.personId]);
-        expect(pool.approvers).toMatchObject({ escalationReason: "no_other_owner" });
+        if (standardMode === "owner_or_admin") {
+          expect(pool.eligiblePersonIds).toEqual([
+            owner2.personId,
+            admin1.personId,
+            admin2.personId,
+            admin3.personId,
+          ]);
+          expect(pool.approvers?.escalationReason).toBeUndefined();
+        } else {
+          expect(pool.eligiblePersonIds).toEqual([owner2.personId]);
+          expect(pool.approvers).toMatchObject({ escalationReason: "no_other_owner" });
+        }
       }
 
       const recipientOwner = await seedRequest({
@@ -756,6 +767,264 @@ describe("core approvals", () => {
       expect(
         (await approversOf(db, unowned.itemIds[0] ?? 0, { clock })).eligiblePersonIds,
       ).toContain(admin1.personId);
+    } finally {
+      await setApprovalsSettings({ standardMode: "owner_or_admin" });
+    }
+  });
+
+  it("keeps admins eligible alongside inherited owners in owner_or_admin mode", async () => {
+    await setApprovalsSettings({ standardMode: "owner_or_admin" });
+    const system = await db
+      .insertInto("target_system")
+      .values({
+        code: "inherited-approval",
+        name: "Inherited approval",
+        connector_type: "keycloak",
+        mark: 2,
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    const entitlement = await db
+      .insertInto("entitlement")
+      .values({
+        system_id: system.id,
+        code: "inherited",
+        name: "Inherited",
+        external_ref: JSON.stringify({ object: "/inherited" }),
+        approval_class: "standard",
+        is_requestable: true,
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    await db
+      .insertInto("system_owner")
+      .values({ system_id: system.id, person_id: String(owner2.personId) })
+      .execute();
+    const request = await seedRequest({
+      author: user1,
+      items: [{ entitlementId: Number(entitlement.id) }],
+    });
+    const itemId = request.itemIds[0] ?? 0;
+    const pool = await approversOf(db, itemId, { clock });
+    expect(pool.eligiblePersonIds).toEqual([
+      owner2.personId,
+      admin1.personId,
+      admin2.personId,
+      admin3.personId,
+    ]);
+    expect(pool.approvers?.escalationReason).toBeUndefined();
+    const queue = await listPendingApprovals(db, admin1, {}, { clock });
+    expect(queue.items.some((entry) => entry.itemId === itemId)).toBe(true);
+    const { outbox } = createFakeOutbox();
+    const result = await decideRequestItem(
+      db,
+      admin1,
+      itemId,
+      { decision: "approved" },
+      { clock, outbox, notify: async () => {} },
+    );
+    expect(result.item.status).toBe("approved");
+  });
+
+  it("continues owner_only two-step approval when all owners are excluded", async () => {
+    await setApprovalsSettings({ standardMode: "owner_only" });
+    const { outbox } = createFakeOutbox();
+    try {
+      for (const withSystemOwner of [false, true]) {
+        const system = await db
+          .insertInto("target_system")
+          .values({
+            code: withSystemOwner ? "two-step-inherited" : "two-step-admin",
+            name: "Two step",
+            connector_type: "keycloak",
+            mark: 2,
+          })
+          .returning("id")
+          .executeTakeFirstOrThrow();
+        const entitlement = await db
+          .insertInto("entitlement")
+          .values({
+            system_id: system.id,
+            code: "two-step",
+            name: "Two step",
+            external_ref: JSON.stringify({ object: "/two-step" }),
+            approval_class: "standard",
+            approvals_required: 2,
+            is_requestable: true,
+          })
+          .returning("id")
+          .executeTakeFirstOrThrow();
+        await db
+          .insertInto("entitlement_owner")
+          .values({ entitlement_id: entitlement.id, person_id: String(owner1.personId) })
+          .execute();
+        if (withSystemOwner)
+          await db
+            .insertInto("system_owner")
+            .values({ system_id: system.id, person_id: String(owner2.personId) })
+            .execute();
+        const request = await seedRequest({
+          author: owner1,
+          beneficiary: admin3,
+          items: [{ entitlementId: Number(entitlement.id) }],
+        });
+        const itemId = request.itemIds[0] ?? 0;
+        const first = withSystemOwner ? owner2 : admin1;
+        await decideRequestItem(
+          db,
+          first,
+          itemId,
+          { decision: "approved" },
+          { clock, outbox, notify: async () => {} },
+        );
+        const pool = await approversOf(db, itemId, { clock });
+        expect(pool.eligiblePersonIds).toContain(admin2.personId);
+        expect(pool.eligiblePersonIds).not.toContain(first.personId);
+        expect(pool.eligiblePersonIds).not.toContain(owner1.personId);
+        expect(pool.eligiblePersonIds).not.toContain(admin3.personId);
+        expect(pool.approvers).toMatchObject({
+          kind: "admins",
+          noApprover: false,
+          escalationReason: "no_other_owner",
+        });
+        await expect(
+          decideRequestItem(
+            db,
+            first,
+            itemId,
+            { decision: "approved" },
+            { clock, outbox, notify: async () => {} },
+          ),
+        ).rejects.toMatchObject({ code: "forbidden" });
+        const result = await decideRequestItem(
+          db,
+          admin2,
+          itemId,
+          { decision: "approved" },
+          { clock, outbox, notify: async () => {} },
+        );
+        expect(result.item.status).toBe("approved");
+      }
+    } finally {
+      await setApprovalsSettings({ standardMode: "owner_or_admin" });
+    }
+  });
+
+  it("recalculates pending pools after owner removal and keeps privileged access admin-only", async () => {
+    await setApprovalsSettings({ standardMode: "owner_only" });
+    const request = await seedRequest({
+      author: user1,
+      items: [{ entitlementId: stdOtherEntId }, { entitlementId: privEnt1Id }],
+    });
+    const itemId = request.itemIds[0] ?? 0;
+    try {
+      expect((await approversOf(db, itemId, { clock })).eligiblePersonIds).toEqual([
+        owner2.personId,
+      ]);
+      await db
+        .deleteFrom("entitlement_owner")
+        .where("entitlement_id", "=", String(stdOtherEntId))
+        .execute();
+      const pool = await approversOf(db, itemId, { clock });
+      expect(pool.eligiblePersonIds).toContain(admin1.personId);
+      expect(pool.eligiblePersonIds).not.toContain(owner2.personId);
+      expect(pool.approvers).toMatchObject({ escalationReason: "no_other_owner" });
+      const privileged = await approversOf(db, request.itemIds[1] ?? 0, { clock });
+      expect(privileged.eligiblePersonIds).toEqual([
+        admin1.personId,
+        admin2.personId,
+        admin3.personId,
+      ]);
+      expect(privileged.approvers?.escalationReason).toBeUndefined();
+    } finally {
+      await db
+        .insertInto("entitlement_owner")
+        .values({ entitlement_id: String(stdOtherEntId), person_id: String(owner2.personId) })
+        .execute();
+      await setApprovalsSettings({ standardMode: "owner_or_admin" });
+    }
+  });
+
+  it("does not mark cancelled extension audit events as escalated decisions", async () => {
+    await setApprovalsSettings({ standardMode: "owner_only" });
+    const { outbox } = createFakeOutbox();
+    try {
+      const grant = await db
+        .insertInto("access_grant")
+        .values({
+          person_id: String(owner1.personId),
+          entitlement_id: String(stdEntId),
+          origin: "import",
+          status: "active",
+          valid_from: new Date(clock.now().getTime() - 86400000),
+          expires_at: new Date(clock.now().getTime() - 1000),
+        })
+        .returning("id")
+        .executeTakeFirstOrThrow();
+      const request = await seedRequest({
+        author: owner1,
+        items: [
+          {
+            entitlementId: stdEntId,
+            itemKind: "extension",
+            grantId: Number(grant.id),
+            requestedUntil: new Date(clock.now().getTime() + 86400000),
+          },
+        ],
+      });
+      const itemId = request.itemIds[0] ?? 0;
+      expect((await approversOf(db, itemId, { clock })).approvers?.escalationReason).toBe(
+        "no_other_owner",
+      );
+      await expect(
+        decideRequestItemWithExtension(
+          db,
+          admin1,
+          itemId,
+          { decision: "approved" },
+          { clock, outbox, notify: async () => {} },
+          async () => {},
+        ),
+      ).rejects.toMatchObject({ code: "conflict" });
+      const audit = await db
+        .selectFrom("audit_event")
+        .select("details")
+        .where("action", "=", AUDIT_ACTION.REQUEST_ITEM_CANCELLED)
+        .where("object_id", "=", String(itemId))
+        .executeTakeFirstOrThrow();
+      expect(audit.details).toMatchObject({ reason: "grant_revoked" });
+      expect(audit.details).not.toHaveProperty("escalationReason");
+      await db
+        .updateTable("access_grant")
+        .set({ expires_at: new Date(clock.now().getTime() + 86400000) })
+        .where("id", "=", grant.id)
+        .execute();
+      const validRequest = await seedRequest({
+        author: owner1,
+        items: [
+          {
+            entitlementId: stdEntId,
+            itemKind: "extension",
+            grantId: Number(grant.id),
+            requestedUntil: new Date(clock.now().getTime() + 172800000),
+          },
+        ],
+      });
+      await decideRequestItemWithExtension(
+        db,
+        admin1,
+        validRequest.itemIds[0] ?? 0,
+        { decision: "approved" },
+        { clock, outbox, notify: async () => {} },
+        async () => {},
+      );
+      const extended = await db
+        .selectFrom("audit_event")
+        .select("details")
+        .where("action", "=", AUDIT_ACTION.GRANT_EXTENDED)
+        .where("object_id", "=", grant.id)
+        .executeTakeFirstOrThrow();
+      expect(extended.details).toMatchObject({ escalationReason: "no_other_owner" });
     } finally {
       await setApprovalsSettings({ standardMode: "owner_or_admin" });
     }
