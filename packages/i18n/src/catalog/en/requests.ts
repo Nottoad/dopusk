@@ -103,6 +103,8 @@ export const requests = {
   "requests.nowDecideOwners": "Decides: {owners}",
   "requests.nowDecideOwnersOrAdmins": "Decides: {owners} or admins",
   "requests.nowDecideAdmins": "Admins decide",
+  "requests.nowEscalatedNoOtherOwner":
+    "No other access owner can approve; sent to the next approvers.",
   "requests.nowNoApprover": "No approver assigned — routed to admins",
   "requests.nowIsGranting": "{resource} is being granted in {system}",
   "requests.nowGrantingHint":

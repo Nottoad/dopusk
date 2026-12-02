@@ -618,6 +618,149 @@ describe("core approvals", () => {
     }
   });
 
+  it("escalates an unavailable access owner to system owners, then admins, without repeating an approver", async () => {
+    const system = await db
+      .insertInto("target_system")
+      .values({
+        code: "escalation",
+        name: "Escalation",
+        connector_type: "keycloak",
+        mark: 2,
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    const entitlement = await db
+      .insertInto("entitlement")
+      .values({
+        system_id: system.id,
+        code: "escalation",
+        name: "Escalation",
+        external_ref: JSON.stringify({ object: "/escalation" }),
+        approval_class: "standard",
+        approvals_required: 2,
+        is_requestable: true,
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    await db
+      .insertInto("entitlement_owner")
+      .values({
+        entitlement_id: entitlement.id,
+        person_id: String(owner1.personId),
+      })
+      .execute();
+    await db
+      .insertInto("system_owner")
+      .values({
+        system_id: system.id,
+        person_id: String(owner2.personId),
+      })
+      .execute();
+    const { outbox } = createFakeOutbox();
+    const notify = async () => {};
+    try {
+      for (const standardMode of ["owner_or_admin", "owner_only", "owner_then_admin"] as const) {
+        await setApprovalsSettings({ standardMode });
+        const request = await seedRequest({
+          author: owner1,
+          items: [{ entitlementId: Number(entitlement.id) }],
+        });
+        const itemId = request.itemIds[0] ?? 0;
+        const pool = await approversOf(db, itemId, { clock });
+        expect(pool.eligiblePersonIds).toEqual([owner2.personId]);
+        expect(pool.approvers).toMatchObject({ escalationReason: "no_other_owner" });
+      }
+
+      const recipientOwner = await seedRequest({
+        author: user1,
+        beneficiary: owner1,
+        items: [{ entitlementId: Number(entitlement.id) }],
+      });
+      expect(
+        (await approversOf(db, recipientOwner.itemIds[0] ?? 0, { clock })).eligiblePersonIds,
+      ).toEqual([owner2.personId]);
+      const excludedSystemOwner = await seedRequest({
+        author: owner1,
+        beneficiary: owner2,
+        items: [{ entitlementId: Number(entitlement.id) }],
+      });
+      expect(
+        (await approversOf(db, excludedSystemOwner.itemIds[0] ?? 0, { clock })).eligiblePersonIds,
+      ).toContain(admin1.personId);
+      await db
+        .deleteFrom("entitlement_owner")
+        .where("entitlement_id", "=", entitlement.id)
+        .execute();
+      const noGroupOwner = await seedRequest({
+        author: user1,
+        items: [{ entitlementId: Number(entitlement.id) }],
+      });
+      expect(
+        (await approversOf(db, noGroupOwner.itemIds[0] ?? 0, { clock })).eligiblePersonIds,
+      ).toEqual([owner2.personId]);
+      await db
+        .insertInto("entitlement_owner")
+        .values({ entitlement_id: entitlement.id, person_id: String(owner1.personId) })
+        .execute();
+
+      await db.deleteFrom("system_owner").where("system_id", "=", system.id).execute();
+      await setApprovalsSettings({ standardMode: "owner_then_admin" });
+      const request = await seedRequest({
+        author: owner1,
+        items: [{ entitlementId: Number(entitlement.id) }],
+      });
+      const itemId = request.itemIds[0] ?? 0;
+      expect((await approversOf(db, itemId, { clock })).eligiblePersonIds).toContain(
+        admin1.personId,
+      );
+      await decideRequestItem(
+        db,
+        admin1,
+        itemId,
+        { decision: "approved" },
+        { clock, outbox, notify },
+      );
+      const audit = await db
+        .selectFrom("audit_event")
+        .select("details")
+        .where("action", "=", AUDIT_ACTION.DECISION_RECORDED)
+        .where("object_id", "=", String(itemId))
+        .executeTakeFirstOrThrow();
+      expect(audit.details).toMatchObject({ escalationReason: "no_other_owner" });
+      expect((await approversOf(db, itemId, { clock })).eligiblePersonIds).not.toContain(
+        admin1.personId,
+      );
+      await expect(
+        decideRequestItem(db, admin1, itemId, { decision: "approved" }, { clock, outbox, notify }),
+      ).rejects.toMatchObject({ code: "forbidden", details: { reason: "previous_step_approver" } });
+      expect(
+        (
+          await decideRequestItem(
+            db,
+            admin2,
+            itemId,
+            { decision: "approved" },
+            { clock, outbox, notify },
+          )
+        ).step,
+      ).toBe(2);
+
+      await db
+        .deleteFrom("entitlement_owner")
+        .where("entitlement_id", "=", entitlement.id)
+        .execute();
+      const unowned = await seedRequest({
+        author: user1,
+        items: [{ entitlementId: Number(entitlement.id) }],
+      });
+      expect(
+        (await approversOf(db, unowned.itemIds[0] ?? 0, { clock })).eligiblePersonIds,
+      ).toContain(admin1.personId);
+    } finally {
+      await setApprovalsSettings({ standardMode: "owner_or_admin" });
+    }
+  });
+
   it("removes person from approver pool immediately when admin role is revoked", async () => {
     const { outbox } = createFakeOutbox();
     const notify = async () => {};

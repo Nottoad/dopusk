@@ -30,6 +30,7 @@ export interface PriorApprovalRecord {
 
 export interface StepApprovers extends CurrentApprovers {
   noOwner?: boolean;
+  escalationReason?: "no_other_owner";
 }
 
 export interface ItemApprovers {
@@ -73,8 +74,11 @@ export async function loadActiveAdmins(db: ApprovalDb, now: Date): Promise<Perso
 export async function loadActiveOwnersByEntitlement(
   db: ApprovalDb,
   entitlements: readonly ApprovalEntitlementKey[],
-): Promise<Map<string, PersonSummaryRow[]>> {
-  const result = new Map<string, PersonSummaryRow[]>();
+): Promise<Map<string, { owners: PersonSummaryRow[]; systemOwners: PersonSummaryRow[] }>> {
+  const result = new Map<
+    string,
+    { owners: PersonSummaryRow[]; systemOwners: PersonSummaryRow[] }
+  >();
   if (entitlements.length === 0) {
     return result;
   }
@@ -134,18 +138,10 @@ export async function loadActiveOwnersByEntitlement(
   }
 
   for (const entry of entitlements) {
-    const seen = new Set<string>();
-    const combined: PersonSummaryRow[] = [];
-    for (const owner of [
-      ...(bySystem.get(entry.system_id) ?? []),
-      ...(byOwn.get(entry.id) ?? []),
-    ]) {
-      if (!seen.has(owner.id)) {
-        seen.add(owner.id);
-        combined.push(owner);
-      }
-    }
-    result.set(entry.id, combined);
+    result.set(entry.id, {
+      owners: byOwn.get(entry.id) ?? [],
+      systemOwners: bySystem.get(entry.system_id) ?? [],
+    });
   }
 
   return result;
@@ -180,6 +176,7 @@ export interface ResolveStepPoolInput {
   beneficiaryId: string;
   priorApprovals: readonly PriorApprovalRecord[];
   owners: readonly PersonSummaryRow[];
+  systemOwners?: readonly PersonSummaryRow[];
   admins: readonly PersonSummaryRow[];
 }
 
@@ -247,7 +244,11 @@ export function resolveItemStepPool(input: ResolveStepPoolInput): ItemApprovers 
     };
   }
 
-  const eligibleOwners = input.owners.filter((owner) => !excluded.has(owner.id));
+  const eligibleOwnOwners = input.owners.filter((owner) => !excluded.has(owner.id));
+  const eligibleSystemOwners = (input.systemOwners ?? []).filter(
+    (owner) => !excluded.has(owner.id),
+  );
+  const eligibleOwners = mergeUniquePeople(eligibleSystemOwners, eligibleOwnOwners);
 
   if (input.approvalClass === "privileged") {
     return {
@@ -265,6 +266,25 @@ export function resolveItemStepPool(input: ResolveStepPoolInput): ItemApprovers 
   }
 
   const mode = input.settings.approvals.standardMode;
+
+  if (step === 1 && eligibleOwnOwners.length === 0) {
+    const escalatedOwners = eligibleSystemOwners;
+    const people = escalatedOwners.length > 0 ? escalatedOwners : eligibleAdmins;
+    return {
+      itemId: input.itemId,
+      status: input.status,
+      step,
+      stepsTotal,
+      approvers: {
+        kind: escalatedOwners.length > 0 ? "owners" : "admins",
+        people: toSummaryList(people),
+        noApprover: people.length === 0,
+        noOwner: input.owners.length === 0 && (input.systemOwners?.length ?? 0) === 0,
+        escalationReason: "no_other_owner",
+      },
+      eligiblePersonIds: people.map((person) => Number(person.id)),
+    };
+  }
 
   if (mode === "owner_or_admin") {
     const eligibleAll = mergeUniquePeople(eligibleOwners, eligibleAdmins);
@@ -294,7 +314,7 @@ export function resolveItemStepPool(input: ResolveStepPoolInput): ItemApprovers 
 
   if (mode === "owner_only") {
     // An admin cannot decide while at least one active owner exists on the resource.
-    if (input.owners.length === 0) {
+    if (input.owners.length === 0 && (input.systemOwners?.length ?? 0) === 0) {
       return {
         itemId: input.itemId,
         status: input.status,
@@ -419,7 +439,8 @@ export async function resolveApproversForItems(
         authorId: row.author_id,
         beneficiaryId: row.beneficiary_id,
         priorApprovals: approvalsByItem.get(row.id) ?? [],
-        owners: ownersByEnt.get(row.entitlement_id) ?? [],
+        owners: ownersByEnt.get(row.entitlement_id)?.owners ?? [],
+        systemOwners: ownersByEnt.get(row.entitlement_id)?.systemOwners ?? [],
         admins,
       }),
     );
