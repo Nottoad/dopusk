@@ -1,29 +1,59 @@
 import { type Kysely, sql } from "kysely";
 
+const ERROR_CODES = [
+  "account_missing",
+  "group_missing",
+  "role_missing",
+  "system_denied",
+  "protected_account",
+  "email_missing",
+  "email_mismatch",
+  "mail_not_configured",
+  "system_unavailable",
+  "unknown",
+];
+
 export async function up<T>(db: Kysely<T>): Promise<void> {
   // A finished check keeps codes only: the outcome, the permission list in code form, and no
   // free-text warnings. Permission names of older checks are mapped onto the same codes.
   await sql`
     UPDATE outbox_task
-    SET result = (COALESCE(result, '{}'::jsonb) - 'warnings') || jsonb_build_object(
+    SET result = (CASE WHEN jsonb_typeof(result) = 'object' THEN result - 'message' ELSE '{}'::jsonb END)
+      || jsonb_build_object(
       'ok',
       CASE
-        WHEN result->>'ok' IN ('true', 'false') THEN (result->>'ok')::boolean
-        ELSE result->>'reachable' = 'true'
-          AND COALESCE(result->'missingPermissions' = '[]'::jsonb, true)
+        WHEN jsonb_typeof(result->'ok') = 'boolean' THEN (result->>'ok')::boolean
+        ELSE (result->'reachable' = 'true'::jsonb) IS TRUE
+          AND CASE
+            WHEN jsonb_typeof(result->'missingPermissions') = 'array'
+              THEN result->'missingPermissions' = '[]'::jsonb
+            ELSE true
+          END
+      END,
+      'checkedAt',
+      CASE
+        WHEN result->>'checkedAt' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$'
+          AND pg_input_is_valid(result->>'checkedAt', 'timestamptz')
+          THEN result->>'checkedAt'
+        ELSE to_char(COALESCE(finished_at, created_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
       END,
       'warnings',
       '[]'::jsonb,
       'missingPermissions',
       COALESCE((
-        SELECT jsonb_agg(mapped.code)
+        SELECT jsonb_agg(mapped.code ORDER BY entry.position)
         FROM jsonb_array_elements_text(
           CASE
             WHEN jsonb_typeof(result->'missingPermissions') = 'array' THEN result->'missingPermissions'
             ELSE '[]'::jsonb
           END
-        ) AS entry(value),
-        LATERAL (SELECT replace(replace(entry.value, ':', '_'), '-', '_') AS code) AS mapped
+        ) WITH ORDINALITY AS entry(value, position),
+        LATERAL (
+          SELECT CASE entry.value
+            WHEN 'groups:manage-membership' THEN 'groups_manage_memberships'
+            ELSE replace(replace(entry.value, ':', '_'), '-', '_')
+          END AS code
+        ) AS mapped
         WHERE mapped.code IN (
           'authentication', 'api', 'admin_mode', 'admin',
           'realm_view', 'groups_view', 'groups_view_members', 'groups_manage_memberships',
@@ -51,21 +81,22 @@ export async function up<T>(db: Kysely<T>): Promise<void> {
     WHERE operation = 'check_connection'
       AND status = 'done'
       AND (result->>'ok')::boolean IS FALSE
-      AND NOT COALESCE(result ? 'error', false)
+      AND (result->'error'->>'code' = ANY(${ERROR_CODES}::text[])) IS NOT TRUE
   `.execute(db);
 
   await sql`
     UPDATE outbox_task
-    SET result = COALESCE(result, '{}'::jsonb) || jsonb_build_object(
+    SET result = (CASE WHEN jsonb_typeof(result) = 'object' THEN result ELSE '{}'::jsonb END)
+      || jsonb_build_object(
       'code',
       CASE WHEN result->>'kind' = 'retryable' THEN 'system_unavailable' ELSE 'unknown' END
     )
     WHERE operation = 'check_connection'
       AND status = 'failed'
-      AND NOT COALESCE(result ? 'code', false)
+      AND (result->>'code' = ANY(${ERROR_CODES}::text[])) IS NOT TRUE
   `.execute(db);
 }
 
-export async function down<T>(db: Kysely<T>): Promise<void> {
-  // The previous version derives the same codes from the stored kind and result.
+export async function down(): Promise<void> {
+  // The previous reader accepts normalized results.
 }
