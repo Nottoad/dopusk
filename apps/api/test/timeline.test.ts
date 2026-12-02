@@ -262,6 +262,8 @@ describe("Timeline HTTP API (GET /api/requests/:id)", () => {
       "approved",
       "awaiting_approval",
     ]);
+    expect(d2Priv?.timeline[1]).not.toHaveProperty("role");
+    expect(d2Priv?.timeline[1]).not.toHaveProperty("escalation");
 
     // Approve stdItem -> grant created in pending -> mark failed with technical text -> verify clean reason code -> retry -> provisioning
     clock.advanceBy(60_000);
@@ -352,12 +354,16 @@ describe("Timeline HTTP API (GET /api/requests/:id)", () => {
         grant_id: grant.id,
         idempotency_key: `sync_grant:${grant.id}:pending:perpetual`,
         status: "queued",
+        attempts: 2,
+        last_error: TECHNICAL_MSG,
+        result: { kind: "retryable", code: "account_missing" },
         created_at: retryAt,
       })
       .execute();
 
     const getRetried = await call("GET", `/api/requests/${created.id}`, "user1");
     expect(getRetried.status).toBe(200);
+    expect(JSON.stringify(getRetried.body)).not.toContain(TECHNICAL_MSG);
     const dRetried = requestDetailSchema.parse(getRetried.body);
     const retriedStd = dRetried.items.find((i) => i.id === stdItemId);
     expect(retriedStd?.timeline.map((s) => s.stage)).toEqual([
@@ -368,6 +374,8 @@ describe("Timeline HTTP API (GET /api/requests/:id)", () => {
     expect(retriedStd?.timeline[2]).toMatchObject({
       stage: "provisioning",
       at: retryAt.toISOString(),
+      attempts: 2,
+      reason: "account_missing",
     });
   });
 
@@ -428,4 +436,61 @@ describe("Timeline HTTP API (GET /api/requests/:id)", () => {
       ).revision;
     }
   });
+
+  it.each(["rejected", "approved"] as const)(
+    "shows historical escalation on the %s decision after the approval mode changes",
+    async (decision) => {
+      const initial = await getSettingsState(db);
+      const updated = await updateAdminSettings(
+        db,
+        actors.admin1 ?? null,
+        { settings: { approvals: { standardMode: "owner_only" } }, revision: initial.revision },
+        { clock },
+      );
+      let revision = updated.revision;
+
+      try {
+        const created = await call("POST", "/api/requests", "owner1", {
+          justification: "Access owned by the recipient",
+          items: [{ entitlementId: stdEntId, perpetual: true }],
+        });
+        expect(created.status).toBe(201);
+        const request = requestDetailSchema.parse(created.body);
+        const itemId = request.items[0]?.id;
+        const resolved = await call("POST", `/api/request-items/${itemId}/decision`, "admin1", {
+          decision,
+          comment: "Reviewed the request",
+        });
+        expect(resolved.status).toBe(200);
+
+        revision = (
+          await updateAdminSettings(
+            db,
+            actors.admin1 ?? null,
+            { settings: { approvals: { standardMode: "owner_or_admin" } }, revision },
+            { clock },
+          )
+        ).revision;
+        const response = await call("GET", `/api/requests/${request.id}`, "owner1");
+        expect(response.status).toBe(200);
+        const { items } = requestDetailSchema.parse(response.body);
+        expect(items[0]?.timeline[1]).toMatchObject({
+          stage: decision,
+          step: 1,
+          escalation: "no_other_owner",
+        });
+        expect(items[0]?.timeline[1]).not.toHaveProperty("role");
+      } finally {
+        await updateAdminSettings(
+          db,
+          actors.admin1 ?? null,
+          {
+            settings: { approvals: { standardMode: initial.settings.approvals.standardMode } },
+            revision,
+          },
+          { clock },
+        );
+      }
+    },
+  );
 });
