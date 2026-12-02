@@ -1,9 +1,7 @@
 <div align="center">
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/design/logo/wordmark-dark.svg">
-  <img alt="dopusk" src="docs/design/logo/wordmark.svg" height="64">
-</picture>
+<img alt="dopusk" src="docs/design/logo/wordmark.svg#gh-light-mode-only" height="64">
+<img alt="dopusk" src="docs/design/logo/wordmark-dark.svg#gh-dark-mode-only" height="64">
 
 **Access granted and revoked on time.**
 
@@ -22,10 +20,8 @@ request → approval → automatic grant → expiry or extension → revocation 
 
 [Features](#features) · [Connectors](#connectors) · [Architecture](#architecture) · [Quick start](#quick-start) · [Documentation](#documentation) · [Contributing](#contributing)
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screens/readme/hero-dark.png">
-  <img alt="dopusk web panel: an access request awaiting approval, the access catalog and the reconciliation report" src="docs/screens/readme/hero-light.png" width="100%">
-</picture>
+<img alt="dopusk web panel: an access request awaiting approval, the access catalog and the reconciliation report" src="docs/screens/readme/hero-light.png#gh-light-mode-only" width="100%">
+<img alt="dopusk web panel: an access request awaiting approval, the access catalog and the reconciliation report" src="docs/screens/readme/hero-dark.png#gh-dark-mode-only" width="100%">
 
 <sub>More screens: <a href="docs/screens/">docs/screens/</a> (Russian interface). Rebuild the picture above with <code>bun run screens:readme</code>.</sub>
 

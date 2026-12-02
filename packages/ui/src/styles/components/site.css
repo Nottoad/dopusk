@@ -556,6 +556,121 @@
     display: inline-flex;
   }
 
+  /* Landing marks (stepMark, featureMark, connectorMark): the markup is the resting frame; hover motion only when the user allows it. */
+  @media (prefers-reduced-motion: no-preference) {
+    .site-mark .site-mark-m,
+    .site-mark .site-mark-arc {
+      transition:
+        transform 0.45s cubic-bezier(0.2, 0, 0, 1),
+        stroke-dashoffset 0.45s cubic-bezier(0.2, 0, 0, 1);
+    }
+
+    /* Turns pivot on the tile centre, pops grow from the part's own centre. */
+    .site-mark-request .site-mark-m,
+    .site-mark-grant .site-mark-m,
+    .site-mark-revoke .site-mark-m,
+    .site-mark-drift .site-mark-m,
+    .site-mark-expiry .site-mark-m {
+      transform-box: view-box;
+      transform-origin: 50% 50%;
+    }
+
+    .site-mark-catalog .site-mark-m,
+    .site-mark-keycloak .site-mark-m,
+    .site-mark-gitlab .site-mark-m {
+      transform-box: fill-box;
+      transform-origin: center;
+    }
+
+    :is(.site-step, .site-card, .site-conn, .site-art-mark):hover .site-mark-request .site-mark-m {
+      transform: rotate(90deg);
+    }
+
+    :is(.site-step, .site-card, .site-conn, .site-art-mark):hover .site-mark-approve .site-mark-m,
+    :is(.site-step, .site-card, .site-conn, .site-art-mark):hover
+      .site-mark-approvals
+      .site-mark-m {
+      stroke-dasharray: 100;
+      animation: site-mark-draw 0.5s cubic-bezier(0.2, 0, 0, 1) both;
+    }
+
+    /* The key turns: its teeth flip to the other side of the shaft. */
+    :is(.site-step, .site-card, .site-conn, .site-art-mark):hover .site-mark-grant .site-mark-m {
+      transform: scaleY(-1);
+    }
+
+    :is(.site-step, .site-card, .site-conn, .site-art-mark):hover .site-mark-revoke .site-mark-m,
+    :is(.site-step, .site-card, .site-conn, .site-art-mark):hover .site-mark-drift .site-mark-m {
+      transform: rotate(180deg);
+    }
+
+    /* The hand runs on and the term fills up to it. */
+    :is(.site-step, .site-card, .site-conn, .site-art-mark):hover .site-mark-expiry .site-mark-m {
+      transform: rotate(60deg);
+    }
+
+    :is(.site-step, .site-card, .site-conn, .site-art-mark):hover .site-mark-expiry .site-mark-arc {
+      stroke-dashoffset: 0;
+    }
+
+    :is(.site-step, .site-card, .site-conn, .site-art-mark):hover .site-mark-catalog .site-mark-m,
+    :is(.site-step, .site-card, .site-conn, .site-art-mark):hover .site-mark-keycloak .site-mark-m,
+    :is(.site-step, .site-card, .site-conn, .site-art-mark):hover .site-mark-gitlab .site-mark-m {
+      animation: site-mark-pop 0.45s cubic-bezier(0.2, 0, 0, 1) both;
+    }
+
+    :is(.site-step, .site-card, .site-conn, .site-art-mark):hover .site-mark-audit .site-mark-m {
+      animation: site-mark-append 0.45s cubic-bezier(0.2, 0, 0, 1) both;
+    }
+
+    :is(.site-step, .site-card, .site-conn, .site-art-mark):hover .site-mark-isolated .site-mark-m {
+      transform: translateX(2px);
+    }
+
+    :is(.site-step, .site-card, .site-conn, .site-art-mark):hover .site-mark-kit .site-mark-m {
+      animation: site-mark-march 1.2s linear infinite;
+    }
+
+    @keyframes site-mark-draw {
+      from {
+        stroke-dashoffset: 100;
+      }
+      to {
+        stroke-dashoffset: 0;
+      }
+    }
+
+    @keyframes site-mark-pop {
+      from {
+        transform: scale(0.4);
+      }
+      to {
+        transform: none;
+      }
+    }
+
+    @keyframes site-mark-append {
+      from {
+        transform: translateY(4px);
+        opacity: 0;
+      }
+      to {
+        transform: none;
+        opacity: 1;
+      }
+    }
+
+    /* One dash period of the slot outline (pathLength 72, dashes 4 2). */
+    @keyframes site-mark-march {
+      from {
+        stroke-dashoffset: 2;
+      }
+      to {
+        stroke-dashoffset: -4;
+      }
+    }
+  }
+
   /* 4-step connected lifecycle process */
   .site-steps {
     width: 100%;

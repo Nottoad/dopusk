@@ -516,6 +516,36 @@ export function signMark(size = 32, theme: Theme = "vars"): string {
   );
 }
 
+/** The one stroke weight of every landing mark on the 32-unit tile. */
+const S = 2.5;
+
+const markLine = (d: string, stroke: string, extra = "") =>
+  `<path d="${d}" stroke="${stroke}" stroke-width="${S}"${extra}></path>`;
+const markSolid = (d: string, color: string) => `<path d="${d}" fill="${color}"></path>`;
+/** The part that moves on hover (site.css). */
+const markMoving = (body: string) => `<g class="site-mark-m">${body}</g>`;
+
+/** Point on a circle around the tile center, degrees clockwise from 12 o'clock. */
+const markAt = (r: number, deg: number): [number, number] => {
+  const a = (deg * Math.PI) / 180;
+  return [16 + r * Math.sin(a), 16 - r * Math.cos(a)];
+};
+const markArc = (r: number, from: number, to: number) => {
+  const [x0, y0] = markAt(r, from);
+  const [x1, y1] = markAt(r, to);
+  return `M${n(x0)} ${n(y0)}A${n(r)} ${n(r)} 0 ${to - from > 180 ? 1 : 0} 1 ${n(x1)} ${n(y1)}`;
+};
+/** Open arrowhead at the end of a clockwise arc. */
+const markArcHead = (r: number, deg: number, len = 3.6) => {
+  const [x, y] = markAt(r, deg);
+  const a = (deg * Math.PI) / 180;
+  const [tx, ty] = [Math.cos(a), Math.sin(a)];
+  const [ox, oy] = [Math.sin(a), -Math.cos(a)];
+  return `M${n(x - len * (tx - ox))} ${n(y - len * (ty - oy))}L${n(x)} ${n(y)}L${n(x - len * (tx + ox))} ${n(y - len * (ty + oy))}`;
+};
+
+export type StepArtKind = "request" | "approve" | "grant" | "revoke";
+export type FeatureArtKind = "catalog" | "approvals" | "expiry" | "drift" | "audit" | "isolated";
 export type ConnectorKind = "keycloak" | "gitlab" | "kit";
 
 export interface ConnectorMarkOptions {
@@ -524,160 +554,114 @@ export interface ConnectorMarkOptions {
   label?: string;
 }
 
-function connectorGlyph(kind: ConnectorKind, c: Ink): string {
-  switch (kind) {
-    case "keycloak":
-      return (
-        path("M7.5 6.5H24.5V17.5L16 25.5L7.5 17.5Z", c.ink, 3.2) +
-        ring(16, 13.5, 3, 3, c.ink) +
-        rect(14.5, 16.5, 3, 4.5, c.ink)
-      );
-    case "gitlab":
-      return (
-        path("M10 13V16.5H22V13M16 16.5V19.5", c.ink, 3.2) +
-        ring(10, 9.5, 3, 3, c.ink) +
-        ring(22, 9.5, 3, 3, c.ink) +
-        ring(16, 22.5, 3, 3, c.ink)
-      );
-    case "kit":
-      return (
-        rect(6.5, 6.5, 7.5, 7.5, c.ink) +
-        rect(6.5, 18, 7.5, 7.5, c.ink) +
-        rect(18, 18, 7.5, 7.5, c.ink) +
-        bits(18, 6.5, c.accent, 0.9)
-      );
-  }
-}
+/** The stations of the hero dial. */
+const STEP: Record<StepArtKind, (c: Ink) => string> = {
+  request: (c) => markMoving(markLine("M16 8.5V23.5M8.5 16H23.5", c.ink)),
+  approve: (c) =>
+    markLine("M8.5 16.5L13.5 21.5L23.5 11", c.ink, ' class="site-mark-m" pathLength="100"'),
+  // The teeth are the access itself, the only terracotta of the key.
+  grant: (c) =>
+    ring(11.75, 16, 4.25, S, c.ink) +
+    markLine("M16 16H25.75", c.ink) +
+    markMoving(rect(19.75, 17.25, 2.5, 4, c.accent) + rect(23.25, 17.25, 2.5, 3, c.accent)),
+  // The spent sand is the term.
+  revoke: (c) =>
+    markMoving(
+      markLine("M9.5 7.5H22.5M9.5 24.5H22.5", c.ink) +
+        `<path d="M11.5 7.5V10.5L16 16L11.5 21.5V24.5M20.5 7.5V10.5L16 16L20.5 21.5V24.5" stroke="${c.ink}" stroke-width="2"></path>` +
+        markSolid("M13.4 23.25H18.6L16 19.4Z", c.accent),
+    ),
+};
 
-function cleanSvg(w: number, h: number, vb: string, body: string, label?: string): string {
+/** Term of the expiry dial at rest and at the end of the hover sweep, in degrees. */
+const TERM = 135;
+const TERM_END = 195;
+
+const FEATURE: Record<FeatureArtKind, (c: Ink) => string> = {
+  // One framed catalog; the filled cell is an access entry.
+  catalog: (c) =>
+    markLine("M7.5 7.5H24.5V24.5H7.5ZM16 7.5V24.5M7.5 16H24.5", c.ink) +
+    markMoving(rect(17.25, 8.75, 6, 6, c.accent)),
+  // A second decision on top of the first.
+  approvals: (c) =>
+    markLine("M6.75 16.5L10.75 20.5L18.75 12", c.ink) +
+    markLine("M15 18.75L16.75 20.5L25.25 11.5", c.ink, ' class="site-mark-m" pathLength="100"'),
+  // The hero dial in small: the term fills in terracotta up to the hand.
+  expiry: (c) =>
+    ring(16, 16, 9, S, c.tint) +
+    markLine(
+      markArc(9, 0, TERM_END),
+      c.accent,
+      ` class="site-mark-arc" pathLength="100" stroke-dasharray="100 100" stroke-dashoffset="${n(100 * (1 - TERM / TERM_END))}"`,
+    ) +
+    // The rest angle sits on an outer group so the hover rotation in CSS does not replace it.
+    `<g transform="rotate(${TERM} 16 16)">${markMoving(markLine("M16 18.5V9", c.ink))}</g>`,
+  // Reconciliation loop around access that drifted.
+  drift: (c) =>
+    markMoving(
+      markLine(
+        markArc(9, 20, 150) + markArcHead(9, 150) + markArc(9, 200, 330) + markArcHead(9, 330),
+        c.ink,
+      ),
+    ) + bits(12.8, 11.9, c.accent, 0.75),
+  // A log that only grows: the newest entry is appended at the bottom.
+  audit: (c) =>
+    rect(6.25, 6.75, 5.5, 5.5, c.ink) +
+    markLine("M15 9.5H25.5", c.ink) +
+    rect(6.25, 13.25, 5.5, 5.5, c.ink) +
+    markLine("M15 16H22.5", c.ink) +
+    markMoving(rect(6.25, 19.75, 5.5, 5.5, c.accent) + markLine("M15 22.5H25.5", c.ink)),
+  // Sign-in goes straight past; connector secrets stay locked away from it.
+  isolated: (c) =>
+    markMoving(markLine("M5.5 8.5H25M21.5 5L25 8.5L21.5 12", c.ink)) +
+    markLine("M12.75 19V17.25A3.25 3.25 0 0 1 19.25 17.25V19", c.ink) +
+    markLine("M10 19H22V26.5H10Z", c.ink) +
+    rect(14.75, 21.25, 2.5, 3, c.accent),
+};
+
+/** Abstract system kinds, no third-party logos. */
+const CONNECTOR: Record<ConnectorKind, (c: Ink) => string> = {
+  // Identity provider: an identity card with who (ring) and which groups (teeth).
+  keycloak: (c) =>
+    markLine("M5.5 8.5H26.5V23.5H5.5Z", c.ink) +
+    ring(11.75, 16, 3, S, c.ink) +
+    markMoving(bits(17.5, 11.3, c.accent, 0.85)),
+  // Repositories and groups: a main line and a branch that joins it.
+  gitlab: (c) =>
+    ring(11, 9.5, 2.5, S, c.ink) +
+    ring(11, 22.5, 2.5, S, c.ink) +
+    markLine("M11 12V20M21 14V17.5H11", c.ink) +
+    markMoving(ring(21, 11.5, 2.5, S, c.accent)),
+  // Other systems, coming: an empty slot for the next connector.
+  kit: (c) =>
+    `<path class="site-mark-m" d="M7.5 7.5H24.5V24.5H7.5Z" stroke="${c.tint}" stroke-width="2" pathLength="72" stroke-dasharray="4 2" stroke-dashoffset="2"></path>` +
+    markLine("M16 11.5V20.5M11.5 16H20.5", c.ink),
+};
+
+function mark(kind: string, size: number, c: Ink, body: string, label?: string): string {
+  const rx = ((size === 24 ? 6 : 8) * 32) / size;
   const a11y = label ? `role="img" aria-label="${label}"` : 'aria-hidden="true"';
-  return `<svg ${a11y} width="${w}" height="${h}" viewBox="${vb}" fill="none">${body}</svg>`;
+  return `<svg class="site-mark site-mark-${kind}" ${a11y} width="${size}" height="${size}" viewBox="0 0 32 32" fill="none" stroke-linecap="butt" stroke-linejoin="miter"><rect width="32" height="32" rx="${n(rx)}" fill="${c.disc}"></rect>${body}</svg>`;
 }
 
-export function connectorMark(kind: ConnectorKind, o: ConnectorMarkOptions = {}): string {
-  const size = o.size ?? 40;
-  const c = INK[o.theme ?? "vars"];
-  const k = 32 / size;
-  const rx = (size === 24 ? 6 : 8) * k;
-  return cleanSvg(
-    size,
-    size,
-    "0 0 32 32",
-    `<rect width="32" height="32" rx="${n(rx)}" fill="${c.disc}"></rect>${connectorGlyph(kind, c)}`,
-    o.label,
-  );
-}
-
-export type StepArtKind = "request" | "approve" | "grant" | "revoke";
-
+/** A step is a passed station of the dial: an ink frame, 2 px at any size. */
 export function stepMark(kind: StepArtKind, o: ConnectorMarkOptions = {}): string {
   const size = o.size ?? 48;
   const c = INK[o.theme ?? "vars"];
   const k = 32 / size;
   const rx = (size === 24 ? 6 : 8) * k;
-  let body: string;
-  switch (kind) {
-    case "request":
-      body =
-        path("M7 6H25V26H7Z", c.ink, 2.4) +
-        rect(10, 9.5, 9, 2.4, c.ink) +
-        rect(10, 14.5, 4.5, 4.5, c.accent) +
-        rect(16.5, 15.6, 5.5, 2.4, c.ink) +
-        rect(10, 21, 4.5, 2.4, c.tint) +
-        rect(16.5, 21, 5.5, 2.4, c.tint);
-      break;
-    case "approve":
-      body =
-        ring(10.5, 16, 4.8, 2.6, c.ink) +
-        path("M8.2 16L9.9 17.8L13.1 14.2", c.ink, 2.4) +
-        path("M15.3 16H17.8", c.ink, 2.6) +
-        ring(22.2, 16, 4.4, 2.6, c.ink) +
-        rect(19.8, 14.8, 4.8, 2.4, c.accent);
-      break;
-    case "grant":
-      body =
-        ring(10.5, 15.5, 4.8, 3, c.ink) +
-        rect(15, 14, 11.5, 3, c.ink) +
-        rect(19.5, 17, 2.6, 5.5, c.accent) +
-        rect(23.5, 17, 2.6, 4, c.accent);
-      break;
-    case "revoke":
-      body =
-        path("M9.5 7H22.5", c.ink, 2.6) +
-        path("M9.5 25H22.5", c.ink, 2.6) +
-        path("M11.5 7V10L16 16L11.5 22V25", c.ink, 2.2) +
-        path("M20.5 7V10L16 16L20.5 22V25", c.ink, 2.2) +
-        shape("M13 23.8H19L16 19.5Z", c.tint) +
-        rect(14.8, 17.2, 2.4, 3.6, c.accent);
-      break;
-  }
-  return cleanSvg(
-    size,
-    size,
-    "0 0 32 32",
-    `<rect width="32" height="32" rx="${n(rx)}" fill="${c.disc}"></rect>${body}`,
-    o.label,
-  );
+  const frame = `<rect x="${n(k)}" y="${n(k)}" width="${n(32 - 2 * k)}" height="${n(32 - 2 * k)}" rx="${n(rx - k)}" stroke="${c.ink}" stroke-width="${n(2 * k)}"></rect>`;
+  return mark(kind, size, c, frame + STEP[kind](c), o.label);
 }
 
-export type FeatureArtKind = "catalog" | "approvals" | "expiry" | "drift" | "audit" | "isolated";
-
 export function featureMark(kind: FeatureArtKind, o: ConnectorMarkOptions = {}): string {
-  const size = o.size ?? 40;
   const c = INK[o.theme ?? "vars"];
-  const k = 32 / size;
-  const rx = (size === 24 ? 6 : 8) * k;
-  let body: string;
-  switch (kind) {
-    case "catalog":
-      body =
-        `<rect x="7" y="7" width="7" height="7" fill="none" stroke="${c.ink}" stroke-width="2.4"></rect>` +
-        rect(18, 6.5, 7.5, 7.5, c.accent) +
-        rect(6.5, 18, 7.5, 7.5, c.tint) +
-        `<rect x="18.5" y="18.5" width="7" height="7" fill="none" stroke="${c.ink}" stroke-width="2.4"></rect>`;
-      break;
-    case "approvals":
-      body =
-        path("M7 7H25V25H7Z", c.ink, 2.4) +
-        path("M10.5 16.5L14 20L21.5 12", c.ink, 2.6) +
-        rect(19, 6, 7, 3.4, c.accent);
-      break;
-    case "expiry":
-      body =
-        ring(16, 16.5, 8.5, 2.6, c.ink) +
-        rect(14.7, 11.2, 2.6, 6.6, c.ink) +
-        rect(16, 15.2, 6, 2.6, c.accent) +
-        rect(13.5, 5, 5, 2.2, c.tint);
-      break;
-    case "drift":
-      body =
-        path("M6 8.5H13V23.5H6Z", c.ink, 2.4) +
-        path("M19 8.5H26V23.5H19Z", c.tint, 2.4) +
-        rect(14, 13, 4, 2.5, c.accent) +
-        rect(14, 17.5, 4, 2.5, c.accent);
-      break;
-    case "audit":
-      body =
-        rect(7, 7.5, 18, 3.2, c.tint) +
-        rect(7, 14.2, 18, 3.2, c.ink) +
-        rect(7, 21, 11.5, 3.2, c.ink) +
-        rect(21, 21, 4, 3.2, c.accent);
-      break;
-    case "isolated":
-      body =
-        rect(6.5, 9.5, 7, 13, c.tint) +
-        path("M16 6.5V25.5", c.ink, 2.4) +
-        path("M19 9.5H25.5V22.5H19Z", c.ink, 2.4) +
-        rect(20.8, 14.5, 3, 3, c.accent);
-      break;
-  }
-  return cleanSvg(
-    size,
-    size,
-    "0 0 32 32",
-    `<rect width="32" height="32" rx="${n(rx)}" fill="${c.disc}"></rect>${body}`,
-    o.label,
-  );
+  return mark(kind, o.size ?? 40, c, FEATURE[kind](c), o.label);
+}
+
+export function connectorMark(kind: ConnectorKind, o: ConnectorMarkOptions = {}): string {
+  const c = INK[o.theme ?? "vars"];
+  return mark(kind, o.size ?? 48, c, CONNECTOR[kind](c), o.label);
 }
 
 export interface HeroArtOptions {
