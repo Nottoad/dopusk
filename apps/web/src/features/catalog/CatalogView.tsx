@@ -825,15 +825,17 @@ export function CatalogView({
           count: formatCountWithMore(filteredItems.length, canLoadMore, t),
         })}
         note={
-          catalogQuery.isFetchNextPageError
-            ? getErrorDisplay(catalogQuery.error, locale).description
-            : search.hideOwned && canLoadMore
-              ? t("common.searchingMore")
-              : picker
-                ? undefined
-                : effectiveSettings?.accessVisibility === "all"
-                  ? t("catalog.footerNoteAll")
-                  : t("catalog.footerNoteRestricted")
+          catalogQuery.isFetchNextPageError ? (
+            <span className="err-tx">
+              {getErrorDisplay(catalogQuery.error, locale).description}
+            </span>
+          ) : search.hideOwned && canLoadMore ? (
+            t("common.searchingMore")
+          ) : picker ? undefined : effectiveSettings?.accessVisibility === "all" ? (
+            t("catalog.footerNoteAll")
+          ) : (
+            t("catalog.footerNoteRestricted")
+          )
         }
         actions={
           canLoadMore ? (
@@ -939,7 +941,7 @@ export function CatalogView({
         title={t("catalog.title")}
         lead={t("catalog.lead")}
         summary={
-          catalogQuery.isSuccess && totalLoadedCount > 0 ? (
+          catalogQuery.isSuccess && !catalogQuery.isPlaceholderData && totalLoadedCount > 0 ? (
             <section className="summary" aria-label={t("catalog.title")}>
               <div className="sum-top">
                 <span className="sum-n">
@@ -991,7 +993,11 @@ export function CatalogView({
       {catalogQuery.isError && catalogQuery.data ? (
         <LostConnectionBanner
           lastDataAt={catalogQuery.dataUpdatedAt}
-          onRetry={() => void catalogQuery.refetch()}
+          onRetry={() =>
+            void (catalogQuery.isFetchNextPageError
+              ? catalogQuery.fetchNextPage()
+              : catalogQuery.refetch())
+          }
         />
       ) : null}
 

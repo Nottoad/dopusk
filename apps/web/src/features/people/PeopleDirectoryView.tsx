@@ -130,7 +130,12 @@ export function PeopleDirectoryView({
   const showGroupHeaders = visiblePeople.length >= 7 && nonEmptyStatusGroups.length > 1;
 
   const summarySegments = useMemo(() => {
-    if (!peopleQuery.data || hasActiveFilters || visiblePeople.length === 0) {
+    if (
+      !peopleQuery.data ||
+      peopleQuery.isPlaceholderData ||
+      hasActiveFilters ||
+      visiblePeople.length === 0
+    ) {
       return null;
     }
     const activePeople = visiblePeople.filter((p) => p.status === "active");
@@ -153,7 +158,14 @@ export function PeopleDirectoryView({
       figure,
       segments,
     };
-  }, [peopleQuery.data, canLoadMore, hasActiveFilters, visiblePeople, t]);
+  }, [
+    peopleQuery.data,
+    peopleQuery.isPlaceholderData,
+    canLoadMore,
+    hasActiveFilters,
+    visiblePeople,
+    t,
+  ]);
 
   const columns = useMemo(() => {
     const base = [
@@ -311,7 +323,11 @@ export function PeopleDirectoryView({
       {peopleQuery.isError && peopleQuery.data ? (
         <LostConnectionBanner
           lastDataAt={peopleQuery.dataUpdatedAt}
-          onRetry={() => void peopleQuery.refetch()}
+          onRetry={() =>
+            void (peopleQuery.isFetchNextPageError
+              ? peopleQuery.fetchNextPage()
+              : peopleQuery.refetch())
+          }
         />
       ) : null}
 
