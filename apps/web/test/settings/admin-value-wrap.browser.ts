@@ -3,7 +3,9 @@ import {
   createAdminCatalogItem,
   createAdminSettingsResponse,
   createApprovalsListResponse,
+  createDriftItem,
   createMeResponse,
+  createReconcileSummaryResponse,
   createSetupCompletion,
   createSetupState,
 } from "@dopusk/contract/testing";
@@ -57,6 +59,11 @@ try {
       code: "dev-team-backend-developer",
       externalObject: "/dev-team/backend",
     });
+    const drift = createDriftItem();
+    drift.entitlement = {
+      ...drift.entitlement,
+      code: "dev-team-backend-developer-operations-and-maintenance",
+    };
     await page.route("**/api/**", (route) =>
       route.fulfill({ status: 404, json: { code: "not_found", message: "Not found" } }),
     );
@@ -80,6 +87,17 @@ try {
       (route) => route.fulfill({ json: { items: [item], nextCursor: null } }),
     );
     await page.route("**/api/admin/systems", (route) => route.fulfill({ json: { items: [] } }));
+    await page.route("**/api/reconcile/summary", (route) =>
+      route.fulfill({ json: createReconcileSummaryResponse() }),
+    );
+    await page.route(
+      (url) => url.pathname === "/api/drift",
+      (route) => {
+        const closed = new URL(route.request().url()).searchParams.get("open") === "false";
+        const entry = closed ? { ...drift, resolution: "accepted" } : drift;
+        return route.fulfill({ json: { items: [entry], nextCursor: null } });
+      },
+    );
 
     await page.goto(`${origin}/admin/settings`);
     const registration = page.getByText("По приглашению и по домену почты", { exact: true });
@@ -90,23 +108,37 @@ try {
     );
     expect(registrationFits, "The registration value fits at 1440").toBe(true);
 
-    await page.goto(`${origin}/admin/catalog`);
-    const row = page.getByRole("row").filter({ has: page.getByRole("link", { name: item.name }) });
-    for (const text of [`${item.system.name} · ${item.code}`, item.externalObject]) {
-      const value = row.getByText(text, { exact: true }).filter({ visible: true });
-      await expect(value).toBeVisible();
-      const textFits = await value.evaluate((element) => {
-        const range = document.createRange();
-        range.selectNodeContents(element);
-        const bounds = element.getBoundingClientRect();
-        const cell = element.closest("td")?.getBoundingClientRect();
-        const availableWidth = Math.min(bounds.width, cell?.width ?? 0);
-        return range.getBoundingClientRect().width <= availableWidth + 1;
-      });
-      expect(textFits, `${text} fits at 1440`).toBe(true);
+    const driftCode = `${drift.entitlement.system.name} · ${drift.entitlement.code}`;
+    const scenarios = [
+      {
+        path: "/admin/catalog",
+        name: item.name,
+        values: [`${item.system.name} · ${item.code}`, item.externalObject],
+      },
+      { path: "/drift", name: drift.entitlement.name, values: [driftCode] },
+      { path: "/drift?tab=closed", name: drift.entitlement.name, values: [driftCode] },
+    ];
+    const clipped = [];
+    for (const { path, name, values } of scenarios) {
+      await page.goto(`${origin}${path}`);
+      const row = page.getByRole("row").filter({ has: page.getByRole("link", { name }) });
+      for (const text of values) {
+        const value = row.getByText(text, { exact: true }).filter({ visible: true });
+        await expect(value).toBeVisible();
+        const textFits = await value.evaluate((element) => {
+          const range = document.createRange();
+          range.selectNodeContents(element);
+          const bounds = element.getBoundingClientRect();
+          const cell = element.closest("td")?.getBoundingClientRect();
+          const availableWidth = Math.min(bounds.width, cell?.width ?? 0);
+          return range.getBoundingClientRect().width <= availableWidth + 1;
+        });
+        if (!textFits) clipped.push(`${path} · ${text}`);
+      }
     }
+    expect(clipped, "Russian values clipped at 1440").toEqual([]);
 
-    console.log("Russian registration, catalog code and external path fit at 1440");
+    console.log("Russian registration, catalog path and access codes fit at 1440");
   } finally {
     await browser.close();
   }
