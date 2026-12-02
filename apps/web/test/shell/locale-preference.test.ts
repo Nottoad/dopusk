@@ -12,7 +12,7 @@ interface PendingSave {
 function setup() {
   const applied: Locale[] = [];
   const remembered: Array<[number, Locale]> = [];
-  const failures: unknown[] = [];
+  const failedStates: boolean[] = [];
   const saves: PendingSave[] = [];
   let inFlight = 0;
   let maxInFlight = 0;
@@ -37,13 +37,13 @@ function setup() {
         });
       });
     },
-    fail: (error) => failures.push(error),
+    setFailed: (failed) => failedStates.push(failed),
   });
   return {
     preference,
     applied,
     remembered,
-    failures,
+    failedStates,
     saves,
     maxInFlight: () => maxInFlight,
   };
@@ -93,7 +93,7 @@ describe("locale preference model (#56)", () => {
   });
 
   it("runs one save at a time and collapses queued choices into the last one", async () => {
-    const { preference, saves, maxInFlight } = setup();
+    const { preference, failedStates, saves, maxInFlight } = setup();
     preference.profileLoaded(1, "en");
     preference.choose("ru");
     preference.choose("en");
@@ -103,27 +103,50 @@ describe("locale preference model (#56)", () => {
     saves[0]?.resolve();
     await settle();
     expect(saves.map((save) => save.locale)).toEqual(["ru", "en"]);
+    expect(failedStates).toEqual([]);
     saves[1]?.resolve();
     await settle();
     expect(saves).toHaveLength(2);
+    expect(failedStates).toEqual([false]);
     expect(maxInFlight()).toBe(1);
   });
 
-  it("reports a failed save without rolling the choice back and saves the next choice", async () => {
-    const { preference, applied, failures, saves } = setup();
+  it("reports a failed save without rolling the choice back until a later save succeeds", async () => {
+    const { preference, applied, failedStates, saves } = setup();
     preference.profileLoaded(1, "en");
     preference.choose("ru");
-    const error = new Error("save failed");
-    saves[0]?.reject(error);
+    saves[0]?.reject(new Error("save failed"));
     await settle();
-    expect(failures).toEqual([error]);
+    expect(failedStates).toEqual([true]);
     expect(applied).toEqual(["en", "ru"]);
     preference.choose("en");
     expect(saves.map((save) => save.locale)).toEqual(["ru", "en"]);
+    saves[1]?.resolve();
+    await settle();
+    expect(failedStates).toEqual([true, false]);
+  });
+
+  it("retries the latest choice after a failure", async () => {
+    const { preference, applied, failedStates, saves } = setup();
+    preference.profileLoaded(1, "en");
+    preference.choose("ru");
+    preference.choose("en");
+    saves[0]?.reject(new Error("save failed"));
+    await settle();
+    expect(failedStates).toEqual([]);
+    saves[1]?.reject(new Error("save failed"));
+    await settle();
+    expect(failedStates).toEqual([true]);
+    preference.retry();
+    expect(saves.map((save) => save.locale)).toEqual(["ru", "en", "en"]);
+    saves[2]?.resolve();
+    await settle();
+    expect(failedStates).toEqual([true, false]);
+    expect(applied).toEqual(["en", "ru", "en"]);
   });
 
   it("drops queued saves and ignores running ones after sign-out", async () => {
-    const { preference, applied, remembered, failures, saves } = setup();
+    const { preference, applied, remembered, failedStates, saves } = setup();
     preference.profileLoaded(1, "en");
     preference.choose("ru");
     preference.choose("en");
@@ -133,8 +156,9 @@ describe("locale preference model (#56)", () => {
     await settle();
     preference.profileLoaded(1, "ru");
     preference.choose("ru");
+    preference.retry();
     expect(saves).toHaveLength(1);
-    expect(failures).toEqual([]);
+    expect(failedStates).toEqual([false]);
     expect(applied).toEqual(["en", "ru", "en"]);
     expect(remembered).toEqual([
       [1, "ru"],
@@ -142,8 +166,18 @@ describe("locale preference model (#56)", () => {
     ]);
   });
 
+  it("does not report the failure of a save that outlived its session", async () => {
+    const { preference, failedStates, saves } = setup();
+    preference.profileLoaded(1, "en");
+    preference.choose("ru");
+    preference.profileLoaded(2, "en");
+    saves[0]?.reject(new Error("expired"));
+    await settle();
+    expect(failedStates).toEqual([false]);
+  });
+
   it("starts a new session when another user's profile arrives", async () => {
-    const { preference, applied, failures, saves } = setup();
+    const { preference, applied, failedStates, saves } = setup();
     preference.profileLoaded(1, "en");
     preference.choose("ru");
     preference.choose("en");
@@ -155,7 +189,7 @@ describe("locale preference model (#56)", () => {
     expect(saves[1]?.isCurrent()).toBe(true);
     saves[0]?.reject(new Error("expired"));
     await settle();
-    expect(failures).toEqual([]);
+    expect(failedStates).toEqual([false]);
     expect(saves).toHaveLength(2);
   });
 });

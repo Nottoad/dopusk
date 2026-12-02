@@ -18,5 +18,7 @@ export const shell = {
   "shell.userMenuAria": "Account menu",
   "shell.themeShort.light": "Light",
   "shell.themeShort.dark": "Dark",
+  "shell.localeSaveFailed": "Not saved to your profile",
+  "shell.localeSaveRetry": "Retry",
   "shell.sectionPlaceholder": "{section} will appear in the next stage.",
 } as const;

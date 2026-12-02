@@ -18,5 +18,7 @@ export const shell = {
   "shell.userMenuAria": "Меню профиля",
   "shell.themeShort.light": "Светлая",
   "shell.themeShort.dark": "Тёмная",
+  "shell.localeSaveFailed": "Не\u00a0сохранено в\u00a0профиле",
+  "shell.localeSaveRetry": "Повторить",
   "shell.sectionPlaceholder": "Раздел «{section}» появится на\u00a0следующем этапе.",
 } as const;

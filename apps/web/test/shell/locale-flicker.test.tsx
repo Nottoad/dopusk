@@ -82,8 +82,6 @@ function renderWithLocaleRecording(
   return { ...result, queryClient, router, committedLocales, transitions };
 }
 
-const LOCALE_SAVE_FAILED_RU = /причина не.определена/;
-
 describe("language switch without flicker (#56)", () => {
   it.each([
     "logout",
@@ -419,29 +417,44 @@ describe("language switch without flicker (#56)", () => {
     expect(within(nav).getByText("Мои доступы")).toBeDefined();
   });
 
-  it("keeps the chosen locale and reports the failure if PATCH /api/me fails", async () => {
+  it("keeps the chosen locale after a failed save and retries the latest choice", async () => {
+    let failing = true;
+    const patches: Locale[] = [];
     mockServer.use(
       http.get("*/api/me", () => HttpResponse.json(createMeResponse({ locale: "en" }))),
-      http.patch("*/api/me", () =>
-        HttpResponse.json({ code: "internal", message: "Failed" }, { status: 500 }),
-      ),
+      http.patch("*/api/me", async ({ request }) => {
+        const body = (await request.json()) as { locale: Locale };
+        patches.push(body.locale);
+        return failing
+          ? HttpResponse.json({ code: "internal", message: "Failed" }, { status: 500 })
+          : HttpResponse.json(createMeResponse({ locale: body.locale }));
+      }),
     );
 
     const { transitions } = renderWithLocaleRecording({ initialLocale: "en" });
     const nav = await screen.findByRole("navigation", { name: "Primary navigation" });
-    await waitFor(() => {
-      expect(within(nav).getByText("My access")).toBeDefined();
-    });
+    await waitFor(() => expect(within(nav).getByText("My access")).toBeDefined());
+    const sidebar = nav.closest("aside");
+    if (!sidebar) throw new Error("Missing sidebar");
 
-    const toggleButton = screen.getAllByRole("button", { name: "Language: English" })[0];
-    expect(toggleButton).toBeDefined();
-    if (!toggleButton) return;
-    fireEvent.click(toggleButton);
-
-    expect(await screen.findByText(LOCALE_SAVE_FAILED_RU)).toBeDefined();
-    await new Promise((resolve) => setTimeout(resolve, 30));
-    expect(transitions).toEqual(["en", "ru"]);
+    fireEvent.click(within(sidebar).getByRole("button", { name: "Language: English" }));
+    expect(await within(sidebar).findByText("Не сохранено в профиле")).toBeDefined();
+    expect(document.documentElement.lang).toBe("ru");
     expect(within(nav).getByText("Мои доступы")).toBeDefined();
+
+    fireEvent.click(within(sidebar).getByRole("button", { name: "Язык: русский" }));
+    await waitFor(() => expect(patches).toEqual(["ru", "en"]));
+    expect(await within(sidebar).findByText("Not saved to your profile")).toBeDefined();
+    expect(document.documentElement.lang).toBe("en");
+
+    failing = false;
+    fireEvent.click(within(sidebar).getByRole("button", { name: "Retry" }));
+    await waitFor(() =>
+      expect(within(sidebar).queryByText("Not saved to your profile")).toBeNull(),
+    );
+    expect(patches).toEqual(["ru", "en", "en"]);
+    expect(document.documentElement.lang).toBe("en");
+    expect(transitions).toEqual(["en", "ru", "en"]);
   });
 
   it("persists chosen locale in localStorage across reload so initial render matches without flash", async () => {

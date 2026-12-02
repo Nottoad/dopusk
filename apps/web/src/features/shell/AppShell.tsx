@@ -30,14 +30,12 @@ import {
   UserPlusIcon,
   UsersIcon,
   useTheme,
-  useToast,
   Wordmark,
   XIcon,
 } from "@dopusk/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useRouter, useRouterState } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { getErrorDisplay } from "../../lib/errors";
 import { useI18n } from "../../lib/i18n";
 import { createLocalePreference } from "../../lib/localePreference";
 import {
@@ -206,7 +204,6 @@ export interface AppShellProps {
 export function AppShell({ productName, children }: AppShellProps) {
   const { locale, setLocale, t } = useI18n();
   const { theme, toggleTheme } = useTheme();
-  const toast = useToast();
   const router = useRouter();
   const queryClient = useQueryClient();
   const pathname = useRouterState({ select: (state) => state.location.pathname });
@@ -251,9 +248,7 @@ export function AppShell({ productName, children }: AppShellProps) {
     },
     meta: { isSessionCurrent: ({ isCurrent }: LocaleSave) => isCurrent() },
   });
-  const reportLocaleSaveFailureRef = useRef((_error: unknown) => {});
-  reportLocaleSaveFailureRef.current = (error) =>
-    toast.showConflict(getErrorDisplay(error, locale).description);
+  const [localeSaveFailed, setLocaleSaveFailed] = useState(false);
   const [localePreference] = useState(() =>
     createLocalePreference({
       apply: setLocale,
@@ -263,7 +258,7 @@ export function AppShell({ productName, children }: AppShellProps) {
         ),
       save: (nextLocale, isCurrent) =>
         saveLocaleMutation.mutateAsync({ locale: nextLocale, isCurrent }),
-      fail: (error) => reportLocaleSaveFailureRef.current(error),
+      setFailed: setLocaleSaveFailed,
     }),
   );
 
@@ -377,28 +372,44 @@ export function AppShell({ productName, children }: AppShellProps) {
   ];
 
   const renderSideFoot = () => (
-    <div className="side-foot">
-      <Button
-        className="side-foot-btn"
-        variant="secondary"
-        size="sm"
-        aria-label={t("app.language.aria")}
-        onClick={handleToggleLocale}
-      >
-        <GlobeIcon />
-        <span>{locale.toUpperCase()}</span>
-      </Button>
-      <Button
-        className="side-foot-btn"
-        variant="secondary"
-        size="sm"
-        aria-label={t("app.theme.switch")}
-        onClick={toggleTheme}
-      >
-        {theme === "light" ? <MoonIcon /> : <SunIcon />}
-        <span>{theme === "light" ? t("shell.themeShort.dark") : t("shell.themeShort.light")}</span>
-      </Button>
-    </div>
+    <>
+      {localeSaveFailed ? (
+        <div
+          className="row sm mu"
+          role="status"
+          style={{ gap: 8, paddingInline: 12, flexWrap: "wrap" }}
+        >
+          <span>{t("shell.localeSaveFailed")}</span>
+          <Button variant="tertiary" size="sm" onClick={localePreference.retry}>
+            {t("shell.localeSaveRetry")}
+          </Button>
+        </div>
+      ) : null}
+      <div className="side-foot">
+        <Button
+          className="side-foot-btn"
+          variant="secondary"
+          size="sm"
+          aria-label={t("app.language.aria")}
+          onClick={handleToggleLocale}
+        >
+          <GlobeIcon />
+          <span>{locale.toUpperCase()}</span>
+        </Button>
+        <Button
+          className="side-foot-btn"
+          variant="secondary"
+          size="sm"
+          aria-label={t("app.theme.switch")}
+          onClick={toggleTheme}
+        >
+          {theme === "light" ? <MoonIcon /> : <SunIcon />}
+          <span>
+            {theme === "light" ? t("shell.themeShort.dark") : t("shell.themeShort.light")}
+          </span>
+        </Button>
+      </div>
+    </>
   );
 
   return (

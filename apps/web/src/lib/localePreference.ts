@@ -5,8 +5,8 @@ export interface LocalePreferenceEffects {
   remember: (userId: number, locale: Locale) => void;
   /** `isCurrent` turns false once the session that started the save has ended. */
   save: (locale: Locale, isCurrent: () => boolean) => Promise<unknown>;
-  /** Called only for saves of the current session. */
-  fail: (error: unknown) => void;
+  /** Whether the latest choice of the current session failed to save. */
+  setFailed: (failed: boolean) => void;
 }
 
 export interface LocalePreference {
@@ -14,6 +14,8 @@ export interface LocalePreference {
   profileLoaded: (userId: number, locale: Locale) => void;
   /** The user chose a locale: it shows at once and is saved in the background, last choice wins. */
   choose: (locale: Locale) => void;
+  /** Saves the latest choice again after a failure. */
+  retry: () => void;
   /** Sign-out: queued saves are dropped and responses of running ones are ignored. */
   end: () => void;
 }
@@ -38,13 +40,14 @@ export function createLocalePreference(effects: LocalePreferenceEffects): Locale
       const locale = owner.queued;
       owner.queued = undefined;
       owner.saving = true;
+      let failed = false;
       try {
         await effects.save(locale, () => owner === session);
-      } catch (error) {
-        if (owner === session) effects.fail(error);
-      } finally {
-        owner.saving = false;
+      } catch {
+        failed = true;
       }
+      owner.saving = false;
+      if (owner === session && owner.queued === undefined) effects.setFailed(failed);
     }
   };
 
@@ -57,7 +60,10 @@ export function createLocalePreference(effects: LocalePreferenceEffects): Locale
         }
         return;
       }
-      if (session.userId !== undefined) session = { saving: false };
+      if (session.userId !== undefined) {
+        session = { saving: false };
+        effects.setFailed(false);
+      }
       session.userId = userId;
       if (session.chosen === undefined) {
         effects.apply(locale);
@@ -74,8 +80,14 @@ export function createLocalePreference(effects: LocalePreferenceEffects): Locale
       if (session.userId !== undefined) effects.remember(session.userId, locale);
       void flush(session);
     },
+    retry() {
+      if (!session || session.chosen === undefined) return;
+      session.queued = session.chosen;
+      void flush(session);
+    },
     end() {
       session = undefined;
+      effects.setFailed(false);
     },
   };
 }
