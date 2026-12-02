@@ -31,10 +31,6 @@ export function gitlabAccessLevelToNumber(level: GitLabAccessLevel): number {
   return GITLAB_ACCESS_LEVELS[level];
 }
 
-export function gitlabAccessLevelFromNumber(code: number): GitLabAccessLevel | undefined {
-  return LEVEL_CODE_TO_NAME[code];
-}
-
 export function formatGitLabAccessLevel(code: number): string {
   return LEVEL_CODE_TO_NAME[code] ?? String(code);
 }
@@ -139,8 +135,6 @@ export const gitlabImportSchema = z
     externalAccounts: z.array(z.string().trim().min(1)).optional(),
   })
   .strict();
-
-export type GitLabImportConfig = z.output<typeof gitlabImportSchema>;
 
 const httpUrlSchema = z
   .url({ message: "Expected a valid URL" })

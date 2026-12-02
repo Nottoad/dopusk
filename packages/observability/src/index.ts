@@ -19,7 +19,7 @@ import {
   registerTechnicalMetrics,
   type TechnicalMetrics,
 } from "./metrics";
-import { isSensitiveLogKey, sanitizeHeaders, sanitizeLogValue, scrubString } from "./redact";
+import { isSensitiveLogKey, sanitizeLogValue, scrubString } from "./redact";
 import {
   createTracingSdk,
   getTracer,
@@ -65,7 +65,6 @@ export {
   registerTechnicalMetrics,
   resolveOtlpTracesUrl,
   runWithLogContext,
-  sanitizeHeaders,
   sanitizeLogValue,
   scrubString,
   traceConnectorCall,

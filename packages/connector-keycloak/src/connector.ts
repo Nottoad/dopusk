@@ -7,7 +7,6 @@ import {
   type ConnectorContext,
   ConnectorError,
   type ConnectorErrorReason,
-  type ConnectorFactory,
   type ConnectorPerson,
   type ConnectorSchema,
   type ExternalMember,
@@ -1618,6 +1617,3 @@ export function createKeycloakConnector(
 ): KeycloakConnector {
   return new KeycloakConnector(context, options);
 }
-
-export const keycloakConnectorFactory: ConnectorFactory = (context) =>
-  createKeycloakConnector(context);

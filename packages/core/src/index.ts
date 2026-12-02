@@ -85,7 +85,6 @@ export {
   listCatalog,
   listSystems,
   type OwnerMutationOptions,
-  ownersOf,
   recalculateRequestStatuses,
   restoreEntitlement,
   retireEntitlement,

@@ -17,8 +17,6 @@ export const listQuerySchema = z.object({
   cursor: listCursorSchema,
 });
 
-export type ListQueryInput = z.infer<typeof listQuerySchema>;
-
 export function createListQuerySchema<TFilters extends z.ZodRawShape>(options: {
   filters: TFilters;
 }) {

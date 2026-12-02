@@ -75,7 +75,6 @@ export const keycloakPersonAttributesSchema = z
   })
   .strict();
 
-export type KeycloakPersonAttributesConfig = z.input<typeof keycloakPersonAttributesSchema>;
 export type ParsedKeycloakPersonAttributes = z.output<typeof keycloakPersonAttributesSchema>;
 
 export const keycloakImportSchema = z
@@ -87,8 +86,6 @@ export const keycloakImportSchema = z
     externalAccounts: z.array(z.string().trim().min(1)).optional(),
   })
   .strict();
-
-export type KeycloakImportConfig = z.output<typeof keycloakImportSchema>;
 
 const httpUrlSchema = z
   .url({ message: "Expected a valid URL" })

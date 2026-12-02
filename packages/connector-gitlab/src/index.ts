@@ -24,7 +24,6 @@ export {
   GITLAB_CONNECTOR_CAPABILITIES,
   GITLAB_CONNECTOR_SCHEMA,
   GITLAB_CONNECTOR_TYPE,
-  gitlabAccessLevelFromNumber,
   gitlabAccessLevelToNumber,
   gitlabConnectionSchema,
   gitlabExternalRefSchema,

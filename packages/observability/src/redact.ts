@@ -99,14 +99,3 @@ export function sanitizeLogValue(
   }
   return recordOut;
 }
-
-export function sanitizeHeaders(
-  headers: Headers,
-  secretValues: readonly string[],
-): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const [key, val] of headers.entries()) {
-    out[key] = isSensitiveLogKey(key) ? "***" : scrubString(val, secretValues);
-  }
-  return out;
-}

@@ -3,7 +3,6 @@ export {
   createKeycloakConnector,
   KeycloakConnector,
   KeycloakSecretRejectedError,
-  keycloakConnectorFactory,
 } from "./connector";
 export type {
   KeycloakClientRoleRef,
@@ -11,7 +10,6 @@ export type {
   KeycloakExternalRef,
   KeycloakForbiddenRolesConfig,
   KeycloakNameFormat,
-  KeycloakPersonAttributesConfig,
   KeycloakRoleTarget,
   ParsedFullName,
   ParsedKeycloakForbiddenRoles,

@@ -15,7 +15,3 @@ export function startBrowserMocks(): Promise<void> {
   }
   return startPromise;
 }
-
-export function getBrowserMockWorker() {
-  return worker;
-}

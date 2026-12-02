@@ -209,7 +209,6 @@ export const requestStatusSchema = z.enum([
 export type RequestStatus = z.infer<typeof requestStatusSchema>;
 
 export const requestItemKindSchema = z.enum(["grant", "extension"]);
-export type RequestItemKind = z.infer<typeof requestItemKindSchema>;
 
 export const requestItemStatusSchema = z.enum([
   "pending",
@@ -222,7 +221,6 @@ export const requestItemStatusSchema = z.enum([
 export type RequestItemStatus = z.infer<typeof requestItemStatusSchema>;
 
 export const approvalDecisionSchema = z.enum(["approved", "rejected"]);
-export type ApprovalDecision = z.infer<typeof approvalDecisionSchema>;
 
 export const cancelReasonSchema = z.enum([
   "author_cancelled",

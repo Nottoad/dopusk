@@ -15,9 +15,8 @@ export {
   parseLocale,
   type ResolveLocaleInput,
   resolveLocale,
-  SUPPORTED_LOCALES,
 } from "./locale";
-export { WRITING_REASON_CODES, type WritingReasonKey } from "./reasons";
+export { WRITING_REASON_CODES } from "./reasons";
 export {
   createTranslator,
   formatTemplate,

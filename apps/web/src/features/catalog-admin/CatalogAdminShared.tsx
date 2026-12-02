@@ -4,7 +4,6 @@ import type {
   ApprovalClass,
   ExternalRef,
   ReconcileMode,
-  TermPolicy,
 } from "@dopusk/contract";
 import { formatDate, formatUnitDays, getReasonText, type Locale } from "@dopusk/i18n";
 import { StatusBadge, Tag } from "@dopusk/ui";
@@ -130,17 +129,6 @@ export function countRemovedKeycloakRoles(
     }
   }
   return removed;
-}
-
-export function buildTermPolicyLabel(policy: TermPolicy, t: TranslateFn): string {
-  switch (policy) {
-    case "class":
-      return t("catalogAdmin.form.termClass");
-    case "fixed":
-      return t("catalogAdmin.form.termFixed");
-    case "perpetual":
-      return t("catalogAdmin.form.termPerpetual");
-  }
 }
 
 export function ApprovalClassBadge({

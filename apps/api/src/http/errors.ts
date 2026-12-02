@@ -3,14 +3,12 @@ import {
   ERROR_CODES,
   type ErrorCode,
   type ErrorEnvelope,
-  REJECTION_REASONS,
   type ValidationIssue,
 } from "@dopusk/core";
 import { z } from "zod";
 import { SECURITY_HEADERS } from "./security";
 
 export const errorCodeSchema = z.enum(ERROR_CODES);
-export const rejectionReasonSchema = z.enum(REJECTION_REASONS);
 
 export const errorEnvelopeSchema = z.object({
   code: errorCodeSchema,

@@ -1,7 +1,5 @@
 import type { Locale } from "./types";
 
-export const SUPPORTED_LOCALES: readonly Locale[] = ["ru", "en"];
-
 export function parseLocale(value: string | null | undefined): Locale | undefined {
   if (!value) return undefined;
   const normalized = value.trim().toLowerCase();

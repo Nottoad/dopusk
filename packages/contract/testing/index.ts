@@ -6,7 +6,6 @@ export {
   contractHandlerMap,
   contractHandlers,
   createContractHandlerMap,
-  createContractHandlers,
   createContractMocks,
   type MockScenario,
 } from "./mocks";

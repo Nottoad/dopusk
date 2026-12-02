@@ -84,7 +84,6 @@ export const registrationSettingSchema = z
       });
     }
   });
-export type RegistrationSetting = z.infer<typeof registrationSettingSchema>;
 
 export const MAX_EXTENSION_WINDOW_DAYS = 365;
 const extensionWindowDaysSchema = z.number().int().min(1).max(MAX_EXTENSION_WINDOW_DAYS);
@@ -136,7 +135,6 @@ export const settingsUpdatedBySchema = z.object({
   login: z.string().min(1),
   fullName: z.string().min(1),
 });
-export type SettingsUpdatedBy = z.infer<typeof settingsUpdatedBySchema>;
 
 export const adminSettingsResponseSchema = z.object({
   settings: adminSettingsSchema,

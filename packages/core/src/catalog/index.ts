@@ -8,7 +8,6 @@ export {
   isResourceOwner,
   type OwnerMutationOptions,
   ownersByEntitlement,
-  ownersOf,
   setEntitlementOwners,
   setSystemOwners,
 } from "./owners";

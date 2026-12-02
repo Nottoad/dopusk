@@ -126,18 +126,6 @@ export async function ownersByEntitlement(
   return result;
 }
 
-export async function ownersOf(db: CatalogDb, entitlementId: number): Promise<OwnerPerson[]> {
-  const entitlement = await db
-    .selectFrom("entitlement")
-    .select(["id", "system_id"])
-    .where("id", "=", String(entitlementId))
-    .executeTakeFirst();
-  if (!entitlement) {
-    throw new AppError("not_found", "Entitlement not found");
-  }
-  return (await ownersByEntitlement(db, [entitlement])).get(entitlement.id) ?? [];
-}
-
 export async function isResourceOwner(db: CatalogDb, personId: number): Promise<boolean> {
   const person = String(personId);
   const [own, inherited] = await Promise.all([
