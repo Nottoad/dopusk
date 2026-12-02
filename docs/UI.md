@@ -1,0 +1,180 @@
+# dopusk UI Guide
+
+Contributor guide for the web panel (`apps/web`), shared component kit (`packages/ui`), and graphics generator (`dopusk-art`).
+
+- **Tokens and base CSS:** [`packages/ui/src/styles/tokens.css`](../packages/ui/src/styles/tokens.css) (Tailwind CSS 4 `@theme` and `.dk` / `.dk.dark` variables).
+- **Components and art generator:** [`packages/ui/src/index.ts`](../packages/ui/src/index.ts) and [`packages/ui/src/art/dopusk-art.ts`](../packages/ui/src/art/dopusk-art.ts).
+- **Live component showcase:** `/__kit` in `apps/web` dev mode ([`apps/web/src/routes/[__kit].tsx`](../apps/web/src/routes/[__kit].tsx)).
+- **Copy, templates, terms, and reason catalog:** [WRITING.md](WRITING.md).
+- **System architecture, visibility controls, and API:** [ARCHITECTURE.md](ARCHITECTURE.md) and [API.md](API.md).
+
+Automated enforcement runs under `bun run check`: [`apps/web/scripts/lint-tokens.ts`](../apps/web/scripts/lint-tokens.ts) forbids raw color literals, arbitrary Tailwind `[...]` values, raw CSS size units, and off-scale inline spacing outside `packages/ui/src/styles/tokens.css`, `packages/ui/src/styles/components/`, and `packages/ui/src/art/dopusk-art.ts`.
+
+---
+
+## 1. Color and Tokens
+
+The palette is ink and grey on warm paper; terracotta is reserved as the sole accent. Dark mode (`.dk.dark`) swaps token values only while keeping all token names identical.
+
+- **Terracotta (`--accent`, `--acctext`, `--accsoft`):** only for focus rings, active/in-progress states and `"Needs your decision"` (tags, current stepper node/segment, navigation approval badge), and checked checkboxes/radios/switches.
+- **Terracotta fill (`--btn`):** only on the primary button, at most one per screen. Never use other colored buttons.
+- **Status colors (`--warn`, `--err`, `--ok`):** use status color only when action is required or on failure. Active/completed states stay in ink (`--ink`). `--ok` is used only for the icon inside success toasts.
+- **Selected states** (tabs, pills, active navigation items): indicated by ink color, weight, and underline — never terracotta.
+
+| Token | Light (`.dk`) | Dark (`.dk.dark`) | Role |
+|---|---|---|---|
+| `--bg` | `#F4F1EA` | `#1E1D1C` | Page background |
+| `--card` | `#FBF9F4` | `#292827` | Panel, page-head, sidebar, top bar |
+| `--sunken` | `#ECE8DF` | `#323130` | Recessed zone inside a panel or shell |
+| `--raise` | `#FFFFFF` | `#363432` | Floating overlay layer |
+| `--input` | `#FFFFFF` | `#232221` | Input, checkbox, and radio background |
+| `--ink` | `#111113` | `#F0EDE8` | Primary text, titles, icons |
+| `--ink2` | `#2F2D2A` | `#D8D3CC` | Descriptions, secondary button icons |
+| `--muted` | `#5B5853` | `#B7B2AA` | Captions, table headers, metadata |
+| `--faint` | `#6B675F` | `#A8A39B` | Placeholders, row numbers |
+| `--field` | `#8A857C` | `#8C8780` | Input, checkbox, and secondary button borders (3:1) |
+| `--line` | `#E2DDD3` | `#45423F` | Panel borders, row dividers |
+| `--btn` / `--onbtn` | `#AE5434` / `#FBFAF6` | `#EB9572` / `#0A0A0B` | Primary button |
+| `--accent` / `--onaccent` | `#AE5434` / `#FBFAF6` | `#EB9572` / `#0A0A0B` | Focus ring, in-progress, checked control |
+| `--acctext` / `--accsoft` | `#9D4524` / `#F2E5DD` | `#EB9572` / `#443732` | `"Needs your decision"` tag text and fill |
+| `--warn` / `--warnbg` | `#7A5C00` / `#EFE7D2` | `#F0C750` / `#3F3A2C` | Warning text and banner fill |
+| `--err` / `--errbg` / `--onerr` | `#A3123F` / `#F3DFE2` / `#FBFAF6` | `#F4749F` / `#3B2C30` / `#0A0A0B` | Error, rejection, expiry, destructive fill |
+| `--ok` | `#1B6A43` | `#62D29B` | Success toast icon |
+| `--scrim` | `rgba(17, 17, 19, 0.42)` | `rgba(0, 0, 0, 0.6)` | Modal backdrop |
+| `--sh-pop` | `0 6px 20px rgba(17, 17, 19, 0.12)` | `0 6px 20px rgba(0, 0, 0, 0.45)` | Menus, popovers, toasts |
+| `--sh-modal` | `0 24px 64px rgba(17, 17, 19, 0.24)` | `0 24px 64px rgba(0, 0, 0, 0.6)` | Dialogs, side panels, drawers |
+| `--art-tint` | `#D9D2C5` | `#55514D` | Absent/ghost parts in `dopusk-art` |
+
+Contrast targets: at least `4.5:1` for text on page, panel, sunken, and raised surfaces; at least `3:1` for control borders.
+
+---
+
+## 2. Surfaces and Region Rules
+
+There are exactly four surface levels:
+
+| Level | Token | Border, radius, shadow | Usage |
+|---|---|---|---|
+| `0` Page background | `--bg` | None | Spacing between regions only |
+| `1` Panel | `--card` | `1px` `--line`, radius `12px`, no shadow | `PageHead`, section `Panel`, shell sidebar and top bar |
+| `2` Sunken | `--sunken` | No border, radius `8px` | Inside a panel or shell only: hover rows, selected nav item, read-only fields, skeletons, avatars/marks |
+| `3` Overlay | `--raise` | `1px` `--line`; `--sh-pop` (radius `12px`) or `--sh-modal` (radius `16px`) + `--scrim` | Dialogs, side panels, drawers, menus, popovers, toasts, sticky action bars |
+
+### Region Rules
+
+Every element on a page must belong to a region (`PageHead`, `Panel`, `Banner`, or an overlay). Check every text node and button against these invariants:
+
+1. **Empty page background.** Never place headings, text, buttons, or footnotes directly on `--bg`. In Approvals, the whole queue sits inside one `Panel` with request subheaders inside its table.
+2. **Page header (`PageHead` / `.page-head`).** First block in `.page`: optional breadcrumbs (`.crumbs`), `h1.h1`, optional one-sentence `lead` (`max-width: 720px`), optional `who` / metadata line, right-aligned `Summary` (`.summary`) and `actions` (`.ph-acts`, 36 px buttons), and bottom `tabs` (`.ph-tabs`).
+3. **Section (`Panel` / `.panel`).** Header (`PanelHeader`, 44 px with bottom divider, `h2.h2` 15/20, muted subtitle, spacer `.sp`, right actions or view tabs), optional filter toolbar (`tools`, 52 px), body (`PanelBody`, flush for tables/lists/logs or `pad` for forms/key-value blocks), and optional single footer (`PanelFooter`).
+4. **No nested panels or cards.** Never put a panel inside a panel. Nested blocks use `--sunken` without a border. Only overlays carry shadows. Colored backgrounds appear only on `Banner` (`--warnbg`, `--errbg`) and `Tag`.
+5. **Single panel footer.** Combine pagination/row counts and the section footnote in one `PanelFooter` (`count` + `note` stacked in `.pf-txt`, pagination controls on the right). Never stack two footers.
+6. **Form action buttons.** Never sit on `--bg`. Multi-panel forms place `44px` buttons in a dedicated action `Panel` (`24px` below the last field group, left-aligned with fields, primary button first); single-panel forms place buttons in `.panel-f.frm`.
+7. **Summary (`Summary` / `.summary`).** One large figure (`32/40` `.sum-n`) + unit (`13/20` `.sum-u`), followed by a proportional bar (`.sbar`, `6px` high) and legend (`.sleg`), system marks, or a short waiting line. Color the figure only when action is required (`now`, `warn`, `err`). Never repeat a number already shown in `"Now"` or duplicate `lead` when `Summary` states the same numbers. Omit `Summary` when counts are zero or uninformative (settings, forms, simple cards, error pages).
+8. **Sidebars and columns.** Equal-rank sidebar sections use `Panel` inside a `320px` right column (`.cols` / `.fcols`, `32px` gap; stacks below `< 1264px`).
+
+---
+
+## 3. Typography, Grid, and Spacing
+
+- **Fonts:** `IBM Plex Sans` (`--fs`) and `IBM Plex Mono` (`--fm`), tabular numbers (`font-variant-numeric: tabular-nums`), `hyphens: none`.
+- **Type scale:** **11, 12, 13, 15, 18, 24, 32** px (line-heights are multiples of 4). Weights: `400` body, `500` control labels/table headers, `600` headings/titles/buttons. No uppercase styling anywhere.
+- **Mono usage:** only machine values — logins, group/role names, request numbers, dates, and times. In Russian copy, render the `№` sign in `--fs` and digits in `.mono` inside `.nom` (`№\u00a0<span class="mono">0142</span>`).
+- **Spacing scale:** **0, 4, 8, 12, 16, 24, 32, 48** px (enforced by `lint-tokens.ts`).
+  - `4` — label to field, field to hint, breadcrumbs to `h1`, between nav items
+  - `8` — between buttons, icon to label, title to lead
+  - `12` — row columns, table cell padding, panel footer vertical padding
+  - `16` — panel and page-head padding, between form fields, mobile screen padding and panel gap
+  - `24` — top page padding, `PageHead` to first `Panel`, between panels, dialog/side-panel padding, form to action panel
+  - `32` — desktop horizontal page padding, main column to `320px` sidebar
+  - `48` — bottom page padding
+- **Radii:** `4px` (checkboxes, tags, count badges, stepper nodes), `8px` (buttons, fields, nav items, avatars/marks — `6px` at `24px` size, sunken zones), `12px` (panels, page-heads, menus, popovers, toasts, banners), `16px` (dialogs, side panels, drawers).
+- **Heights:** `36px` compact buttons/filters/nav items/table headers/group headers; `44px` panel headers/footers, form inputs/buttons, table rows, mobile touch targets; `48px` mobile sticky primary button; `52px` top bar and `.panel-h.tools`; `88–96px` `PageHead` with `Summary`.
+- **Frame:** `240px` sidebar, `52px` top bar, `1200px` max content width, `640px` max form column width, `720px` max lead width.
+- **Labels and truncation:** Button, tab, pill, tag, status, and table-header labels stay on one line (`white-space: nowrap`), never wrap, never abbreviate, and never use ellipsis (`…`) except on busy buttons (`"Sending…"`). Only data values (resource names, person names, logins, paths, justification snippets) may truncate with `.cut` and a mandatory `title` attribute.
+
+---
+
+## 4. Components (`@dopusk/ui`)
+
+Use the exported components from [`packages/ui/src/index.ts`](../packages/ui/src/index.ts) instead of hand-rolled markup; see `/__kit` for live examples of every state.
+
+| Group | Exports | Key rules |
+|---|---|---|
+| **Surfaces & layout** | `PageHead`, `Summary`, `Panel`, `PanelHeader`, `PanelBody`, `PanelFooter`, `GroupHeader`, `Banner`, `Skeleton`, `SkeletonRows`, `TermBar` | `Banner` supports `warn` and `err` only (max one per page). `TermBar` renders expiry progress (`warn` when expiring); perpetual groups leave the duration cell empty. |
+| **Actions** | `Button`, `PopoverMenu` | `Button` variants: `primary`, `secondary`, `tertiary`, `danger`, `dangerFilled`; sizes: `sm` (`36`), `md` (`44`), `lg` (`48`); `iconOnly`, `busy` + `busyLabel`. Keep at most three buttons together and never put `primary` inside table rows. |
+| **Forms & controls** | `TextField`, `DateField`, `TextAreaField`, `SelectField`, `InlineSelect`, `PillGroup`, `Checkbox`, `RadioGroup`, `Switch`, `FilterSelect`, `SettingRow`, `OwnerChip` | `DateField` uses native `<input type="date">` (no custom calendar). Use `SelectField` for 5+ or long options, `PillGroup` for 2–4 short options. `Switch` applies immediately; deferred settings use `Checkbox` or explicit save. `SettingRow` marks unsaved changes with `modified`. |
+| **Navigation & status** | `Tabs`, `Tag`, `StatusBadge`, `CountBadge`, `TwoApprovals`, `ProgressSteps`, `MiniProgress` | `StatusBadge` shapes: `check`, `clock`, `progress`, `cross`, `circle`; tones: `default`, `now`, `warn`, `err`, `muted`. `TwoApprovals` renders two `24px` circles with initials for 2-step privileged approvals. `MiniProgress` shows 4 segments (`16×4`); `ProgressSteps` expands only for failed items or step details. |
+| **Tables & logs** | `Table`, `TableCheckbox`, `ActivityLog` | `Table` groups rows with `GroupHeader` when total rows `>= groupThreshold` (default `7`), supports `renderAnchor` (`32×32` `SystemMark` or `Avatar`, omitted when identical across all rows), and avoids vertical borders or zebra striping. `ActivityLog` shows newest first with `human` (filled), `system` (hollow), or `error` (red) square markers. |
+| **Overlays** | `ConfirmDialog`, `FormDialog`, `InfoDialog`, `SidePanel`, `SlideDrawer`, `SearchModal`, `ToastProvider`, `useToast` | `ConfirmDialog` focuses the safe cancel button on open; `"Keep"` vs `"Back"` follows [WRITING.md](WRITING.md) §3.7. `SidePanel` (`440px` desktop, `90%` bottom sheet on mobile) is non-blocking and closes on `Esc`. `useToast` provides `showSuccess` (`5s` auto-dismiss) and `showConflict` (persistent). |
+| **Graphics & icons** | `StateArt`, `EmptyState`, `Avatar`, `SystemMark`, `SignMark`, `Icons` | `16px` stroke icons (`1.6px` stroke, `12px` status icons). `ThemeProvider` / `useTheme` toggle `.dk` and `.dk.dark`. |
+
+---
+
+## 5. Page Templates and Frontend Conventions
+
+Every screen starts with `PageHead`, followed `24px` below by `Panel` sections.
+
+| Template | Screens | Composition |
+|---|---|---|
+| **List** | My access, Catalog, Requests, People, Approvals, Drift, Audit log | `PageHead` (with `Summary` + optional page tabs) → single `Panel` (optional view tabs → `52px` filter toolbar → `36px` table header + rows grouped at 7+ items → single `PanelFooter`). Approvals groups items by request inside one panel using `.grp.req` headers and a select-all checkbox in the table header. |
+| **Object + Sidebar** | Request detail, Person card, Resource card, System detail, Offboarding progress | `PageHead` (breadcrumbs, title, `"who and when"`, `Summary`, actions) → `.cols`: main stack (`"Now"` → items/members → `ActivityLog`) + `320px` right sidebar of metadata `Panel`s. |
+| **Multi-step Form** | New request (steps 2–3), Onboarding, Catalog import | `PageHead` without `Summary` (breadcrumbs, stable title, step indicator) → `.fcols`: field group `Panel`s (`<= 640px`) + `44px` action `Panel` (`24px` below) + optional `320px` help `Panel`s. |
+| **Settings** | Settings | `PageHead` without `Summary` → `.cols` of `SettingRow` panels + read-only `"From configuration"` sidebar panel; sticky bottom `.over.bar` when unsaved. |
+| **Mobile (`< 760px`)** | All | `52px` top bar (`SignMark` wordmark, search, drawer menu), `16px` screen padding and panel gaps, `Summary` stacks below title, `Tabs` scroll horizontally with `.tabs.more` fade mask, tables switch to `64px` list rows, primary CTA moves to sticky `.m-bar` (`48px` button in `72px` bar), `SidePanel` and dialogs open as bottom sheets (offboarding confirmation full-screen). |
+
+### Adding a New Page
+
+1. Add translations in a dedicated section file under `packages/i18n/src/catalog/{en,ru}/` (no literal UI strings in JSX; checked by `bun run i18n:check`).
+2. Register contract-backed mocks as one entry in `apps/web/src/mocks/registry.ts` (alphabetical order).
+3. Put any page-specific component CSS in its own file under `packages/ui/src/styles/components/` and import it in [`packages/ui/src/styles/index.css`](../packages/ui/src/styles/index.css).
+
+---
+
+## 6. Screen Behaviour Rules
+
+### Surfaces, URLs, and Focus
+
+- **Page vs `SidePanel` vs Dialog vs Popover:** Pages (`own URL`) are used for objects with history or notification/audit deep links; `SidePanel` (`440px`) for secondary inspection while keeping the table visible (request cart in Catalog, holder list, user sessions); `ConfirmDialog`/`FormDialog` for 1–3 field actions or confirmations (never stack dialogs); Popovers for field pickers (person search, duration presets).
+- **URL state:** Keep search, filters, tabs, sort, pagination, and open `SidePanel` (`?panel=cart`, `?sessions=<id>`) in URL search params. Typing uses `replace`; tab and `SidePanel` transitions use `push` so browser Back closes the panel. Dialogs never go into the URL (Back closes an open dialog). Returning to a list restores scroll and filters; `"Reset filters"` appears only when filters are active.
+- **Confirmation tiers:**
+  - *Immediate:* approving a single item, adding/removing cart items, changing filters. Approving a row delays removal by `300ms` (no undo toast) so the next row's button never jumps under the cursor.
+  - *Consequence dialog:* reject, revoke, give up access, cancel request/item, enforce drift, accept drift, grant/remove admin role, block/unblock sign-in, stricter settings, batch approval/rejection.
+  - *Login confirmation:* offboarding only (requires exact login match; paste allowed).
+- **Errors and loading:**
+  - Validate on blur/submit; on submit failure, focus the first invalid field and render a linked error summary at the top. Field-level and item-level errors never reset intact fields.
+  - Dialog errors render above action buttons without closing the dialog. Block errors render inline with Retry without breaking the rest of the page.
+  - `401` (`unauthenticated`) shows a sign-in prompt and returns to the same URL with preserved draft/input; `403`/`409` surface `details.reason` messages via [WRITING.md](WRITING.md) §4.6.
+  - Initial loads show `SkeletonRows`; refetches/polls keep stale rows with a thin progress bar. Background tasks (`202 { taskId }` → `GET /api/tasks/:id`) poll `2s` → `5s` with non-blocking row status (`◐`) and a completion toast.
+  - Optimistic updates are allowed only for the request cart, system/resource owners in settings (with rollback), and notification/read markers — never for approvals, submissions, revocations, offboarding, roles, drift actions, or settings saves.
+- **Keyboard:** Only three global shortcuts exist: `/` (header search), `Esc` (close dialog/panel/popover), and `Enter` (select in popover). Never add approval hotkeys.
+
+### Screen-Specific Behaviour
+
+- **Request flow (Steps 1–3):**
+  - *Step 1 (`/catalog` + Cart `SidePanel`):* Recipient selection (`"For me"` vs `"For someone else"`) lives in the cart header because catalog duplicate/pending markers depend on the recipient (`GET /api/catalog?for=<id>`). Cart state persists per user in `localStorage` for 30 days (including across sign-out); unavailable or retired items remain visible as struck-through rows with a Remove button.
+  - *Person picker:* Searches at `>= 2` characters (`250ms` debounce, up to 8 results via `GET /api/people?q=&status=active`). Disabled/offboarding people are excluded; selecting `"For someone else"` is hidden when `requestVisibility` restricts it for the user's role ([ARCHITECTURE.md](ARCHITECTURE.md) §1).
+  - *Step 2 (`/requests/new`):* Perpetual items show text only; fixed/class items show duration chips + native `DateField` with max hint. `"Apply to all with duration"` appears on the first timed item when `>= 2` exist. One shared justification field (hint reflects `requestVisibility`). `"Review request"` stays enabled and validates on click.
+  - *Step 3 (`/requests/new/review`):* Key-value check-answers summary with Edit links and `"What happens next"`. Submitting clears the cart and navigates to `/requests/:id` with a toast (Back goes to Catalog).
+  - *Cancellation:* Author can cancel the whole request or individual pending items before any decision; recipients cannot cancel requests submitted for them (they surrender granted access via `"Give up access"` in My access).
+- **Request detail (`/requests/:id`):** Polls every `5s` while items are pending/in progress (pauses in background tabs). Only `failed` items auto-expand their `ProgressSteps` and failure cause; `"Retry"` / `"Close item"` appear for admins in `"Now"`. Approvers opening another person's request see Approve/Reject inline on eligible items.
+- **Approvals:** Single approve is immediate; reject opens a dialog requiring a comment (`>= 10` chars). Batch checkboxes support mixed requests inside one panel; selecting rows disables row buttons until batch selection clears; partial batch failures leave failed items visible with per-item reasons. Two-step privileged items use `TwoApprovals`; own/beneficiary items and already-decided step-1 items stay non-selectable with an explanation. Queue polls every `30s` and surfaces a `"Show N new"` bar instead of shifting rows under the pointer.
+- **My access (`/`):** Group perpetual grants under `"No expiry"` with an empty duration cell. `"Extend"` dialog uses native `DateField` (or batch `"Extend both"` from expiring banner); `/?extend=<grantId>` opens the dialog directly from reminder links. `"Give up access"` lives in `⋯` and records `given_up` (`"You gave it up"` to the holder).
+- **People & Person card (`/people`, `/people/:id`):** Offboarded people are hidden by default behind a toggle chip. Card tabs (`Access`, `Requests & activity`, `Owns`, plus `Accounts` and `Sign-in` for admins) respect `accessVisibility` and `requestVisibility` ([ARCHITECTURE.md](ARCHITECTURE.md) §1).
+- **Offboarding:** Triggered from a person card via consequence + login-match dialog; redirects to `/people/:id?tab=offboarding`, polling account disablement and grant revocations, with per-row and batch `"Retry"` for failed steps and a CLI break-glass note once completed.
+- **Reconciliation (`/drift`):** Displays the system mode (`observe`, `enforce`, `off`) and any `DOPUSK_RECONCILE_CEILING` override banner (never auto-disables `enforce` via circuit breaker). *Extra access:* `"Accept"` (creates `import` grant), `"Enforce"` (revokes externally), or `"Link to person"` (email-matched picker). *Missing access:* `"Grant again"` / `"Retry"` (no `"Accept"` or `"Revoke"` on missing drift; own account is disabled for the acting admin).
+- **Systems & Owners (`/systems/:code`):** System owners save optimistically with a warning dialog when removing the last owner; resource views show inherited system owners as read-only chips alongside item-level owners.
+- **Settings (`/settings`):** Explicit save only (never auto-save): dirty rows show a dot and trigger a sticky bottom bar, navigating away prompts to stay/discard, Save shows a `before → after` diff summary dialog with tightening impact notes, and `stale_revision` conflicts display remote vs unsaved local values with Reload.
+- **Users & Roles, Onboarding, Catalog management, Audit:** Admins cannot change their own role, block themselves, or remove/block the last admin; user sessions open in a `SidePanel` (`?sessions=<id>`). Onboarding provisions the external account only after the first item passes all approval steps. Retiring a catalog item cancels pending grant/extension items with fixed `retired` copy. Audit log shows a filterable table globally and vertical `ActivityLog` on object cards.
+
+---
+
+## 7. Graphics (`dopusk-art`)
+
+All state illustrations, avatars, and system marks are generated deterministically as inline SVG by [`packages/ui/src/art/dopusk-art.ts`](../packages/ui/src/art/dopusk-art.ts) and rendered as React elements by [`packages/ui/src/components/Art.tsx`](../packages/ui/src/components/Art.tsx) (no raw HTML injection). Every motif derives from the `"d-key"` sign (`32`-unit grid, `4`-unit stroke, `butt` caps, `miter` joins, `--art-tint` for absent parts, terracotta `--accent` only on one key-bit pair).
+
+- **State illustrations (`StateArt` / `EmptyState`):** Use Direction B (`dir: "B"`) and only these six names: `empty`, `search`, `forbidden`, `notfound`, `done`, `clear` (`failed`, `stale`, `expired`, `waiting` and Direction A are unused in the UI). Sizes: `128×96` (`.art-l`) in wide blocks, `64×48` (`.art-s`) on mobile or `320px` columns; never below `48px`. Show at most one illustration per screen and only in large empty/full-page blocks (`EmptyState` `variant="block"`). Block errors, toasts, banners, dialogs, stale snapshots, loading skeletons, and narrow cards use icons or `EmptyState variant="inline"`. Decorative (`aria-hidden="true"`).
+- **Avatars (`Avatar`):** Seeded by `login` (falling back to `id`) at `24`, `32`, `40`, or `56px` (`24` in tables/metadata, `32` in list rows, `40` in card headers, `56` in profile headers). Kinds: `person` (6 deterministic palette triplets `--av0..5-{bg,pt,fg}` with `>= 7:1` label contrast), `service` (neutral `--sunken`, lowercase mono initials), `external` (unfilled `--field` border). Never colored by status or terracotta.
+- **System marks & favicons (`SystemMark`):** `12` monochrome glyphs (`0..11`, `--ink` on `--sunken`) selected once via `pickSystemGlyph` and stored in `target_system.mark` (overridable via `systems[].mark` in config). If a cached favicon exists (`/api/systems/:code/icon`, PNG/ICO `<= 64 KiB`), `SystemMark` displays it on a `--card` tile with `--line` border and falls back to the glyph on load failure. Always shown next to the system name.
+- **Logo assets:** Brand wordmarks, sign SVGs, app icons, and PNG exports live in [`docs/design/logo/`](design/logo/README.md).
+- **Prohibited in graphics:** rounded line caps/dots, green/red inside state art, gradients, shadows, third-party logos in code, human faces/characters, decorative sparkles/confetti, raster images (other than cached system favicons), and text inside SVG (except `404`).

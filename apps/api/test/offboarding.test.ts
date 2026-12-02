@@ -1,0 +1,471 @@
+import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import { type AppConfig, loadConfig } from "@dopusk/config";
+import {
+  errorEnvelopeSchema,
+  offboardRetryResponseSchema,
+  personCardSchema,
+  requestDetailSchema,
+} from "@dopusk/contract";
+import { type Actor, checkSessionAllowed, evaluateOidcSignIn } from "@dopusk/core";
+import {
+  createApiBoss,
+  type DopuskDatabase,
+  grantAppRolePrivileges,
+  migratePgBoss,
+  syncTargetSystems,
+} from "@dopusk/db";
+import { createTestDatabase, ManualClock, type TestDatabase } from "@dopusk/testing";
+import type { PgBoss } from "pg-boss";
+import { type ApiApp, createApp } from "../src/index";
+import { blockOutboundNetwork } from "./offline";
+
+blockOutboundNetwork();
+
+const TEST_ENV: Record<string, string> = {
+  DOPUSK_ENV: "test",
+  DOPUSK_APP_BASE_URL: "https://dopusk.example.com",
+  DOPUSK_AUTH_ISSUER: "https://idp.example.com/realms/main",
+  DOPUSK_AUTH_CLIENT_ID: "dopusk-web",
+  DOPUSK_AUTH_IDENTITY_SYSTEM: "keycloak",
+  DOPUSK_DATABASE_URL: "postgres://user:pass@127.0.0.1:5432/dopusk",
+  DOPUSK_AUTH_SECRET: "api-offboard-session-secret-32b",
+  DOPUSK_OIDC_CLIENT_SECRET: "api-offboard-oidc-secret-value",
+};
+
+const TEST_YAML = `
+env: test
+app:
+  baseUrl: https://dopusk.example.com
+auth:
+  issuer: https://idp.example.com/realms/main
+  clientId: dopusk-web
+  identitySystem: keycloak
+systems:
+  - code: keycloak
+    name: Keycloak
+    type: keycloak
+    connection:
+      baseUrl: https://idp.example.com
+      realm: main
+    secrets:
+      clientSecret: KC_OFFBOARD_TEST_SECRET
+    reconcileCeiling: observe
+  - code: gitlab
+    name: GitLab
+    type: gitlab
+    connection:
+      baseUrl: https://git.example.com
+    secrets:
+      tokenEnv: GL_OFFBOARD_TEST_TOKEN
+    reconcileCeiling: observe
+notify:
+  channels:
+    - name: test-log
+      adapter: log
+  routes:
+    "*": test-log
+`;
+
+function makeTestConfig(): AppConfig {
+  return loadConfig(TEST_ENV, { profile: "api", yaml: TEST_YAML });
+}
+
+describe("Offboarding HTTP API (/api/people/:id/offboard, /retry, GET /api/people/:id)", () => {
+  let testDb: TestDatabase;
+  let db: DopuskDatabase;
+  let boss: PgBoss;
+  let app: ApiApp;
+  const clock = new ManualClock("2026-10-15T10:00:00.000Z");
+
+  let currentActorKey: "admin" | "secondAdmin" | "regular" | "target" = "admin";
+  const actors = {} as Record<"admin" | "secondAdmin" | "regular" | "target", Actor>;
+  const personIds = {} as Record<"admin" | "secondAdmin" | "regular" | "target", number>;
+  const userIds = {} as Record<"admin" | "secondAdmin" | "regular" | "target", string>;
+
+  let kcSystemId: string;
+  let glSystemId: string;
+  let kcEntId: string;
+  let glEntId: string;
+
+  async function callApi(
+    method: string,
+    path: string,
+    asActor: "admin" | "secondAdmin" | "regular" | "target",
+    body?: unknown,
+  ): Promise<Response> {
+    currentActorKey = asActor;
+    return app.handle(
+      new Request(`http://localhost${path}`, {
+        method,
+        ...(body !== undefined
+          ? {
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify(body),
+            }
+          : {}),
+      }),
+    );
+  }
+
+  beforeAll(async () => {
+    testDb = await createTestDatabase();
+    db = testDb.appDb;
+    await migratePgBoss(testDb.url);
+    await grantAppRolePrivileges(testDb.ownerDb);
+
+    const config = makeTestConfig();
+    await syncTargetSystems(db, config.systems);
+    kcSystemId = (
+      await db
+        .selectFrom("target_system")
+        .select("id")
+        .where("code", "=", "keycloak")
+        .executeTakeFirstOrThrow()
+    ).id;
+    glSystemId = (
+      await db
+        .selectFrom("target_system")
+        .select("id")
+        .where("code", "=", "gitlab")
+        .executeTakeFirstOrThrow()
+    ).id;
+
+    kcEntId = (
+      await db
+        .insertInto("entitlement")
+        .values({
+          system_id: kcSystemId,
+          code: "kc-ops",
+          name: "Keycloak Ops",
+          external_ref: { object: "/ops" },
+          approval_class: "standard",
+          term_policy: "perpetual",
+          reconcile_mode: "observe",
+        })
+        .returning("id")
+        .executeTakeFirstOrThrow()
+    ).id;
+    glEntId = (
+      await db
+        .insertInto("entitlement")
+        .values({
+          system_id: glSystemId,
+          code: "gl-app",
+          name: "GitLab App",
+          external_ref: { object: "group:app", accessLevel: "developer" },
+          approval_class: "standard",
+          term_policy: "perpetual",
+          reconcile_mode: "observe",
+        })
+        .returning("id")
+        .executeTakeFirstOrThrow()
+    ).id;
+
+    const seedUser = async (
+      key: "admin" | "secondAdmin" | "regular" | "target",
+      login: string,
+      fullName: string,
+      role: "admin" | "user",
+    ) => {
+      const person = await db
+        .insertInto("person")
+        .values({
+          login,
+          full_name: fullName,
+          email: `${login}@example.com`,
+          kind: "employee",
+          status: "active",
+        })
+        .returning("id")
+        .executeTakeFirstOrThrow();
+      const userId = `api-${key}`;
+      await db
+        .insertInto("auth_user")
+        .values({
+          id: userId,
+          name: fullName,
+          email: `${login}@example.com`,
+          email_verified: true,
+          role,
+          banned: false,
+          person_id: person.id,
+          locale: "en",
+        })
+        .execute();
+      personIds[key] = Number(person.id);
+      userIds[key] = userId;
+      actors[key] = {
+        kind: "user",
+        userId,
+        personId: Number(person.id),
+        login,
+        role,
+        locale: "en",
+      };
+    };
+
+    await seedUser("admin", "off.admin", "Off Admin", "admin");
+    await seedUser("secondAdmin", "off.admin2", "Off Admin Two", "admin");
+    await seedUser("regular", "off.regular", "Off Regular", "user");
+    await seedUser("target", "off.target", "Off Target", "user");
+
+    boss = createApiBoss(testDb.url);
+    app = createApp({
+      config,
+      db,
+      clock,
+      boss,
+      // Simulate session check like createAuthSessionResolver so immediate session invalidation is verified via HTTP.
+      resolveActor: async () => {
+        const actor = actors[currentActorKey];
+        if (actor.kind !== "user") return null;
+        const allowed = await checkSessionAllowed(db, actor.userId, clock);
+        if (!allowed.ok) return null;
+        const activeSession = await db
+          .selectFrom("auth_session")
+          .select("id")
+          .where("user_id", "=", actor.userId)
+          .executeTakeFirst();
+        if (currentActorKey === "target" && !activeSession) return null;
+        return actor;
+      },
+    });
+  }, 60_000);
+
+  afterAll(async () => {
+    await app.stop().catch(() => {});
+    await testDb.stop();
+  });
+
+  it("blocks self-offboarding and non-admins on offboard and retry", async () => {
+    const nonAdminRes = await callApi(
+      "POST",
+      `/api/people/${personIds.target}/offboard`,
+      "regular",
+      { justification: "No permission" },
+    );
+    expect(nonAdminRes.status).toBe(403);
+    expect(errorEnvelopeSchema.parse(await nonAdminRes.json()).code).toBe("forbidden");
+
+    const selfRes = await callApi("POST", `/api/people/${personIds.admin}/offboard`, "admin", {
+      justification: "Self",
+    });
+    expect(selfRes.status).toBe(403);
+    expect(errorEnvelopeSchema.parse(await selfRes.json())).toMatchObject({
+      code: "forbidden",
+      details: { reason: "own_account" },
+    });
+
+    const retryForbidden = await callApi(
+      "POST",
+      `/api/people/${personIds.target}/offboard/retry`,
+      "regular",
+    );
+    expect(retryForbidden.status).toBe(403);
+    expect(errorEnvelopeSchema.parse(await retryForbidden.json()).code).toBe("forbidden");
+  });
+
+  it("invalidates target session and sign-in immediately, returns OffboardingProgress on GET /api/people/:id, prevents duplicate jobs on repeat, and supports retry", async () => {
+    // Seed an active session, external accounts, and grants for target.
+    await db
+      .insertInto("auth_session")
+      .values({
+        id: "target-sess-1",
+        user_id: userIds.target,
+        token: "target-tok-1",
+        expires_at: new Date(clock.now().getTime() + 3_600_000),
+      })
+      .execute();
+
+    await db
+      .insertInto("external_account")
+      .values([
+        {
+          system_id: kcSystemId,
+          external_id: "kc-target",
+          login: "off.target",
+          person_id: String(personIds.target),
+        },
+        {
+          system_id: glSystemId,
+          external_id: "gl-target",
+          login: "off.target",
+          person_id: String(personIds.target),
+        },
+      ])
+      .execute();
+
+    const kcGrant = await db
+      .insertInto("access_grant")
+      .values({
+        person_id: String(personIds.target),
+        entitlement_id: kcEntId,
+        origin: "import",
+        status: "active",
+        valid_from: clock.now(),
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+
+    const glGrant = await db
+      .insertInto("access_grant")
+      .values({
+        person_id: String(personIds.target),
+        entitlement_id: glEntId,
+        origin: "import",
+        status: "active",
+        valid_from: clock.now(),
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+
+    // Before offboarding, target can access /api/me.
+    const meBefore = await callApi("GET", "/api/me", "target");
+    expect(meBefore.status).toBe(200);
+
+    // Offboard target.
+    const offboardRes = await callApi("POST", `/api/people/${personIds.target}/offboard`, "admin", {
+      justification: "Leaving company",
+    });
+    expect(offboardRes.status).toBe(201);
+    const detail = requestDetailSchema.parse(await offboardRes.json());
+    expect(detail.kind).toBe("offboarding");
+    expect(detail.status).toBe("in_progress");
+
+    // Immediately before any worker job runs: target's session stops working and new sign-in is rejected.
+    const meAfter = await callApi("GET", "/api/me", "target");
+    expect(meAfter.status).toBe(401);
+
+    const signInDecision = await evaluateOidcSignIn(db, {
+      action: "sign-in",
+      userId: userIds.target,
+      sub: "kc-target",
+      email: "off.target@example.com",
+      emailVerified: true,
+      identitySystem: "keycloak",
+      clock,
+    });
+    expect(signInDecision.allowed).toBe(false);
+
+    // GET /api/people/:id returns offboarding progress for admin, not for regular user.
+    const adminCardRes = await callApi("GET", `/api/people/${personIds.target}`, "admin");
+    expect(adminCardRes.status).toBe(200);
+    const adminCard = personCardSchema.parse(await adminCardRes.json());
+    expect(adminCard.offboarding).toBeDefined();
+    expect(adminCard.offboarding?.status).toBe("in_progress");
+    expect(adminCard.offboarding?.accounts).toHaveLength(2);
+    expect(adminCard.offboarding?.accounts.every((a) => a.status === "queued")).toBe(true);
+    expect(adminCard.offboarding?.grants).toHaveLength(2);
+    expect(adminCard.offboarding?.grants.every((g) => g.status === "revoking")).toBe(true);
+
+    const regularCardRes = await callApi("GET", `/api/people/${personIds.target}`, "regular");
+    expect(regularCardRes.status).toBe(200);
+    const regularCard = personCardSchema.parse(await regularCardRes.json());
+    expect(regularCard.offboarding).toBeUndefined();
+
+    // Re-calling offboard returns 409 and creates no new jobs.
+    const tasksBeforeRepeat = await db
+      .selectFrom("outbox_task")
+      .select((eb) => eb.fn.count<string>("id").as("cnt"))
+      .executeTakeFirstOrThrow();
+    const repeatRes = await callApi("POST", `/api/people/${personIds.target}/offboard`, "admin", {
+      justification: "Repeat",
+    });
+    expect(repeatRes.status).toBe(409);
+    const tasksAfterRepeat = await db
+      .selectFrom("outbox_task")
+      .select((eb) => eb.fn.count<string>("id").as("cnt"))
+      .executeTakeFirstOrThrow();
+    expect(tasksAfterRepeat.cnt).toBe(tasksBeforeRepeat.cnt);
+
+    // Simulate one account disable and one grant revoke failing, and the others succeeding.
+    await db
+      .updateTable("external_account")
+      .set({ disabled_at: clock.now() })
+      .where("person_id", "=", String(personIds.target))
+      .where("system_id", "=", kcSystemId)
+      .execute();
+    await db
+      .updateTable("outbox_task")
+      .set({ status: "done", finished_at: clock.now() })
+      .where("operation", "=", "disable_account")
+      .where("person_id", "=", String(personIds.target))
+      .where("system_id", "=", kcSystemId)
+      .execute();
+    await db
+      .updateTable("outbox_task")
+      .set({
+        status: "failed",
+        last_error: "GitLab down",
+        result: { kind: "retryable", code: "system_unavailable" },
+        finished_at: clock.now(),
+      })
+      .where("operation", "=", "disable_account")
+      .where("person_id", "=", String(personIds.target))
+      .where("system_id", "=", glSystemId)
+      .execute();
+
+    await db
+      .updateTable("access_grant")
+      .set({ status: "revoked", revoked_at: clock.now() })
+      .where("id", "=", kcGrant.id)
+      .execute();
+    await db
+      .updateTable("outbox_task")
+      .set({ status: "done", finished_at: clock.now() })
+      .where("operation", "=", "sync_grant")
+      .where("grant_id", "=", kcGrant.id)
+      .execute();
+    await db
+      .updateTable("outbox_task")
+      .set({
+        status: "failed",
+        last_error: "GitLab down",
+        result: { kind: "retryable", code: "system_unavailable" },
+        finished_at: clock.now(),
+      })
+      .where("operation", "=", "sync_grant")
+      .where("grant_id", "=", glGrant.id)
+      .execute();
+    await db
+      .updateTable("request")
+      .set({ status: "failed" })
+      .where("id", "=", String(detail.id))
+      .execute();
+
+    const failedCardRes = await callApi("GET", `/api/people/${personIds.target}`, "admin");
+    expect(failedCardRes.status).toBe(200);
+    const failedCard = personCardSchema.parse(await failedCardRes.json());
+    expect(failedCard.offboarding?.status).toBe("failed");
+    expect(failedCard.offboarding?.accounts.find((a) => a.system.code === "gitlab")).toMatchObject({
+      status: "failed",
+      error: "system_unavailable",
+    });
+    expect(
+      failedCard.offboarding?.grants.find((g) => g.grantId === Number(glGrant.id)),
+    ).toMatchObject({
+      status: "failed",
+      error: "system_unavailable",
+    });
+
+    // Retry failed tasks via HTTP.
+    const retryRes = await callApi(
+      "POST",
+      `/api/people/${personIds.target}/offboard/retry`,
+      "admin",
+    );
+    expect(retryRes.status).toBe(202);
+    const retryBody = offboardRetryResponseSchema.parse(await retryRes.json());
+    expect(retryBody.tasks).toHaveLength(2);
+
+    const retriedCardRes = await callApi("GET", `/api/people/${personIds.target}`, "admin");
+    const retriedCard = personCardSchema.parse(await retriedCardRes.json());
+    expect(retriedCard.offboarding?.status).toBe("in_progress");
+    expect(retriedCard.offboarding?.accounts.find((a) => a.system.code === "gitlab")?.status).toBe(
+      "queued",
+    );
+    expect(
+      retriedCard.offboarding?.grants.find((g) => g.grantId === Number(glGrant.id))?.status,
+    ).toBe("revoking");
+  });
+});

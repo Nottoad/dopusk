@@ -1,0 +1,32 @@
+export const systems = {
+  "systems.title": "Системы",
+  "systems.lead":
+    "Целевые системы из\u00a0конфигурации установки. Параметры подключения и\u00a0потолки сверки только для чтения.",
+  "systems.searchPlaceholder": "Название или код системы",
+  "systems.searchAria": "Фильтр систем",
+  "systems.colSystem": "Система",
+  "systems.colConnection": "Подключение",
+  "systems.colCeiling": "Потолок сверки",
+  "systems.colSnapshot": "Снимок",
+  "systems.colCheck": "Проверка",
+  "systems.colActions": "Действия",
+  "systems.mode.off": "Выключена",
+  "systems.mode.observe": "Наблюдение",
+  "systems.mode.enforce": "Приведение",
+  "systems.effectiveCeiling": "Действует: {mode}",
+  "systems.testConnection": "Проверить связь",
+  "systems.refreshSnapshot": "Обновить снимок",
+  "systems.checking": "Проверяем…",
+  "systems.connected": "Подключена",
+  "systems.notConnected": "Нет связи",
+  "systems.notChecked": "Не\u00a0проверялась",
+  "systems.emptyTitle": "Системы не\u00a0настроены",
+  "systems.emptyBody": "Системы задаются в\u00a0конфигурации установки.",
+  "systems.footerCount": "Систем: {count}",
+  "systems.footerNote":
+    "Адреса, ключи и\u00a0потолки сверки задаются в\u00a0конфигурации установки (только чтение).",
+  "systems.toastConnected": "{system}: подключена",
+  "systems.toastRefreshed": "{system}: снимок обновлён",
+  "systems.workerNotPicked":
+    "Worker не\u00a0взял задание за\u00a0{seconds}\u00a0с. Проверьте, что он запущен и\u00a0получил секреты коннектора.",
+} as const;

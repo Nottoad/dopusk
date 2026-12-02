@@ -1,0 +1,138 @@
+app:
+  baseUrl: "https://dopusk.example.com"
+
+bootstrapAdmin: "admin@example.com"
+reconcileCeiling: "observe"
+
+auth:
+  issuer: "https://idp.example.com/realms/main"
+  clientId: "dopusk-web"
+  identitySystem: "keycloak"
+
+systems:
+  - code: keycloak
+    name: Keycloak
+    type: keycloak
+    connection:
+      baseUrl: "https://idp.example.com"
+      realm: "main"
+      clientId: "dopusk-service"
+    secrets:
+      clientSecretEnv: DOPUSK_KEYCLOAK_CLIENT_SECRET
+    secretExpiresAt: "2027-06-01"
+    mark: 0
+    reconcileCeiling: observe
+
+  - code: gitlab
+    name: GitLab
+    type: gitlab
+    connection:
+      baseUrl: "https://git.example.com"
+    secrets:
+      tokenEnv: GITLAB_ADMIN_TOKEN
+    secretExpiresAt: "2027-06-01"
+    mark: 1
+    reconcileCeiling: observe
+
+notify:
+  channels:
+    - name: team-chat
+      adapter: pachka
+      webhookUrlEnv: DOPUSK_NOTIFY_WEBHOOK_URL
+    - name: stand-log
+      adapter: log
+  routes:
+    "*": team-chat
+    "drift.detected": stand-log
+  email:
+    enabled: true
+    from: "dopusk <noreply@example.com>"
+    smtp:
+      host: smtp.example.com
+      port: 587
+      security: starttls
+      user: dopusk
+
+ingress:
+  enabled: true
+  className: "nginx"
+  hosts:
+    - host: dopusk.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+  tls:
+    - secretName: dopusk-tls
+      hosts:
+        - dopusk.example.com
+
+httpRoute:
+  enabled: true
+  parentRefs:
+    - name: shared-gateway
+      namespace: gateway-system
+      sectionName: https
+  hostnames:
+    - dopusk.example.com
+
+secrets:
+  worker:
+    smtp:
+      enabled: true
+
+networkPolicy:
+  enabled: true
+  api:
+    database:
+      ports:
+        - 5432
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/name: postgres
+    idp:
+      ports:
+        - 443
+      ipBlock:
+        cidr: 198.51.100.10/32
+  worker:
+    database:
+      ports:
+        - 5432
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/name: postgres
+    egress:
+      - ports:
+          - 443
+        ipBlock:
+          cidr: 198.51.100.0/24
+      - ports:
+          - 587
+        ipBlock:
+          cidr: 203.0.113.25/32
+  migrate:
+    database:
+      ports:
+        - 5432
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/name: postgres
+
+metrics:
+  serviceMonitor:
+    enabled: true
+
+worker:
+  extraEnv:
+    - name: HTTPS_PROXY
+      value: "http://proxy.example.com:3128"
+    - name: NODE_EXTRA_CA_CERTS
+      value: /etc/ssl/extra/ca.crt
+  extraVolumes:
+    - name: extra-ca
+      configMap:
+        name: corporate-ca
+  extraVolumeMounts:
+    - name: extra-ca
+      mountPath: /etc/ssl/extra
+      readOnly: true

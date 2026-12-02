@@ -1,0 +1,653 @@
+import type { AppConfig } from "@dopusk/config";
+import type {
+  AdminCatalogItem,
+  AdminCatalogListQuery,
+  AdminCatalogListResponse,
+  AdminEntitlementDetail,
+  AdminSettings,
+  ApplyState,
+  CatalogDetail,
+  CatalogItem,
+  CatalogListQuery,
+  CatalogListResponse,
+  OwnerPerson,
+  SystemSummaryRef,
+} from "@dopusk/contract";
+import { DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT } from "@dopusk/contract";
+import type { DB, DopuskDatabase, Entitlement } from "@dopusk/db";
+import { type ExpressionBuilder, type RawBuilder, type Selectable, sql } from "kysely";
+import type { Actor } from "../actor";
+import { isOwnerOfEntitlement, requireAuth } from "../auth";
+import { AppError } from "../errors";
+import type { RequestRow } from "../requests/common";
+import { canReadRequest } from "../requests/read";
+import { getSettings } from "../settings";
+import { externalObject } from "./external-ref";
+import { isResourceOwner, ownersByEntitlement } from "./owners";
+import {
+  asApprovalClass,
+  asApprovals,
+  asReconcileMode,
+  asTermPolicy,
+  type CatalogDb,
+  capMode,
+  countActiveGrants,
+  loadDetail,
+  loadSystem,
+  resolveApprovalsRequired,
+  systemCeiling,
+  toTerm,
+} from "./service";
+
+export interface CatalogReadOptions {
+  config: AppConfig;
+}
+
+type CatalogTable = "entitlement" | "target_system";
+type CatalogEb = ExpressionBuilder<DB, CatalogTable>;
+
+interface SummaryRow {
+  id: string;
+  system_id: string;
+  code: string;
+  name: string;
+  description: string | null;
+  approval_class: string;
+  approvals_required: number | null;
+  term_policy: string;
+  default_term_days: number | null;
+  max_term_days: number | null;
+  is_requestable: boolean;
+  reconcile_mode: string;
+  retired_at: Date | null;
+  system_code: string;
+  system_name: string;
+  system_mark: number;
+  system_icon_at: Date | null;
+}
+
+type AdminRow = SummaryRow & Pick<Selectable<Entitlement>, "external_ref" | "revision">;
+
+const SUMMARY_COLUMNS = [
+  "entitlement.id",
+  "entitlement.system_id",
+  "entitlement.code",
+  "entitlement.name",
+  "entitlement.description",
+  "entitlement.approval_class",
+  "entitlement.approvals_required",
+  "entitlement.term_policy",
+  "entitlement.default_term_days",
+  "entitlement.max_term_days",
+  "entitlement.is_requestable",
+  "entitlement.reconcile_mode",
+  "entitlement.retired_at",
+  "target_system.code as system_code",
+  "target_system.name as system_name",
+  "target_system.mark as system_mark",
+  "target_system.icon_at as system_icon_at",
+] as const;
+
+const ADMIN_COLUMNS = [
+  ...SUMMARY_COLUMNS,
+  "entitlement.external_ref",
+  "entitlement.revision",
+] as const;
+
+const LATEST_APPLY_STATUS = sql<string>`SELECT t.status FROM outbox_task t
+  WHERE t.entitlement_id = ${sql.ref("entitlement.id")} AND t.operation = 'apply_entitlement'
+  ORDER BY t.id DESC LIMIT 1`;
+
+const SEARCH_BY_NAME_AND_OBJECT = [
+  sql<string>`lower(${sql.ref("entitlement.name")})`,
+  sql<string>`lower(${sql.ref("entitlement.external_ref")}->>'object')`,
+] as const;
+
+interface Caller {
+  personId: number | null;
+  isAdmin: boolean;
+}
+
+function callerOf(actor: Actor | null): Caller {
+  const authed = requireAuth(actor);
+  return {
+    personId: authed.kind === "user" ? authed.personId : null,
+    isAdmin: authed.kind === "user" && authed.role === "admin",
+  };
+}
+
+function catalogQuery(db: CatalogDb) {
+  return db
+    .selectFrom("entitlement")
+    .innerJoin("target_system", "target_system.id", "entitlement.system_id");
+}
+
+function pageLimit(limit: number | undefined): number {
+  return Math.min(Math.max(1, limit ?? DEFAULT_LIST_LIMIT), MAX_LIST_LIMIT);
+}
+
+interface CatalogCursor {
+  name: string;
+  id: string;
+}
+
+function invalidCursor(): AppError {
+  return new AppError("validation", "Invalid pagination cursor", {
+    issues: [{ path: "cursor", message: "Invalid pagination cursor" }],
+  });
+}
+
+function encodeCursor(cursor: CatalogCursor): string {
+  return Buffer.from(JSON.stringify(cursor), "utf8").toString("base64url");
+}
+
+function decodeCursor(raw: string): CatalogCursor {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(Buffer.from(raw, "base64url").toString("utf8"));
+  } catch {
+    throw invalidCursor();
+  }
+  if (
+    typeof parsed !== "object" ||
+    parsed === null ||
+    !("name" in parsed) ||
+    !("id" in parsed) ||
+    typeof parsed.name !== "string" ||
+    typeof parsed.id !== "string" ||
+    !/^[1-9]\d{0,17}$/.test(parsed.id)
+  ) {
+    throw invalidCursor();
+  }
+  return { name: parsed.name, id: parsed.id };
+}
+
+function searchExpression(q: string, targets: readonly RawBuilder<string>[]): RawBuilder<boolean> {
+  if (q.includes("\0")) {
+    throw new AppError("validation", "Invalid search query", {
+      issues: [{ path: "q", message: "Must not contain NUL bytes" }],
+    });
+  }
+  const pattern = `%${q.toLowerCase().replace(/[\\%_]/g, "\\$&")}%`;
+  const conditions = targets.map((target) => sql`${target} like ${pattern}`);
+  return sql<boolean>`(${sql.join(conditions, sql` or `)})`;
+}
+
+function afterCursor(cursor: CatalogCursor): RawBuilder<boolean> {
+  return sql<boolean>`(${sql.ref("entitlement.name")}, ${sql.ref("entitlement.id")}) > (${cursor.name}::text, ${cursor.id}::bigint)`;
+}
+
+function draftFilter(eb: CatalogEb) {
+  return eb.and([
+    eb("entitlement.is_requestable", "=", false),
+    eb("entitlement.reconcile_mode", "=", "off"),
+  ]);
+}
+
+function ownersFilter(eb: CatalogEb) {
+  return eb.or([
+    eb.exists(
+      eb
+        .selectFrom("system_owner")
+        .select("system_owner.person_id")
+        .whereRef("system_owner.system_id", "=", "entitlement.system_id"),
+    ),
+    eb.exists(
+      eb
+        .selectFrom("entitlement_owner")
+        .select("entitlement_owner.person_id")
+        .whereRef("entitlement_owner.entitlement_id", "=", "entitlement.id"),
+    ),
+  ]);
+}
+
+function ownedByFilter(eb: CatalogEb, personId: string) {
+  return eb.or([
+    eb.exists(
+      eb
+        .selectFrom("system_owner")
+        .select("system_owner.person_id")
+        .whereRef("system_owner.system_id", "=", "entitlement.system_id")
+        .where("system_owner.person_id", "=", personId),
+    ),
+    eb.exists(
+      eb
+        .selectFrom("entitlement_owner")
+        .select("entitlement_owner.person_id")
+        .whereRef("entitlement_owner.entitlement_id", "=", "entitlement.id")
+        .where("entitlement_owner.person_id", "=", personId),
+    ),
+  ]);
+}
+
+function isDraft(row: Pick<SummaryRow, "is_requestable" | "reconcile_mode">): boolean {
+  return !row.is_requestable && row.reconcile_mode === "off";
+}
+
+function applyStateOf(status: string | undefined): ApplyState {
+  if (status === "done") {
+    return "applied";
+  }
+  return status === "failed" ? "failed" : "pending";
+}
+
+async function applyStates(
+  db: CatalogDb,
+  entitlementIds: readonly string[],
+): Promise<Map<string, ApplyState>> {
+  if (entitlementIds.length === 0) {
+    return new Map();
+  }
+  const rows = await db
+    .selectFrom("outbox_task")
+    .distinctOn(["entitlement_id"])
+    .select(["entitlement_id", "status"])
+    .where("operation", "=", "apply_entitlement")
+    .where("entitlement_id", "in", [...entitlementIds])
+    .orderBy("entitlement_id", "asc")
+    .orderBy("id", "desc")
+    .execute();
+  return new Map(rows.map((row) => [String(row.entitlement_id), applyStateOf(row.status)]));
+}
+
+interface RecipientMarkers {
+  grants: Map<string, { grantId: number; expiresAt?: string }>;
+  pendingItems: Map<string, { itemId: number; requestId: number }>;
+}
+
+async function loadMarkers(
+  db: CatalogDb,
+  personId: number,
+  entitlementIds: readonly string[],
+  canReadPending: ((request: RequestRow) => Promise<boolean>) | undefined,
+): Promise<RecipientMarkers> {
+  if (entitlementIds.length === 0) {
+    return { grants: new Map(), pendingItems: new Map() };
+  }
+  const [grants, items] = await Promise.all([
+    db
+      .selectFrom("access_grant")
+      .select(["id", "entitlement_id", "expires_at"])
+      .where("person_id", "=", String(personId))
+      .where("status", "=", "active")
+      .where("entitlement_id", "in", [...entitlementIds])
+      .execute(),
+    db
+      .selectFrom("request_item")
+      .innerJoin("request", "request.id", "request_item.request_id")
+      .selectAll("request")
+      .select(["request_item.id as item_id", "request_item.entitlement_id"])
+      .where("request.beneficiary_id", "=", String(personId))
+      .where("request_item.status", "=", "pending")
+      .where("request_item.entitlement_id", "in", [...entitlementIds])
+      .orderBy("request_item.id", "asc")
+      .execute(),
+  ]);
+  // A pending item is a fact about its request, so it follows the request visibility; items come
+  // in ascending order and the first readable one marks the access.
+  const pendingItems = new Map<string, { itemId: number; requestId: number }>();
+  const readable = new Map<string, boolean>();
+  for (const item of items) {
+    if (pendingItems.has(item.entitlement_id)) {
+      continue;
+    }
+    let mayRead = readable.get(item.id);
+    if (mayRead === undefined) {
+      mayRead = canReadPending === undefined || (await canReadPending(item));
+      readable.set(item.id, mayRead);
+    }
+    if (mayRead) {
+      pendingItems.set(item.entitlement_id, {
+        itemId: Number(item.item_id),
+        requestId: Number(item.id),
+      });
+    }
+  }
+  return {
+    grants: new Map(
+      grants.map((grant) => [
+        grant.entitlement_id,
+        {
+          grantId: Number(grant.id),
+          ...(grant.expires_at !== null ? { expiresAt: grant.expires_at.toISOString() } : {}),
+        },
+      ]),
+    ),
+    pendingItems,
+  };
+}
+
+async function callerReadsRequest(
+  db: CatalogDb,
+  caller: Caller,
+  request: RequestRow,
+): Promise<boolean> {
+  if (caller.personId === null) {
+    return (await getSettings(db)).requestVisibility === "all";
+  }
+  return canReadRequest(db, request, { personId: caller.personId, isAdmin: caller.isAdmin });
+}
+
+function markersFor(
+  markers: RecipientMarkers,
+  entitlementId: string,
+  showGrant: boolean,
+): Pick<CatalogItem, "mine" | "pendingItemId" | "pendingRequestId"> {
+  const grant = showGrant ? markers.grants.get(entitlementId) : undefined;
+  const pending = markers.pendingItems.get(entitlementId);
+  return {
+    ...(grant ? { mine: grant } : {}),
+    ...(pending ? { pendingItemId: pending.itemId, pendingRequestId: pending.requestId } : {}),
+  };
+}
+
+// Other people's access is visible to everyone, to admins, or to owners of this resource.
+function seesOthersAccess(
+  settings: AdminSettings,
+  caller: Caller,
+  owners: readonly OwnerPerson[],
+): boolean {
+  if (settings.accessVisibility === "all" || caller.isAdmin) {
+    return true;
+  }
+  return (
+    settings.accessVisibility === "owners_admins" &&
+    owners.some((owner) => owner.id === caller.personId)
+  );
+}
+
+function toSystemRef(row: SummaryRow): SystemSummaryRef {
+  return {
+    code: row.system_code,
+    name: row.system_name,
+    mark: row.system_mark,
+    ...(row.system_icon_at !== null ? { iconAt: row.system_icon_at.toISOString() } : {}),
+  };
+}
+
+function toCatalogItem(
+  row: SummaryRow,
+  owners: readonly OwnerPerson[],
+  settings: AdminSettings,
+): CatalogItem {
+  const approvalClass = asApprovalClass(row.approval_class);
+  return {
+    id: Number(row.id),
+    system: toSystemRef(row),
+    code: row.code,
+    name: row.name,
+    ...(row.description !== null ? { description: row.description } : {}),
+    owners: [...owners],
+    term: toTerm(row, settings),
+    approvalClass,
+    approvalsRequired: resolveApprovalsRequired(
+      asApprovals(row.approvals_required),
+      approvalClass,
+      settings,
+    ),
+  };
+}
+
+function toAdminItem(
+  row: AdminRow,
+  owners: readonly OwnerPerson[],
+  settings: AdminSettings,
+  applyState: ApplyState,
+  config: AppConfig,
+): AdminCatalogItem {
+  const reconcileMode = asReconcileMode(row.reconcile_mode);
+  const ceiling = systemCeiling(row.system_code, config);
+  return {
+    ...toCatalogItem(row, owners, settings),
+    externalObject: externalObject(row.external_ref) ?? "",
+    termPolicy: asTermPolicy(row.term_policy),
+    isRequestable: row.is_requestable,
+    draft: isDraft(row),
+    reconcileMode,
+    effectiveMode: capMode(reconcileMode, ceiling),
+    ceiling,
+    applyState,
+    revision: row.revision,
+    retired: row.retired_at !== null,
+    ...(row.retired_at !== null ? { retiredAt: row.retired_at.toISOString() } : {}),
+  };
+}
+
+export async function listCatalog(
+  db: DopuskDatabase,
+  actor: Actor | null,
+  query: CatalogListQuery,
+): Promise<CatalogListResponse> {
+  const caller = callerOf(actor);
+  const recipientId = query.for ?? caller.personId;
+  const limit = pageLimit(query.limit);
+  const cursor = query.cursor === undefined ? undefined : decodeCursor(query.cursor);
+
+  let builder = catalogQuery(db)
+    .select(SUMMARY_COLUMNS)
+    .where("entitlement.is_requestable", "=", true)
+    .where("entitlement.retired_at", "is", null);
+  const q = query.q;
+  if (q !== undefined) {
+    builder = builder.where(searchExpression(q, SEARCH_BY_NAME_AND_OBJECT));
+  }
+  const system = query.system;
+  if (system !== undefined) {
+    builder = builder.where("target_system.code", "=", system);
+  }
+  if (cursor) {
+    builder = builder.where(afterCursor(cursor));
+  }
+
+  const rows = await builder
+    .orderBy("entitlement.name", "asc")
+    .orderBy("entitlement.id", "asc")
+    .limit(limit + 1)
+    .execute();
+  const hasMore = rows.length > limit;
+  const page: SummaryRow[] = hasMore ? rows.slice(0, limit) : rows;
+
+  const [settings, ownerMap, markers] = await Promise.all([
+    getSettings(db),
+    ownersByEntitlement(db, page),
+    recipientId === null
+      ? undefined
+      : loadMarkers(
+          db,
+          recipientId,
+          page.map((row) => row.id),
+          recipientId === caller.personId
+            ? undefined
+            : (request) => callerReadsRequest(db, caller, request),
+        ),
+  ]);
+  const items = page.map((row) => {
+    const owners = ownerMap.get(row.id) ?? [];
+    const item = toCatalogItem(row, owners, settings);
+    if (markers === undefined) {
+      return item;
+    }
+    const showGrant = recipientId === caller.personId || seesOthersAccess(settings, caller, owners);
+    return { ...item, ...markersFor(markers, row.id, showGrant) };
+  });
+
+  const last = page[page.length - 1];
+  return {
+    items,
+    nextCursor: hasMore && last ? encodeCursor({ name: last.name, id: last.id }) : null,
+  };
+}
+
+export async function getCatalogItem(
+  db: DopuskDatabase,
+  actor: Actor | null,
+  id: number,
+  options: CatalogReadOptions,
+): Promise<CatalogDetail> {
+  const caller = callerOf(actor);
+  const row = await catalogQuery(db)
+    .select(SUMMARY_COLUMNS)
+    .where("entitlement.id", "=", String(id))
+    .executeTakeFirst();
+  if (!row) {
+    throw new AppError("not_found", "Entitlement not found");
+  }
+
+  const [settings, ownerMap, states, holders, markers] = await Promise.all([
+    getSettings(db),
+    ownersByEntitlement(db, [row]),
+    applyStates(db, [row.id]),
+    countActiveGrants(db, row.id),
+    caller.personId === null ? undefined : loadMarkers(db, caller.personId, [row.id], undefined),
+  ]);
+  const owners = ownerMap.get(row.id) ?? [];
+  const holdersVisible = seesOthersAccess(settings, caller, owners);
+  const reconcileMode = asReconcileMode(row.reconcile_mode);
+  const ceiling = systemCeiling(row.system_code, options.config);
+  const isPrivileged = caller.isAdmin || owners.some((owner) => owner.id === caller.personId);
+
+  return {
+    ...toCatalogItem(row, owners, settings),
+    ...(markers ? markersFor(markers, row.id, true) : {}),
+    isRequestable: row.is_requestable,
+    holdersCount: holdersVisible ? holders : 0,
+    holdersVisible,
+    retired: row.retired_at !== null,
+    ...(row.retired_at !== null ? { retiredAt: row.retired_at.toISOString() } : {}),
+    draft: isDraft(row),
+    ...(isPrivileged
+      ? {
+          reconcileMode,
+          effectiveMode: capMode(reconcileMode, ceiling),
+          ceiling,
+          applyState: states.get(row.id) ?? "pending",
+        }
+      : {}),
+  };
+}
+
+export async function listAdminCatalog(
+  db: DopuskDatabase,
+  actor: Actor | null,
+  query: AdminCatalogListQuery,
+  options: CatalogReadOptions,
+): Promise<AdminCatalogListResponse> {
+  const caller = callerOf(actor);
+  if (caller.personId === null) {
+    throw new AppError("forbidden", "Owner or admin access required", {
+      reason: "owner_or_admin_required",
+    });
+  }
+  const personId = String(caller.personId);
+  const limit = pageLimit(query.limit);
+  const cursor = query.cursor === undefined ? undefined : decodeCursor(query.cursor);
+
+  let builder = catalogQuery(db).select(ADMIN_COLUMNS);
+  if (!caller.isAdmin) {
+    if (!(await isResourceOwner(db, caller.personId))) {
+      throw new AppError("forbidden", "Owner or admin access required", {
+        reason: "owner_or_admin_required",
+      });
+    }
+    builder = builder.where((eb) => ownedByFilter(eb, personId));
+  }
+
+  const q = query.q;
+  if (q !== undefined) {
+    builder = builder.where(
+      searchExpression(q, [
+        ...SEARCH_BY_NAME_AND_OBJECT,
+        sql<string>`lower(${sql.ref("entitlement.code")})`,
+      ]),
+    );
+  }
+  const system = query.system;
+  if (system !== undefined) {
+    builder = builder.where("target_system.code", "=", system);
+  }
+  const draft = query.draft;
+  if (draft !== undefined) {
+    builder = builder.where((eb) => (draft ? draftFilter(eb) : eb.not(draftFilter(eb))));
+  }
+  const requestable = query.requestable;
+  if (requestable !== undefined) {
+    builder = builder.where("entitlement.is_requestable", "=", requestable);
+  }
+  const noOwners = query.noOwners;
+  if (noOwners !== undefined) {
+    builder = builder.where((eb) => (noOwners ? eb.not(ownersFilter(eb)) : ownersFilter(eb)));
+  }
+  const notApplied = query.notApplied;
+  if (notApplied !== undefined) {
+    builder = builder.where(
+      notApplied
+        ? sql<boolean>`((${LATEST_APPLY_STATUS}) = 'failed')`
+        : sql<boolean>`((${LATEST_APPLY_STATUS}) is distinct from 'failed')`,
+    );
+  }
+  const retired = query.retired;
+  if (retired !== undefined) {
+    builder = retired
+      ? builder.where("entitlement.retired_at", "is not", null)
+      : builder.where("entitlement.retired_at", "is", null);
+  }
+  if (cursor) {
+    builder = builder.where(afterCursor(cursor));
+  }
+
+  const rows = await builder
+    .orderBy("entitlement.name", "asc")
+    .orderBy("entitlement.id", "asc")
+    .limit(limit + 1)
+    .execute();
+  const hasMore = rows.length > limit;
+  const page: AdminRow[] = hasMore ? rows.slice(0, limit) : rows;
+
+  const [settings, ownerMap, states] = await Promise.all([
+    getSettings(db),
+    ownersByEntitlement(db, page),
+    applyStates(
+      db,
+      page.map((row) => row.id),
+    ),
+  ]);
+  const last = page[page.length - 1];
+  return {
+    items: page.map((row) =>
+      toAdminItem(
+        row,
+        ownerMap.get(row.id) ?? [],
+        settings,
+        states.get(row.id) ?? "pending",
+        options.config,
+      ),
+    ),
+    nextCursor: hasMore && last ? encodeCursor({ name: last.name, id: last.id }) : null,
+  };
+}
+
+export async function getEntitlementDetail(
+  db: DopuskDatabase,
+  actor: Actor | null,
+  id: number,
+  options: CatalogReadOptions,
+): Promise<AdminEntitlementDetail> {
+  const caller = callerOf(actor);
+  const row = await db
+    .selectFrom("entitlement")
+    .selectAll()
+    .where("id", "=", String(id))
+    .executeTakeFirst();
+  if (!row) {
+    throw new AppError("not_found", "Entitlement not found");
+  }
+  if (
+    !caller.isAdmin &&
+    (caller.personId === null || !(await isOwnerOfEntitlement(db, caller.personId, id)))
+  ) {
+    throw new AppError("forbidden", "Owner or admin access required", {
+      reason: "owner_or_admin_required",
+    });
+  }
+  return loadDetail(db, row, await loadSystem(db, row.system_id), options);
+}

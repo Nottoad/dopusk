@@ -1,0 +1,32 @@
+export const systems = {
+  "systems.title": "Systems",
+  "systems.lead":
+    "Target systems from installation configuration. Connection parameters and mode ceilings are read-only.",
+  "systems.searchPlaceholder": "System name or code",
+  "systems.searchAria": "Filter systems",
+  "systems.colSystem": "System",
+  "systems.colConnection": "Connection",
+  "systems.colCeiling": "Mode ceiling",
+  "systems.colSnapshot": "Snapshot",
+  "systems.colCheck": "Check",
+  "systems.colActions": "Actions",
+  "systems.mode.off": "Off",
+  "systems.mode.observe": "Observe",
+  "systems.mode.enforce": "Enforce",
+  "systems.effectiveCeiling": "Effective: {mode}",
+  "systems.testConnection": "Test connection",
+  "systems.refreshSnapshot": "Refresh snapshot",
+  "systems.checking": "Checking…",
+  "systems.connected": "Connected",
+  "systems.notConnected": "Not connected",
+  "systems.notChecked": "Not checked yet",
+  "systems.emptyTitle": "No systems configured",
+  "systems.emptyBody": "Systems are added in the installation configuration.",
+  "systems.footerCount": "Systems: {count}",
+  "systems.footerNote":
+    "Addresses, keys and mode ceilings are set in the installation configuration (read-only).",
+  "systems.toastConnected": "{system}: connected",
+  "systems.toastRefreshed": "{system}: snapshot updated",
+  "systems.workerNotPicked":
+    "The worker did not pick up the job in {seconds} s. Check that it is running and has the connector secrets.",
+} as const;

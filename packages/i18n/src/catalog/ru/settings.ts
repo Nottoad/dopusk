@@ -1,0 +1,155 @@
+export const settings = {
+  // Настройки администратора и страница системы (36_settings)
+  "settings.title": "Настройки",
+  "settings.lead":
+    "Правила для всей установки. Изменения вступают в\u00a0силу после сохранения и\u00a0записываются в\u00a0журнал аудита.",
+  "settings.leadUnsaved": "Правила для всей установки. Несохранённых изменений: {count}.",
+  "settings.changedBy": "Изменено: {person}, {date}",
+  "settings.historyLink": "История изменений",
+
+  "settings.section.signIn": "Вход",
+  "settings.registration.mode.label": "Кто может войти впервые",
+  "settings.registration.mode.desc":
+    "Человека заводит администратор: онбординг или импорт. По\u00a0умолчанию\u00a0— только по\u00a0приглашению.",
+  "settings.registration.mode.closed": "Только по\u00a0приглашению",
+  "settings.registration.mode.domain": "По\u00a0приглашению и\u00a0по\u00a0домену почты",
+  "settings.registration.mode.open": "Все, кого пускает служба входа",
+  "settings.registration.domains.label": "Домены почты",
+  "settings.registration.domains.desc":
+    "Подтверждённая почта из\u00a0списка даёт учётную запись без доступов. Поддомен указывается отдельно.",
+  "settings.registration.domains.none": "не\u00a0заданы",
+  "settings.registration.domains.inactive":
+    "Не\u00a0действуют: выбран режим «{mode}». Список сохраняется.",
+  "settings.registration.domains.addLabel": "Новый домен",
+  "settings.registration.domains.placeholder": "example.com",
+  "settings.registration.domains.add": "Добавить",
+  "settings.registration.domains.remove": "Убрать домен {domain}",
+  "settings.registration.footnote":
+    "Действует только на\u00a0первый вход. Кто уже входил, входит дальше; остановить\u00a0— оффбординг или «Заблокировать вход». Первый администратор из\u00a0конфигурации входит в\u00a0любом режиме, пока администраторов нет.",
+  "settings.error.domainRequired": "Добавьте хотя\u00a0бы один домен или выберите другой режим",
+  "settings.error.domainInvalid": "Укажите домен вида example.com: без @, пробелов и\u00a0*",
+  "settings.error.domainDuplicate": "Этот домен уже в\u00a0списке",
+  "settings.error.domainTooMany": "Не\u00a0больше 50 доменов",
+
+  "settings.section.visibility": "Видимость",
+  "settings.accessVisibility.label": "Видимость чужих доступов",
+  "settings.accessVisibility.desc":
+    "Действующие доступы на\u00a0карточке человека и\u00a0держатели в\u00a0каталоге. По\u00a0умолчанию\u00a0— все сотрудники.",
+  "settings.requestVisibility.label": "Видимость заявок",
+  "settings.requestVisibility.desc":
+    "Ход, обоснование, решения и\u00a0история на\u00a0карточке человека. По\u00a0умолчанию\u00a0— все сотрудники.",
+  "settings.scope.all": "Все сотрудники",
+  "settings.scope.ownersAdmins": "Владельцы и\u00a0администраторы",
+  "settings.scope.admins": "Только администраторы",
+  "settings.scope.participants": "Участники заявки и\u00a0администраторы",
+  "settings.visibility.preview":
+    "Сотрудник увидит на\u00a0чужой карточке: доступы\u00a0— {access}, заявки\u00a0— {requests}. Решать по\u00a0чужим заявкам он не\u00a0может.",
+  "settings.visibility.yes": "да",
+  "settings.visibility.no": "нет",
+
+  "settings.section.approval": "Согласование и\u00a0обоснование",
+  "settings.approvals.standardCount.label": "Согласований для обычного доступа",
+  "settings.approvals.standardCount.desc": "Для отдельного доступа можно задать своё число.",
+  "settings.approvals.standardCount.value": "1\u00a0согласование",
+  "settings.approvals.privilegedCount.label": "Согласований для привилегированного",
+  "settings.approvals.privilegedCount.desc":
+    "Два согласования дают разные люди. По\u00a0умолчанию\u00a0— 1.",
+  "settings.approvals.one": "1",
+  "settings.approvals.two": "2\u00a0разных человека",
+  "settings.approvals.standardMode.label": "Кто согласует обычные",
+  "settings.approvals.standardMode.desc":
+    "Привилегированные всегда согласует администратор. По\u00a0умолчанию\u00a0— владелец или администратор.",
+  "settings.approvals.mode.ownerOrAdmin": "Владелец или администратор",
+  "settings.approvals.mode.ownerOnly": "Только владелец",
+  "settings.approvals.mode.ownerThenAdmin": "Владелец, затем администратор",
+  "settings.justification.label": "Обязательное обоснование",
+  "settings.justification.desc":
+    "Поле «Обоснование» в\u00a0заявке. По\u00a0умолчанию\u00a0— всегда.",
+  "settings.justification.always": "Всегда",
+  "settings.justification.privileged": "Только для привилегированных",
+
+  "settings.section.terms": "Сроки по\u00a0классу",
+  "settings.terms.colClass": "Класс",
+  "settings.terms.colDefault": "Срок по\u00a0умолчанию",
+  "settings.terms.colMax": "Максимум",
+  "settings.terms.colReminders": "Напоминать за",
+  "settings.terms.daysSuffix": "дней",
+  "settings.terms.perpetualDefault": "Бессрочно по\u00a0умолчанию",
+  "settings.terms.defaultDays": "Срок по\u00a0умолчанию, дней",
+  "settings.terms.maxDays": "Максимум, дней",
+  "settings.terms.reminders": "Напоминать за, дней",
+  "settings.terms.remindersHint": "Числа через запятую. По\u00a0умолчанию\u00a0— 14, 7, 1.",
+  "settings.terms.defaultHint": "По\u00a0умолчанию: {value}",
+  "settings.terms.note":
+    "Для отдельного доступа можно задать свой срок. Напоминания и\u00a0продление\u00a0— только для доступов со\u00a0сроком.",
+  "settings.error.positiveInt": "Укажите целое число больше 0",
+  "settings.error.nonNegativeInt": "Укажите целое число 0\u00a0или больше",
+  "settings.error.defaultExceedsMax": "Срок по\u00a0умолчанию не\u00a0может превышать максимум",
+  "settings.error.remindersInvalid": "Укажите хотя\u00a0бы одно положительное число через запятую",
+  "settings.extensionWindow.label": "Окно продления",
+  "settings.extensionWindow.desc":
+    "За\u00a0сколько дней до\u00a0конца срока доступ можно продлить. По\u00a0умолчанию\u00a0— 14\u00a0дней.",
+  "settings.extensionWindow.hint": "Продлить можно за\u00a0{days} до\u00a0конца срока",
+  "settings.error.windowRange": "Укажите целое число от\u00a01\u00a0до\u00a0365",
+
+  "settings.section.language": "Язык",
+  "settings.language.label": "Язык по\u00a0умолчанию",
+  "settings.language.desc":
+    "Язык интерфейса нового пользователя, если браузер не\u00a0передал поддерживаемый язык, и\u00a0язык уведомлений в\u00a0канал. По\u00a0умолчанию\u00a0— русский.",
+  "settings.language.ru": "Русский",
+  "settings.language.en": "Английский",
+
+  "settings.section.requests": "Заявки и\u00a0автоотмена",
+  "settings.requestForOthers.label": "Кто может запросить для другого",
+  "settings.requestForOthers.desc":
+    "Заявка «Для другого». По\u00a0умолчанию\u00a0— все сотрудники.",
+  "settings.autoCancel.label": "Автоотмена нерешённых заявок",
+  "settings.autoCancel.desc": "0\u00a0— выключено. По\u00a0умолчанию\u00a0— 14\u00a0дней.",
+  "settings.autoCancel.off": "выключено",
+  "settings.autoCancel.afterDays": "через {days} без решения",
+
+  "settings.currentValue": "Не\u00a0сохранено. Сейчас действует: {value}",
+  "settings.serverValue": "На\u00a0сервере: {value}",
+  "settings.unsavedCount": "Несохранённых изменений: {count}",
+  "settings.saveChangesTitle": "Сохранить изменения ({count})?",
+  "settings.saveChangesBody": "Правила изменятся для всех сотрудников сразу после сохранения.",
+  "settings.saveChangesConfirm": "Сохранить изменения",
+  "settings.diff.colRule": "Правило",
+  "settings.diff.colWas": "Было",
+  "settings.diff.colWillBe": "Станет",
+  "settings.warn.accessVisibilityTightened":
+    "Сотрудники перестанут видеть чужие действующие доступы и\u00a0держателей.",
+  "settings.warn.requestVisibilityTightened":
+    "Сотрудники перестанут видеть чужие заявки, их ход, обоснование и\u00a0историю.",
+  "settings.warn.twoApprovalsEnabled":
+    "Новые привилегированные позиции будут ждать второго решения. Уже поданные заявки пройдут по\u00a0старому правилу.",
+  "settings.warn.registrationDomainsAdded":
+    "Любой с\u00a0подтверждённой почтой {domains} при\u00a0первом входе получит учётную запись dopusk без доступов.",
+  "settings.warn.registrationOpen":
+    "Любой пользователь службы входа получит учётную запись dopusk без доступов, даже с\u00a0неподтверждённой почтой.",
+  "settings.warn.registrationTightened":
+    "Новые люди без приглашения или из\u00a0убранных доменов войти не\u00a0смогут. Кто уже входил, входит дальше.",
+  "settings.toastSaved": "Настройки сохранены\u00a0· изменений: {count}",
+  "settings.conflictBanner":
+    "Настройки изменил {person} в\u00a0{time}. Ваши изменения не\u00a0сохранены и\u00a0остались в\u00a0полях.",
+  "settings.conflictBannerGeneric":
+    "Настройки изменил другой администратор. Ваши изменения не\u00a0сохранены и\u00a0остались в\u00a0полях.",
+  "settings.conflictReloadPrompt": "Сначала перечитайте настройки",
+  "settings.reload": "Перечитать",
+  "settings.leaveTitle": "Уйти без сохранения?",
+  "settings.leaveBody": "Не\u00a0сохранено изменений: {count}. Если уйти, они пропадут.",
+  "settings.leaveConfirm": "Уйти без сохранения",
+
+  "settings.config.title": "Из\u00a0конфигурации",
+  "settings.config.systems": "Системы и\u00a0потолки сверки",
+  "settings.config.noSystems": "Системы не\u00a0настроены",
+  "settings.config.override": "Общий выключатель сверки",
+  "settings.config.overrideNone": "не\u00a0задан",
+  "settings.config.overrideObserve": "все системы в\u00a0режиме наблюдения",
+  "settings.config.overrideOff": "сверка выключена",
+  "settings.config.channels": "Каналы уведомлений",
+  "settings.config.noChannels": "не\u00a0настроены",
+  "settings.config.footerNote":
+    "Только чтение\u00a0— меняется в\u00a0конфигурации инсталляции и\u00a0применяется при перезапуске.",
+  "settings.config.systemCeiling": "потолок: {mode}",
+} as const;

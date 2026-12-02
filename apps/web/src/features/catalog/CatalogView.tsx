@@ -1,0 +1,1110 @@
+import type { CatalogItem } from "@dopusk/contract";
+import { formatDate, formatUnitDays, selectPlural } from "@dopusk/i18n";
+import {
+  Avatar,
+  Button,
+  Checkbox,
+  EmptyState,
+  GroupHeader,
+  PageHead,
+  Panel,
+  PanelBody,
+  PanelFooter,
+  PanelHeader,
+  PillGroup,
+  SearchIcon,
+  SelectField,
+  SkeletonRows,
+  SystemMark,
+  Tag,
+} from "@dopusk/ui";
+import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { createColumnHelper, tableFeatures, useTable } from "@tanstack/react-table";
+import { Fragment, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ApiError, getErrorDisplay } from "../../lib/errors";
+import { useI18n } from "../../lib/i18n";
+import {
+  canRequestForOthers,
+  catalogListQueryOptions,
+  effectiveSettingsQueryOptions,
+  meQueryOptions,
+  personDetailQueryOptions,
+  systemsQueryOptions,
+} from "../../services";
+import { BlockErrorState, LostConnectionBanner } from "../shell/StateScreens";
+import { CartPanel } from "./CartPanel";
+import { catalogItemToDraftItem, type DraftPerson, useRequestDraft } from "./draftStore";
+import { HoldersPanel } from "./HoldersPanel";
+
+export interface CatalogViewSearchState {
+  q?: string;
+  system?: string;
+  hideOwned?: boolean;
+  for?: number;
+  panel?: "cart" | "holders";
+  holdersId?: number;
+  cursor?: string;
+}
+
+export interface CatalogPickerProps {
+  selectedIds: ReadonlySet<number>;
+  onToggleItem: (item: CatalogItem) => void;
+}
+
+export interface CatalogViewProps {
+  search?: CatalogViewSearchState;
+  onUpdateSearch?: (
+    updater: (prev: CatalogViewSearchState) => CatalogViewSearchState,
+    options?: { replace?: boolean },
+  ) => void;
+  onNavigateStep2?: () => void;
+  picker?: CatalogPickerProps;
+}
+
+const catalogTableFeatures = tableFeatures({});
+const columnHelper = createColumnHelper<typeof catalogTableFeatures, CatalogItem>();
+
+function getCatalogCellClass(columnId: string): string | undefined {
+  if (columnId === "anchor") return "tbl-anchor";
+  if (columnId === "holders") return "num";
+  if (columnId === "actions") return "act";
+  return undefined;
+}
+
+function getCatalogColClass(columnId: string): string | undefined {
+  switch (columnId) {
+    case "anchor":
+      return "tbl-anchor col-anchor";
+    case "owners":
+      return "col-owners";
+    case "duration":
+      return "col-dur";
+    case "holders":
+      return "num col-holders";
+    case "actions":
+      return "col-act";
+    default:
+      return undefined;
+  }
+}
+
+export function CatalogView({
+  search: controlledSearch,
+  onUpdateSearch: controlledUpdateSearch,
+  onNavigateStep2,
+  picker,
+}: CatalogViewProps) {
+  const { t, locale } = useI18n();
+  const meQuery = useQuery(meQueryOptions());
+  const settingsQuery = useQuery(effectiveSettingsQueryOptions());
+  const systemsQuery = useQuery(systemsQueryOptions());
+
+  const [pickerSearch, setPickerSearch] = useState<CatalogViewSearchState>({});
+  const search = picker ? pickerSearch : (controlledSearch ?? {});
+  const onUpdateSearch = useCallback(
+    (
+      updater: (prev: CatalogViewSearchState) => CatalogViewSearchState,
+      options?: { replace?: boolean },
+    ) => {
+      if (picker || !controlledUpdateSearch) {
+        setPickerSearch(updater);
+      } else {
+        controlledUpdateSearch(updater, options);
+      }
+    },
+    [picker, controlledUpdateSearch],
+  );
+
+  const me = meQuery.data;
+  const effectiveSettings = settingsQuery.data;
+  const requestForOthers = canRequestForOthers(effectiveSettings, me);
+  const systems = systemsQuery.data?.items ?? [];
+
+  const { draft, updateDraft, clearDraft } = useRequestDraft(me?.person.id);
+  const [recipientResetNotice, setRecipientResetNotice] = useState(false);
+  const [searchInput, setSearchInput] = useState(search.q ?? "");
+  const [cursorHistory, setCursorHistory] = useState<string[]>([]);
+
+  useEffect(() => {
+    setSearchInput(search.q ?? "");
+  }, [search.q]);
+
+  useEffect(() => {
+    const trimmed = searchInput.trim();
+    const currentQ = search.q ?? "";
+    if (trimmed === currentQ) return;
+    const timer = window.setTimeout(() => {
+      setCursorHistory([]);
+      onUpdateSearch(
+        (prev) => ({
+          ...prev,
+          q: trimmed || undefined,
+          cursor: undefined,
+        }),
+        { replace: true },
+      );
+    }, 200);
+    return () => window.clearTimeout(timer);
+  }, [searchInput, search.q, onUpdateSearch]);
+
+  const urlForPersonQuery = useQuery({
+    ...personDetailQueryOptions(search.for ?? 1),
+    enabled: Boolean(!picker && search.for && requestForOthers),
+  });
+  const lastSyncedForRef = useRef<number | undefined>(undefined);
+
+  // Sync ?for=<id> entry from a person's page into draft when permitted.
+  useEffect(() => {
+    if (picker || !me || !effectiveSettings) return;
+
+    if (!requestForOthers) {
+      if (draft.recipientMode === "other" || draft.recipient !== null) {
+        setRecipientResetNotice(true);
+        updateDraft((prev) => ({
+          ...prev,
+          recipientMode: "me",
+          recipient: null,
+        }));
+      }
+      if (search.for !== undefined) {
+        onUpdateSearch((prev) => ({ ...prev, for: undefined }), { replace: true });
+      }
+      lastSyncedForRef.current = undefined;
+      return;
+    }
+
+    if (search.for === undefined) {
+      lastSyncedForRef.current = undefined;
+      return;
+    }
+
+    if (lastSyncedForRef.current === search.for) {
+      return;
+    }
+
+    if (urlForPersonQuery.data && urlForPersonQuery.data.person.id === search.for) {
+      const target = urlForPersonQuery.data.person;
+      lastSyncedForRef.current = search.for;
+      if (target.id === me.person.id) {
+        if (draft.recipientMode !== "me") {
+          updateDraft((prev) => ({
+            ...prev,
+            recipientMode: "me",
+          }));
+        }
+      } else if (draft.recipientMode !== "other" || draft.recipient?.id !== target.id) {
+        updateDraft((prev) => ({
+          ...prev,
+          recipientMode: "other",
+          recipient: {
+            id: target.id,
+            login: target.login,
+            fullName: target.fullName,
+            kind: target.kind,
+            status: target.status,
+            title: target.title,
+            team: target.team,
+          },
+        }));
+      }
+    }
+  }, [
+    me,
+    effectiveSettings,
+    requestForOthers,
+    search.for,
+    urlForPersonQuery.data,
+    draft.recipientMode,
+    draft.recipient,
+    updateDraft,
+    onUpdateSearch,
+  ]);
+
+  const activeRecipientId =
+    !picker && requestForOthers && draft.recipientMode === "other" && draft.recipient
+      ? draft.recipient.id
+      : undefined;
+
+  const activeRecipientName =
+    !picker && requestForOthers && draft.recipientMode === "other" && draft.recipient
+      ? draft.recipient.fullName
+      : me?.person.fullName;
+
+  const listQueryParams = useMemo(
+    () => ({
+      q: search.q || undefined,
+      system: search.system || undefined,
+      for: activeRecipientId,
+      cursor: search.cursor,
+    }),
+    [search.q, search.system, activeRecipientId, search.cursor],
+  );
+
+  const catalogQuery = useQuery(catalogListQueryOptions(listQueryParams));
+
+  const isFilteredOrPaged = Boolean(search.q || search.system || search.cursor);
+  const unfilteredCatalogQuery = useQuery({
+    ...catalogListQueryOptions({ for: activeRecipientId }),
+    enabled: Boolean(!picker && isFilteredOrPaged && draft.items.length > 0),
+  });
+
+  const unfilteredItems = useMemo(() => {
+    if (!isFilteredOrPaged) return catalogQuery.data?.items ?? [];
+    return unfilteredCatalogQuery.data?.items ?? [];
+  }, [isFilteredOrPaged, catalogQuery.data?.items, unfilteredCatalogQuery.data?.items]);
+
+  const catalogItemsById = useMemo(() => {
+    const map = new Map<number, CatalogItem>();
+    for (const item of unfilteredItems) {
+      map.set(item.id, item);
+    }
+    if (isFilteredOrPaged) {
+      for (const item of catalogQuery.data?.items ?? []) {
+        map.set(item.id, item);
+      }
+    }
+    return map;
+  }, [unfilteredItems, isFilteredOrPaged, catalogQuery.data?.items]);
+
+  const catalogReconciledLoaded = isFilteredOrPaged
+    ? unfilteredCatalogQuery.isSuccess
+    : catalogQuery.isSuccess;
+
+  const rawItems = catalogQuery.data?.items ?? [];
+  const filteredItems = useMemo(() => {
+    if (!search.hideOwned) return rawItems;
+    return rawItems.filter((item) => !item.mine);
+  }, [rawItems, search.hideOwned]);
+
+  const cartItemIdsSet = useMemo(
+    () => new Set(draft.items.map((item) => item.entitlementId)),
+    [draft.items],
+  );
+
+  const canViewHolders = (entitlementId: number): boolean => {
+    if (!me || !effectiveSettings) return false;
+    if (effectiveSettings.accessVisibility === "all") return true;
+    if (effectiveSettings.accessVisibility === "admins") return me.role === "admin";
+    return me.role === "admin" || me.owns.includes(entitlementId);
+  };
+
+  const handleAddToCart = (item: CatalogItem) => {
+    const wasEmpty = draft.items.length === 0;
+    updateDraft((prev) => {
+      if (prev.items.some((existing) => existing.entitlementId === item.id)) {
+        return prev;
+      }
+      return {
+        ...prev,
+        items: [...prev.items, catalogItemToDraftItem(item)],
+      };
+    });
+    if (wasEmpty && search.panel !== "cart") {
+      onUpdateSearch((prev) => ({ ...prev, panel: "cart", holdersId: undefined }));
+    }
+  };
+
+  const handleRemoveFromCart = (entitlementId: number) => {
+    updateDraft((prev) => ({
+      ...prev,
+      items: prev.items.filter((item) => item.entitlementId !== entitlementId),
+    }));
+  };
+
+  const handleChangeRecipientMode = (mode: "me" | "other") => {
+    setRecipientResetNotice(false);
+    updateDraft((prev) => ({
+      ...prev,
+      recipientMode: mode,
+    }));
+    if (mode === "me" && search.for !== undefined) {
+      onUpdateSearch((prev) => ({ ...prev, for: undefined }), { replace: true });
+    } else if (mode === "other" && draft.recipient && search.for !== draft.recipient.id) {
+      onUpdateSearch((prev) => ({ ...prev, for: draft.recipient?.id }), { replace: true });
+    }
+  };
+
+  const handleSelectRecipient = (person: DraftPerson) => {
+    setRecipientResetNotice(false);
+    updateDraft((prev) => ({
+      ...prev,
+      recipientMode: "other",
+      recipient: person,
+    }));
+    onUpdateSearch((prev) => ({ ...prev, for: person.id }), { replace: true });
+  };
+
+  const handleClearRecipient = () => {
+    setRecipientResetNotice(false);
+    updateDraft((prev) => ({
+      ...prev,
+      recipient: null,
+    }));
+    if (search.for !== undefined) {
+      onUpdateSearch((prev) => ({ ...prev, for: undefined }), { replace: true });
+    }
+  };
+
+  const formatDurationCell = (item: CatalogItem): string => {
+    if (item.term.perpetual && item.term.maxDays === undefined) {
+      return t("common.noExpiry");
+    }
+    if (item.term.defaultDays !== undefined && item.term.maxDays !== undefined) {
+      return t("catalog.durationDefaultMax", {
+        defaultDays: formatUnitDays(item.term.defaultDays, locale),
+        maxDays: formatUnitDays(item.term.maxDays, locale),
+      });
+    }
+    if (item.term.maxDays !== undefined) {
+      return t("catalog.durationMaxOnly", {
+        maxDays: formatUnitDays(item.term.maxDays, locale),
+      });
+    }
+    if (item.term.defaultDays !== undefined) {
+      return formatUnitDays(item.term.defaultDays, locale);
+    }
+    return t("common.noExpiry");
+  };
+
+  const columns = [
+    columnHelper.display({
+      id: "anchor",
+      header: () => "",
+      cell: ({ row }) => {
+        const item = row.original;
+        return (
+          <SystemMark
+            name={item.system.name}
+            code={item.system.code}
+            mark={item.system.mark}
+            iconAt={item.system.iconAt}
+            size={32}
+          />
+        );
+      },
+    }),
+    columnHelper.display({
+      id: "access",
+      header: () => t("catalog.colAccess"),
+      cell: ({ row }) => {
+        const item = row.original;
+        return (
+          <div className="col min-w-0" style={{ gap: 4 }}>
+            <div className="row flex-wrap" style={{ gap: 8 }}>
+              <Link
+                to={"/catalog/$id" as "/"}
+                params={{ id: String(item.id) } as never}
+                className="b cut"
+                title={item.name}
+              >
+                {item.name}
+              </Link>
+              {item.approvalClass === "privileged" ? <Tag>{t("common.privileged")}</Tag> : null}
+              {item.approvalsRequired === 2 ? (
+                <span className="sm mu">{t("catalog.approvalsCount", { count: 2 })}</span>
+              ) : null}
+            </div>
+            <span className="sm mu mono cut" title={`${item.system.name} · ${item.code}`}>
+              {item.system.name} · {item.code}
+            </span>
+            {item.description ? (
+              <span className="sm mu cut" title={item.description}>
+                {item.description}
+              </span>
+            ) : null}
+            {item.mine ? (
+              <Link to="/" className="sm">
+                {item.mine.expiresAt
+                  ? t("catalog.alreadyGrantedUntil", {
+                      date: formatDate(item.mine.expiresAt, locale, "short"),
+                    })
+                  : t("common.alreadyGranted")}
+              </Link>
+            ) : item.pendingItemId !== undefined ? (
+              item.pendingRequestId !== undefined ? (
+                <Link
+                  to="/requests/$id"
+                  params={{ id: String(item.pendingRequestId) }}
+                  className="sm"
+                >
+                  {t("status.pending")}
+                </Link>
+              ) : (
+                <span className="sm">{t("status.pending")}</span>
+              )
+            ) : null}
+          </div>
+        );
+      },
+    }),
+    columnHelper.display({
+      id: "owners",
+      header: () => t("catalog.colOwners"),
+      cell: ({ row }) => {
+        const owners = row.original.owners;
+        if (owners.length === 0) {
+          return <span className="sm mu">{t("catalog.ownersAdmins")}</span>;
+        }
+        const visible = owners.slice(0, 3);
+        const overflow = owners.length - visible.length;
+        const allNames = owners.map((o) => o.fullName).join(", ");
+        return (
+          <div className="row" style={{ gap: 8 }} title={allNames}>
+            <span className="avs">
+              {visible.map((owner) => (
+                <Avatar key={owner.id} seed={owner.login} size={24} />
+              ))}
+              {overflow > 0 ? <span className="av s">+{overflow}</span> : null}
+            </span>
+            <span className="sm cut">{owners[0]?.fullName}</span>
+          </div>
+        );
+      },
+    }),
+    columnHelper.display({
+      id: "duration",
+      header: () => t("catalog.colDuration"),
+      cell: ({ row }) => <span>{formatDurationCell(row.original)}</span>,
+    }),
+    columnHelper.display({
+      id: "holders",
+      header: () => t("catalog.colHolders"),
+      cell: ({ row }) => {
+        const item = row.original;
+        if (item.holdersCount === undefined) {
+          return (
+            <span className="sm mu">
+              <span className="m-inline">{t("catalog.colHolders")}: </span>—
+            </span>
+          );
+        }
+        if (canViewHolders(item.id)) {
+          return (
+            <button
+              type="button"
+              className="btn t"
+              aria-label={t("catalog.holdersOpenAria", {
+                count: item.holdersCount,
+                resource: item.name,
+              })}
+              onClick={() =>
+                onUpdateSearch((prev) => ({
+                  ...prev,
+                  panel: "holders",
+                  holdersId: item.id,
+                }))
+              }
+            >
+              <span className="m-inline mu">{t("catalog.colHolders")}: </span>
+              <span className="mono13">{item.holdersCount}</span>
+            </button>
+          );
+        }
+        return (
+          <span className="mono13 mu" title={t("catalog.holdersRestrictedHint")}>
+            <span className="m-inline">{t("catalog.colHolders")}: </span>
+            {item.holdersCount}
+          </span>
+        );
+      },
+    }),
+    columnHelper.display({
+      id: "actions",
+      header: () => t("catalog.colActions"),
+      cell: ({ row }) => {
+        const item = row.original;
+        const inCart = cartItemIdsSet.has(item.id);
+        return (
+          <span>
+            {inCart ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                aria-label={t("catalog.removeFromRequestAria", { resource: item.name })}
+                onClick={() => handleRemoveFromCart(item.id)}
+              >
+                {t("catalog.inRequestBtn")} · ✕
+              </Button>
+            ) : (
+              <Button variant="secondary" size="sm" onClick={() => handleAddToCart(item)}>
+                {t("common.request")}
+              </Button>
+            )}
+          </span>
+        );
+      },
+    }),
+  ];
+
+  const table = useTable({
+    features: catalogTableFeatures,
+    columns,
+    data: filteredItems,
+  });
+
+  const tableRows = table.getCoreRowModel().rows;
+  const shouldGroup = tableRows.length >= 7;
+
+  const groupedRows = useMemo(() => {
+    if (!shouldGroup) return [];
+    const groups: Array<{ code: string; name: string; rows: typeof tableRows }> = [];
+    const byCode = new Map<string, { code: string; name: string; rows: typeof tableRows }>();
+    for (const row of tableRows) {
+      const sys = row.original.system;
+      let grp = byCode.get(sys.code);
+      if (!grp) {
+        grp = { code: sys.code, name: sys.name, rows: [] };
+        byCode.set(sys.code, grp);
+        groups.push(grp);
+      }
+      grp.rows.push(row);
+    }
+    return groups;
+  }, [shouldGroup, tableRows]);
+
+  const hasActiveFilters = Boolean(search.q || search.system || search.hideOwned);
+  const isCatalogEmpty =
+    !catalogQuery.isLoading && !catalogQuery.isError && rawItems.length === 0 && !hasActiveFilters;
+  const isFilterEmpty =
+    !catalogQuery.isLoading &&
+    !catalogQuery.isError &&
+    filteredItems.length === 0 &&
+    (hasActiveFilters || rawItems.length > 0);
+
+  const resetAllFilters = () => {
+    setSearchInput("");
+    setCursorHistory([]);
+    onUpdateSearch(
+      (prev) => ({
+        ...prev,
+        q: undefined,
+        system: undefined,
+        hideOwned: undefined,
+        cursor: undefined,
+      }),
+      { replace: true },
+    );
+  };
+
+  const totalLoadedCount = rawItems.length;
+  const systemsCount = systems.length;
+  const summaryUnit = selectPlural(totalLoadedCount, locale, {
+    one: t("catalog.summaryUnitOne"),
+    few: t("catalog.summaryUnitFew"),
+    other: t("catalog.summaryUnitOther"),
+  });
+  const systemsCountText = selectPlural(systemsCount, locale, {
+    one: t("catalog.summarySystemsOne", { count: systemsCount }),
+    few: t("catalog.summarySystemsFew", { count: systemsCount }),
+    other: t("catalog.summarySystemsOther", { count: systemsCount }),
+  });
+
+  const systemOptions = [
+    { value: "", label: t("common.all") },
+    ...systems.map((sys) => ({ value: sys.code, label: sys.name })),
+  ];
+
+  const draftCountText = selectPlural(draft.items.length, locale, {
+    one: t("catalog.draftBarCountOne", { count: draft.items.length }),
+    few: t("catalog.draftBarCountFew", { count: draft.items.length }),
+    other: t("catalog.draftBarCountOther", { count: draft.items.length }),
+  });
+
+  const nextCursor = catalogQuery.data?.nextCursor ?? null;
+  const isPanelOpen = search.panel === "cart" || search.panel === "holders";
+  const showDraftBar = draft.items.length > 0 && search.panel !== "cart";
+  const canSeeOtherAccessLabels = Boolean(
+    me &&
+      effectiveSettings &&
+      (effectiveSettings.accessVisibility === "all" ||
+        (effectiveSettings.accessVisibility === "owners_admins" &&
+          (me.role === "admin" || me.owns.length > 0)) ||
+        (effectiveSettings.accessVisibility === "admins" && me.role === "admin")),
+  );
+  const showLabelsBar = Boolean(
+    requestForOthers &&
+      draft.recipientMode === "other" &&
+      draft.recipient &&
+      canSeeOtherAccessLabels,
+  );
+
+  const isForbidden = catalogQuery.error instanceof ApiError && catalogQuery.error.is("forbidden");
+
+  const toolsHeader = (
+    <PanelHeader tools>
+      <div className="fld c fld-filter">
+        <SearchIcon />
+        <input
+          type="search"
+          value={searchInput}
+          aria-label={t("catalog.searchAria")}
+          placeholder={t("catalog.searchPlaceholder")}
+          onChange={(e) => setSearchInput(e.target.value)}
+        />
+      </div>
+
+      {systemOptions.length > 1 ? (
+        systemOptions.length <= 4 ? (
+          <PillGroup
+            label={t("catalog.systemFilterLabel")}
+            value={search.system ?? ""}
+            onValueChange={(nextSystem) => {
+              setCursorHistory([]);
+              onUpdateSearch(
+                (prev) => ({
+                  ...prev,
+                  system: nextSystem || undefined,
+                  cursor: undefined,
+                }),
+                { replace: true },
+              );
+            }}
+            options={systemOptions}
+          />
+        ) : (
+          <SelectField
+            label={t("catalog.systemFilterLabel")}
+            compact
+            value={search.system ?? ""}
+            onValueChange={(nextSystem) => {
+              setCursorHistory([]);
+              onUpdateSearch(
+                (prev) => ({
+                  ...prev,
+                  system: nextSystem || undefined,
+                  cursor: undefined,
+                }),
+                { replace: true },
+              );
+            }}
+            options={systemOptions}
+          />
+        )
+      ) : null}
+
+      {!picker ? (
+        <Checkbox
+          id="catalog-hide-owned"
+          label={
+            draft.recipientMode === "other" && draft.recipient
+              ? t("catalog.hideOwnedOther", { person: draft.recipient.fullName })
+              : t("catalog.hideOwnedSelf")
+          }
+          checked={Boolean(search.hideOwned)}
+          onCheckedChange={(checked) =>
+            onUpdateSearch(
+              (prev) => ({
+                ...prev,
+                hideOwned: checked ? true : undefined,
+              }),
+              { replace: true },
+            )
+          }
+        />
+      ) : null}
+
+      <span className="sp" />
+
+      {hasActiveFilters ? (
+        <Button variant="tertiary" size="sm" onClick={resetAllFilters}>
+          {t("common.resetFilters")}
+        </Button>
+      ) : null}
+    </PanelHeader>
+  );
+
+  const renderStatesOr = (content: ReactNode) => {
+    if (catalogQuery.isLoading) {
+      return <SkeletonRows rows={6} />;
+    }
+    if (isForbidden) {
+      return (
+        <BlockErrorState
+          title={t("state.noAccessTitle")}
+          description={getErrorDisplay(catalogQuery.error, locale).description}
+        />
+      );
+    }
+    if (catalogQuery.isError && !catalogQuery.data) {
+      return (
+        <BlockErrorState
+          description={getErrorDisplay(catalogQuery.error, locale).description}
+          onRetry={() => void catalogQuery.refetch()}
+        />
+      );
+    }
+    if (isCatalogEmpty) {
+      return (
+        <EmptyState
+          art="empty"
+          title={t("catalog.emptyTitle")}
+          description={t("catalog.emptyBody")}
+          action={
+            !picker && me?.role === "admin" ? (
+              <Link to={"/admin/catalog" as "/"} className="btn s">
+                {t("catalog.emptyAdminAction")}
+              </Link>
+            ) : undefined
+          }
+        />
+      );
+    }
+    if (isFilterEmpty) {
+      return (
+        <EmptyState
+          art="search"
+          title={t("catalog.searchEmptyTitle")}
+          description={t("catalog.searchEmptyBody")}
+          action={
+            <Button variant="secondary" size="sm" onClick={resetAllFilters}>
+              {t("common.resetFilters")}
+            </Button>
+          }
+        />
+      );
+    }
+    return content;
+  };
+
+  const footerNode =
+    rawItems.length > 0 ? (
+      <PanelFooter
+        count={
+          nextCursor || cursorHistory.length > 0
+            ? t("catalog.footerMore", { count: filteredItems.length })
+            : t("catalog.footerRange", {
+                from: 1,
+                to: filteredItems.length,
+                total: filteredItems.length,
+              })
+        }
+        note={
+          picker
+            ? undefined
+            : effectiveSettings?.accessVisibility === "all"
+              ? t("catalog.footerNoteAll")
+              : t("catalog.footerNoteRestricted")
+        }
+        actions={
+          cursorHistory.length > 0 || nextCursor ? (
+            <div className="row" style={{ gap: 8 }}>
+              {cursorHistory.length > 0 ? (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => {
+                    const prevCursor = cursorHistory[cursorHistory.length - 1];
+                    setCursorHistory((prev) => prev.slice(0, -1));
+                    onUpdateSearch((prev) => ({
+                      ...prev,
+                      cursor: prevCursor || undefined,
+                    }));
+                  }}
+                >
+                  {t("catalog.prevPage")}
+                </Button>
+              ) : null}
+              {nextCursor ? (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => {
+                    setCursorHistory((prev) => [...prev, search.cursor ?? ""]);
+                    onUpdateSearch((prev) => ({
+                      ...prev,
+                      cursor: nextCursor,
+                    }));
+                  }}
+                >
+                  {t("catalog.nextPage")}
+                </Button>
+              ) : null}
+            </div>
+          ) : undefined
+        }
+      />
+    ) : null;
+
+  if (picker) {
+    return (
+      <div className="col">
+        {toolsHeader}
+        {catalogQuery.isFetching && !catalogQuery.isLoading ? (
+          <div className="h-1 w-full bg-sunken" aria-hidden="true">
+            <div className="h-full w-1/3 bg-accent" />
+          </div>
+        ) : null}
+        <PanelBody>
+          {renderStatesOr(
+            <div className="col">
+              {filteredItems.map((item) => {
+                const inPicker = picker.selectedIds.has(item.id);
+                return (
+                  <div key={item.id} className="li" style={{ flexWrap: "wrap" }}>
+                    <SystemMark
+                      name={item.system.name}
+                      code={item.system.code}
+                      mark={item.system.mark}
+                      iconAt={item.system.iconAt}
+                      size={32}
+                    />
+                    <div className="col min-w-0 flex-1" style={{ gap: 4 }}>
+                      <div className="row flex-wrap" style={{ gap: 8 }}>
+                        <span className="b cut" title={item.name}>
+                          {item.name}
+                        </span>
+                        {item.approvalClass === "privileged" ? (
+                          <Tag>{t("common.privileged")}</Tag>
+                        ) : null}
+                      </div>
+                      <span className="sm mu mono cut" title={`${item.system.name} · ${item.code}`}>
+                        {item.system.name} · {item.code}
+                      </span>
+                      <span className="sm mu">
+                        {formatDurationCell(item)}
+                        {item.approvalsRequired === 2
+                          ? ` · ${t("catalog.approvalsCount", { count: 2 })}`
+                          : ""}
+                      </span>
+                    </div>
+                    {inPicker ? (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        aria-label={t("catalog.removeFromRequestAria", { resource: item.name })}
+                        onClick={() => picker.onToggleItem(item)}
+                      >
+                        {t("catalog.inRequestBtn")} · ✕
+                      </Button>
+                    ) : (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => picker.onToggleItem(item)}
+                      >
+                        {t("common.request")}
+                      </Button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>,
+          )}
+        </PanelBody>
+        {footerNode}
+      </div>
+    );
+  }
+
+  return (
+    <div className={isPanelOpen ? "stack with-pnl" : "stack"}>
+      <PageHead
+        title={t("catalog.title")}
+        lead={t("catalog.lead")}
+        summary={
+          catalogQuery.isSuccess && totalLoadedCount > 0 ? (
+            <section className="summary" aria-label={t("catalog.title")}>
+              <div className="sum-top">
+                <span className="sum-n">{totalLoadedCount}</span>
+                <span className="sum-u">{summaryUnit}</span>
+              </div>
+              {systemsCount > 0 ? (
+                <div className="row flex-wrap" style={{ gap: 8 }}>
+                  <div className="row" style={{ gap: 4 }}>
+                    {systems.slice(0, 5).map((sys) => (
+                      <SystemMark
+                        key={sys.code}
+                        name={sys.name}
+                        code={sys.code}
+                        mark={sys.mark}
+                        iconAt={sys.iconAt}
+                        size={24}
+                      />
+                    ))}
+                  </div>
+                  <span className="sm mu">{systemsCountText}</span>
+                </div>
+              ) : null}
+            </section>
+          ) : undefined
+        }
+        actions={
+          <div className={showDraftBar ? "d-only" : undefined}>
+            <Button
+              variant={draft.items.length > 0 ? "primary" : "secondary"}
+              size="sm"
+              onClick={() =>
+                onUpdateSearch((prev) => ({
+                  ...prev,
+                  panel: prev.panel === "cart" ? undefined : "cart",
+                  holdersId: undefined,
+                }))
+              }
+            >
+              {draft.items.length > 0
+                ? t("catalog.openCart", { count: draft.items.length })
+                : t("catalog.openCartEmpty")}
+            </Button>
+          </div>
+        }
+      />
+
+      {catalogQuery.isError && catalogQuery.data ? (
+        <LostConnectionBanner
+          lastDataAt={catalogQuery.dataUpdatedAt}
+          onRetry={() => void catalogQuery.refetch()}
+        />
+      ) : null}
+
+      {showDraftBar ? (
+        <Panel className="d-only">
+          <div className="panel-b pad row flex-wrap justify-between" style={{ gap: 12 }}>
+            <span className="b">{draftCountText}</span>
+            <div className="acts">
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() =>
+                  onUpdateSearch((prev) => ({ ...prev, panel: "cart", holdersId: undefined }))
+                }
+              >
+                {t("catalog.draftContinue")}
+              </Button>
+              <Button variant="tertiary" size="sm" onClick={clearDraft}>
+                {t("catalog.draftClear")}
+              </Button>
+            </div>
+          </div>
+        </Panel>
+      ) : null}
+
+      <Panel>
+        {showLabelsBar && draft.recipient ? (
+          <div className="panel-h bg-sunken">
+            <span className="sm">
+              {t("catalog.labelsForBar", { person: draft.recipient.fullName })}
+            </span>
+            <span className="sp" />
+            <Button variant="tertiary" size="sm" onClick={() => handleChangeRecipientMode("me")}>
+              {t("common.reset")}
+            </Button>
+          </div>
+        ) : null}
+
+        {toolsHeader}
+
+        {catalogQuery.isFetching && !catalogQuery.isLoading ? (
+          <div className="h-1 w-full bg-sunken" aria-hidden="true">
+            <div className="h-full w-1/3 bg-accent" />
+          </div>
+        ) : null}
+
+        <PanelBody>
+          {renderStatesOr(
+            <table className="tbl r2 tbl-fixed">
+              <thead>
+                {table.getHeaderGroups().map((headerGroup) => (
+                  <tr key={headerGroup.id}>
+                    {headerGroup.headers.map((header) => (
+                      <th key={header.id} className={getCatalogColClass(header.column.id)}>
+                        {header.isPlaceholder ? null : <table.FlexRender header={header} />}
+                      </th>
+                    ))}
+                  </tr>
+                ))}
+              </thead>
+              <tbody>
+                {shouldGroup
+                  ? groupedRows.map((group, gIdx) => (
+                      <Fragment key={group.code}>
+                        <tr className="grp-row">
+                          <td colSpan={columns.length}>
+                            <GroupHeader
+                              title={group.name}
+                              count={group.rows.length}
+                              first={gIdx === 0}
+                            />
+                          </td>
+                        </tr>
+                        {group.rows.map((row) => (
+                          <tr key={row.id}>
+                            {row.getAllCells().map((cell) => (
+                              <td key={cell.id} className={getCatalogCellClass(cell.column.id)}>
+                                <table.FlexRender cell={cell} />
+                              </td>
+                            ))}
+                          </tr>
+                        ))}
+                      </Fragment>
+                    ))
+                  : tableRows.map((row) => (
+                      <tr key={row.id}>
+                        {row.getAllCells().map((cell) => (
+                          <td key={cell.id} className={getCatalogCellClass(cell.column.id)}>
+                            <table.FlexRender cell={cell} />
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+              </tbody>
+            </table>,
+          )}
+        </PanelBody>
+
+        {footerNode}
+      </Panel>
+
+      {showDraftBar ? (
+        <div className="m-bar">
+          <span className="b flex-1">
+            {t("catalog.mobileCartLabel", { count: draft.items.length })}
+          </span>
+          <Button variant="tertiary" size="md" onClick={clearDraft}>
+            {t("catalog.draftClear")}
+          </Button>
+          <Button
+            variant="primary"
+            size="md"
+            onClick={() =>
+              onUpdateSearch((prev) => ({ ...prev, panel: "cart", holdersId: undefined }))
+            }
+          >
+            {t("common.open")}
+          </Button>
+        </div>
+      ) : null}
+
+      {me ? (
+        <CartPanel
+          open={search.panel === "cart"}
+          onClose={() => onUpdateSearch((prev) => ({ ...prev, panel: undefined }))}
+          currentUser={me.person}
+          isAdmin={me.role === "admin"}
+          requestForOthersAllowed={requestForOthers}
+          requestForOthersClosed={effectiveSettings?.requestForOthers === true && !requestForOthers}
+          recipientResetNotice={recipientResetNotice}
+          draft={draft}
+          catalogItemsById={catalogItemsById}
+          catalogLoaded={catalogReconciledLoaded}
+          onChangeRecipientMode={handleChangeRecipientMode}
+          onSelectRecipient={handleSelectRecipient}
+          onClearRecipient={handleClearRecipient}
+          onRemoveItem={handleRemoveFromCart}
+          onProceed={() => {
+            if (activeRecipientName && onNavigateStep2) {
+              onNavigateStep2();
+            }
+          }}
+        />
+      ) : null}
+
+      <HoldersPanel
+        entitlementId={search.panel === "holders" ? (search.holdersId ?? null) : null}
+        onClose={() =>
+          onUpdateSearch((prev) => ({ ...prev, panel: undefined, holdersId: undefined }))
+        }
+      />
+    </div>
+  );
+}

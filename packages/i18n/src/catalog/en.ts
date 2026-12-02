@@ -1,0 +1,63 @@
+import { app } from "./en/app";
+import { approvals } from "./en/approvals";
+import { audit } from "./en/audit";
+import { auth } from "./en/auth";
+import { cart } from "./en/cart";
+import { catalog } from "./en/catalog";
+import { catalogAdmin } from "./en/catalogAdmin";
+import { catalogImport } from "./en/catalogImport";
+import { common } from "./en/common";
+import { drift } from "./en/drift";
+import { kit } from "./en/kit";
+import { myAccess } from "./en/myAccess";
+import { nav } from "./en/nav";
+import { notify } from "./en/notify";
+import { offboarding } from "./en/offboarding";
+import { onboarding } from "./en/onboarding";
+import { people } from "./en/people";
+import { reason } from "./en/reason";
+import { requestForm } from "./en/requestForm";
+import { requests } from "./en/requests";
+import { resourceCard } from "./en/resourceCard";
+import { settings } from "./en/settings";
+import { setup } from "./en/setup";
+import { shell } from "./en/shell";
+import { state } from "./en/state";
+import { status } from "./en/status";
+import { systemDetail } from "./en/systemDetail";
+import { systems } from "./en/systems";
+import { users } from "./en/users";
+
+export const en = {
+  ...app,
+  ...approvals,
+  ...audit,
+  ...auth,
+  ...cart,
+  ...catalog,
+  ...catalogAdmin,
+  ...catalogImport,
+  ...common,
+  ...drift,
+  ...kit,
+  ...myAccess,
+  ...nav,
+  ...notify,
+  ...offboarding,
+  ...onboarding,
+  ...people,
+  ...reason,
+  ...requestForm,
+  ...requests,
+  ...resourceCard,
+  ...settings,
+  ...setup,
+  ...shell,
+  ...state,
+  ...status,
+  ...systemDetail,
+  ...systems,
+  ...users,
+} as const;
+
+export type TranslationKey = keyof typeof en;

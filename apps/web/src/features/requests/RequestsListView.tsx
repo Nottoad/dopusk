@@ -1,0 +1,638 @@
+import type { RequestListItem, RequestsListQuery } from "@dopusk/contract";
+import { formatDateTime } from "@dopusk/i18n";
+import {
+  Avatar,
+  Button,
+  EmptyState,
+  FilterSelect,
+  GroupHeader,
+  PageHead,
+  Panel,
+  PanelBody,
+  PanelFooter,
+  PanelHeader,
+  PillGroup,
+  SearchIcon,
+  SkeletonRows,
+  StatusBadge,
+  Summary,
+  type SummarySegment,
+  Tabs,
+} from "@dopusk/ui";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { createColumnHelper, tableFeatures, useTable } from "@tanstack/react-table";
+import { Fragment, useMemo, useState } from "react";
+import { ApiError, getErrorDisplay } from "../../lib/errors";
+import { useI18n } from "../../lib/i18n";
+import { meQueryOptions, requestsListQueryOptions, useEffectiveSettings } from "../../services";
+import { BlockErrorState, LostConnectionBanner, NoAccessState } from "../shell/StateScreens";
+import {
+  formatItemsCountLabel,
+  formatRequestNumber,
+  formatRequestNumberPrefix,
+  formatSummaryRequestsUnit,
+  getAvatarKind,
+  getRequestStatusBadgeProps,
+  getRequestTypeLabel,
+} from "./requestFormatters";
+
+export type RequestsTab = "sent" | "forMe" | "all";
+export type RequestsStatusFilter = "all" | "in_progress" | "completed";
+export type RequestsTypeFilter = "all" | "access" | "extension" | "onboarding" | "offboarding";
+
+export interface RequestsSearchState {
+  tab: RequestsTab;
+  status: RequestsStatusFilter;
+  type: RequestsTypeFilter;
+  q?: string;
+}
+
+export interface RequestsListViewProps {
+  search: RequestsSearchState;
+  onSearchChange: (next: RequestsSearchState, replace?: boolean) => void;
+}
+
+const requestsTableFeatures = tableFeatures({});
+const columnHelper = createColumnHelper<typeof requestsTableFeatures, RequestListItem>();
+
+function isUnfinishedStatus(status: RequestListItem["status"]): boolean {
+  return status === "pending" || status === "in_progress" || status === "failed";
+}
+
+function RequestListTable({
+  rows,
+  tab,
+  locale,
+  t,
+}: {
+  rows: readonly RequestListItem[];
+  tab: RequestsTab;
+  locale: "ru" | "en";
+  t: ReturnType<typeof useI18n>["t"];
+}) {
+  const columns = useMemo(
+    () => [
+      columnHelper.display({
+        id: "request",
+        header: () => t("requests.colNumber"),
+        cell: ({ row }) => {
+          const req = row.original;
+          const anchorPerson = tab === "forMe" ? req.author : req.beneficiary;
+          return (
+            <div className="row" style={{ gap: 12 }}>
+              <Avatar seed={anchorPerson.login} kind={getAvatarKind(anchorPerson)} size={32} />
+              <div className="col" style={{ minWidth: 0 }}>
+                <Link to="/requests/$id" params={{ id: String(req.id) }} className="nom b">
+                  {formatRequestNumberPrefix(locale)}
+                  <span className="mono13">{formatRequestNumber(req.id)}</span>
+                </Link>
+                <span className="sm mu mono">{formatDateTime(req.createdAt, locale)}</span>
+              </div>
+            </div>
+          );
+        },
+      }),
+      columnHelper.display({
+        id: "type",
+        header: () => t("requests.colType"),
+        cell: ({ row }) => {
+          const req = row.original;
+          return <span>{getRequestTypeLabel(req.kind, req.hasExtensions, t)}</span>;
+        },
+      }),
+      columnHelper.display({
+        id: "person",
+        header: () => (tab === "forMe" ? t("requests.colRequestedBy") : t("requests.colRecipient")),
+        cell: ({ row }) => {
+          const req = row.original;
+          if (tab === "forMe") {
+            return (
+              <div className="row" style={{ gap: 8 }}>
+                <Avatar seed={req.author.login} kind={getAvatarKind(req.author)} size={24} />
+                <span className="cut" title={req.author.fullName}>
+                  {req.author.fullName}
+                </span>
+              </div>
+            );
+          }
+          if (tab === "sent") {
+            if (req.author.id === req.beneficiary.id) {
+              return <span className="mu">{t("requests.forThemselves")}</span>;
+            }
+            return (
+              <div className="row" style={{ gap: 8 }}>
+                <Avatar
+                  seed={req.beneficiary.login}
+                  kind={getAvatarKind(req.beneficiary)}
+                  size={24}
+                />
+                <span className="cut" title={req.beneficiary.fullName}>
+                  {req.beneficiary.fullName}
+                </span>
+              </div>
+            );
+          }
+          return (
+            <div className="row" style={{ gap: 8 }}>
+              <Avatar seed={req.author.login} kind={getAvatarKind(req.author)} size={24} />
+              <span className="cut" title={`${req.author.fullName} → ${req.beneficiary.fullName}`}>
+                {req.author.id === req.beneficiary.id
+                  ? `${req.author.fullName} (${t("requests.forThemselves")})`
+                  : `${req.author.fullName} → ${req.beneficiary.fullName}`}
+              </span>
+            </div>
+          );
+        },
+      }),
+      columnHelper.display({
+        id: "items",
+        header: () => t("requests.colItems"),
+        cell: ({ row }) => {
+          const req = row.original;
+          return (
+            <div className="col">
+              <span>{formatItemsCountLabel(req.itemsCount, locale, t)}</span>
+              {req.grantedCount > 0 && req.grantedCount < req.itemsCount ? (
+                <span className="sm mu">
+                  {t("requests.grantedOfTotal", {
+                    granted: req.grantedCount,
+                    total: req.itemsCount,
+                  })}
+                </span>
+              ) : null}
+            </div>
+          );
+        },
+      }),
+      columnHelper.display({
+        id: "status",
+        header: () => t("requests.colStatus"),
+        cell: ({ row }) => {
+          const badge = getRequestStatusBadgeProps(row.original.status, t);
+          return <StatusBadge label={badge.label} tone={badge.tone} shape={badge.shape} />;
+        },
+      }),
+      columnHelper.display({
+        id: "actions",
+        header: () => t("requests.colActions"),
+        cell: ({ row }) => (
+          <span>
+            <Link to="/requests/$id" params={{ id: String(row.original.id) }} className="btn t">
+              {t("common.open")}
+            </Link>
+          </span>
+        ),
+      }),
+    ],
+    [locale, t, tab],
+  );
+
+  const table = useTable({
+    features: requestsTableFeatures,
+    columns,
+    data: rows as RequestListItem[],
+    getRowId: (row) => String(row.id),
+  });
+
+  const coreRows = table.getCoreRowModel().rows;
+  const shouldGroup = coreRows.length >= 7;
+
+  const groupedRows = useMemo(() => {
+    if (!shouldGroup) return null;
+    const active = coreRows.filter(
+      (r) => r.original.status === "pending" || r.original.status === "in_progress",
+    );
+    const failed = coreRows.filter((r) => r.original.status === "failed");
+    const done = coreRows.filter((r) => !isUnfinishedStatus(r.original.status));
+    return [
+      {
+        id: "in-progress",
+        title: t("requests.grpInProgress"),
+        note: t("requests.grpInProgressNote"),
+        rows: active,
+      },
+      {
+        id: "failed",
+        title: t("requests.grpFailed"),
+        note: t("requests.grpFailedNote"),
+        rows: failed,
+      },
+      {
+        id: "completed",
+        title: t("requests.grpCompleted"),
+        note: t("requests.grpCompletedNote"),
+        rows: done,
+      },
+    ].filter((g) => g.rows.length > 0);
+  }, [coreRows, shouldGroup, t]);
+
+  const colCount = columns.length;
+
+  return (
+    <table className="tbl">
+      <thead>
+        {table.getHeaderGroups().map((headerGroup) => (
+          <tr key={headerGroup.id}>
+            {headerGroup.headers.map((header) => (
+              <th key={header.id}>
+                {header.isPlaceholder ? null : <table.FlexRender header={header} />}
+              </th>
+            ))}
+          </tr>
+        ))}
+      </thead>
+      <tbody>
+        {groupedRows
+          ? groupedRows.map((group, gIdx) => (
+              <Fragment key={group.id}>
+                <tr className="grp-row">
+                  <td colSpan={colCount}>
+                    <GroupHeader
+                      title={group.title}
+                      count={group.rows.length}
+                      note={group.note}
+                      first={gIdx === 0}
+                    />
+                  </td>
+                </tr>
+                {group.rows.map((row) => (
+                  <tr key={row.id}>
+                    {row.getAllCells().map((cell) => (
+                      <td
+                        key={cell.id}
+                        className={cell.column.id === "actions" ? "act" : undefined}
+                      >
+                        <table.FlexRender cell={cell} />
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </Fragment>
+            ))
+          : coreRows.map((row) => (
+              <tr key={row.id}>
+                {row.getAllCells().map((cell) => (
+                  <td key={cell.id} className={cell.column.id === "actions" ? "act" : undefined}>
+                    <table.FlexRender cell={cell} />
+                  </td>
+                ))}
+              </tr>
+            ))}
+      </tbody>
+    </table>
+  );
+}
+
+export function RequestsListView({ search, onSearchChange }: RequestsListViewProps) {
+  const { t, locale } = useI18n();
+  const meQuery = useQuery(meQueryOptions());
+  const settingsQuery = useEffectiveSettings();
+
+  const me = meQuery.data;
+  const effectiveSettings = settingsQuery.data;
+  const canSeeAll = me?.role === "admin" || effectiveSettings?.requestVisibility === "all";
+
+  const activeTab = search.tab;
+  const apiScope = activeTab === "all" ? "all" : "mine";
+  const isPermissionsLoading =
+    activeTab === "all" && (meQuery.isLoading || settingsQuery.isLoading);
+
+  const apiKind: RequestsListQuery["kind"] =
+    search.type === "access" || search.type === "onboarding" || search.type === "offboarding"
+      ? search.type
+      : search.type === "extension"
+        ? "access"
+        : undefined;
+  const apiQ = search.q?.trim() ? search.q.trim() : undefined;
+
+  const [cursorHistory, setCursorHistory] = useState<string[]>([]);
+  const currentCursor = cursorHistory[cursorHistory.length - 1];
+
+  const handleSearchChange = (next: RequestsSearchState, replace = false) => {
+    setCursorHistory([]);
+    onSearchChange(next, replace);
+  };
+
+  const listQuery = useMemo(() => {
+    const query: RequestsListQuery = { scope: apiScope };
+    if (apiKind) query.kind = apiKind;
+    if (apiQ) query.q = apiQ;
+    if (currentCursor) query.cursor = currentCursor;
+    return query;
+  }, [apiKind, apiQ, apiScope, currentCursor]);
+
+  const requestsQuery = useQuery({
+    ...requestsListQueryOptions(listQuery),
+    enabled: Boolean(me) && (activeTab !== "all" || canSeeAll),
+    placeholderData: keepPreviousData,
+    refetchInterval: (q) => {
+      const items = q.state.data?.items;
+      if (!items) return false;
+      return items.some((r) => r.status === "pending" || r.status === "in_progress")
+        ? 10_000
+        : false;
+    },
+    refetchIntervalInBackground: false,
+  });
+
+  const summaryQuery = useQuery({
+    ...requestsListQueryOptions({ scope: apiScope }),
+    enabled: Boolean(me) && (activeTab !== "all" || canSeeAll),
+  });
+
+  const allItems = requestsQuery.data?.items ?? [];
+  const summaryAllItems = summaryQuery.data?.items ?? allItems;
+
+  const tabItems = useMemo(() => {
+    if (!me) return [];
+    if (activeTab === "sent") {
+      return allItems.filter((item) => item.author.id === me.person.id);
+    }
+    if (activeTab === "forMe") {
+      return allItems.filter(
+        (item) => item.beneficiary.id === me.person.id && item.author.id !== me.person.id,
+      );
+    }
+    return allItems;
+  }, [activeTab, allItems, me]);
+
+  const summaryTabItems = useMemo(() => {
+    if (!me) return [];
+    if (activeTab === "sent") {
+      return summaryAllItems.filter((item) => item.author.id === me.person.id);
+    }
+    if (activeTab === "forMe") {
+      return summaryAllItems.filter(
+        (item) => item.beneficiary.id === me.person.id && item.author.id !== me.person.id,
+      );
+    }
+    return summaryAllItems;
+  }, [activeTab, me, summaryAllItems]);
+
+  const queryNormalized = (search.q ?? "").trim().toLowerCase();
+  const filteredItems = useMemo(() => {
+    return tabItems.filter((item) => {
+      if (search.status === "in_progress" && !isUnfinishedStatus(item.status)) {
+        return false;
+      }
+      if (search.status === "completed" && isUnfinishedStatus(item.status)) {
+        return false;
+      }
+      if (search.type === "extension") {
+        if (!item.hasExtensions) return false;
+      } else if (search.type !== "all") {
+        if (item.kind !== search.type) return false;
+      }
+      if (queryNormalized.length > 0) {
+        const numberStr = formatRequestNumber(item.id);
+        const rawId = String(item.id);
+        const matches =
+          numberStr.includes(queryNormalized) ||
+          rawId.includes(queryNormalized) ||
+          item.author.fullName.toLowerCase().includes(queryNormalized) ||
+          item.author.login.toLowerCase().includes(queryNormalized) ||
+          item.beneficiary.fullName.toLowerCase().includes(queryNormalized) ||
+          item.beneficiary.login.toLowerCase().includes(queryNormalized);
+        if (!matches) return false;
+      }
+      return true;
+    });
+  }, [queryNormalized, search.status, search.type, tabItems]);
+
+  const hasActiveFilters =
+    Boolean(queryNormalized) || search.status !== "all" || search.type !== "all";
+
+  const resetFilters = () => {
+    handleSearchChange({ tab: search.tab, status: "all", type: "all", q: undefined });
+  };
+
+  const tabItemsConfig = useMemo(() => {
+    const base: Array<{ value: RequestsTab; label: string }> = [
+      { value: "sent", label: t("requests.tabSent") },
+      { value: "forMe", label: t("requests.tabForMe") },
+    ];
+    if (canSeeAll) {
+      base.push({ value: "all", label: t("requests.tabAll") });
+    }
+    return base;
+  }, [canSeeAll, t]);
+
+  const summaryBlock = useMemo(() => {
+    if (summaryTabItems.length === 0) return undefined;
+    const inProgress = summaryTabItems.filter(
+      (r) => r.status === "pending" || r.status === "in_progress",
+    ).length;
+    const failed = summaryTabItems.filter((r) => r.status === "failed").length;
+    const completed = summaryTabItems.length - inProgress - failed;
+
+    const segments: SummarySegment[] = [];
+    if (inProgress > 0) {
+      segments.push({ tone: "now-o", value: inProgress, label: t("requests.summaryActiveUnit") });
+    }
+    if (failed > 0) {
+      segments.push({ tone: "err", value: failed, label: t("requests.summaryFailed") });
+    }
+    if (completed > 0) {
+      segments.push({ tone: "ink", value: completed, label: t("requests.summaryCompleted") });
+    }
+
+    return (
+      <Summary
+        figure={summaryTabItems.length}
+        unit={formatSummaryRequestsUnit(summaryTabItems.length, locale, t)}
+        tone={failed > 0 ? "err" : "default"}
+        segments={segments}
+        ariaLabel={t("requests.title")}
+      />
+    );
+  }, [locale, summaryTabItems, t]);
+
+  const leadText =
+    activeTab === "sent"
+      ? t("requests.leadSent")
+      : activeTab === "forMe"
+        ? t("requests.leadForMe")
+        : t("requests.leadAll");
+
+  const footerNote =
+    activeTab === "sent"
+      ? t("requests.footerNoteSent")
+      : activeTab === "forMe"
+        ? t("requests.footerNoteForMe")
+        : effectiveSettings?.requestVisibility === "participants"
+          ? t("requests.footerNoteAllRestricted")
+          : t("requests.footerNoteAllPublic");
+
+  const isForbidden =
+    !isPermissionsLoading &&
+    ((activeTab === "all" && !canSeeAll) ||
+      (requestsQuery.error instanceof ApiError && requestsQuery.error.is("forbidden")));
+
+  return (
+    <div className="stack">
+      <PageHead
+        title={t("requests.title")}
+        lead={leadText}
+        summary={isForbidden ? undefined : summaryBlock}
+        actions={
+          <Link to={"/catalog" as "/"} className="btn s">
+            {t("requests.requestAccess")}
+          </Link>
+        }
+        tabs={
+          <Tabs
+            ariaLabel={t("requests.tabsAria")}
+            value={search.tab}
+            onValueChange={(nextTab) => handleSearchChange({ ...search, tab: nextTab }, false)}
+            items={tabItemsConfig}
+          />
+        }
+      />
+
+      {requestsQuery.isError && requestsQuery.data ? (
+        <LostConnectionBanner
+          lastDataAt={requestsQuery.dataUpdatedAt}
+          onRetry={() => void requestsQuery.refetch()}
+        />
+      ) : null}
+
+      {isForbidden ? (
+        <NoAccessState
+          requiredAccess="authenticated"
+          description={
+            requestsQuery.error instanceof ApiError
+              ? getErrorDisplay(requestsQuery.error, locale).description
+              : t("requests.noAccessAll")
+          }
+        />
+      ) : (
+        <Panel>
+          <PanelHeader tools>
+            <div className="fld c fld-filter">
+              <SearchIcon />
+              <input
+                type="search"
+                value={search.q ?? ""}
+                aria-label={t("requests.searchAria")}
+                placeholder={t("requests.searchPlaceholder")}
+                onChange={(e) =>
+                  handleSearchChange({ ...search, q: e.target.value || undefined }, true)
+                }
+              />
+            </div>
+            <PillGroup
+              label={t("requests.filterStatusAria")}
+              value={search.status}
+              onValueChange={(nextStatus) =>
+                handleSearchChange({ ...search, status: nextStatus }, false)
+              }
+              options={[
+                { value: "all", label: t("requests.filterStatusAll") },
+                { value: "in_progress", label: t("requests.filterStatusInProgress") },
+                { value: "completed", label: t("requests.filterStatusCompleted") },
+              ]}
+            />
+            <FilterSelect
+              id="requests-type-filter"
+              ariaLabel={t("requests.filterTypeLabel")}
+              value={search.type}
+              onValueChange={(nextType) => handleSearchChange({ ...search, type: nextType }, false)}
+              options={[
+                { value: "all", label: t("requests.typeAll") },
+                { value: "access", label: t("requests.typeAccess") },
+                { value: "extension", label: t("requests.typeExtension") },
+                { value: "onboarding", label: t("requests.typeOnboarding") },
+                { value: "offboarding", label: t("requests.typeOffboarding") },
+              ]}
+            />
+            <span className="sp" />
+            {hasActiveFilters ? (
+              <Button variant="tertiary" size="sm" onClick={resetFilters}>
+                {t("common.resetFilters")}
+              </Button>
+            ) : null}
+          </PanelHeader>
+
+          <PanelBody>
+            {isPermissionsLoading || (requestsQuery.isLoading && !requestsQuery.data) ? (
+              <SkeletonRows rows={4} />
+            ) : requestsQuery.isError && !requestsQuery.data ? (
+              <BlockErrorState
+                description={getErrorDisplay(requestsQuery.error, locale).description}
+                onRetry={() => void requestsQuery.refetch()}
+              />
+            ) : filteredItems.length === 0 && hasActiveFilters ? (
+              <EmptyState
+                art="search"
+                title={t("kit.state.searchTitle")}
+                description={t("kit.state.searchBody")}
+                action={
+                  <Button variant="secondary" size="sm" onClick={resetFilters}>
+                    {t("common.resetFilters")}
+                  </Button>
+                }
+              />
+            ) : tabItems.length === 0 ? (
+              <EmptyState
+                art="empty"
+                title={
+                  activeTab === "forMe" ? t("requests.emptyForMeTitle") : t("requests.emptyTitle")
+                }
+                description={
+                  activeTab === "forMe" ? t("requests.emptyForMeBody") : t("requests.emptyBody")
+                }
+                action={
+                  activeTab === "sent" ? (
+                    <Link to={"/catalog" as "/"} className="btn p">
+                      {t("requests.openCatalog")}
+                    </Link>
+                  ) : undefined
+                }
+              />
+            ) : (
+              <RequestListTable rows={filteredItems} tab={activeTab} locale={locale} t={t} />
+            )}
+          </PanelBody>
+
+          {tabItems.length > 0 || cursorHistory.length > 0 ? (
+            <PanelFooter
+              count={t("requests.footerCount", {
+                shown: filteredItems.length,
+                total: tabItems.length,
+              })}
+              note={footerNote}
+              actions={
+                cursorHistory.length > 0 || requestsQuery.data?.nextCursor ? (
+                  <div className="acts">
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      disabled={cursorHistory.length === 0}
+                      onClick={() => setCursorHistory((prev) => prev.slice(0, -1))}
+                    >
+                      {t("common.previousPage")}
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      disabled={!requestsQuery.data?.nextCursor}
+                      onClick={() => {
+                        const next = requestsQuery.data?.nextCursor;
+                        if (next) {
+                          setCursorHistory((prev) => [...prev, next]);
+                        }
+                      }}
+                    >
+                      {t("common.nextPage")}
+                    </Button>
+                  </div>
+                ) : undefined
+              }
+            />
+          ) : null}
+        </Panel>
+      )}
+    </div>
+  );
+}

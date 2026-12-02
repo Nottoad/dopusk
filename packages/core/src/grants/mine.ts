@@ -1,0 +1,303 @@
+import { systemClock } from "@dopusk/config";
+import type {
+  GrantOrigin,
+  GrantStatus,
+  GrantsMineQuery,
+  GrantsMineResponse,
+  MyGrant,
+  PersonKind,
+  PersonStatus,
+  PersonSummary,
+  RevokeReason,
+} from "@dopusk/contract";
+import { DEFAULT_LIST_LIMIT, isoDatetimeSchema, MAX_LIST_LIMIT } from "@dopusk/contract";
+import type { DopuskDatabase } from "@dopusk/db";
+import { sql } from "kysely";
+import type { Actor } from "../actor";
+import { requireAuth } from "../auth";
+import { asApprovalClass, toTerm } from "../catalog/service";
+import type { Clock } from "../clock";
+import { AppError } from "../errors";
+import { getSettings } from "../settings";
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+export interface GrantReadOptions {
+  clock?: Clock;
+}
+
+interface ActiveGrantCursor {
+  mode: "active";
+  expiresAt: string | null;
+  id: string;
+}
+
+interface HistoryGrantCursor {
+  mode: "history";
+  revokedAt: string;
+  id: string;
+}
+
+type GrantsMineCursor = ActiveGrantCursor | HistoryGrantCursor;
+
+const ID_RE = /^[1-9]\d{0,17}$/;
+
+function pageLimit(limit: number | undefined): number {
+  return Math.min(Math.max(1, limit ?? DEFAULT_LIST_LIMIT), MAX_LIST_LIMIT);
+}
+
+function invalidCursor(): AppError {
+  return new AppError("validation", "Invalid pagination cursor", {
+    issues: [{ path: "cursor", message: "Invalid pagination cursor" }],
+  });
+}
+
+function encodeCursor(cursor: GrantsMineCursor): string {
+  return Buffer.from(JSON.stringify(cursor), "utf8").toString("base64url");
+}
+
+function decodeCursor(raw: string, expectedHistory: boolean): GrantsMineCursor {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(Buffer.from(raw, "base64url").toString("utf8"));
+  } catch {
+    throw invalidCursor();
+  }
+  if (typeof parsed !== "object" || parsed === null || !("id" in parsed) || !("mode" in parsed)) {
+    throw invalidCursor();
+  }
+  const { id, mode } = parsed as { id: unknown; mode: unknown };
+  if (typeof id !== "string" || !ID_RE.test(id)) {
+    throw invalidCursor();
+  }
+
+  if (expectedHistory) {
+    if (mode !== "history" || !("revokedAt" in parsed)) {
+      throw invalidCursor();
+    }
+    const revokedAt = (parsed as { revokedAt: unknown }).revokedAt;
+    if (
+      typeof revokedAt !== "string" ||
+      !isoDatetimeSchema.safeParse(revokedAt).success ||
+      Number.isNaN(Date.parse(revokedAt))
+    ) {
+      throw invalidCursor();
+    }
+    return { mode: "history", revokedAt, id };
+  }
+
+  if (mode !== "active" || !("expiresAt" in parsed)) {
+    throw invalidCursor();
+  }
+  const expiresAt = (parsed as { expiresAt: unknown }).expiresAt;
+  if (
+    expiresAt !== null &&
+    (typeof expiresAt !== "string" ||
+      !isoDatetimeSchema.safeParse(expiresAt).success ||
+      Number.isNaN(Date.parse(expiresAt)))
+  ) {
+    throw invalidCursor();
+  }
+  return { mode: "active", expiresAt, id };
+}
+
+export async function listMyGrants(
+  db: DopuskDatabase,
+  actor: Actor | null,
+  query: GrantsMineQuery = {},
+  options: GrantReadOptions = {},
+): Promise<GrantsMineResponse> {
+  const authed = requireAuth(actor);
+  if (authed.kind !== "user") {
+    throw new AppError("forbidden", "User session required", { reason: "session_required" });
+  }
+
+  const now = (options.clock ?? systemClock).now();
+  const isHistory = query.history === true;
+  const limit = pageLimit(query.limit);
+  const cursor = query.cursor !== undefined ? decodeCursor(query.cursor, isHistory) : undefined;
+
+  let builder = db
+    .selectFrom("access_grant")
+    .innerJoin("entitlement", "entitlement.id", "access_grant.entitlement_id")
+    .innerJoin("target_system", "target_system.id", "entitlement.system_id")
+    .select((eb) => [
+      "access_grant.id",
+      "access_grant.request_item_id",
+      "access_grant.origin",
+      "access_grant.status",
+      "access_grant.valid_from",
+      "access_grant.expires_at",
+      "access_grant.revoked_at",
+      "access_grant.revoke_reason",
+      eb.ref("entitlement.id").as("entitlement_id"),
+      eb.ref("entitlement.code").as("entitlement_code"),
+      eb.ref("entitlement.name").as("entitlement_name"),
+      "entitlement.approval_class",
+      "entitlement.term_policy",
+      "entitlement.default_term_days",
+      "entitlement.max_term_days",
+      "entitlement.retired_at",
+      eb.ref("target_system.code").as("system_code"),
+      eb.ref("target_system.name").as("system_name"),
+      eb.ref("target_system.mark").as("system_mark"),
+      eb.ref("target_system.icon_at").as("system_icon_at"),
+    ])
+    .where("access_grant.person_id", "=", String(authed.personId));
+
+  if (isHistory) {
+    builder = builder.where("access_grant.status", "=", "revoked");
+    if (cursor && cursor.mode === "history") {
+      builder = builder.where(
+        sql<boolean>`(${sql.ref("access_grant.revoked_at")}, ${sql.ref("access_grant.id")}) < (${cursor.revokedAt}::timestamptz, ${cursor.id}::bigint)`,
+      );
+    }
+    builder = builder.orderBy("access_grant.revoked_at", "desc").orderBy("access_grant.id", "desc");
+  } else {
+    builder = builder.where("access_grant.status", "in", ["pending", "active", "revoking"]);
+    const expiresSortExpr = sql`COALESCE(${sql.ref("access_grant.expires_at")}, 'infinity'::timestamptz)`;
+    if (cursor && cursor.mode === "active") {
+      const cursorExpiry = cursor.expiresAt ?? "infinity";
+      builder = builder.where(
+        sql<boolean>`(${expiresSortExpr}, ${sql.ref("access_grant.id")}) > (${cursorExpiry}::timestamptz, ${cursor.id}::bigint)`,
+      );
+    }
+    builder = builder.orderBy(expiresSortExpr, "asc").orderBy("access_grant.id", "asc");
+  }
+
+  const rows = await builder.limit(limit + 1).execute();
+  const hasMore = rows.length > limit;
+  const page = hasMore ? rows.slice(0, limit) : rows;
+
+  const itemIds = page.map((row) => row.request_item_id).filter((id): id is string => id !== null);
+  const activeGrantIds = isHistory
+    ? []
+    : page.filter((row) => row.status === "active").map((row) => row.id);
+
+  const [settings, approvalRows, extensionRows] = await Promise.all([
+    getSettings(db),
+    itemIds.length === 0
+      ? Promise.resolve([])
+      : db
+          .selectFrom("approval")
+          .innerJoin("person", "person.id", "approval.approver_id")
+          .select([
+            "approval.request_item_id",
+            "person.id",
+            "person.login",
+            "person.full_name",
+            "person.kind",
+            "person.status",
+            "person.title",
+            "person.team",
+          ])
+          .where("approval.request_item_id", "in", itemIds)
+          .where("approval.decision", "=", "approved")
+          .orderBy("approval.step", "asc")
+          .execute(),
+    activeGrantIds.length === 0
+      ? Promise.resolve([])
+      : db
+          .selectFrom("request_item")
+          .select(["id", "request_id", "grant_id"])
+          .where("grant_id", "in", activeGrantIds)
+          .where("kind", "=", "extension")
+          .where("status", "=", "pending")
+          .orderBy("id", "asc")
+          .execute(),
+  ]);
+
+  const approversByItem = new Map<string, PersonSummary[]>();
+  for (const row of approvalRows) {
+    const list = approversByItem.get(row.request_item_id) ?? [];
+    list.push({
+      id: Number(row.id),
+      login: row.login,
+      fullName: row.full_name,
+      kind: row.kind as PersonKind,
+      status: row.status as PersonStatus,
+      ...(row.title !== null ? { title: row.title } : {}),
+      ...(row.team !== null ? { team: row.team } : {}),
+    });
+    approversByItem.set(row.request_item_id, list);
+  }
+
+  const pendingExtByGrant = new Map<string, { itemId: number; requestId: number }>();
+  for (const row of extensionRows) {
+    if (row.grant_id !== null && !pendingExtByGrant.has(row.grant_id)) {
+      pendingExtByGrant.set(row.grant_id, {
+        itemId: Number(row.id),
+        requestId: Number(row.request_id),
+      });
+    }
+  }
+
+  const items: MyGrant[] = page.map((row) => {
+    const pendingExt = pendingExtByGrant.get(row.id);
+    const withinWindow =
+      row.expires_at !== null &&
+      row.expires_at.getTime() > now.getTime() &&
+      row.expires_at.getTime() - now.getTime() <= settings.extensionWindowDays * DAY_MS;
+    const canExtend =
+      row.status === "active" &&
+      row.retired_at === null &&
+      pendingExt === undefined &&
+      withinWindow;
+
+    return {
+      id: Number(row.id),
+      entitlement: {
+        id: Number(row.entitlement_id),
+        code: row.entitlement_code,
+        name: row.entitlement_name,
+        approvalClass: asApprovalClass(row.approval_class),
+        term: toTerm(row, settings),
+      },
+      system: {
+        code: row.system_code,
+        name: row.system_name,
+        mark: row.system_mark,
+        ...(row.system_icon_at !== null ? { iconAt: row.system_icon_at.toISOString() } : {}),
+      },
+      status: row.status as GrantStatus,
+      validFrom: row.valid_from.toISOString(),
+      ...(row.expires_at !== null ? { expiresAt: row.expires_at.toISOString() } : {}),
+      approvedBy:
+        row.request_item_id !== null ? (approversByItem.get(row.request_item_id) ?? []) : [],
+      origin: row.origin as GrantOrigin,
+      ...(row.revoke_reason !== null ? { revokeReason: row.revoke_reason as RevokeReason } : {}),
+      ...(row.revoked_at !== null ? { revokedAt: row.revoked_at.toISOString() } : {}),
+      ...(pendingExt
+        ? {
+            pendingExtensionItemId: pendingExt.itemId,
+            pendingExtensionRequestId: pendingExt.requestId,
+          }
+        : {}),
+      canExtend,
+    };
+  });
+
+  const last = page[page.length - 1];
+  let nextCursor: string | null = null;
+  if (hasMore && last) {
+    if (isHistory && last.revoked_at !== null) {
+      nextCursor = encodeCursor({
+        mode: "history",
+        revokedAt: last.revoked_at.toISOString(),
+        id: last.id,
+      });
+    } else if (!isHistory) {
+      nextCursor = encodeCursor({
+        mode: "active",
+        expiresAt: last.expires_at !== null ? last.expires_at.toISOString() : null,
+        id: last.id,
+      });
+    }
+  }
+
+  return {
+    items,
+    nextCursor,
+    serverTime: now.toISOString(),
+  };
+}

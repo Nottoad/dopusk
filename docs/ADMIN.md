@@ -1,0 +1,235 @@
+# Administering dopusk
+
+Operational guide for dopusk administrators and operators. For initial Kubernetes installation, Helm chart values, and connector verification, see [INSTALL.md](INSTALL.md).
+
+## Roles and access control
+
+dopusk manages its own authorization independently of identity provider (IdP) groups or claims:
+
+| Role | Scope | How assigned |
+|---|---|---|
+| `admin` | Full administration: users and roles, settings, catalog management, import, onboarding, offboarding, reconciliation, audit log, systems, and privileged approvals | Bootstrap config, **Users and roles**, or emergency CLI |
+| `user` | Self-service: **My access**, **Catalog**, **Requests**, **People** (subject to visibility settings) | Automatic on first sign-in or via onboarding |
+
+**Resource owners** are not a role. Ownership is catalog data configured on a system (**Settings** or `/systems/:code`) or on an individual access item (**Catalog management**). Owners see **Approvals** and **My resources** (read-only) in navigation and can approve or revoke access they own.
+
+### Assigning and removing roles
+
+In the web panel, open **Users and roles** (`/admin/users`):
+
+- **Make admin** / **Remove role** — grants or removes the `admin` role immediately with no expiry. Every change is recorded in the audit log.
+- **Block sign-in** / **Unblock sign-in** — blocks or restores sign-in to dopusk without changing access in external systems. To disable a person completely and revoke all access, use **Offboard person** on their person page.
+- **Sessions** — opens the active sessions panel for a user with **End all** to revoke every session.
+
+Server-side safeguards prevent locking out administration:
+
+- You cannot change your own role or block yourself.
+- You cannot remove the `admin` role from or block the last remaining administrator. When only one administrator exists, dopusk shows a warning banner in the header and in **Users and roles**.
+
+> [!IMPORTANT]
+> Whenever a dopusk administrator is assigned or removed, update the `dopusk-users-deny-protected` permission on the Keycloak service client so the new administrator account is protected and a former administrator is handled per your realm policy. See [ADR-0002](adr/0002-keycloak-service-client.md).
+
+### First administrator and emergency CLI
+
+The first administrator is bootstrapped via `bootstrapAdmin` (`DOPUSK_BOOTSTRAP_ADMIN` environment variable):
+
+1. While no `admin` user exists in PostgreSQL, the verified email matching `bootstrapAdmin` is allowed to sign in regardless of the registration mode and receives the `admin` role.
+2. `dopusk migrate` also grants `admin` to that email if the user record already exists.
+3. Once at least one administrator exists, `bootstrapAdmin` has no effect. Sign in as a second user and promote them in **Users and roles** so that privileged requests can be approved (you cannot approve your own request).
+
+If no administrator can sign in or an admin was offboarded by mistake, run emergency commands inside an `api` container or pod (each command writes an audit event):
+
+```sh
+kubectl -n dopusk exec deploy/dopusk-api -- dopusk admin list
+kubectl -n dopusk exec deploy/dopusk-api -- dopusk admin set-role <email> admin
+kubectl -n dopusk exec deploy/dopusk-api -- dopusk admin set-role <email> user
+kubectl -n dopusk exec deploy/dopusk-api -- dopusk admin reactivate <login>
+```
+
+- `set-role` assigns or removes `admin` when the web panel cannot be used (for example, when no administrator is left).
+- `reactivate` restores a mistakenly offboarded person to `active`, unblocks dopusk sign-in, and clears the disabled flag on their external accounts in dopusk. It does **not** restore revoked grants: re-enable the accounts manually in Keycloak and GitLab, then submit new access requests.
+
+## Initial setup
+
+The setup wizard at `/admin/setup` (menu item **Initial setup**, admins only) walks through the first configuration in order: sign-in rule and default language, connection checks and the first snapshot, import, second admin and owners, and a summary of what is still open. Every action calls the same routes as the regular pages, so confirmations, audit events and notifications are the same.
+
+- **When it opens.** An admin who lands on a bare `/` while setup is not finished is taken to the wizard, at most once per browser session. Deep links such as `/?extend=<id>` are never redirected. **Not now** sets the same once-per-session mark and opens **My access**.
+- **Menu counter.** Until setup is finished the menu item shows the number of open steps (0–3) among systems, import and people. Systems are done when every configured system has a successful check and a snapshot; import is done when the catalog has at least one active access item; people are done when there are two admins and every access item has an owner.
+- **Skipping.** **Continue** moves on whether a step is done or not; nothing is stored for a skipped step. Steps are addressed by `?step=` and can be revisited at any time.
+- **Checking systems.** **Check** on a system row runs the connection check and, if it succeeds, refreshes the snapshot. If the job is still queued with no attempts after a minute, the row says that no worker picked it up: check that the worker is running and has the connector secrets.
+- **Import.** Each system row shows how many groups of its snapshot are new and how many access items are already in the catalog. **Import** opens the regular import wizard with a link back to the setup at its end. Members imported there become people who can sign in by invitation.
+- **People and owners.** Lists the admins and the users who have signed in, with **Make admin** and **Remove role** (the same dialogs as **Users and roles**). While nobody else has signed in, the step shows who may sign in under the current rule and the panel address to send. System owners are edited in place and saved immediately; removing the last owner asks for confirmation. After a role change, when a Keycloak system is configured, a note reminds you to update the protected accounts of the Keycloak service client (`keycloak:setup --protect-only`); **Users and roles** shows the same note.
+- **Finishing.** **Finish setup** on the summary stores who finished and when (audit event `setup.completed`). With open steps it asks for confirmation. After that the wizard no longer opens by itself for any admin; it stays reachable from **Settings** and at `/admin/setup`.
+
+On the local stand, `bun run stand:seed` finishes setup after seeding so E2E scenarios and screenshots start on **My access**; `bun run stand:up` alone leaves it open.
+
+## Registration modes
+
+Who can create a dopusk account on first sign-in through OIDC is an admin setting: **Settings → Sign-in → Who can sign in for the first time**. It is stored in PostgreSQL, applies from the next sign-in attempt without a restart, and each change is recorded in the audit log.
+
+| Mode | Who can sign in for the first time | Typical use |
+|---|---|---|
+| **Invite only** (`closed`, default) | Only people already created in dopusk by onboarding or catalog import | Strict control over who enters the panel |
+| **Invited people and email domains** (`domain`) | Also anyone with a verified email from **Email domains**; dopusk creates an active employee record with no access | Organizations with a corporate email domain |
+| **Everyone the sign-in service lets in** (`open`) | Anyone allowed by the IdP, including an unverified email (the person is created without an email) | Test environments |
+
+**Email domains** hold from one to 50 domains such as `example.com`. A domain is matched exactly: `sub.example.com` is not covered by `example.com` and must be listed on its own. Wildcards, `@`, spaces and a trailing dot are rejected; domains are saved in lower case. The list is kept when you switch to another mode, but only the mode **Invited people and email domains** needs it: saving that mode with an empty list is rejected.
+
+The setting applies to the first sign-in only. Someone who already signed in keeps signing in after you tighten it; to stop them, offboard the person or use **Block sign-in**. Adding a domain of a mass mail provider lets in everyone with a verified address there, so the confirmation dialog states the consequence before saving.
+
+On sign-in, dopusk matches the user in this order: `(provider, sub)` -> an `external_account` created or imported by dopusk -> a verified email matching an existing `person` without a sign-in user -> the registration mode. Disabled people (`person_disabled`), blocked users (`sign_in_blocked`), uninvited users in `closed` mode (`registration_closed`), unverified or unlisted domains in `domain` mode (`domain_not_allowed`), and unlinked IdP identities for an existing user (`account_not_linked`) are denied at sign-in with distinct messages. The first administrator from `bootstrapAdmin` signs in in any mode while no administrator exists.
+
+## Admin settings
+
+Open **Settings** (`/admin/settings`) to manage working rules stored in PostgreSQL. Changes apply immediately after confirmation ("Was → Will be") and are logged in the audit log. Concurrent edits are guarded by `revision`: if another administrator saves first, reload settings before retrying.
+
+| Section | Setting | Default | Options / notes |
+|---|---|---|---|
+| **Visibility** | Visibility of other people's access | `All employees` | `All employees`, `Owners and admins`, or `Admins only` (controls active access on person pages and holders in the catalog) |
+| **Visibility** | Request visibility | `All employees` | `All employees` or `Request participants and admins` (controls request progress, justification, decisions, and history; users always see their own) |
+| **Approval and justification** | Approvals for standard access | `1` approval (`Owner or admin`) | Who approves: `Owner or admin`, `Owner only`, or `Owner, then admin` (two steps) |
+| **Approval and justification** | Approvals for privileged access | `1` approval | `1` or `2 different people`; privileged access is always approved by an admin |
+| **Approval and justification** | Required justification | `Always` | `Always` or `Privileged only` |
+| **Durations by class** | Standard class | `No expiry` | Default duration (or `No expiry`), maximum duration, reminder days (default `14, 7, 1`) |
+| **Durations by class** | Privileged class | `30` days (max `90` days) | Default duration, maximum duration, reminder days (default `14, 7, 1`) |
+| **Durations by class** | Extension window | `14` days | From `1` to `365`. How long before its expiry an access can be extended: **Extend** appears, and an extension request is accepted, only inside the window. Applies to the next request, no restart |
+| **Requests and auto-cancel** | Who can request for someone else | `All employees` | `All employees`, `Owners and admins`, or `Admins only` |
+| **Requests and auto-cancel** | Auto-cancel undecided requests | `14` days | Number of days without a decision before pending items cancel automatically (`0` disables) |
+| **Sign-in** | Who can sign in for the first time | `Invite only` | `Invite only`, `Invited people and email domains` or `Everyone the sign-in service lets in` (see [Registration modes](#registration-modes)) |
+| **Sign-in** | Email domains | none | Up to 50 domains; used by the mode `Invited people and email domains` |
+| **Language** | Default language | `Russian` | `Russian` or `English` (see [Default language](#default-language)) |
+
+**System owners** are configured on each system's detail page (`/systems/:code`, linked from **Settings** and **Systems**). System owners are saved immediately, recorded in the audit log, and inherited by every access item in that system.
+
+The **From configuration** section at the bottom of **Settings** displays installation values read-only (systems and their reconciliation ceilings, global reconciliation override, and notification channels). These require updating the installation configuration and restarting processes.
+
+## Default language
+
+The default language is the admin setting **Settings → Language → Default language** (`Russian` by default). It applies from the next use, without a restart:
+
+- **Channel notifications** (messenger/webhook) are sent in this language for the entire installation.
+- **Web panel UI language** is stored per user in their profile (`locale`): on first sign-in dopusk picks the language from the browser's `Accept-Language` header, falling back to the default language if unsupported. Users switch their own language anytime in the header (`PATCH /api/me`); changing the setting does not touch people who already signed in.
+- Access names and descriptions in the catalog are single-value strings entered by administrators and are not translated.
+
+## Maintaining the catalog
+
+Open **Catalog management** (`/admin/catalog`) to create, edit, retire, restore, or delete access items (resources).
+
+### Access items and durations
+
+When creating (`/admin/catalog/new`) or editing (`/admin/catalog/:id`) a resource:
+
+- **Properties:** target system, unique `code`, display `name`, `description`, and **Can be requested in the catalog** (`isRequestable`).
+- **Approval and duration:**
+  - **Approval class:** `standard` or `privileged`.
+  - **Number of approvals:** class default, `1`, or `2` different approvers.
+  - **Duration:** `Class default`, `Custom duration` (specify default days and maximum days), or **No expiry** (`perpetual`). Reminders and extensions apply only to access with an expiry date; when an expiry date is set, revocation on expiry is strict.
+- **Owners:** **System owners** are inherited automatically from the system; **Access-specific owners** can be added or removed per item. All owners are equal—any of them can approve requests or revoke grants for that item.
+- **Reconciliation mode:** `Off`, `Observe`, or `Enforce` (capped by the system ceiling and any global override).
+
+### Groups, roles, and target objects
+
+- **Keycloak:** specify the **Group path** (e.g. `/dev-team/backend`) and select **Realm roles** and **Client roles** from the latest system snapshot (use **Refresh** if the snapshot is missing or stale). Roles on the connector's built-in or configured `forbiddenRoles` denylist are disabled.
+  - If the group does not exist in Keycloak yet, saving creates an `apply_entitlement` job (`Applying` -> `Applied`) to create it and assign its roles.
+  - Once a resource has active grants, its group path is locked, while roles can still be edited. Removing roles from a group with active members requires confirmation showing how many people are affected.
+- **GitLab:** specify the existing target (`group:<path>` or `project:<path>`) and **Access level** (`guest`, `reporter`, `developer`, `maintainer`, `owner`). GitLab catalog items follow the **one group — one level** rule: one group or project corresponds to one catalog item with a single fixed access level.
+
+### Lifecycle: apply, retire, restore, delete
+
+- If applying a Keycloak resource fails (`Not applied`), inspect the reason shown on the resource and click **Retry** after fixing the cause.
+- **Retire** sets `retired_at`: the access item leaves the employee catalog, and all pending request and extension items for it are cancelled automatically with the fixed reason `access retired` (requesters are notified). Already approved items finish granting, and active grants stay valid until they expire or are revoked.
+- **Restore** clears `retired_at` so the resource can be requested again (cancelled items are not restored).
+- **Delete** permanently removes a resource only when it has no grants, no requests, no drift items, and no running apply job.
+
+## Initial population by import
+
+Use **Import groups and memberships** (`/admin/catalog` -> **Import groups**, or `/admin/import`) to populate the catalog from an existing target system without modifying external systems:
+
+1. **Step 1 — Groups:** select a system and refresh the snapshot if needed. Review groups marked `New`, `Already in catalog`, or `Excluded` (groups carrying a `forbidden_role` are skipped automatically). Select groups and click **Import** to create catalog drafts (`isRequestable: false`, `reconcileMode: observe`).
+2. **Step 2 — Members:** review the grant preview for each imported resource (duration defaults to `No expiry` when the class or item is perpetual, otherwise the default duration) and inspect **Unlinked accounts** (accounts disabled in the source, missing an email, or holding a different GitLab access level than the catalog item cannot be imported automatically). Click **Import members** to create active grants with origin `imported`.
+3. **Step 3 — Summary:** review counts (`Drafts created`, `Groups skipped`, `Disappeared from snapshot`, `Grants created`, `Grants skipped`, `Unlinked accounts`) and optionally download the CSV report.
+
+After importing: open the drafts in **Catalog management**, assign owners and durations, enable **Can be requested in the catalog**, and observe drift in `observe` mode before enabling `enforce`.
+
+To open many imported items at once, use the **Not open for requests** filter in **Catalog management**, tick the rows (or the header checkbox for all of them) and click **Open for requests (N)**. The dialog names how many of the selected items have no owner, because requests for them go to admins. Each item is updated on its own: if one was changed meanwhile and its revision is stale, that row is reported and stays selected while the others are opened. The initial setup summary links to the same filtered list.
+
+## Onboarding and offboarding
+
+### Onboarding
+
+Open **Onboarding** (`/onboarding`) to create a new person (`Employee` or `Guest`) and request their initial access items in one form:
+
+- Enter `login`, `fullName`, `email`, type, justification, and select one or more access items with durations. Live checks verify login and email uniqueness against dopusk and the latest system snapshot.
+- Submitting creates an onboarding request. The external account is created (`ensure_account`) and the IdP password-setup email is sent **only after the first access item receives all required approvals** (for example, 2 of 2 when two approvals are required). Remaining items are granted as they are approved; if all items are rejected, no account is created.
+- If account creation fails (`Account not created: ...`) or the user missed their onboarding email, use **Retry** or **Send email again** on the onboarding request or person page.
+
+### Offboarding
+
+Open a person's page (`/people/:id`) and click **Offboard person**:
+
+1. Review the affected accounts and active access items, enter a required reason, and type the person's `login` to confirm. You cannot offboard yourself or the last administrator.
+2. In a single transaction, dopusk marks the person offboarded, blocks sign-in, deletes all active sessions, cancels pending request items, moves active grants to `revoking`, and enqueues `disable_account` (high priority) and revocation jobs.
+3. Track progress on `/people/:id?tab=offboarding`. If one target system is temporarily unavailable, the others still complete; click **Retry** on failed steps once the system recovers.
+4. For accidental offboarding, see [First administrator and emergency CLI](#first-administrator-and-emergency-cli).
+
+## Reconciliation and drift
+
+dopusk periodically refreshes snapshots from target systems (`snapshot.interval`, default `15m`) and runs reconciliation to compare target system memberships against active dopusk grants. Pairs with a grant in `pending` or `revoking` are excluded while in flight.
+
+### Modes, system ceilings, and `DOPUSK_RECONCILE_CEILING`
+
+Effective reconciliation mode for an access item is the lowest of three levels (`off < observe < enforce`):
+
+1. **Access item mode** (`reconcileMode` in **Catalog management**): `Off`, `Observe`, or `Enforce`.
+2. **System ceiling** (`systems[].reconcileCeiling` in installation configuration, default `observe`): caps every access item in that system. Keep GitLab at `observe` while groups contain members at other access levels than the catalog item (for example owners, maintainers, or guests skipped by import under the **one group — one level** rule), because those members have no grant and are reported as `extra` access.
+3. **Global reconciliation override** (`DOPUSK_RECONCILE_CEILING` env var / `reconcileCeiling` in configuration): `observe` or `off` (cannot be `enforce`). Lowers every system to at most this mode without changing individual system or catalog settings. When active, dopusk displays a banner at the top of **Reconciliation**.
+
+> [!WARNING]
+> Before switching any group or system to `enforce`, keep it in `observe` first (at least 3 days for initial pilot groups) and resolve every open drift item. `enforce` has no safety brake: on the next reconciliation run it automatically removes extra access in target systems and re-grants missing access.
+
+### Reviewing drift
+
+Open **Reconciliation** (`/drift`) to inspect system summaries and open drift items (tabs: **Drift**, **Closed**, **Runs**):
+
+- **Extra access (`extra`):** a user has membership in the target system with no active grant in dopusk.
+  - **Accept** — keeps the access in the target system and creates an `imported` grant in dopusk with default duration. Unavailable if the account is unlinked (`Unlinked account`): click **Link to person** first (dopusk links only to a person with the exact same email).
+  - **Enforce** — removes the membership in the target system (runs as a job and closes the drift item as `enforced`). Available manually even in `observe` mode.
+- **Missing access (`missing`):** dopusk has an active grant, but the user lacks that membership in the target system (in GitLab, this also covers `different level`, e.g. `level Maintainer → will be restored to Developer`).
+  - **Grant again** — enqueues `sync_grant` to restore the membership (or restore the catalog access level in GitLab, which may promote a lower level or downgrade a higher manual level). There is no **Accept** or **Revoke** in Reconciliation: if the access is no longer needed, revoke it from the person or access page.
+- **Not granted (`lastError`):** when re-granting fails permanently (or exhausts retries), the grant stays `active` and the drift item remains open with a reason such as `Not granted: group not found in the system` or `Not granted: no account in the system` and a **Retry** button. Automatic retries stop until the snapshot changes. Fix the resource in **Catalog management** or the user account in the target system, then click **Retry**.
+- **Own account:** drift items on your own account cannot be resolved by you (`another admin decides`).
+- **Protected accounts:** active dopusk administrator accounts, GitLab `root`, the GitLab token's own account (resolved via `GET /user`, fail-closed on errors), and any accounts listed in `systems[].connection.protectedAccounts` are protected automatically: reconciliation skips them and neither enforcement nor account disabling modifies them (and the GitLab connector also refuses `grant` and `revoke` on `root`, the token account, and `systems[].connection.protectedAccounts`). Offboarded or banned administrators are not protected so offboarding can revoke and disable their access.
+
+## Rotating connector secrets
+
+Connector secrets live in the installation's secret store and are injected **only** into `worker` (`api` and PostgreSQL never hold connector secrets). Configure `systems[].secretExpiresAt` (`YYYY-MM-DD`) so dopusk emits warnings 30 and 7 days before expiry.
+
+### GitLab admin token
+
+Follow the dedicated administrator account and scope policy in [ADR-0003](adr/0003-gitlab-admin-token.md):
+
+1. Sign in to GitLab as the dedicated service administrator account (never a personal human account) and create a new personal access token with scope `api` (plus `admin_mode` if Admin Mode is enabled) and expiry at most **1 year**.
+2. Store the new token in your secret store under the key mapped to `GITLAB_ADMIN_TOKEN` (or `systems[].secrets.tokenEnv`).
+3. Restart `worker` so pods pick up the updated Secret (running pods keep their startup environment).
+4. Update `systems[].secretExpiresAt` in your installation values and apply.
+5. In dopusk **Systems** (`/admin/systems`), click **Test connection** on GitLab and confirm it reports **Connected**.
+6. Revoke the previous token in GitLab.
+
+### Keycloak service client secret
+
+Follow the service client setup in [ADR-0002](adr/0002-keycloak-service-client.md):
+
+1. In the target Keycloak realm, open the confidential service client (for example `dopusk-service`) -> **Credentials** and regenerate (or add a new) client secret.
+2. Store the new secret in your secret store under the key mapped to `DOPUSK_KEYCLOAK_CLIENT_SECRET` (or `systems[].secrets.clientSecretEnv`).
+3. Restart `worker` so pods pick up the updated Secret.
+4. Update `systems[].secretExpiresAt` in your installation values and apply.
+5. In dopusk **Systems** (`/admin/systems`), click **Test connection** on Keycloak and confirm it reports **Connected**.
+
+> [!NOTE]
+> Rotating the OIDC sign-in client secret (`DOPUSK_OIDC_CLIENT_SECRET`) or session secret (`DOPUSK_AUTH_SECRET`) affects `api`, not `worker`: update the Secret and restart `api`.
+
+## Database backups and restore
+
+An installation **must** run automated **daily PostgreSQL backups** and complete **at least one verified restore test** before production or pilot rollout.
+
+When restoring from a backup, follow the safe restore procedure in [INSTALL.md](INSTALL.md#operations): set `DOPUSK_RECONCILE_CEILING=observe` and `worker.replicas: 0`, inspect queued `outbox_task` jobs and expired grants while only `api` is running, then start `worker`, review drift, and remove the override only after drift is resolved.

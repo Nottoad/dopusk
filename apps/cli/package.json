@@ -1,0 +1,31 @@
+{
+  "name": "@dopusk/cli",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "bin": {
+    "dopusk": "./src/main.ts"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@dopusk/config": "workspace:*",
+    "@dopusk/connector-gitlab": "workspace:*",
+    "@dopusk/connector-keycloak": "workspace:*",
+    "@dopusk/core": "workspace:*",
+    "@dopusk/db": "workspace:*",
+    "@dopusk/notify": "workspace:*"
+  },
+  "devDependencies": {
+    "@dopusk/testing": "workspace:*",
+    "@types/bun": "catalog:",
+    "@types/pg": "catalog:",
+    "kysely": "catalog:",
+    "typescript": "catalog:"
+  }
+}

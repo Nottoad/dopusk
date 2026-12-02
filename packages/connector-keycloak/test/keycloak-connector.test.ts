@@ -1,0 +1,1041 @@
+import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import { ConnectorError } from "@dopusk/connector-kit";
+import { type ConnectorFixture, runConnectorContract } from "@dopusk/connector-kit/testing";
+import {
+  GenericContainer,
+  Network,
+  type StartedNetwork,
+  type StartedTestContainer,
+  Wait,
+} from "testcontainers";
+import {
+  createKeycloakConnector,
+  type FetchLike,
+  type KeycloakExternalRef,
+  KeycloakSecretRejectedError,
+} from "../src/index";
+import { type KeycloakFixture, startKeycloakFixture } from "../testing/index";
+
+const MAILPIT_IMAGE =
+  "axllent/mailpit:v1.24.1@sha256:4873e5a441ed368f1e98a832f61257a033859f5e829542cd03fb772d2282ea4e";
+
+interface UserRep {
+  id: string;
+  username: string;
+  email?: string;
+  enabled?: boolean;
+  firstName?: string;
+  lastName?: string;
+  requiredActions?: string[];
+}
+
+interface GroupRep {
+  id: string;
+  name: string;
+  path: string;
+}
+
+interface ClientRep {
+  id: string;
+  clientId: string;
+  [key: string]: unknown;
+}
+
+interface RealmRep {
+  smtpServer?: Record<string, string>;
+  [key: string]: unknown;
+}
+
+interface MailpitMessagesResponse {
+  total: number;
+  messages: Array<{
+    ID: string;
+    Subject: string;
+    To: Array<{ Address: string }>;
+  }>;
+}
+
+interface MailpitMessageDetail {
+  Text?: string;
+  HTML?: string;
+}
+
+interface UserProfileConfig {
+  attributes?: Array<Record<string, unknown>>;
+  [key: string]: unknown;
+}
+
+let network: StartedNetwork;
+let mailpit: StartedTestContainer;
+let mailpitApiUrl: string;
+let fixture: KeycloakFixture;
+let sequence = 0;
+
+async function listMailpitMessages(): Promise<MailpitMessagesResponse> {
+  const res = await fetch(`${mailpitApiUrl}/api/v1/messages`);
+  if (!res.ok) {
+    throw new Error(`Mailpit API failed with HTTP ${res.status}`);
+  }
+  return (await res.json()) as MailpitMessagesResponse;
+}
+
+async function waitForMailpitMessages(
+  recipientEmail: string,
+  expectedCount: number,
+): Promise<void> {
+  const deadline = Date.now() + 15_000;
+  while (Date.now() < deadline) {
+    const res = await listMailpitMessages();
+    const matched = res.messages.filter((m) =>
+      m.To.some((to) => to.Address.toLowerCase() === recipientEmail.toLowerCase()),
+    );
+    if (matched.length >= expectedCount) {
+      return;
+    }
+    await Bun.sleep(100);
+  }
+  throw new Error(`Timed out waiting for ${expectedCount} Mailpit message(s) to ${recipientEmail}`);
+}
+
+function nextId(prefix: string): string {
+  sequence += 1;
+  return `${prefix}-${sequence}`;
+}
+
+async function createTestUser(
+  kc: KeycloakFixture,
+  username: string,
+  options: {
+    email?: string;
+    emailVerified?: boolean;
+    firstName?: string;
+    lastName?: string;
+    attributes?: Record<string, string[]>;
+  } = {},
+): Promise<UserRep> {
+  await kc.adminApi.expectOk("/users", {
+    method: "POST",
+    body: JSON.stringify({
+      username,
+      email: options.email ?? `${username}@example.com`,
+      emailVerified: options.emailVerified ?? true,
+      enabled: true,
+      firstName: options.firstName ?? "Test",
+      lastName: options.lastName ?? "User",
+      ...(options.attributes ? { attributes: options.attributes } : {}),
+    }),
+  });
+  const users = await kc.adminApi.expectOk<UserRep[]>(
+    `/users?username=${encodeURIComponent(username)}&exact=true`,
+  );
+  const created = users[0];
+  if (!created) {
+    throw new Error(`Failed to find created user ${username}`);
+  }
+  return created;
+}
+
+async function createTestGroup(kc: KeycloakFixture, name: string): Promise<GroupRep> {
+  await kc.adminApi.expectOk("/groups", {
+    method: "POST",
+    body: JSON.stringify({ name }),
+  });
+  const groups = await kc.adminApi.expectOk<GroupRep[]>(
+    `/groups?search=${encodeURIComponent(name)}`,
+  );
+  const created = groups.find((g) => g.name === name);
+  if (!created) {
+    throw new Error(`Failed to find created group ${name}`);
+  }
+  return created;
+}
+
+beforeAll(async () => {
+  network = await new Network().start();
+  mailpit = await new GenericContainer(MAILPIT_IMAGE)
+    .withNetwork(network)
+    .withNetworkAliases("mailpit")
+    .withExposedPorts(1025, 8025)
+    .withWaitStrategy(Wait.forHttp("/readyz", 8025).forStatusCode(200))
+    .start();
+  mailpitApiUrl = `http://${mailpit.getHost()}:${mailpit.getMappedPort(8025)}`;
+
+  fixture = await startKeycloakFixture({
+    network,
+    smtp: {
+      host: "mailpit",
+      port: 1025,
+      from: "noreply@example.com",
+      fromDisplayName: "dopusk",
+    },
+  });
+}, 150_000);
+
+afterAll(async () => {
+  await fixture?.stop();
+  await mailpit?.stop();
+  await network?.stop();
+}, 60_000);
+
+describe("Keycloak 26.8.2 connector integration", () => {
+  runConnectorContract<KeycloakExternalRef>(async (options) => {
+    const groupName = nextId("contract-group");
+    const userName = nextId("contract-user");
+    const group = await createTestGroup(fixture, groupName);
+    const user = await createTestUser(fixture, userName);
+
+    let fetchWrapper: FetchLike | undefined;
+    let pageSize: number | undefined;
+    if (options?.failOnPage !== undefined) {
+      const extraUser = await createTestUser(fixture, nextId("contract-page-user"));
+      await fixture.adminApi.expectOk(`/users/${extraUser.id}/groups/${group.id}`, {
+        method: "PUT",
+      });
+      await fixture.adminApi.expectOk(`/users/${user.id}/groups/${group.id}`, {
+        method: "PUT",
+      });
+      pageSize = 1;
+      const targetPage = options.failOnPage;
+      fetchWrapper = async (input, init) => {
+        const url = String(input);
+        const match = /[?&]first=(\d+)/.exec(url);
+        if (match) {
+          const first = Number(match[1]);
+          const currentPage = first + 1;
+          if (currentPage === targetPage) {
+            return new Response("Injected page failure", { status: 503 });
+          }
+        }
+        return fetch(input, init);
+      };
+    }
+
+    const connector = createKeycloakConnector(
+      {
+        connection: {
+          baseUrl: fixture.baseUrl,
+          realm: fixture.realm,
+          clientId: fixture.serviceClient.clientId,
+          forbiddenRoles: { realm: ["realm-admin-custom"] },
+        },
+        secrets: {
+          clientSecretEnv: fixture.serviceClient.clientSecret,
+        },
+      },
+      {
+        ...(pageSize !== undefined ? { pageSize } : {}),
+        ...(fetchWrapper ? { fetch: fetchWrapper } : {}),
+      },
+    );
+
+    const contractFixture: ConnectorFixture<KeycloakExternalRef> = {
+      connector,
+      ref: { object: group.path },
+      account: { externalId: user.id, login: user.username },
+      missingRef: { object: `/missing-${groupName}` },
+      missingAccount: { externalId: "00000000-0000-0000-0000-000000000000" },
+    };
+    return contractFixture;
+  });
+
+  it("lists nested groups with roles, realm/client roles with forbidden markers, and accounts with personAttributes", async () => {
+    // Declare custom person attributes in Keycloak User Profile so Keycloak stores & returns them.
+    const profile = await fixture.adminApi.expectOk<UserProfileConfig>("/users/profile");
+    const attrs = profile.attributes ?? [];
+    const ensureAttr = (name: string) => {
+      if (!attrs.some((a) => a.name === name)) {
+        attrs.push({
+          name,
+          displayName: name,
+          permissions: { view: ["admin", "user"], edit: ["admin"] },
+          multivalued: false,
+        });
+      }
+    };
+    ensureAttr("positionTitle");
+    ensureAttr("squadName");
+    await fixture.adminApi.expectOk("/users/profile", {
+      method: "PUT",
+      body: JSON.stringify({ ...profile, attributes: attrs }),
+    });
+
+    const attrUser = await createTestUser(fixture, "attr-user", {
+      attributes: {
+        positionTitle: ["Principal Engineer"],
+        squadName: ["Core Infrastructure"],
+      },
+    });
+    const unverifiedUser = await createTestUser(fixture, "unverified-attr-user", {
+      emailVerified: false,
+    });
+
+    const connector = createKeycloakConnector({
+      connection: {
+        baseUrl: fixture.baseUrl,
+        realm: fixture.realm,
+        clientId: fixture.serviceClient.clientId,
+        forbiddenRoles: { realm: ["realm-admin-custom"] },
+        personAttributes: { title: "positionTitle", team: "squadName" },
+      },
+      secrets: { clientSecretEnv: fixture.serviceClient.clientSecret },
+    });
+
+    const check = await connector.check();
+    expect(check.reachable).toBe(true);
+    expect(check.version).toBeUndefined();
+    expect(check.missingPermissions).toEqual([]);
+    expect(check.warnings).toContain(
+      "Keycloak version unknown: /admin/serverinfo did not include systemInfo.version",
+    );
+
+    const objects = await connector.listObjects();
+
+    const devTeam = objects.find((o) => o.kind === "group" && o.externalId === "/dev-team");
+    const backend = objects.find((o) => o.kind === "group" && o.externalId === "/dev-team/backend");
+    const qaTeam = objects.find((o) => o.kind === "group" && o.externalId === "/qa-team");
+
+    expect(devTeam?.attrs.realmRoles).toContain("app-viewer");
+    expect(backend).toBeDefined();
+    expect(backend?.attrs.realmRoles).toContain("app-editor");
+    expect(qaTeam?.attrs.clientRoles).toEqual([{ client: "sample-app", role: "sample-reader" }]);
+
+    const customForbidden = objects.find(
+      (o) => o.kind === "role" && o.externalId === "realm:realm-admin-custom",
+    );
+    const appViewer = objects.find((o) => o.kind === "role" && o.externalId === "realm:app-viewer");
+    const rmRole = objects.find(
+      (o) => o.kind === "role" && o.externalId === "client:realm-management:view-users",
+    );
+    const sampleReader = objects.find(
+      (o) => o.kind === "role" && o.externalId === "client:sample-app:sample-reader",
+    );
+
+    expect(customForbidden?.attrs.forbidden).toBe(true);
+    expect(appViewer?.attrs.forbidden).toBe(false);
+    expect(rmRole?.attrs.forbidden).toBe(true);
+    expect(sampleReader?.attrs.forbidden).toBe(false);
+
+    const attrAccount = objects.find((o) => o.kind === "account" && o.externalId === attrUser.id);
+    expect(attrAccount?.attrs).toMatchObject({
+      login: "attr-user",
+      email: "attr-user@example.com",
+      emailVerified: true,
+      enabled: true,
+      title: "Principal Engineer",
+      team: "Core Infrastructure",
+    });
+    const unverifiedAccount = objects.find(
+      (o) => o.kind === "account" && o.externalId === unverifiedUser.id,
+    );
+    expect(unverifiedAccount?.attrs).toMatchObject({
+      login: "unverified-attr-user",
+      email: "unverified-attr-user@example.com",
+      emailVerified: false,
+      enabled: true,
+    });
+  });
+
+  it("marks composite roles that contain a forbidden role as forbidden, directly or nested, and keeps benign composites", async () => {
+    const [managementClient] = await fixture.adminApi.expectOk<ClientRep[]>(
+      "/clients?clientId=realm-management",
+    );
+    if (!managementClient) throw new Error("realm-management client not found");
+    const manageUsers = await fixture.adminApi.expectOk<{ id: string; name: string }>(
+      `/clients/${managementClient.id}/roles/manage-users`,
+    );
+    const createRealmRole = async (name: string, children: readonly unknown[]) => {
+      await fixture.adminApi.expectOk("/roles", {
+        method: "POST",
+        body: JSON.stringify({ name }),
+      });
+      const role = await fixture.adminApi.expectOk<{ id: string; name: string }>(`/roles/${name}`);
+      await fixture.adminApi.expectOk(`/roles-by-id/${role.id}/composites`, {
+        method: "POST",
+        body: JSON.stringify(children),
+      });
+      return role;
+    };
+    const inner = await createRealmRole("ac-composite-mgmt", [manageUsers]);
+    await createRealmRole("ac-composite-outer", [inner]);
+
+    const connector = createKeycloakConnector({
+      connection: {
+        baseUrl: fixture.baseUrl,
+        realm: fixture.realm,
+        clientId: fixture.serviceClient.clientId,
+        forbiddenRoles: { realm: ["realm-admin-custom"] },
+      },
+      secrets: { clientSecretEnv: fixture.serviceClient.clientSecret },
+    });
+    const objects = await connector.listObjects();
+    const roleAttrs = (externalId: string) =>
+      objects.find((o) => o.kind === "role" && o.externalId === externalId)?.attrs;
+
+    for (const externalId of [
+      "realm:composite-forbidden",
+      "realm:composite-forbidden-nested",
+      "client:sample-app:sample-composite-forbidden",
+      "realm:ac-composite-mgmt",
+      "realm:ac-composite-outer",
+    ]) {
+      expect(roleAttrs(externalId)).toMatchObject({ composite: true, forbidden: true });
+    }
+    expect(roleAttrs("realm:composite-benign")).toMatchObject({
+      composite: true,
+      forbidden: false,
+    });
+    expect(roleAttrs("realm:app-viewer")).toMatchObject({ composite: false, forbidden: false });
+  });
+
+  it("folds roles whose names differ only by surrounding spaces into one canonical snapshot role, forbidden if any of them is", async () => {
+    const [managementClient] = await fixture.adminApi.expectOk<ClientRep[]>(
+      "/clients?clientId=realm-management",
+    );
+    const [sampleApp] = await fixture.adminApi.expectOk<ClientRep[]>(
+      "/clients?clientId=sample-app",
+    );
+    if (!managementClient || !sampleApp) throw new Error("fixture clients not found");
+    const manageUsers = await fixture.adminApi.expectOk<{ id: string; name: string }>(
+      `/clients/${managementClient.id}/roles/manage-users`,
+    );
+    const createRole = async (base: string, name: string, children: readonly unknown[] = []) => {
+      await fixture.adminApi.expectOk(base, { method: "POST", body: JSON.stringify({ name }) });
+      const role = await fixture.adminApi.expectOk<{ id: string; name: string }>(
+        `${base}/${encodeURIComponent(name)}`,
+      );
+      if (role.name !== name) throw new Error(`Keycloak changed the role name "${name}"`);
+      if (children.length > 0) {
+        await fixture.adminApi.expectOk(`/roles-by-id/${role.id}/composites`, {
+          method: "POST",
+          body: JSON.stringify(children),
+        });
+      }
+      return role;
+    };
+    const clientRoles = `/clients/${sampleApp.id}/roles`;
+    const paddedBenign = await createRole("/roles", " fold-mgmt ");
+    await createRole("/roles", "fold-mgmt", [manageUsers]);
+    await createRole("/roles", " fold-wrapper ", [manageUsers]);
+    await createRole("/roles", "fold-wrapper");
+    const paddedClientRole = await createRole(clientRoles, " fold-writer ");
+    await createRole(clientRoles, "fold-writer", [manageUsers]);
+
+    const group = await createTestGroup(fixture, nextId("fold-group"));
+    await fixture.adminApi.expectOk(`/groups/${group.id}/role-mappings/realm`, {
+      method: "POST",
+      body: JSON.stringify([paddedBenign]),
+    });
+    await fixture.adminApi.expectOk(`/groups/${group.id}/role-mappings/clients/${sampleApp.id}`, {
+      method: "POST",
+      body: JSON.stringify([paddedClientRole]),
+    });
+
+    const connector = createKeycloakConnector({
+      connection: {
+        baseUrl: fixture.baseUrl,
+        realm: fixture.realm,
+        clientId: fixture.serviceClient.clientId,
+      },
+      secrets: { clientSecretEnv: fixture.serviceClient.clientSecret },
+    });
+    const objects = await connector.listObjects();
+    const foldedRoles = objects
+      .filter((o) => o.kind === "role" && o.externalId.includes("fold-"))
+      .map((o) => [o.externalId, o.attrs?.role, o.attrs?.forbidden])
+      .sort();
+    expect(foldedRoles).toEqual([
+      ["client:sample-app:fold-writer", "fold-writer", true],
+      ["realm:fold-mgmt", "fold-mgmt", true],
+      ["realm:fold-wrapper", "fold-wrapper", true],
+    ]);
+    expect(objects.find((o) => o.kind === "group" && o.externalId === group.path)?.attrs).toEqual(
+      expect.objectContaining({
+        realmRoles: ["fold-mgmt"],
+        clientRoles: [{ client: "sample-app", role: "fold-writer" }],
+      }),
+    );
+  });
+
+  it("listMembers returns direct members only and traverses all pages of a large group", async () => {
+    // Nested subgroup member must not appear in parent group's direct members.
+    const bobMatches = await fixture.adminApi.expectOk<UserRep[]>("/users?username=bob&exact=true");
+    const bob = bobMatches[0];
+    expect(bob).toBeDefined();
+    if (!bob) throw new Error("bob not found");
+
+    const backendGroup = await fixture.adminApi.expectOk<GroupRep>(
+      "/group-by-path/dev-team/backend",
+    );
+    await fixture.adminApi.expectOk(`/users/${bob.id}/groups/${backendGroup.id}`, {
+      method: "PUT",
+    });
+
+    const largeGroup = await createTestGroup(fixture, "large-group");
+    const createdUsers = await Promise.all(
+      Array.from({ length: 12 }, (_, idx) => createTestUser(fixture, `paged-user-${idx + 1}`)),
+    );
+    await Promise.all(
+      createdUsers.map((u) =>
+        fixture.adminApi.expectOk(`/users/${u.id}/groups/${largeGroup.id}`, { method: "PUT" }),
+      ),
+    );
+
+    const connector = createKeycloakConnector(
+      {
+        connection: {
+          baseUrl: fixture.baseUrl,
+          realm: fixture.realm,
+          clientId: fixture.serviceClient.clientId,
+        },
+        secrets: { clientSecretEnv: fixture.serviceClient.clientSecret },
+      },
+      { pageSize: 5 },
+    );
+
+    const devMembers = await connector.listMembers("/dev-team");
+    expect(devMembers.map((m) => m.account.login)).toContain("alice");
+    expect(devMembers.map((m) => m.account.login)).not.toContain("bob");
+
+    const largeMembers = await connector.listMembers("/large-group");
+    expect(largeMembers).toHaveLength(12);
+    for (const user of createdUsers) {
+      expect(largeMembers.some((m) => m.account.externalId === user.id)).toBe(true);
+    }
+  });
+
+  it("rejects protected-account grant with permanent system_denied, does not guess by login, and never leaks secrets", async () => {
+    const adminMatches = await fixture.adminApi.expectOk<UserRep[]>(
+      "/users?username=dopusk-admin&exact=true",
+    );
+    const protectedAdmin = adminMatches[0];
+    expect(protectedAdmin).toBeDefined();
+    if (!protectedAdmin) throw new Error("dopusk-admin not found");
+
+    const connector = createKeycloakConnector({
+      connection: {
+        baseUrl: fixture.baseUrl,
+        realm: fixture.realm,
+        clientId: fixture.serviceClient.clientId,
+      },
+      secrets: { clientSecretEnv: fixture.serviceClient.clientSecret },
+    });
+
+    const beforeMembers = await connector.listMembers("/qa-team");
+    expect(beforeMembers.some((m) => m.account.externalId === protectedAdmin.id)).toBe(false);
+
+    let deniedErr: unknown;
+    try {
+      await connector.grant({ externalId: protectedAdmin.id }, { object: "/qa-team" });
+    } catch (error) {
+      deniedErr = error;
+    }
+    expect(deniedErr).toBeInstanceOf(ConnectorError);
+    expect(deniedErr).toMatchObject({ kind: "permanent", reason: "system_denied" });
+    expect((deniedErr as Error).message).not.toContain(fixture.serviceClient.clientSecret);
+
+    const afterMembers = await connector.listMembers("/qa-team");
+    expect(afterMembers).toEqual(beforeMembers);
+
+    // Passing alice's login with a non-existent externalId must NOT resolve by login.
+    await expect(
+      connector.grant(
+        { externalId: "00000000-0000-0000-0000-000000000099", login: "alice" },
+        { object: "/qa-team" },
+      ),
+    ).rejects.toMatchObject({ kind: "permanent", reason: "account_missing" });
+
+    // Wrong client secret must never appear in check() output or errors.
+    const wrongSecret = "wrong-keycloak-secret-should-not-leak";
+    const badConnector = createKeycloakConnector({
+      connection: {
+        baseUrl: fixture.baseUrl,
+        realm: fixture.realm,
+        clientId: fixture.serviceClient.clientId,
+      },
+      secrets: { clientSecretEnv: wrongSecret },
+    });
+    const badCheck = await badConnector.check();
+    expect(badCheck.reachable).toBe(false);
+    expect(badCheck.warnings.join(" ")).not.toContain(wrongSecret);
+    await expect(badConnector.listMembers("/qa-team")).rejects.toBeInstanceOf(
+      KeycloakSecretRejectedError,
+    );
+  });
+
+  it("creates an account with UPDATE_PASSWORD email, handles idempotency/errors, and disables account ending sessions", async () => {
+    const connector = createKeycloakConnector({
+      connection: {
+        baseUrl: fixture.baseUrl,
+        realm: fixture.realm,
+        clientId: fixture.serviceClient.clientId,
+        protectedAccounts: ["break-glass"],
+        actionLifespanSeconds: 3600,
+      },
+      secrets: { clientSecretEnv: fixture.serviceClient.clientSecret },
+    });
+
+    const onboardLogin = "elena-onboard";
+    const onboardEmail = "elena.onboard@example.com";
+
+    // 1. Create account with UPDATE_PASSWORD action & set-password email delivered to Mailpit
+    const created = await connector.ensureAccount({
+      login: onboardLogin,
+      email: onboardEmail,
+      fullName: "Соколова Елена",
+    });
+    expect(created.result).toBe("changed");
+    expect(created.account.login).toBe(onboardLogin);
+    expect(created.account.externalId.length).toBeGreaterThan(0);
+
+    const kcUser = await fixture.adminApi.expectOk<UserRep>(
+      `/users/${encodeURIComponent(created.account.externalId)}`,
+    );
+    expect(kcUser.enabled).toBe(true);
+    expect(kcUser.email).toBe(onboardEmail);
+    expect(kcUser.firstName).toBe("Елена");
+    expect(kcUser.lastName).toBe("Соколова");
+    expect(kcUser.requiredActions).toContain("UPDATE_PASSWORD");
+
+    await waitForMailpitMessages(onboardEmail, 1);
+    const messagesAfterCreate = await listMailpitMessages();
+    const sentToElena = messagesAfterCreate.messages.filter((m) =>
+      m.To.some((to) => to.Address.toLowerCase() === onboardEmail),
+    );
+    expect(sentToElena).toHaveLength(1);
+    const firstMsgId = sentToElena[0]?.ID;
+    expect(firstMsgId).toBeDefined();
+    if (firstMsgId) {
+      const detailRes = await fetch(`${mailpitApiUrl}/api/v1/message/${firstMsgId}`);
+      expect(detailRes.ok).toBe(true);
+      const detail = (await detailRes.json()) as MailpitMessageDetail;
+      const bodyText = `${detail.Text ?? ""}\n${detail.HTML ?? ""}`;
+      expect(bodyText).toContain("action-token");
+    }
+
+    // 2. Repeated ensureAccount with matching email -> already, no second user and no second email
+    const repeated = await connector.ensureAccount({
+      login: onboardLogin,
+      email: "ELENA.ONBOARD@example.com",
+      fullName: "Соколова Елена",
+    });
+    expect(repeated).toEqual({
+      result: "already",
+      account: { externalId: created.account.externalId, login: onboardLogin },
+      passwordSetupPending: true,
+    });
+    await Bun.sleep(300);
+    const usersWithLogin = await fixture.adminApi.expectOk<UserRep[]>(
+      `/users?username=${encodeURIComponent(onboardLogin)}&exact=true`,
+    );
+    expect(usersWithLogin).toHaveLength(1);
+    const messagesAfterRepeat = await listMailpitMessages();
+    expect(
+      messagesAfterRepeat.messages.filter((m) =>
+        m.To.some((to) => to.Address.toLowerCase() === onboardEmail),
+      ),
+    ).toHaveLength(1);
+
+    // 3. Resend invite email -> second email arrives, still only one account
+    await connector.resendUpdatePasswordEmail(created.account);
+    await waitForMailpitMessages(onboardEmail, 2);
+    const usersAfterResend = await fixture.adminApi.expectOk<UserRep[]>(
+      `/users?username=${encodeURIComponent(onboardLogin)}&exact=true`,
+    );
+    expect(usersAfterResend).toHaveLength(1);
+
+    // 4. Same login with different email -> permanent email_mismatch
+    await expect(
+      connector.ensureAccount({
+        login: onboardLogin,
+        email: "different@example.com",
+        fullName: "Соколова Елена",
+      }),
+    ).rejects.toMatchObject({ kind: "permanent", reason: "email_mismatch" });
+
+    // 5. Missing email -> permanent email_missing
+    await expect(
+      connector.ensureAccount({
+        login: "no-email-user",
+        fullName: "No Email",
+      }),
+    ).rejects.toMatchObject({ kind: "permanent", reason: "email_missing" });
+
+    // 6. Realm without SMTP -> permanent mail_not_configured
+    const originalRealm = await fixture.adminApi.expectOk<RealmRep>("");
+    try {
+      await fixture.adminApi.expectOk("", {
+        method: "PUT",
+        body: JSON.stringify({ ...originalRealm, smtpServer: {} }),
+      });
+      await expect(
+        connector.ensureAccount({
+          login: "no-smtp-user",
+          email: "nosmtp@example.com",
+          fullName: "No Smtp",
+        }),
+      ).rejects.toMatchObject({ kind: "permanent", reason: "mail_not_configured" });
+    } finally {
+      await fixture.adminApi.expectOk("", {
+        method: "PUT",
+        body: JSON.stringify(originalRealm),
+      });
+    }
+
+    // 7. Disable account ends active sessions; repeat gives already
+    const sessionUser = await createTestUser(fixture, "session-offboard-user", {
+      email: "session-offboard@example.com",
+    });
+    await fixture.adminApi.expectOk(`/users/${sessionUser.id}/reset-password`, {
+      method: "PUT",
+      body: JSON.stringify({ type: "password", value: "test-user-password", temporary: false }),
+    });
+    const webClients = await fixture.adminApi.expectOk<ClientRep[]>(
+      `/clients?clientId=${encodeURIComponent(fixture.signInClient.clientId)}`,
+    );
+    const webClient = webClients[0];
+    if (!webClient) throw new Error("Sign-in client not found");
+    const originalDirectGrant = webClient.directAccessGrantsEnabled;
+    await fixture.adminApi.expectOk(`/clients/${webClient.id}`, {
+      method: "PUT",
+      body: JSON.stringify({ ...webClient, directAccessGrantsEnabled: true }),
+    });
+    try {
+      const tokenRes = await fetch(
+        `${fixture.baseUrl}/realms/${encodeURIComponent(fixture.realm)}/protocol/openid-connect/token`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/x-www-form-urlencoded" },
+          body: new URLSearchParams({
+            grant_type: "password",
+            client_id: fixture.signInClient.clientId,
+            client_secret: fixture.signInClient.clientSecret,
+            username: sessionUser.username,
+            password: "test-user-password",
+          }),
+        },
+      );
+      expect(tokenRes.ok).toBe(true);
+      await tokenRes.body?.cancel().catch(() => {});
+
+      const sessionsBefore = await fixture.adminApi.expectOk<Array<{ id: string }>>(
+        `/users/${sessionUser.id}/sessions`,
+      );
+      expect(sessionsBefore.length).toBeGreaterThan(0);
+
+      await expect(
+        connector.disableAccount({ externalId: sessionUser.id, login: sessionUser.username }),
+      ).resolves.toEqual({ result: "changed" });
+
+      const userAfterDisable = await fixture.adminApi.expectOk<UserRep>(`/users/${sessionUser.id}`);
+      expect(userAfterDisable.enabled).toBe(false);
+
+      const sessionsAfter = await fixture.adminApi.expectOk<Array<{ id: string }>>(
+        `/users/${sessionUser.id}/sessions`,
+      );
+      expect(sessionsAfter).toHaveLength(0);
+
+      await expect(
+        connector.disableAccount({ externalId: sessionUser.id, login: sessionUser.username }),
+      ).resolves.toEqual({ result: "already" });
+    } finally {
+      await fixture.adminApi.expectOk(`/clients/${webClient.id}`, {
+        method: "PUT",
+        body: JSON.stringify({ ...webClient, directAccessGrantsEnabled: originalDirectGrant }),
+      });
+    }
+
+    // 8. Protected account -> permanent protected_account (configured) and system_denied (FGAP)
+    const breakGlassMatches = await fixture.adminApi.expectOk<UserRep[]>(
+      "/users?username=break-glass&exact=true",
+    );
+    const breakGlass = breakGlassMatches[0];
+    expect(breakGlass).toBeDefined();
+    if (!breakGlass) throw new Error("break-glass not found");
+    await expect(
+      connector.disableAccount({ externalId: breakGlass.id, login: breakGlass.username }),
+    ).rejects.toMatchObject({ kind: "permanent", reason: "protected_account" });
+    await expect(
+      connector.resendUpdatePasswordEmail({
+        externalId: breakGlass.id,
+        login: breakGlass.username,
+      }),
+    ).rejects.toMatchObject({ kind: "permanent", reason: "protected_account" });
+
+    const adminMatches = await fixture.adminApi.expectOk<UserRep[]>(
+      "/users?username=dopusk-admin&exact=true",
+    );
+    const dopuskAdmin = adminMatches[0];
+    expect(dopuskAdmin).toBeDefined();
+    if (!dopuskAdmin) throw new Error("dopusk-admin not found");
+    await expect(
+      connector.disableAccount({ externalId: dopuskAdmin.id, login: dopuskAdmin.username }),
+    ).rejects.toMatchObject({ kind: "permanent", reason: "system_denied" });
+
+    // 9. Email delivery failure after user creation rolls back user so retry succeeds and sends email
+    const retryLogin = "retry-mail-user";
+    const retryEmail = "retry.mail@example.com";
+    const realmBeforeMailFail = await fixture.adminApi.expectOk<RealmRep>("");
+    try {
+      await fixture.adminApi.expectOk("", {
+        method: "PUT",
+        body: JSON.stringify({
+          ...realmBeforeMailFail,
+          smtpServer: {
+            ...(realmBeforeMailFail.smtpServer ?? {}),
+            host: "127.0.0.1",
+            port: "9",
+          },
+        }),
+      });
+      await expect(
+        connector.ensureAccount({
+          login: retryLogin,
+          email: retryEmail,
+          fullName: "Повтор Почтов",
+        }),
+      ).rejects.toMatchObject({ kind: "retryable", reason: "system_unavailable" });
+
+      const usersAfterMailFail = await fixture.adminApi.expectOk<UserRep[]>(
+        `/users?username=${encodeURIComponent(retryLogin)}&exact=true`,
+      );
+      expect(usersAfterMailFail).toHaveLength(0);
+    } finally {
+      await fixture.adminApi.expectOk("", {
+        method: "PUT",
+        body: JSON.stringify(realmBeforeMailFail),
+      });
+    }
+
+    const retriedAccount = await connector.ensureAccount({
+      login: retryLogin,
+      email: retryEmail,
+      fullName: "Повтор Почтов",
+    });
+    expect(retriedAccount.result).toBe("changed");
+    expect(retriedAccount.account.login).toBe(retryLogin);
+    await waitForMailpitMessages(retryEmail, 1);
+
+    const repeatedAfterRetry = await connector.ensureAccount({
+      login: retryLogin,
+      email: retryEmail,
+      fullName: "Повтор Почтов",
+    });
+    expect(repeatedAfterRetry).toEqual({
+      result: "already",
+      account: retriedAccount.account,
+      passwordSetupPending: true,
+    });
+    await Bun.sleep(300);
+    const messagesAfterRetryRepeat = await listMailpitMessages();
+    expect(
+      messagesAfterRetryRepeat.messages.filter((m) =>
+        m.To.some((to) => to.Address.toLowerCase() === retryEmail),
+      ),
+    ).toHaveLength(1);
+  });
+
+  it("reports a user left without its invitation as awaiting the password setup, without creating a second user", async () => {
+    const connection = {
+      baseUrl: fixture.baseUrl,
+      realm: fixture.realm,
+      clientId: fixture.serviceClient.clientId,
+    };
+    const secrets = { clientSecretEnv: fixture.serviceClient.clientSecret };
+    const interruptedLogin = "interrupted-invite-user";
+    const interruptedEmail = "interrupted.invite@example.com";
+    const person = {
+      login: interruptedLogin,
+      email: interruptedEmail,
+      fullName: "Прерван Приглас",
+    };
+    const usersWithLogin = () =>
+      fixture.adminApi.expectOk<UserRep[]>(
+        `/users?username=${encodeURIComponent(interruptedLogin)}&exact=true`,
+      );
+    const messagesToInvite = async () =>
+      (await listMailpitMessages()).messages.filter((m) =>
+        m.To.some((to) => to.Address.toLowerCase() === interruptedEmail),
+      );
+
+    // The first attempt stops after POST /users: neither the email nor the cleanup reaches Keycloak.
+    const interrupted = createKeycloakConnector(
+      { connection, secrets },
+      {
+        fetch: async (input, init) => {
+          if (String(input).includes("/execute-actions-email") || init?.method === "DELETE") {
+            throw new TypeError("network error");
+          }
+          return fetch(input, init);
+        },
+      },
+    );
+    await expect(interrupted.ensureAccount(person)).rejects.toMatchObject({
+      kind: "retryable",
+      reason: "system_unavailable",
+    });
+    const orphaned = await usersWithLogin();
+    expect(orphaned).toHaveLength(1);
+    const orphan = orphaned[0];
+    if (!orphan) throw new Error("interrupted user was not created");
+    expect(await messagesToInvite()).toHaveLength(0);
+
+    // The retry sends nothing by itself: it reports that the password setup is still pending.
+    const connector = createKeycloakConnector({ connection, secrets });
+    const account = { externalId: orphan.id, login: interruptedLogin };
+    await expect(connector.ensureAccount(person)).resolves.toEqual({
+      result: "already",
+      account,
+      passwordSetupPending: true,
+    });
+    expect(await messagesToInvite()).toHaveLength(0);
+
+    await connector.resendUpdatePasswordEmail(account);
+    await waitForMailpitMessages(interruptedEmail, 1);
+    expect(await usersWithLogin()).toHaveLength(1);
+
+    // Once the password is set the account is a finished one, so a retry reports nothing pending.
+    await fixture.adminApi.expectOk(`/users/${orphan.id}/reset-password`, {
+      method: "PUT",
+      body: JSON.stringify({
+        type: "password",
+        value: "completed-setup-password",
+        temporary: false,
+      }),
+    });
+    await expect(connector.ensureAccount(person)).resolves.toEqual({ result: "already", account });
+  }, 60_000);
+
+  it("creates nested groups with realm and client roles, updates roles, repeats as already, and rejects missing/forbidden roles", async () => {
+    const connector = createKeycloakConnector({
+      connection: {
+        baseUrl: fixture.baseUrl,
+        realm: fixture.realm,
+        clientId: fixture.serviceClient.clientId,
+        forbiddenRoles: { realm: ["realm-admin-custom"] },
+      },
+      secrets: { clientSecretEnv: fixture.serviceClient.clientSecret },
+    });
+
+    const groupPath = "/catalog-org/platform-eng";
+
+    // 1. New catalog entry creates parent + target group with realm and client roles
+    const created = await connector.ensureEntitlement({
+      object: groupPath,
+      realmRoles: ["app-viewer"],
+      clientRoles: [{ client: "sample-app", role: "sample-reader" }],
+    });
+    expect(created).toMatchObject({
+      result: "changed",
+      details: {
+        object: groupPath,
+        groupCreated: true,
+        createdGroups: ["/catalog-org", groupPath],
+        added: {
+          realmRoles: ["app-viewer"],
+          clientRoles: [{ client: "sample-app", role: "sample-reader" }],
+        },
+        removed: {
+          realmRoles: [],
+          clientRoles: [],
+        },
+      },
+    });
+
+    const objectsAfterCreate = await connector.listObjects();
+    const createdGroupObj = objectsAfterCreate.find(
+      (o) => o.kind === "group" && o.externalId === groupPath,
+    );
+    expect(createdGroupObj).toBeDefined();
+    expect(createdGroupObj?.attrs.realmRoles).toEqual(["app-viewer"]);
+    expect(createdGroupObj?.attrs.clientRoles).toEqual([
+      { client: "sample-app", role: "sample-reader" },
+    ]);
+
+    // 2. Repeat with identical state gives already
+    await expect(
+      connector.ensureEntitlement({
+        object: groupPath,
+        realmRoles: ["app-viewer"],
+        clientRoles: [{ client: "sample-app", role: "sample-reader" }],
+      }),
+    ).resolves.toEqual({ result: "already" });
+
+    // 3. Edit adds and removes realm and client roles
+    const updated = await connector.ensureEntitlement({
+      object: groupPath,
+      realmRoles: ["app-editor"],
+      clientRoles: [{ client: "sample-app", role: "sample-writer" }],
+    });
+    expect(updated).toMatchObject({
+      result: "changed",
+      details: {
+        object: groupPath,
+        groupCreated: false,
+        added: {
+          realmRoles: ["app-editor"],
+          clientRoles: [{ client: "sample-app", role: "sample-writer" }],
+        },
+        removed: {
+          realmRoles: ["app-viewer"],
+          clientRoles: [{ client: "sample-app", role: "sample-reader" }],
+        },
+      },
+    });
+
+    const objectsAfterUpdate = await connector.listObjects();
+    const updatedGroupObj = objectsAfterUpdate.find(
+      (o) => o.kind === "group" && o.externalId === groupPath,
+    );
+    expect(updatedGroupObj?.attrs.realmRoles).toEqual(["app-editor"]);
+    expect(updatedGroupObj?.attrs.clientRoles).toEqual([
+      { client: "sample-app", role: "sample-writer" },
+    ]);
+
+    // 4. Repeat after edit gives already
+    await expect(
+      connector.ensureEntitlement({
+        object: groupPath,
+        realmRoles: ["app-editor"],
+        clientRoles: [{ client: "sample-app", role: "sample-writer" }],
+      }),
+    ).resolves.toEqual({ result: "already" });
+
+    // 5. Non-existent role or client -> permanent role_missing without creating group
+    await expect(
+      connector.ensureEntitlement({
+        object: "/catalog-org/missing-role-group",
+        realmRoles: ["non-existent-role"],
+      }),
+    ).rejects.toMatchObject({ kind: "permanent", reason: "role_missing" });
+
+    await expect(
+      connector.ensureEntitlement({
+        object: "/catalog-org/missing-client-group",
+        clientRoles: [{ client: "non-existent-client", role: "any" }],
+      }),
+    ).rejects.toMatchObject({ kind: "permanent", reason: "role_missing" });
+
+    const missingCheckObjects = await connector.listObjects();
+    expect(
+      missingCheckObjects.some((o) => o.externalId === "/catalog-org/missing-role-group"),
+    ).toBe(false);
+    expect(
+      missingCheckObjects.some((o) => o.externalId === "/catalog-org/missing-client-group"),
+    ).toBe(false);
+
+    // 6. Forbidden role (schema check) and forbidden composite role (FGAP v2) -> permanent system_denied
+    await expect(
+      connector.ensureEntitlement({
+        object: "/catalog-org/forbidden-schema-group",
+        realmRoles: ["realm-admin-custom"],
+      }),
+    ).rejects.toMatchObject({ kind: "permanent", reason: "system_denied" });
+
+    await expect(
+      connector.ensureEntitlement({
+        object: "/catalog-org/forbidden-composite-group",
+        realmRoles: ["composite-forbidden"],
+      }),
+    ).rejects.toMatchObject({ kind: "permanent", reason: "system_denied" });
+  });
+});

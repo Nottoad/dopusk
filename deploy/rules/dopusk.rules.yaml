@@ -1,0 +1,128 @@
+groups:
+  - name: dopusk
+    rules:
+      - alert: DopuskWorkerDown
+        expr: (up{job=~".*worker.*"} == 0) or (absent(dopusk_outbox_oldest_pending_age_seconds) unless on() (up{job=~".*worker.*"} == 0))
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "dopusk worker is down"
+          description: "The dopusk worker process is unreachable or absent from metrics scrapes; scheduled revocations and outbox processing are halted."
+
+      - alert: DopuskExpiryScheduleStale
+        expr: >-
+          (time() - max(dopusk_worker_schedule_last_success_timestamp_seconds{schedule="grants.expire"}) > 900)
+          or
+          (
+            max(absent_over_time(dopusk_worker_schedule_last_success_timestamp_seconds{schedule="grants.expire"}[15m]))
+            and on() (
+              (
+                (max(up{job=~".*worker.*"}) == 1)
+                and on() (max(min_over_time(up{job=~".*worker.*"}[15m])) == 1)
+                and on() (max(up{job=~".*worker.*"} offset 15m) == 1)
+              )
+              or
+              (
+                absent(up{job=~".*worker.*"})
+                and on() (max(dopusk_outbox_oldest_pending_age_seconds) >= 0)
+                and on() (max(dopusk_outbox_oldest_pending_age_seconds offset 15m) >= 0)
+              )
+            )
+          )
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Expiry schedule has not succeeded for over 15 minutes"
+          description: "The grants.expire worker schedule has not completed successfully within three default 5-minute intervals."
+
+      - alert: DopuskConnectorErrors
+        expr: sum by (system) (rate(dopusk_connector_errors_total[5m])) > 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Connector errors in {{ $labels.system }}"
+          description: "Connector tasks for system {{ $labels.system }} have been failing for more than 10 minutes."
+
+      - alert: DopuskOutboxBacklogStale
+        expr: max(dopusk_outbox_oldest_pending_age_seconds) > 900
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Outbox backlog age exceeds 15 minutes"
+          description: "The oldest unfinished outbox job has been pending for more than 15 minutes."
+
+      - alert: DopuskExpiredGrantsUnrevoked
+        expr: max(dopusk_expired_grants_unrevoked) > 0
+        for: 15m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Expired grants have not been revoked"
+          description: "One or more expired access grants have remained unrevoked for more than 15 minutes."
+
+      - alert: DopuskSystemSnapshotStale
+        expr: max by (system) (dopusk_system_snapshot_age_seconds) > 3600
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "System snapshot for {{ $labels.system }} is stale"
+          description: "The latest snapshot for system {{ $labels.system }} is older than 1 hour."
+
+      - alert: DopuskLowAdminCount
+        expr: min(dopusk_admin_count) < 2
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Fewer than two active dopusk admins"
+          description: "Only {{ $value }} active administrator(s) remain; privileged approvals require a second admin."
+
+      - alert: DopuskNewDrift
+        expr: max by (system, kind) (delta(dopusk_open_drift[20m])) > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Open {{ $labels.kind }} drift increased in {{ $labels.system }}"
+          description: "Reconciliation detected new {{ $labels.kind }} drift in system {{ $labels.system }} within the last 20 minutes."
+
+      - alert: DopuskOpenDriftRemaining
+        expr: max by (system, kind) (dopusk_open_drift) > 0
+        for: 5m
+        labels:
+          severity: info
+        annotations:
+          summary: "Open {{ $labels.kind }} drift remains in {{ $labels.system }}"
+          description: "System {{ $labels.system }} still has {{ $value }} unresolved {{ $labels.kind }} drift item(s)."
+
+      - alert: DopuskSecretExpiringSoon30d
+        expr: min by (system, credential) (dopusk_secret_expiry_days) < 30
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Connector secret for {{ $labels.system }} expires in under 30 days"
+          description: "Credential {{ $labels.credential }} for system {{ $labels.system }} has {{ $value }} day(s) remaining before expiry."
+
+      - alert: DopuskSecretExpiringSoon7d
+        expr: min by (system, credential) (dopusk_secret_expiry_days) < 7
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Connector secret for {{ $labels.system }} expires in under 7 days"
+          description: "Credential {{ $labels.credential }} for system {{ $labels.system }} has {{ $value }} day(s) remaining before expiry."
+
+      - alert: DopuskSecretRejected
+        expr: sum by (system, credential) (increase(dopusk_connector_secret_rejected_total[15m])) > 0
+        for: 0m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Connector secret rejected by {{ $labels.system }}"
+          description: "System {{ $labels.system }} rejected credential {{ $labels.credential }}; rotate the secret and restart the worker."

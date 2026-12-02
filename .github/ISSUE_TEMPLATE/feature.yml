@@ -1,0 +1,39 @@
+name: Feature request
+description: Suggest a new capability or improvement for dopusk
+title: "[Feature]: "
+labels:
+  - type::feature
+  - needs-triage
+body:
+  - type: markdown
+    attributes:
+      value: |
+        For larger changes, opening an issue for discussion before writing code helps keep scope aligned with [docs/ARCHITECTURE.md](https://github.com/Nottoad/dopusk/blob/main/docs/ARCHITECTURE.md) and [CONTRIBUTING.md](https://github.com/Nottoad/dopusk/blob/main/CONTRIBUTING.md).
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What access lifecycle problem are you trying to solve, and who is affected?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+      description: Describe the expected behavior and which parts of dopusk it touches (API, worker, connectors, web panel, deployment).
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Any workarounds or alternative designs you considered.
+    validations:
+      required: false
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: Links to related issues, docs or constraints.
+    validations:
+      required: false

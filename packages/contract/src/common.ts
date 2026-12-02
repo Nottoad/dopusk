@@ -1,0 +1,347 @@
+import { z } from "zod";
+
+export const ERROR_CODES = [
+  "unauthenticated",
+  "forbidden",
+  "not_found",
+  "conflict",
+  "validation",
+  "not_implemented",
+  "internal",
+] as const;
+
+export type ErrorCode = (typeof ERROR_CODES)[number];
+
+export const REJECTION_REASONS = [
+  "account_missing",
+  "person_disabled",
+  "sign_in_blocked",
+  "registration_closed",
+  "domain_not_allowed",
+  "account_not_linked",
+  "own_request",
+  "own_role",
+  "last_admin",
+  "own_account",
+  "author_only",
+  "already_decided",
+  "stale_revision",
+  "visibility",
+  "admin_required",
+  "owner_required",
+  "owner_or_admin_required",
+  "session_required",
+  "previous_step_approver",
+  "not_eligible",
+  "holder_only",
+  "revoke_not_allowed",
+  "give_up_only",
+  "request_for_others_off",
+  "request_for_others_closed",
+  "task_requester_only",
+  "item_not_pending",
+  "no_pending_step",
+  "snapshot_missing",
+  "external_object_taken",
+  "external_object_locked",
+  "confirmation_required",
+  "already_retired",
+  "not_retired",
+  "has_history",
+  "apply_running",
+  "already_resolved",
+  "missing_not_acceptable",
+  "open_grant_exists",
+  "protected_account",
+  "no_external_account",
+  "grant_not_active",
+  "account_linked",
+  "email_mismatch",
+  "person_has_account",
+  "extension_pending",
+  "not_retryable",
+  "not_failed",
+  "not_offboarded",
+  "account_exists",
+  "no_approved_item",
+  "account_not_failed",
+  "already_requested",
+  "nothing_to_cancel",
+  "login_taken",
+  "email_taken",
+  "enqueue_failed",
+  "request_unavailable",
+  "cross_origin_request",
+] as const;
+
+export type RejectionReason = (typeof REJECTION_REASONS)[number];
+
+export const errorCodeSchema = z.enum(ERROR_CODES);
+export const rejectionReasonSchema = z.enum(REJECTION_REASONS);
+
+export const validationIssueSchema = z.object({
+  path: z.string(),
+  message: z.string(),
+});
+
+export const errorEnvelopeSchema = z.object({
+  code: errorCodeSchema,
+  message: z.string(),
+  details: z.looseObject({ reason: rejectionReasonSchema.optional() }).optional(),
+});
+
+export type ErrorEnvelope = z.infer<typeof errorEnvelopeSchema>;
+
+export const NOT_IMPLEMENTED_ENVELOPE: ErrorEnvelope = {
+  code: "not_implemented",
+  message: "Not implemented",
+};
+
+export const DEFAULT_LIST_LIMIT = 50;
+export const MAX_LIST_LIMIT = 100;
+
+const emptyToUndefined = (value: unknown): unknown => (value === "" ? undefined : value);
+
+export const optionalQueryString = z.preprocess(emptyToUndefined, z.string().min(1).optional());
+
+export const optionalQueryBoolean = z.preprocess((value: unknown) => {
+  if (value === "" || value === undefined) return undefined;
+  if (value === "true" || value === true) return true;
+  if (value === "false" || value === false) return false;
+  return value;
+}, z.boolean().optional());
+
+export const optionalQueryPositiveId = z.preprocess(
+  emptyToUndefined,
+  z.coerce.number().int().positive().optional(),
+);
+
+export const isoDatetimeSchema = z.iso.datetime({ offset: true });
+
+export const queryDateOrDatetimeSchema = z.preprocess(
+  emptyToUndefined,
+  z.union([z.iso.datetime({ offset: true }), z.iso.date()]).optional(),
+);
+
+export const positiveIdSchema = z.number().int().positive();
+export const paramIdSchema = z.coerce.number().int().positive();
+export const paramCodeSchema = z.string().min(1);
+export const paramUserIdSchema = z.string().min(1);
+
+export const listLimitSchema = z.preprocess(
+  emptyToUndefined,
+  z.coerce.number().int().min(1).max(MAX_LIST_LIMIT).optional(),
+);
+
+export const listCursorSchema = optionalQueryString;
+
+export const listQuerySchema = z.object({
+  limit: listLimitSchema,
+  cursor: listCursorSchema,
+});
+
+export type ListQuery = z.infer<typeof listQuerySchema>;
+
+export function createListQuerySchema<TFilters extends z.ZodRawShape>(options: {
+  filters: TFilters;
+}) {
+  return z.object({
+    limit: listLimitSchema,
+    cursor: listCursorSchema,
+    ...options.filters,
+  });
+}
+
+export function createListResponseSchema<TItem extends z.ZodType>(itemSchema: TItem) {
+  return z.object({
+    items: z.array(itemSchema),
+    nextCursor: z.string().nullable(),
+  });
+}
+
+export const taskAcceptedSchema = z.object({
+  taskId: positiveIdSchema,
+});
+
+export type TaskAccepted = z.infer<typeof taskAcceptedSchema>;
+
+export const localeSchema = z.enum(["ru", "en"]);
+export type Locale = z.infer<typeof localeSchema>;
+
+export const userRoleSchema = z.enum(["admin", "user"]);
+export type UserRole = z.infer<typeof userRoleSchema>;
+
+export const actorKindSchema = z.enum(["user", "system", "agent"]);
+export type ActorKind = z.infer<typeof actorKindSchema>;
+
+export const personKindSchema = z.enum(["employee", "guest", "legacy", "service"]);
+export type PersonKind = z.infer<typeof personKindSchema>;
+
+export const personStatusSchema = z.enum(["pending", "active", "disabled"]);
+export type PersonStatus = z.infer<typeof personStatusSchema>;
+
+export const approvalClassSchema = z.enum(["standard", "privileged"]);
+export type ApprovalClass = z.infer<typeof approvalClassSchema>;
+
+export const termPolicySchema = z.enum(["class", "fixed", "perpetual"]);
+export type TermPolicy = z.infer<typeof termPolicySchema>;
+
+export const reconcileModeSchema = z.enum(["off", "observe", "enforce"]);
+export type ReconcileMode = z.infer<typeof reconcileModeSchema>;
+
+export const reconcileCeilingOverrideSchema = z.enum(["off", "observe"]);
+export type ReconcileCeilingOverride = z.infer<typeof reconcileCeilingOverrideSchema>;
+
+export const applyStateSchema = z.enum(["pending", "applied", "failed"]);
+export type ApplyState = z.infer<typeof applyStateSchema>;
+
+export const requestKindSchema = z.enum(["access", "onboarding", "offboarding"]);
+export type RequestKind = z.infer<typeof requestKindSchema>;
+
+export const requestStatusSchema = z.enum([
+  "pending",
+  "in_progress",
+  "completed",
+  "rejected",
+  "cancelled",
+  "failed",
+]);
+export type RequestStatus = z.infer<typeof requestStatusSchema>;
+
+export const requestItemKindSchema = z.enum(["grant", "extension"]);
+export type RequestItemKind = z.infer<typeof requestItemKindSchema>;
+
+export const requestItemStatusSchema = z.enum([
+  "pending",
+  "approved",
+  "rejected",
+  "cancelled",
+  "provisioned",
+  "failed",
+]);
+export type RequestItemStatus = z.infer<typeof requestItemStatusSchema>;
+
+export const approvalDecisionSchema = z.enum(["approved", "rejected"]);
+export type ApprovalDecision = z.infer<typeof approvalDecisionSchema>;
+
+export const cancelReasonSchema = z.enum([
+  "author_cancelled",
+  "retired",
+  "auto_cancel_timeout",
+  "offboarding",
+  "term_passed",
+  "already_granted",
+  "grant_revoked",
+]);
+export type CancelReason = z.infer<typeof cancelReasonSchema>;
+
+export const grantOriginSchema = z.enum(["request", "import", "bootstrap"]);
+export type GrantOrigin = z.infer<typeof grantOriginSchema>;
+
+export const grantStatusSchema = z.enum(["pending", "active", "revoking", "revoked", "failed"]);
+export type GrantStatus = z.infer<typeof grantStatusSchema>;
+
+export const revokeReasonSchema = z.enum(["expired", "manual", "given_up", "offboarding"]);
+export type RevokeReason = z.infer<typeof revokeReasonSchema>;
+
+export const connectorErrorReasonSchema = z.enum([
+  "account_missing",
+  "group_missing",
+  "role_missing",
+  "system_denied",
+  "protected_account",
+  "email_missing",
+  "email_mismatch",
+  "mail_not_configured",
+  "system_unavailable",
+  "unknown",
+]);
+export type ConnectorErrorReason = z.infer<typeof connectorErrorReasonSchema>;
+
+export const outboxOperationSchema = z.enum([
+  "sync_grant",
+  "ensure_account",
+  "disable_account",
+  "apply_entitlement",
+  "refresh_snapshot",
+  "check_connection",
+  "notify",
+  "resolve_drift",
+]);
+export type OutboxOperation = z.infer<typeof outboxOperationSchema>;
+
+export const outboxStatusSchema = z.enum(["queued", "done", "failed"]);
+export type OutboxStatus = z.infer<typeof outboxStatusSchema>;
+
+export const externalObjectKindSchema = z.enum(["group", "role", "account", "membership"]);
+export type ExternalObjectKind = z.infer<typeof externalObjectKindSchema>;
+
+export const reconcileRunStatusSchema = z.enum(["running", "done", "failed"]);
+export type ReconcileRunStatus = z.infer<typeof reconcileRunStatusSchema>;
+
+export const driftKindSchema = z.enum(["extra", "missing"]);
+export type DriftKind = z.infer<typeof driftKindSchema>;
+
+export const driftResolutionSchema = z.enum(["enforced", "accepted", "disappeared"]);
+export type DriftResolution = z.infer<typeof driftResolutionSchema>;
+
+export const accessVisibilitySchema = z.enum(["all", "owners_admins", "admins"]);
+export type AccessVisibility = z.infer<typeof accessVisibilitySchema>;
+
+export const requestVisibilitySchema = z.enum(["all", "participants"]);
+export type RequestVisibility = z.infer<typeof requestVisibilitySchema>;
+
+export const standardApproverModeSchema = z.enum([
+  "owner_or_admin",
+  "owner_only",
+  "owner_then_admin",
+]);
+export type StandardApproverMode = z.infer<typeof standardApproverModeSchema>;
+
+export const justificationPolicySchema = z.enum(["always", "privileged"]);
+export type JustificationPolicy = z.infer<typeof justificationPolicySchema>;
+
+export const requestForOthersPolicySchema = z.enum(["all", "owners_admins", "admins"]);
+export type RequestForOthersPolicy = z.infer<typeof requestForOthersPolicySchema>;
+
+export const registrationModeSchema = z.enum(["domain", "closed", "open"]);
+export type RegistrationMode = z.infer<typeof registrationModeSchema>;
+
+export const systemMarkSchema = z.number().int().min(0).max(11);
+
+export const systemSummaryRefSchema = z.object({
+  code: z.string().min(1),
+  name: z.string().min(1),
+  mark: systemMarkSchema,
+  iconAt: isoDatetimeSchema.optional(),
+});
+export type SystemSummaryRef = z.infer<typeof systemSummaryRefSchema>;
+
+export const personSummarySchema = z.object({
+  id: positiveIdSchema,
+  login: z.string().min(1),
+  fullName: z.string().min(1),
+  kind: personKindSchema,
+  status: personStatusSchema,
+  title: z.string().optional(),
+  team: z.string().optional(),
+});
+export type PersonSummary = z.infer<typeof personSummarySchema>;
+
+export const ownerPersonSchema = z.object({
+  id: positiveIdSchema,
+  login: z.string().min(1),
+  fullName: z.string().min(1),
+  inherited: z.boolean().optional(),
+});
+export type OwnerPerson = z.infer<typeof ownerPersonSchema>;
+
+export const externalRefSchema = z
+  .object({
+    object: z.string().min(1),
+    realmRoles: z.array(z.string()).optional(),
+    clientRoles: z.record(z.string(), z.array(z.string())).optional(),
+    accessLevel: z.string().optional(),
+  })
+  .catchall(z.unknown());
+export type ExternalRef = z.infer<typeof externalRefSchema>;

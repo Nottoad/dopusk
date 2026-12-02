@@ -1,0 +1,1227 @@
+import type {
+  ExternalAccount,
+  PersonCard,
+  PersonGrant,
+  PersonHistoryEntry,
+} from "@dopusk/contract";
+import {
+  formatDate,
+  formatDateTime,
+  formatUnitDays,
+  getReasonText,
+  selectPlural,
+  type TranslationKey,
+} from "@dopusk/i18n";
+import {
+  Avatar,
+  EmptyState,
+  MoreHorizontalIcon,
+  PageHead,
+  Panel,
+  PanelBody,
+  PanelFooter,
+  PanelHeader,
+  PopoverMenu,
+  SkeletonRows,
+  StatusBadge,
+  Summary,
+  SystemMark,
+  type TabItem,
+  Tabs,
+  Tag,
+  TermBar,
+} from "@dopusk/ui";
+import { useQuery } from "@tanstack/react-query";
+import { Link, useRouter } from "@tanstack/react-router";
+import { createColumnHelper, tableFeatures, useTable } from "@tanstack/react-table";
+import { type ReactNode, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { ApiError, getErrorDisplay } from "../../lib/errors";
+import { useI18n } from "../../lib/i18n";
+import {
+  canRequestForOthers,
+  effectiveSettingsQueryOptions,
+  meQueryOptions,
+  personDetailQueryOptions,
+} from "../../services";
+import {
+  hasInFlightPersonOperations,
+  isLastAdminTarget,
+  OffboardingNowBannerPanel,
+  OffboardingProgressView,
+  OffboardingSidebarPanel,
+  OffboardPersonDialog,
+  summarizeOffboarding,
+} from "../offboarding";
+import {
+  BlockErrorState,
+  LostConnectionBanner,
+  NoAccessState,
+  NotFoundState,
+} from "../shell/StateScreens";
+import { PersonAdminActions, RevokeGrantDialog } from "./admin";
+import {
+  calcTermProgress,
+  getAccessFooterNoteKey,
+  getAccessHiddenTitleKey,
+  getFirstName,
+  getGrantOriginLabelKey,
+  getGrantStatusBadge,
+  getPersonKindLabelKey,
+  getPersonStatusBadge,
+  mapPersonAvatarKind,
+} from "./peopleHelpers";
+
+const COMPACT_MEDIA_QUERY = "(max-width: 760px)";
+
+function subscribeCompactViewport(callback: () => void): () => void {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+    return () => {};
+  }
+  const mql = window.matchMedia(COMPACT_MEDIA_QUERY);
+  mql.addEventListener("change", callback);
+  return () => mql.removeEventListener("change", callback);
+}
+
+function getCompactViewportSnapshot(): boolean {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+    return false;
+  }
+  return window.matchMedia(COMPACT_MEDIA_QUERY).matches;
+}
+
+function getCompactViewportServerSnapshot(): boolean {
+  return false;
+}
+
+function useIsCompactViewport(): boolean {
+  return useSyncExternalStore(
+    subscribeCompactViewport,
+    getCompactViewportSnapshot,
+    getCompactViewportServerSnapshot,
+  );
+}
+
+export type PersonTab = "access" | "history" | "owns" | "accounts" | "sign-in" | "offboarding";
+
+export interface PersonCardViewProps {
+  personId: number;
+  tab: PersonTab;
+  onTabChange: (nextTab: PersonTab) => void;
+}
+
+type OwnedResource = PersonCard["owns"][number];
+
+const grantsFeatures = tableFeatures({});
+const grantColumnHelper = createColumnHelper<typeof grantsFeatures, PersonGrant>();
+
+const ownsFeatures = tableFeatures({});
+const ownsColumnHelper = createColumnHelper<typeof ownsFeatures, OwnedResource>();
+
+const accountsFeatures = tableFeatures({});
+const accountsColumnHelper = createColumnHelper<typeof accountsFeatures, ExternalAccount>();
+
+function SpaHrefLink({
+  href,
+  className,
+  title,
+  children,
+}: {
+  href: string;
+  className?: string;
+  title?: string;
+  children: ReactNode;
+}) {
+  const router = useRouter();
+  return (
+    <a
+      href={href}
+      className={className}
+      title={title}
+      onClick={(e) => {
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) {
+          return;
+        }
+        e.preventDefault();
+        void router.navigate({ href });
+      }}
+    >
+      {children}
+    </a>
+  );
+}
+
+function getHistoryKindLabelKey(kind: PersonHistoryEntry["kind"]): TranslationKey {
+  switch (kind) {
+    case "request":
+      return "people.historyKind.request";
+    case "grant":
+      return "people.historyKind.grant";
+    case "extension":
+      return "people.historyKind.extension";
+    case "revocation":
+      return "people.historyKind.revocation";
+  }
+}
+
+function ActivityFeed({
+  entries,
+  limit,
+}: {
+  entries: readonly PersonHistoryEntry[];
+  limit?: number;
+}) {
+  const { t, locale } = useI18n();
+
+  const sorted = useMemo(() => {
+    const copy = [...entries].sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime());
+    return limit !== undefined ? copy.slice(0, limit) : copy;
+  }, [entries, limit]);
+
+  return (
+    <div>
+      {sorted.map((entry, idx) => {
+        const isFirst = idx === 0;
+        const isLast = idx === sorted.length - 1;
+        const isErrorMarker =
+          entry.status === "failed" ||
+          entry.status === "rejected" ||
+          entry.revokeReason === "offboarding";
+        const isHumanMarker = Boolean(entry.actor) && !isErrorMarker;
+        const timeText = formatDateTime(entry.at, locale);
+        const actorText = entry.actor ? entry.actor.fullName : t("people.historyAuto");
+        const approversText =
+          entry.approvedBy && entry.approvedBy.length > 0
+            ? t("people.approvedBy", {
+                names: entry.approvedBy.map((a) => a.fullName).join(", "),
+              })
+            : null;
+        const revokeReasonText = entry.revokeReason
+          ? getReasonText(locale, "revoke", entry.revokeReason)
+          : null;
+
+        const markerClass = isErrorMarker
+          ? "w-2 h-2 rounded-xs border border-err bg-err shrink-0"
+          : isHumanMarker
+            ? "w-2 h-2 rounded-xs border border-ink bg-ink shrink-0"
+            : "w-2 h-2 rounded-xs border border-field bg-card shrink-0";
+
+        return (
+          <div key={entry.id} className="flex items-stretch gap-3 px-4">
+            <div className="d-only shrink-0 w-44 py-3 sm mu mono">{timeText}</div>
+            <div className="w-4 flex flex-col items-center shrink-0" aria-hidden="true">
+              <div className={isFirst ? "w-px h-4 bg-transparent" : "w-px h-4 bg-line"} />
+              <span className={markerClass} />
+              <div className={isLast ? "w-px flex-1 bg-transparent" : "w-px flex-1 bg-line"} />
+            </div>
+            <div className="flex-1 min-w-0 py-3 flex flex-col gap-1">
+              <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                <span className="b">{t(getHistoryKindLabelKey(entry.kind))}</span>
+                {entry.entitlement ? (
+                  <SpaHrefLink
+                    href={`/catalog/${entry.entitlement.id}`}
+                    className="cut"
+                    title={entry.entitlement.name}
+                  >
+                    {entry.entitlement.name}
+                  </SpaHrefLink>
+                ) : null}
+                {revokeReasonText ? <span className="sm mu">{revokeReasonText}</span> : null}
+              </div>
+              <div className="sm mu flex flex-wrap items-center gap-x-2 gap-y-1">
+                <span className="m-flex mono">{timeText}</span>
+                <span>{actorText}</span>
+                {approversText ? <span>· {approversText}</span> : null}
+                {entry.requestId !== undefined ? (
+                  <SpaHrefLink href={`/requests/${entry.requestId}`} className="nom">
+                    {t("people.historyRequestLink")}
+                    <span className="mono">{String(entry.requestId).padStart(4, "0")}</span>
+                  </SpaHrefLink>
+                ) : null}
+              </div>
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function GrantsTable({
+  grants,
+  isAdmin,
+  onRevokeGrant,
+}: {
+  grants: readonly PersonGrant[];
+  isAdmin: boolean;
+  onRevokeGrant: (grant: PersonGrant) => void;
+}) {
+  const { t, locale } = useI18n();
+
+  const columns = useMemo(
+    () => [
+      grantColumnHelper.display({
+        id: "access",
+        header: () => t("people.colAccess"),
+        cell: ({ row }) => {
+          const grant = row.original;
+          const sys = grant.entitlement.system;
+          const subtitle = `${sys.name} · ${grant.entitlement.code}`;
+          return (
+            <div className="row" style={{ gap: 12, minWidth: 0 }}>
+              <SystemMark
+                name={sys.name}
+                code={sys.code}
+                mark={sys.mark}
+                iconAt={sys.iconAt}
+                size={32}
+              />
+              <div className="col" style={{ minWidth: 0 }}>
+                <SpaHrefLink
+                  href={`/catalog/${grant.entitlement.id}`}
+                  className="b cut"
+                  title={grant.entitlement.name}
+                >
+                  {grant.entitlement.name}
+                </SpaHrefLink>
+                <span className="sm mu cut" title={subtitle}>
+                  {sys.name}
+                  {"\u00a0· "}
+                  <span className="mono">{grant.entitlement.code}</span>
+                </span>
+              </div>
+            </div>
+          );
+        },
+      }),
+      grantColumnHelper.display({
+        id: "expires",
+        header: () => t("people.colExpires"),
+        cell: ({ row }) => {
+          const grant = row.original;
+          if (!grant.expiresAt) {
+            return <span>{t("common.noExpiry")}</span>;
+          }
+          const progress = calcTermProgress(grant.validFrom, grant.expiresAt);
+          const dateLabel = formatDate(grant.expiresAt, locale, "short");
+          if (progress.isExpired) {
+            return (
+              <div className="term">
+                <span className="mono">{dateLabel}</span>
+                <span className="st err sm">{t("people.expiredLabel")}</span>
+              </div>
+            );
+          }
+          const remainingLabel = `${formatUnitDays(progress.daysLeft, locale)} ${t(
+            "people.termRemainingDays",
+            { days: formatUnitDays(progress.totalDays, locale) },
+          )}`;
+          return (
+            <TermBar
+              dateLabel={dateLabel}
+              remainingLabel={remainingLabel}
+              ratio={progress.ratio}
+              tone={progress.tone}
+            />
+          );
+        },
+      }),
+      grantColumnHelper.display({
+        id: "origin",
+        header: () => t("people.colOrigin"),
+        cell: ({ row }) => {
+          const grant = row.original;
+          return (
+            <div className="col" style={{ gap: 4 }}>
+              <div>
+                {grant.origin === "import" ? (
+                  <Tag>{t(getGrantOriginLabelKey(grant.origin))}</Tag>
+                ) : (
+                  <span>{t(getGrantOriginLabelKey(grant.origin))}</span>
+                )}
+              </div>
+              {grant.approvedBy.length > 0 ? (
+                <span className="sm mu">
+                  {t("people.approvedBy", {
+                    names: grant.approvedBy.map((a) => a.fullName).join(", "),
+                  })}
+                </span>
+              ) : null}
+            </div>
+          );
+        },
+      }),
+      grantColumnHelper.display({
+        id: "status",
+        header: () => t("people.colStatus"),
+        cell: ({ row }) => {
+          const badge = getGrantStatusBadge(row.original.status);
+          return <StatusBadge label={t(badge.labelKey)} tone={badge.tone} shape={badge.shape} />;
+        },
+      }),
+      ...(isAdmin
+        ? [
+            grantColumnHelper.display({
+              id: "actions",
+              header: () => t("people.colActions"),
+              cell: ({ row }) => {
+                const grant = row.original;
+                if (grant.status !== "active") {
+                  return null;
+                }
+                return (
+                  <span>
+                    <PopoverMenu
+                      triggerVariant="icon"
+                      trigger={<MoreHorizontalIcon />}
+                      triggerLabel={t("people.admin.grantMoreAria", {
+                        resource: grant.entitlement.name,
+                      })}
+                      items={[
+                        {
+                          id: "revoke",
+                          label: t("common.revoke"),
+                          danger: true,
+                          onSelect: () => onRevokeGrant(grant),
+                        },
+                      ]}
+                    />
+                  </span>
+                );
+              },
+            }),
+          ]
+        : []),
+    ],
+    [t, locale, isAdmin, onRevokeGrant],
+  );
+
+  const table = useTable({
+    features: grantsFeatures,
+    columns,
+    data: [...grants],
+  });
+
+  return (
+    <div className="overflow-x-auto">
+      <table className="tbl">
+        <thead>
+          {table.getHeaderGroups().map((headerGroup) => (
+            <tr key={headerGroup.id}>
+              {headerGroup.headers.map((header) => (
+                <th key={header.id} className={header.column.id === "actions" ? "num" : undefined}>
+                  {header.isPlaceholder ? null : <table.FlexRender header={header} />}
+                </th>
+              ))}
+            </tr>
+          ))}
+        </thead>
+        <tbody>
+          {table.getCoreRowModel().rows.map((row) => (
+            <tr key={row.id}>
+              {row.getAllCells().map((cell) => (
+                <td key={cell.id} className={cell.column.id === "actions" ? "act" : undefined}>
+                  <table.FlexRender cell={cell} />
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function OwnsTable({ items }: { items: readonly OwnedResource[] }) {
+  const { t } = useI18n();
+
+  const columns = useMemo(
+    () => [
+      ownsColumnHelper.display({
+        id: "access",
+        header: () => t("people.colAccess"),
+        cell: ({ row }) => {
+          const item = row.original;
+          const subtitle = `${item.system.name} · ${item.code}`;
+          return (
+            <div className="row" style={{ gap: 12, minWidth: 0 }}>
+              <SystemMark
+                name={item.system.name}
+                code={item.system.code}
+                mark={item.system.mark}
+                iconAt={item.system.iconAt}
+                size={32}
+              />
+              <div className="col" style={{ minWidth: 0 }}>
+                <SpaHrefLink href={`/catalog/${item.id}`} className="b cut" title={item.name}>
+                  {item.name}
+                </SpaHrefLink>
+                <span className="sm mu cut" title={subtitle}>
+                  {item.system.name}
+                  {"\u00a0· "}
+                  <span className="mono">{item.code}</span>
+                </span>
+              </div>
+            </div>
+          );
+        },
+      }),
+      ownsColumnHelper.display({
+        id: "ownership",
+        header: () => t("people.colOwnership"),
+        cell: ({ row }) =>
+          row.original.inherited ? (
+            <Tag>{t("people.ownsInherited")}</Tag>
+          ) : (
+            <span>{t("people.ownsDirect")}</span>
+          ),
+      }),
+    ],
+    [t],
+  );
+
+  const table = useTable({
+    features: ownsFeatures,
+    columns,
+    data: [...items],
+  });
+
+  return (
+    <div className="overflow-x-auto">
+      <table className="tbl">
+        <thead>
+          {table.getHeaderGroups().map((headerGroup) => (
+            <tr key={headerGroup.id}>
+              {headerGroup.headers.map((header) => (
+                <th key={header.id}>
+                  {header.isPlaceholder ? null : <table.FlexRender header={header} />}
+                </th>
+              ))}
+            </tr>
+          ))}
+        </thead>
+        <tbody>
+          {table.getCoreRowModel().rows.map((row) => (
+            <tr key={row.id}>
+              {row.getAllCells().map((cell) => (
+                <td key={cell.id}>
+                  <table.FlexRender cell={cell} />
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function AccountsTable({ accounts }: { accounts: readonly ExternalAccount[] }) {
+  const { t } = useI18n();
+
+  const columns = useMemo(
+    () => [
+      accountsColumnHelper.display({
+        id: "system",
+        header: () => t("people.colSystem"),
+        cell: ({ row }) => {
+          const account = row.original;
+          return (
+            <div className="row" style={{ gap: 12, minWidth: 0 }}>
+              <SystemMark
+                name={account.system.name}
+                code={account.system.code}
+                mark={account.system.mark}
+                iconAt={account.system.iconAt}
+                size={32}
+              />
+              <div className="col" style={{ minWidth: 0 }}>
+                <span className="b cut" title={account.system.name}>
+                  {account.system.name}
+                </span>
+                <span className="sm mu mono cut" title={account.externalId}>
+                  {account.externalId}
+                </span>
+              </div>
+            </div>
+          );
+        },
+      }),
+      accountsColumnHelper.display({
+        id: "login",
+        header: () => t("people.colLogin"),
+        cell: ({ row }) =>
+          row.original.login ? (
+            <span className="mono cut" title={row.original.login}>
+              {row.original.login}
+            </span>
+          ) : (
+            <span className="mu">{"\u2014"}</span>
+          ),
+      }),
+      accountsColumnHelper.display({
+        id: "email",
+        header: () => t("people.colEmail"),
+        cell: ({ row }) =>
+          row.original.email ? (
+            <span className="mono cut" title={row.original.email}>
+              {row.original.email}
+            </span>
+          ) : (
+            <span className="mu">{"\u2014"}</span>
+          ),
+      }),
+      accountsColumnHelper.display({
+        id: "origin",
+        header: () => t("people.colAccountOrigin"),
+        cell: ({ row }) => (
+          <span>
+            {row.original.createdByDopusk
+              ? t("people.accountCreatedByDopusk")
+              : t("people.accountExisting")}
+          </span>
+        ),
+      }),
+      accountsColumnHelper.display({
+        id: "status",
+        header: () => t("people.colStatus"),
+        cell: ({ row }) =>
+          row.original.disabledAt ? (
+            <StatusBadge label={t("people.accountDisabled")} tone="muted" shape="cross" />
+          ) : (
+            <StatusBadge label={t("status.active")} tone="default" shape="check" />
+          ),
+      }),
+    ],
+    [t],
+  );
+
+  const table = useTable({
+    features: accountsFeatures,
+    columns,
+    data: [...accounts],
+  });
+
+  return (
+    <div className="overflow-x-auto">
+      <table className="tbl">
+        <thead>
+          {table.getHeaderGroups().map((headerGroup) => (
+            <tr key={headerGroup.id}>
+              {headerGroup.headers.map((header) => (
+                <th key={header.id}>
+                  {header.isPlaceholder ? null : <table.FlexRender header={header} />}
+                </th>
+              ))}
+            </tr>
+          ))}
+        </thead>
+        <tbody>
+          {table.getCoreRowModel().rows.map((row) => (
+            <tr key={row.id}>
+              {row.getAllCells().map((cell) => (
+                <td key={cell.id}>
+                  <table.FlexRender cell={cell} />
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+const MAX_POLL_COUNT = 60;
+const MAX_POLL_DURATION_MS = 5 * 60 * 1000;
+
+export function PersonCardView({ personId, tab, onTabChange }: PersonCardViewProps) {
+  const { t, locale } = useI18n();
+  const isCompact = useIsCompactViewport();
+  const isValidId = Number.isInteger(personId) && personId > 0;
+  const [revokeTarget, setRevokeTarget] = useState<PersonGrant | null>(null);
+  const [offboardOpen, setOffboardOpen] = useState(false);
+  const pollMetaRef = useRef<{ personId: number; startedAt: number; baseCount: number } | null>(
+    null,
+  );
+
+  const meQuery = useQuery(meQueryOptions());
+  const isAdminUser = meQuery.data?.role === "admin";
+  const settingsQuery = useQuery(effectiveSettingsQueryOptions());
+  const personQuery = useQuery({
+    ...personDetailQueryOptions(isValidId ? personId : 1),
+    enabled: isValidId,
+    refetchInterval: (q) => {
+      if (!isAdminUser || q.state.status === "error") {
+        pollMetaRef.current = null;
+        return false;
+      }
+      if (!hasInFlightPersonOperations(q.state.data)) {
+        pollMetaRef.current = null;
+        return false;
+      }
+      const current = pollMetaRef.current;
+      if (!current || current.personId !== personId) {
+        pollMetaRef.current = {
+          personId,
+          startedAt: Date.now(),
+          baseCount: q.state.dataUpdateCount,
+        };
+        return 2000;
+      }
+      const pollsDone = Math.max(0, q.state.dataUpdateCount - current.baseCount);
+      if (pollsDone >= MAX_POLL_COUNT || Date.now() - current.startedAt >= MAX_POLL_DURATION_MS) {
+        return false;
+      }
+      return pollsDone <= 1 ? 2000 : 5000;
+    },
+  });
+
+  if (!isValidId) {
+    return <NotFoundState />;
+  }
+
+  if (personQuery.error instanceof ApiError) {
+    if (personQuery.error.is("not_found")) {
+      return <NotFoundState />;
+    }
+    if (personQuery.error.is("forbidden")) {
+      return (
+        <NoAccessState
+          requiredAccess="authenticated"
+          description={getErrorDisplay(personQuery.error, locale).description}
+        />
+      );
+    }
+  }
+
+  if (personQuery.isLoading) {
+    return (
+      <div className="stack">
+        <Panel>
+          <SkeletonRows rows={4} />
+        </Panel>
+      </div>
+    );
+  }
+
+  if (personQuery.isError && !personQuery.data) {
+    return (
+      <div className="stack">
+        <Panel>
+          <BlockErrorState
+            description={getErrorDisplay(personQuery.error, locale).description}
+            onRetry={() => void personQuery.refetch()}
+          />
+        </Panel>
+      </div>
+    );
+  }
+
+  const card = personQuery.data;
+  if (!card) {
+    return <NotFoundState />;
+  }
+
+  const { person } = card;
+  const isAdmin = meQuery.data?.role === "admin";
+  const isOwnPage = meQuery.data?.person.id === person.id;
+  const firstName = getFirstName(person.fullName);
+  const statusBadge = getPersonStatusBadge(person.status);
+
+  const activeGrants = card.grants.filter((g) => g.status !== "revoked");
+  const perpetualCount = activeGrants.filter((g) => !g.expiresAt).length;
+  const withExpiryCount = activeGrants.length - perpetualCount;
+  const expiringSoonCount = activeGrants.filter((g) => {
+    if (!g.expiresAt) return false;
+    return calcTermProgress(g.validFrom, g.expiresAt).tone !== "default";
+  }).length;
+
+  const canRequestForPerson =
+    person.status !== "disabled" &&
+    (isOwnPage || canRequestForOthers(settingsQuery.data, meQuery.data));
+
+  const offboardingSummary = card.offboarding ? summarizeOffboarding(card.offboarding) : null;
+  const showSummary = card.accessVisible && activeGrants.length > 0;
+  const leadText = offboardingSummary
+    ? offboardingSummary.failedCount > 0
+      ? t("offboarding.leadFailed", {
+          done: offboardingSummary.doneSteps,
+          total: offboardingSummary.totalSteps,
+          failed: offboardingSummary.failedCount,
+        })
+      : offboardingSummary.isInProgress
+        ? t("offboarding.leadInProgress", {
+            done: offboardingSummary.doneSteps,
+            total: offboardingSummary.totalSteps,
+          })
+        : t("people.cardLeadDisabled")
+    : person.status === "disabled"
+      ? t("people.cardLeadDisabled")
+      : !card.accessVisible
+        ? t("people.cardLeadHidden")
+        : activeGrants.length === 0
+          ? t("people.cardLeadNoAccess")
+          : undefined;
+
+  const tabItems: TabItem<PersonTab>[] = [
+    {
+      value: "access",
+      label: t("people.tab.access"),
+      count: card.accessVisible ? activeGrants.length : undefined,
+    },
+    {
+      value: "history",
+      label: t("people.tab.history"),
+      count: card.historyVisible ? card.history.length : undefined,
+    },
+    {
+      value: "owns",
+      label: t("people.tab.owns"),
+      count: card.owns.length,
+    },
+    ...(isAdmin
+      ? [
+          {
+            value: "accounts" as const,
+            label: t("people.tab.accounts"),
+            count: card.accounts?.length,
+          },
+          {
+            value: "sign-in" as const,
+            label: t("people.tab.signIn"),
+          },
+          ...(card.offboarding || person.status === "disabled"
+            ? [
+                {
+                  value: "offboarding" as const,
+                  label: t("people.tab.offboarding"),
+                },
+              ]
+            : []),
+        ]
+      : []),
+  ];
+
+  const activeTab: PersonTab = tab;
+  const showAdminActionSlot =
+    isAdmin && (card.offboarding ? activeTab !== "offboarding" : person.status !== "disabled");
+  const headerActions =
+    showAdminActionSlot || canRequestForPerson ? (
+      <>
+        {showAdminActionSlot ? (
+          <PersonAdminActions
+            card={card}
+            me={meQuery.data}
+            isOwnPage={isOwnPage}
+            onOffboardClick={() => setOffboardOpen(true)}
+            onOpenOffboardingTab={() => onTabChange("offboarding")}
+            showProgressShortcut={activeTab !== "offboarding"}
+          />
+        ) : null}
+        {canRequestForPerson ? (
+          <SpaHrefLink
+            href={isOwnPage ? "/catalog" : `/catalog?for=${person.id}`}
+            className="btn p"
+          >
+            {isOwnPage
+              ? t("people.requestAccess")
+              : t("people.requestAccessFor", { name: firstName })}
+          </SpaHrefLink>
+        ) : null}
+      </>
+    ) : undefined;
+
+  const summarySegments = [
+    ...(perpetualCount > 0
+      ? [{ tone: "ink" as const, value: perpetualCount, label: t("people.accessSummary.noExpiry") }]
+      : []),
+    ...(withExpiryCount > 0
+      ? [
+          {
+            tone: expiringSoonCount > 0 ? ("warn" as const) : ("neutral" as const),
+            value: withExpiryCount,
+            label: t("people.accessSummary.withExpiry"),
+          },
+        ]
+      : []),
+  ];
+
+  const departmentRole = [person.team, person.title].filter(Boolean).join(" · ");
+
+  return (
+    <div className="stack" style={{ gap: isCompact ? 16 : 24 }}>
+      <PageHead
+        crumbs={
+          <>
+            <Link to="/people">{t("nav.people")}</Link>
+            <span aria-hidden="true">/</span>
+            <span className="mono">{person.login}</span>
+          </>
+        }
+        title={
+          <span className="row" style={{ gap: 12 }}>
+            <Avatar
+              seed={person.login}
+              kind={mapPersonAvatarKind(person.kind)}
+              size={56}
+              label={person.fullName}
+            />
+            <span style={{ minWidth: 0 }}>{person.fullName}</span>
+          </span>
+        }
+        lead={leadText}
+        who={
+          <>
+            <StatusBadge
+              label={t(statusBadge.labelKey)}
+              tone={statusBadge.tone}
+              shape={statusBadge.shape}
+            />
+            <span>{t(getPersonKindLabelKey(person.kind))}</span>
+            <span className="mono">{person.login}</span>
+            {departmentRole ? <span>{departmentRole}</span> : null}
+            {isOwnPage ? <Link to="/">{t("nav.myAccess")}</Link> : null}
+          </>
+        }
+        summary={
+          showSummary ? (
+            <Summary
+              figure={activeGrants.length}
+              unit={selectPlural(activeGrants.length, locale, {
+                one: t("people.accessSummary.unitOne"),
+                other: t("people.accessSummary.unitOther"),
+              })}
+              tone={expiringSoonCount > 0 ? "warn" : "default"}
+              segments={summarySegments}
+              ariaLabel={t("people.tab.access")}
+            />
+          ) : undefined
+        }
+        actions={headerActions}
+        tabs={
+          <Tabs
+            ariaLabel={t("people.tabsAria")}
+            value={activeTab}
+            onValueChange={onTabChange}
+            items={tabItems}
+          />
+        }
+      />
+
+      {personQuery.isError && personQuery.data ? (
+        <LostConnectionBanner
+          lastDataAt={personQuery.dataUpdatedAt}
+          onRetry={() => void personQuery.refetch()}
+        />
+      ) : null}
+
+      <div className="cols">
+        <div className="stack">
+          {activeTab === "access" ? (
+            <>
+              {isAdmin && card.offboarding ? (
+                <OffboardingNowBannerPanel
+                  card={card}
+                  onOpenOffboardingTab={() => onTabChange("offboarding")}
+                />
+              ) : null}
+              <Panel>
+                <PanelHeader
+                  title={t("people.tab.access")}
+                  actions={
+                    isOwnPage ? (
+                      <Link to="/" className="btn t">
+                        {t("nav.myAccess")}
+                      </Link>
+                    ) : undefined
+                  }
+                />
+                <PanelBody>
+                  {!card.accessVisible ? (
+                    <EmptyState
+                      variant="inline"
+                      title={t(getAccessHiddenTitleKey(settingsQuery.data))}
+                      description={t("people.accessHiddenBody", { name: firstName })}
+                    />
+                  ) : activeGrants.length === 0 ? (
+                    <EmptyState
+                      art="empty"
+                      title={t("people.accessEmptyTitle")}
+                      description={t("people.accessEmptyBody")}
+                    />
+                  ) : (
+                    <GrantsTable
+                      grants={activeGrants}
+                      isAdmin={isAdmin}
+                      onRevokeGrant={(grant) => setRevokeTarget(grant)}
+                    />
+                  )}
+                </PanelBody>
+                {card.accessVisible && activeGrants.length > 0 ? (
+                  <PanelFooter
+                    count={t("people.accessFooterCount", { count: activeGrants.length })}
+                    note={
+                      isAdmin
+                        ? t("people.accessFooterNoteAdmin")
+                        : t(getAccessFooterNoteKey(settingsQuery.data))
+                    }
+                  />
+                ) : null}
+              </Panel>
+
+              <Panel>
+                <PanelHeader
+                  title={t("people.recentActivity")}
+                  subtitle={card.historyVisible ? t("people.historyNewestFirst") : undefined}
+                  actions={
+                    card.historyVisible && card.history.length > 0 ? (
+                      <button
+                        type="button"
+                        className="btn t"
+                        onClick={() => onTabChange("history")}
+                      >
+                        {t("people.allRequestsAndHistory")}
+                      </button>
+                    ) : undefined
+                  }
+                />
+                <PanelBody>
+                  {!card.historyVisible ? (
+                    <EmptyState
+                      variant="inline"
+                      title={t("people.historyHiddenTitle", { name: firstName })}
+                      description={t("people.historyHiddenBody", { name: firstName })}
+                    />
+                  ) : card.history.length === 0 ? (
+                    <EmptyState
+                      variant="inline"
+                      title={t("people.historyEmptyTitle")}
+                      description={t("people.historyEmptyBody")}
+                    />
+                  ) : (
+                    <ActivityFeed entries={card.history} limit={3} />
+                  )}
+                </PanelBody>
+              </Panel>
+            </>
+          ) : null}
+
+          {activeTab === "history" ? (
+            <Panel>
+              <PanelHeader
+                title={t("people.tab.history")}
+                subtitle={card.historyVisible ? t("people.historyNewestFirst") : undefined}
+              />
+              <PanelBody>
+                {!card.historyVisible ? (
+                  <EmptyState
+                    variant="inline"
+                    title={t("people.historyHiddenTitle", { name: firstName })}
+                    description={t("people.historyHiddenBody", { name: firstName })}
+                  />
+                ) : card.history.length === 0 ? (
+                  <EmptyState
+                    art="empty"
+                    title={t("people.historyEmptyTitle")}
+                    description={t("people.historyEmptyBody")}
+                  />
+                ) : (
+                  <ActivityFeed entries={card.history} />
+                )}
+              </PanelBody>
+            </Panel>
+          ) : null}
+
+          {activeTab === "owns" ? (
+            <Panel>
+              <PanelHeader title={t("people.tab.owns")} />
+              <PanelBody>
+                {card.owns.length === 0 ? (
+                  <EmptyState
+                    art="empty"
+                    title={t("people.ownsEmptyTitle")}
+                    description={t("people.ownsEmptyBody")}
+                  />
+                ) : (
+                  <OwnsTable items={card.owns} />
+                )}
+              </PanelBody>
+            </Panel>
+          ) : null}
+
+          {activeTab === "accounts" ? (
+            !isAdmin ? (
+              <NoAccessState requiredAccess="admin" />
+            ) : (
+              <Panel>
+                <PanelHeader title={t("people.tab.accounts")} />
+                <PanelBody>
+                  {!card.accounts || card.accounts.length === 0 ? (
+                    <EmptyState
+                      art="empty"
+                      title={t("people.accountsEmptyTitle")}
+                      description={t("people.accountsEmptyBody")}
+                    />
+                  ) : (
+                    <AccountsTable accounts={card.accounts} />
+                  )}
+                </PanelBody>
+              </Panel>
+            )
+          ) : null}
+
+          {activeTab === "sign-in" ? (
+            !isAdmin ? (
+              <NoAccessState requiredAccess="admin" />
+            ) : (
+              <Panel>
+                <PanelHeader
+                  title={t("people.tab.signIn")}
+                  actions={
+                    <SpaHrefLink href="/admin/users" className="btn s">
+                      {t("nav.usersRoles")}
+                    </SpaHrefLink>
+                  }
+                />
+                {!card.authUser ? (
+                  <PanelBody>
+                    <EmptyState
+                      variant="inline"
+                      title={t("people.signInNoneTitle")}
+                      description={t("people.signInNoneBody")}
+                    />
+                  </PanelBody>
+                ) : (
+                  <PanelBody pad>
+                    <dl className="dl flex flex-col gap-4 m-0">
+                      <div className="flex flex-col gap-1">
+                        <dt className="sm mu">{t("people.signInUserId")}</dt>
+                        <dd className="m-0 mono">{card.authUser.id}</dd>
+                      </div>
+                      <div className="flex flex-col gap-1">
+                        <dt className="sm mu">{t("people.colRole")}</dt>
+                        <dd className="m-0">
+                          {card.authUser.role === "admin"
+                            ? t("shell.role.admin")
+                            : t("shell.role.employee")}
+                        </dd>
+                      </div>
+                      <div className="flex flex-col gap-1">
+                        <dt className="sm mu">{t("people.signInStatus")}</dt>
+                        <dd className="m-0">
+                          {card.authUser.banned ? (
+                            <StatusBadge
+                              label={t("people.signInBlocked")}
+                              tone="err"
+                              shape="cross"
+                            />
+                          ) : (
+                            <StatusBadge label={t("status.active")} tone="default" shape="check" />
+                          )}
+                        </dd>
+                      </div>
+                      {card.authUser.banReason ? (
+                        <div className="flex flex-col gap-1">
+                          <dt className="sm mu">{t("people.signInBanReason")}</dt>
+                          <dd className="m-0">{card.authUser.banReason}</dd>
+                        </div>
+                      ) : null}
+                    </dl>
+                  </PanelBody>
+                )}
+              </Panel>
+            )
+          ) : null}
+          {activeTab === "offboarding" ? (
+            !isAdmin ? (
+              <NoAccessState requiredAccess="admin" />
+            ) : (
+              <OffboardingProgressView
+                card={card}
+                canStartOffboard={!isOwnPage && !isLastAdminTarget(card, meQuery.data)}
+                onOpenOffboardDialog={() => setOffboardOpen(true)}
+              />
+            )
+          ) : null}
+        </div>
+
+        <aside className="stack">
+          {isAdmin && activeTab === "offboarding" && card.offboarding ? (
+            <OffboardingSidebarPanel card={card} offboarding={card.offboarding} />
+          ) : null}
+          <Panel>
+            <PanelHeader title={t("people.sidebar.details")} />
+            <PanelBody pad>
+              <dl className="dl flex flex-col gap-4 m-0">
+                <div className="flex flex-col gap-1">
+                  <dt className="sm mu">{t("people.colPerson")}</dt>
+                  <dd className="m-0 b">{person.fullName}</dd>
+                </div>
+                <div className="flex flex-col gap-1">
+                  <dt className="sm mu">{t("people.colLogin")}</dt>
+                  <dd className="m-0 mono">{person.login}</dd>
+                </div>
+                <div className="flex flex-col gap-1">
+                  <dt className="sm mu">{t("people.colType")}</dt>
+                  <dd className="m-0">{t(getPersonKindLabelKey(person.kind))}</dd>
+                </div>
+                <div className="flex flex-col gap-1">
+                  <dt className="sm mu">{t("people.colStatus")}</dt>
+                  <dd className="m-0">
+                    <StatusBadge
+                      label={t(statusBadge.labelKey)}
+                      tone={statusBadge.tone}
+                      shape={statusBadge.shape}
+                    />
+                  </dd>
+                </div>
+                <div className="flex flex-col gap-1">
+                  <dt className="sm mu">{t("people.colDepartment")}</dt>
+                  <dd className="m-0">{person.team ?? "\u2014"}</dd>
+                </div>
+                <div className="flex flex-col gap-1">
+                  <dt className="sm mu">{t("people.colTitle")}</dt>
+                  <dd className="m-0">{person.title ?? "\u2014"}</dd>
+                </div>
+                {isAdmin && person.email ? (
+                  <div className="flex flex-col gap-1">
+                    <dt className="sm mu">{t("people.colEmail")}</dt>
+                    <dd className="m-0 mono break-all">{person.email}</dd>
+                  </div>
+                ) : null}
+                <div className="flex flex-col gap-1">
+                  <dt className="sm mu">{t("people.sidebar.createdAt")}</dt>
+                  <dd className="m-0 mono">{formatDate(person.createdAt, locale, "short")}</dd>
+                </div>
+                {person.disabledAt ? (
+                  <div className="flex flex-col gap-1">
+                    <dt className="sm mu">{t("people.sidebar.disabledAt")}</dt>
+                    <dd className="m-0 mono">{formatDate(person.disabledAt, locale, "short")}</dd>
+                  </div>
+                ) : null}
+              </dl>
+            </PanelBody>
+          </Panel>
+        </aside>
+      </div>
+
+      {isAdmin ? (
+        <>
+          <RevokeGrantDialog
+            personName={person.fullName}
+            grant={revokeTarget}
+            onOpenChange={(open) => {
+              if (!open) setRevokeTarget(null);
+            }}
+          />
+          <OffboardPersonDialog
+            open={offboardOpen}
+            card={card}
+            onOpenChange={setOffboardOpen}
+            onStarted={() => onTabChange("offboarding")}
+          />
+        </>
+      ) : null}
+    </div>
+  );
+}

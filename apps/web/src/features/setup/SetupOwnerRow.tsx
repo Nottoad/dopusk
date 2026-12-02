@@ -1,0 +1,183 @@
+import type {
+  AdminSystemSummary,
+  AdminSystemsListResponse,
+  OwnerPerson,
+  PersonDirectoryItem,
+} from "@dopusk/contract";
+import { Avatar, ConfirmDialog, OwnerChip, SystemMark, useToast } from "@dopusk/ui";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMemo, useState } from "react";
+import { ApiError, getErrorDisplay } from "../../lib/errors";
+import { useI18n } from "../../lib/i18n";
+import {
+  adminCatalogQueryOptions,
+  catalogKeys,
+  setSystemOwnersMutationOptions,
+  setupKeys,
+  systemKeys,
+} from "../../services";
+import { PersonSearch } from "./PersonSearch";
+
+export function SetupOwnerRow({ system }: { system: AdminSystemSummary }) {
+  const { t, locale } = useI18n();
+  const toast = useToast();
+  const queryClient = useQueryClient();
+  const mutation = useMutation(setSystemOwnersMutationOptions());
+  const [error, setError] = useState<string | null>(null);
+  const [pendingLast, setPendingLast] = useState<{ owner: OwnerPerson; unowned: number } | null>(
+    null,
+  );
+
+  const owners: OwnerPerson[] = system.owners ?? [];
+  const ownerIds = useMemo(() => new Set(owners.map((owner) => owner.id)), [owners]);
+
+  const writeOwners = (next: OwnerPerson[]) => {
+    queryClient.setQueryData<AdminSystemsListResponse>(systemKeys.adminList, (prev) =>
+      prev
+        ? {
+            ...prev,
+            items: prev.items.map((item) =>
+              item.code === system.code ? { ...item, owners: next } : item,
+            ),
+          }
+        : prev,
+    );
+  };
+
+  const apply = (next: OwnerPerson[], previous: OwnerPerson[], onSaved: () => void) => {
+    setError(null);
+    writeOwners(next);
+    mutation.mutate(
+      { code: system.code, body: { personIds: next.map((owner) => owner.id) } },
+      {
+        onSuccess: (res) => {
+          writeOwners(res.owners);
+          void queryClient.invalidateQueries({
+            queryKey: catalogKeys.adminList({ system: system.code }),
+          });
+          void queryClient.invalidateQueries({ queryKey: setupKeys.all });
+          onSaved();
+        },
+        onError: (err) => {
+          writeOwners(previous);
+          setError(
+            err instanceof ApiError
+              ? getErrorDisplay(err, locale).description
+              : t("systemDetail.owners.saveError"),
+          );
+        },
+      },
+    );
+  };
+
+  const add = (person: PersonDirectoryItem) => {
+    if (ownerIds.has(person.id)) return;
+    const previous = owners;
+    const next = [
+      ...previous,
+      { id: person.id, login: person.login, fullName: person.fullName, inherited: false },
+    ];
+    apply(next, previous, () =>
+      toast.showSuccess(
+        t("systemDetail.owners.toastAdded", { person: person.fullName, system: system.name }),
+        {
+          label: t("systemDetail.owners.undo"),
+          onClick: () => apply(previous, next, () => {}),
+        },
+      ),
+    );
+  };
+
+  const remove = (owner: OwnerPerson) => {
+    const previous = owners;
+    const next = previous.filter((item) => item.id !== owner.id);
+    apply(next, previous, () =>
+      toast.showSuccess(
+        t("systemDetail.owners.toastRemoved", { person: owner.fullName, system: system.name }),
+        {
+          label: t("systemDetail.owners.undo"),
+          onClick: () => apply(previous, next, () => {}),
+        },
+      ),
+    );
+  };
+
+  const requestRemove = async (owner: OwnerPerson) => {
+    if (owners.length > 1) {
+      remove(owner);
+      return;
+    }
+    // Removing the last owner leaves items without their own owner on the system's requests.
+    const catalog = await queryClient
+      .fetchQuery(adminCatalogQueryOptions({ system: system.code }))
+      .catch(() => undefined);
+    const unowned = catalog
+      ? catalog.items.filter((item) => item.owners.every((o) => o.inherited)).length
+      : 0;
+    setPendingLast({ owner, unowned });
+  };
+
+  return (
+    <div className="li setup-sys">
+      <SystemMark
+        name={system.name}
+        code={system.code}
+        mark={system.mark}
+        iconAt={system.iconAt}
+        size={32}
+      />
+      <div className="setup-sys-main">
+        <span className="b cut" title={system.name}>
+          {system.name}
+        </span>
+        {owners.length > 0 ? (
+          <div className="acts">
+            {owners.map((owner) => (
+              <OwnerChip
+                key={owner.id}
+                avatar={<Avatar seed={owner.login} size={24} />}
+                label={owner.fullName}
+                removeLabel={t("systemDetail.owners.removeAria", { person: owner.fullName })}
+                disabled={mutation.isPending}
+                onRemove={() => void requestRemove(owner)}
+              />
+            ))}
+          </div>
+        ) : (
+          <span className="sm mu">{t("setup.people.noOwner")}</span>
+        )}
+        <PersonSearch
+          label={t("setup.people.addOwner")}
+          placeholder={t("setup.people.addOwnerPlaceholder")}
+          excludeIds={ownerIds}
+          onSelect={add}
+        />
+        {error ? <p className="hint err-tx">{error}</p> : null}
+      </div>
+
+      <ConfirmDialog
+        open={pendingLast !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingLast(null);
+        }}
+        title={t("systemDetail.owners.lastDialogTitle", { system: system.name })}
+        description={
+          pendingLast && pendingLast.unowned > 0
+            ? t("systemDetail.owners.lastDialogBody", { count: pendingLast.unowned })
+            : t("systemDetail.owners.lastDialogBodyZero")
+        }
+        confirmLabel={
+          pendingLast
+            ? t("systemDetail.owners.lastDialogConfirm", { person: pendingLast.owner.fullName })
+            : ""
+        }
+        cancelLabel={t("common.keep")}
+        intent="destructive"
+        onConfirm={() => {
+          if (pendingLast) remove(pendingLast.owner);
+          setPendingLast(null);
+        }}
+      />
+    </div>
+  );
+}

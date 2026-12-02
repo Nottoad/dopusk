@@ -1,0 +1,175 @@
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/design/logo/wordmark-dark.svg">
+  <img alt="dopusk" src="docs/design/logo/wordmark.svg" height="64">
+</picture>
+
+**Access that is requested, approved, granted and revoked on time.**
+
+Self-hosted access lifecycle management for engineering teams:
+request → approval → automatic grant → expiry or extension → revocation → offboarding.
+
+[![CI](https://github.com/Nottoad/dopusk/actions/workflows/ci.yml/badge.svg)](https://github.com/Nottoad/dopusk/actions/workflows/ci.yml)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+[![Status: early development](https://img.shields.io/badge/status-early%20development-orange.svg)](#status)
+[![DCO](https://img.shields.io/badge/DCO-required-brightgreen.svg)](https://developercertificate.org/)
+[![Conventional Commits](https://img.shields.io/badge/Conventional%20Commits-1.0.0-fe5196.svg?logo=conventionalcommits&logoColor=white)](https://www.conventionalcommits.org/)
+<br>
+[![Bun](https://img.shields.io/badge/Bun-1.4-000000.svg?logo=bun&logoColor=white)](https://bun.sh/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-7-3178c6.svg?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-18-4169e1.svg?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
+[![React](https://img.shields.io/badge/React-19-61dafb.svg?logo=react&logoColor=black)](https://react.dev/)
+
+[Features](#features) · [Architecture](#architecture) · [Quick start](#quick-start) · [Documentation](#documentation) · [Contributing](#contributing)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screens/readme/hero-dark.png">
+  <img alt="dopusk web panel: an access request awaiting approval, the access catalog and the reconciliation report" src="docs/screens/readme/hero-light.png" width="100%">
+</picture>
+
+<sub>More screens: <a href="docs/screens/">docs/screens/</a> (Russian interface). Rebuild the picture above with <code>bun run screens:readme</code>.</sub>
+
+</div>
+
+---
+
+## Why
+
+In teams of a few dozen people, access is usually handed out by hand: a chat message, a group in the IdP, a member added in GitLab — and nobody remembers to take it back. dopusk keeps one source of truth for who should have which access, until when and who approved it, and brings the target systems to that state.
+
+dopusk is never in the sign-in path of your tools: if it is down, granted access keeps working.
+
+## Features
+
+- **Access catalog** — systems and entitlements with owners, classes and expiry rules.
+- **Multi-item requests** — one or two approval steps; you can never approve your own request.
+- **Automatic grant and revoke** through connectors; expiry, when set, is strict.
+- **Onboarding and offboarding** in a single operation.
+- **Reconciliation** — dopusk is the source of truth; drift is reported (`observe`) or fixed (`enforce`).
+- **Append-only audit log** enforced by database roles and a trigger.
+- **Web panel** in English and Russian, light and dark themes.
+
+**MVP connectors:** Keycloak (groups, group roles, membership, accounts) and GitLab (members with expiry, users). The connector kit lets you add more systems.
+
+Sign-in requires Keycloak 26.8.2 or newer ([Installation](docs/INSTALL.md)).
+
+## Architecture
+
+One image, one PostgreSQL database, one entry point `dopusk <command>`:
+
+| Process | Responsibility |
+|---|---|
+| `dopusk api` | HTTP API, OIDC sign-in, serves the web panel |
+| `dopusk worker` | job queue, schedules, reconciler, notifications, connector calls |
+| `dopusk migrate` | migrations, queues, first administrator |
+| `dopusk admin` | break-glass commands |
+
+```
+ browser ──HTTPS──> api ──SQL──> PostgreSQL <──SQL── worker ──> IdP (accounts, groups)
+                     │                                 ├──────> GitLab
+                     └─OIDC──> IdP (sign-in only)      └──────> messenger
+```
+
+- `api` and `worker` talk only through the database.
+- Only `worker` reaches external systems and holds connector secrets; the database stores no secrets.
+- State change, audit record and job are written in one transaction (transactional outbox on pg-boss).
+
+Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## Tech stack
+
+| Layer | Choice |
+|---|---|
+| Runtime | Bun, TypeScript, Bun workspaces |
+| API | Elysia + Eden Treaty, zod |
+| Data | PostgreSQL 18, Kysely, pg-boss |
+| Auth | better-auth (OIDC, admin plugin) |
+| Web | React 19, Vite, TanStack Router / Query / Form / Table, Base UI, Tailwind CSS 4 |
+| Observability | LogTape, OpenTelemetry, Prometheus metrics |
+| Delivery | container image on GHCR, Helm chart, Docker Compose |
+
+Exact pins: [docs/STACK.md](docs/STACK.md).
+
+## Status
+
+Early development: the MVP runs against a test realm; there is no release yet.
+Planned work: [open issues](../../issues); larger ideas: the [Later](../../milestones) milestone.
+
+## Quick start
+
+The local stand runs PostgreSQL, a Keycloak fixture realm, Mailpit, a GitLab stub, `api` and `worker` in Docker Compose. The steps below take you from a clone to an access that dopusk requested, approved and granted.
+
+**Before you start**
+
+- Bun 1.4 and Docker with Compose v2 (`docker compose version`); the Docker daemon is running.
+- Free ports on `127.0.0.1` (the stand is not published to other machines): `3000` panel, `8080` Keycloak, `8025` Mailpit, `1025` SMTP, `5432` PostgreSQL, `8089` GitLab stub, `9464` metrics. If one is taken, set its `DOPUSK_STAND_*_PORT` variable ([list](deploy/compose/README.md#urls)).
+- A browser that opens private windows.
+
+```sh
+git clone https://github.com/Nottoad/dopusk.git && cd dopusk
+bun install
+bun run stand:up     # builds the image, starts the services, configures Keycloak; ends with the URLs and test accounts
+bun run stand:seed   # sample catalog, system owners and sign-up for @example.com
+```
+
+The first `stand:up` builds the image and takes the longest. Run `stand:seed` too: before it only the administrator can sign in.
+
+### Try it: `carol` gets access to Dev Team
+
+Every test account has the password `test-user-password`. Signing out of dopusk keeps the Keycloak session, and private windows of one browser profile usually share cookies, so a second window would sign in as `carol` again. Give each account its own session: a different browser, a separate browser profile, or end the Keycloak session between accounts at <http://localhost:8080/realms/dopusk-test/protocol/openid-connect/logout> (confirm the sign-out). The addresses below use the default ports; if you overrode them, use the ones `stand:up` printed.
+
+1. In a private window of your first browser open <http://localhost:3000>, choose **Sign in with SSO** and sign in as `carol`.
+2. Open **Catalog**, click **Request** on *Dev Team*, choose the duration, add a justification and click **Send request**.
+3. In your second browser (or profile) sign in as `alice`, the system owner. Open **Approvals** (*Awaiting me*) and approve the request.
+4. Back in `carol`'s window open **My access**: *Dev Team* is listed as active once the worker has granted it. Mailpit at <http://localhost:8025> holds the emails dopusk sent along the way.
+5. Open the Keycloak console at <http://localhost:8080/admin/master/console/#/dopusk-test/groups> and sign in as `admin` with `test-bootstrap-admin-password` (the Keycloak administrator of the stand, not a dopusk account). **dev-team** → **Members** now lists `carol`, who started in `/qa-team` only.
+
+Stop the stand with `bun run stand:down`; `bun run stand:reset` recreates it from the fixture. Ports, accounts, Mailpit and the clock shift: [deploy/compose/README.md](deploy/compose/README.md). Using the panel: [User guide](docs/USER.md).
+
+Requirements: Bun and Docker. For deployment, see [docs/INSTALL.md](docs/INSTALL.md) (Kubernetes, Helm chart), [deploy/compose/minimal/README.md](deploy/compose/minimal/README.md) (Docker Compose on one host) or [deploy/compose/full/README.md](deploy/compose/full/README.md) (the whole stack with Keycloak, Mailpit, Prometheus and Grafana on one host: a demo, not for production).
+
+## Documentation
+
+Full documentation index by audience: [docs/README.md](docs/README.md).
+
+**Use and operate**
+
+| Document | For |
+|---|---|
+| [User guide](docs/USER.md) | requesting, extending and approving access; my access; people |
+| [Administrator guide](docs/ADMIN.md) | roles, settings, catalog, import, drift, secret rotation |
+| [Adoption](docs/ADOPTION.md) | Terraform `removed` blocks, import, and `observe`-to-`enforce` rollout |
+| [Installation](docs/INSTALL.md) | Kubernetes, Helm values, secrets, connector verification; [Docker Compose on one host](deploy/compose/minimal/README.md); [the whole stack on one host](deploy/compose/full/README.md) (a demo) |
+| [Runbooks](docs/runbooks/) | outages, connector failures, credential compromise, restore |
+| [Local stand](deploy/compose/README.md) | Docker Compose stand, test accounts, clock shift |
+
+**Develop**
+
+| Document | Contents |
+|---|---|
+| [ARCHITECTURE.md](docs/ARCHITECTURE.md) | system architecture, data model, state machines, reliability, connectors, risks |
+| [adr/](docs/adr/) | architecture decision records |
+| [API.md](docs/API.md) | canonical HTTP routes and error envelope |
+| [STACK.md](docs/STACK.md) | stack and pinned versions |
+| [TESTING.md](docs/TESTING.md) | test policy and minimum automated test scope |
+| [UI.md](docs/UI.md) | web panel tokens, surfaces, components, page templates, screen behavior, graphics |
+| [WRITING.md](docs/WRITING.md) | interface copy rules, templates, reason catalog, and RU → EN term table |
+| [design/logo/](docs/design/logo/README.md) | dopusk wordmark and sign assets |
+
+**Run the stand:** [Quick start](#quick-start) · **Contribute:** [CONTRIBUTING.md](CONTRIBUTING.md) · [AGENTS.md](AGENTS.md)
+
+## Contributing
+
+Issues and pull requests are welcome; the maintainer reviews and merges every change.
+Start with [CONTRIBUTING.md](CONTRIBUTING.md): rules, local checks, Conventional Commits and the
+DCO sign-off (`git commit -s`, no CLA). To run the working environment, follow [Quick start](#quick-start).
+Rules for humans and AI agents: [AGENTS.md](AGENTS.md).
+
+Participation is governed by the [Code of Conduct](CODE_OF_CONDUCT.md). Report security
+vulnerabilities privately through GitHub private vulnerability reporting, as described in
+[SECURITY.md](SECURITY.md); do not open a public issue for them.
+
+## License
+
+[Apache License 2.0](LICENSE).

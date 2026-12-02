@@ -1,0 +1,67 @@
+# Adopting dopusk
+
+This guide covers moving existing identity-provider groups and access memberships into `dopusk` without disrupting live access. For installation and secret wiring, see [INSTALL.md](INSTALL.md); for day-to-day catalog, import, and drift operations, see [ADMIN.md](ADMIN.md).
+
+---
+
+## 1. Boundary with Infrastructure-as-Code
+
+`dopusk` is the source of truth for IdP groups, group role mappings, and memberships. Infrastructure-as-code (such as Terraform) keeps only realm-level configuration and OIDC/SAML client definitions.
+
+If Terraform previously managed IdP groups or group memberships, **do not** delete those resource blocks directly from Terraform configuration — removing them normally instructs Terraform to destroy the live groups and memberships. Detach them from Terraform state with `removed` blocks instead:
+
+```hcl
+removed {
+  from = keycloak_group.example_group
+
+  lifecycle {
+    destroy = false
+  }
+}
+
+removed {
+  from = keycloak_group_memberships.example_members
+
+  lifecycle {
+    destroy = false
+  }
+}
+```
+
+Apply the Terraform change to drop the resources from state while leaving the groups and memberships intact in Keycloak, then remove the `removed` blocks once applied across all environments.
+
+---
+
+## 2. Rollout Flow: Import -> Observe -> Enforce
+
+Roll out reconciliation gradually across four steps:
+
+### Step 1: Start in `observe`
+
+Keep `systems[].reconcileCeiling: observe` (the default) in configuration and leave `DOPUSK_RECONCILE_CEILING` unset (or set to `observe`). Verify each connector in **Systems** (**Test connection**) and confirm the initial snapshot succeeds.
+
+### Step 2: Import Existing Groups and Memberships
+
+Open **Import groups and memberships** (`/admin/import`):
+
+1. **Import groups** from the latest snapshot. Imported entitlements start as drafts (`isRequestable: false`, `reconcileMode: off`) without modifying target systems. Groups carrying forbidden roles are excluded automatically.
+2. **Import memberships** for each imported entitlement, which switches `reconcileMode` from `off` to `observe`. Active grants are created with origin `import` (using `No expiry` when the class or item is perpetual, otherwise the configured default duration). Active external accounts with an email match existing people or automatically create an active `person` record and link the account; members matched to an already `disabled` `person` in `dopusk` are skipped without linking or creating a grant (remaining as `extra` drift). Accounts that are `disabled` in the source system, lack an email, or hold a different GitLab access level than the catalog item are listed under **Unlinked accounts** for manual review.
+3. **Prepare the catalog:** assign resource owners, verify duration and approval settings, and open selected items for requests (**Open for requests** in **Catalog management**).
+
+### Step 3: Observe Drift
+
+Let scheduled snapshot refreshes and reconciliation runs collect drift in `observe` mode, then resolve every open item on **Reconciliation** (`/drift`):
+
+- **`extra` drift** (membership exists externally without an active grant): **Accept** to create an `import` grant (link unlinked accounts by matching email first), or **Enforce** / remove manually if the access should not exist.
+- **`missing` drift** (active grant exists without matching external membership, or with a different GitLab access level): **Grant again** to re-provision the expected access, or revoke the grant from the person or entitlement page if it is no longer needed.
+
+For GitLab, a database uniqueness constraint (`entitlement_object_uq` on `(system_id, external_ref->>'object')`) permits only one catalog entitlement per `group:<path>` or `project:<path>`, each with one fixed `accessLevel` (**one object — one level**). Keep `reconcileCeiling: observe` on GitLab (or narrow `connection.scope`) if managed groups contain members at other access levels that must not be overwritten or downgraded under `enforce`.
+
+### Step 4: Enable `enforce` Selectively
+
+Switch entitlements from `observe` to `enforce` (and raise `systems[].reconcileCeiling` to `enforce`) only after all open drift on those items is resolved. Start with low-impact entitlements before enabling `enforce` on sensitive access.
+
+> [!WARNING]
+> `enforce` mode has no safety brake, threshold limit, or delayed execution: on every reconciliation run, `worker` automatically removes all `extra` memberships and re-grants all `missing` memberships for entitlements whose effective mode is `enforce`.
+
+To halt automatic enforcement across all systems immediately without editing individual catalog items or system settings, set `DOPUSK_RECONCILE_CEILING=observe` (or `off`) and restart `worker`.

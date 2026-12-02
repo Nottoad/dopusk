@@ -1,0 +1,1399 @@
+import type {
+  AccessVisibility,
+  AdminSettings,
+  AdminSettingsResponse,
+  JustificationPolicy,
+  Locale,
+  ReconcileMode,
+  RequestForOthersPolicy,
+  RequestVisibility,
+  StandardApproverMode,
+} from "@dopusk/contract";
+import { formatDate, formatTime, formatUnitDays } from "@dopusk/i18n";
+import {
+  Banner,
+  Button,
+  Checkbox,
+  ConfirmDialog,
+  InlineSelect,
+  PageHead,
+  Panel,
+  PanelBody,
+  PanelFooter,
+  PanelHeader,
+  PillGroup,
+  SettingRow,
+  SkeletonRows,
+  SystemMark,
+  TextField,
+  useToast,
+} from "@dopusk/ui";
+import { useForm, useStore } from "@tanstack/react-form";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link, useBlocker } from "@tanstack/react-router";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { ApiError, getErrorDisplay } from "../../lib/errors";
+import { useI18n } from "../../lib/i18n";
+import {
+  adminSettingsQueryOptions,
+  meQueryOptions,
+  settingsKeys,
+  updateAdminSettingsMutationOptions,
+} from "../../services";
+import { SetupStatusPanel } from "../setup/SetupStatusPanel";
+import { BlockErrorState, LostConnectionBanner, NoAccessState } from "../shell/StateScreens";
+import {
+  type ServerDomainError,
+  SignInGroup,
+  useDomainDraft,
+  useSettingsWarningText,
+  useSignInLabels,
+} from "./SignInGroup";
+import {
+  adminSettingsToFormValues,
+  buildUpdateSettingsBody,
+  DEFAULT_ADMIN_SETTINGS,
+  getModifiedFieldSet,
+  getTighteningWarnings,
+  parseNonNegativeInt,
+  parsePositiveInt,
+  parseReminderDays,
+  type SettingsDiffEntry,
+  type SettingsFieldId,
+  type SettingsFormValues,
+  type SettingsValidationErrors,
+  validateSettingsForm,
+} from "./settingsModel";
+
+interface ConflictBannerState {
+  person?: string;
+  at?: string;
+}
+
+export function SettingsView() {
+  const { t, locale } = useI18n();
+  const toast = useToast();
+  const queryClient = useQueryClient();
+  const baseId = useId();
+
+  const meQuery = useQuery(meQueryOptions());
+  const isAdmin = meQuery.data?.role === "admin";
+
+  const settingsQuery = useQuery({
+    ...adminSettingsQueryOptions(),
+    enabled: isAdmin,
+  });
+
+  const updateMutation = useMutation(updateAdminSettingsMutationOptions());
+
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [submitAttempted, setSubmitAttempted] = useState(false);
+  const [dialogError, setDialogError] = useState<string | undefined>(undefined);
+  const [conflictState, setConflictState] = useState<ConflictBannerState | null>(null);
+  const [showServerComparison, setShowServerComparison] = useState(false);
+  const [previousServerSettings, setPreviousServerSettings] = useState<AdminSettings | null>(null);
+  const domainDraft = useDomainDraft();
+  const [serverDomainError, setServerDomainError] = useState<ServerDomainError | undefined>(
+    undefined,
+  );
+
+  const syncedRevisionRef = useRef<number | null>(null);
+  const preserveEditsOnReloadRef = useRef(false);
+  const allowNextNavigationRef = useRef(false);
+
+  const serverData = settingsQuery.data;
+  const serverSettings = serverData?.settings ?? DEFAULT_ADMIN_SETTINGS;
+  const serverRevision = serverData?.revision ?? 1;
+
+  const form = useForm({
+    defaultValues: adminSettingsToFormValues(serverSettings),
+  });
+
+  const values = useStore(form.store, (state) => state.values);
+
+  useEffect(() => {
+    if (!serverData) return;
+    if (preserveEditsOnReloadRef.current) {
+      preserveEditsOnReloadRef.current = false;
+      syncedRevisionRef.current = serverData.revision;
+      return;
+    }
+    if (syncedRevisionRef.current !== serverData.revision) {
+      syncedRevisionRef.current = serverData.revision;
+      form.reset(adminSettingsToFormValues(serverData.settings));
+      setSubmitAttempted(false);
+    }
+  }, [form, serverData]);
+
+  const modifiedFields = useMemo(
+    () => (serverData ? getModifiedFieldSet(serverSettings, values) : new Set<SettingsFieldId>()),
+    [serverData, serverSettings, values],
+  );
+
+  const validationErrors: SettingsValidationErrors = useMemo(
+    () => validateSettingsForm(values),
+    [values],
+  );
+
+  const accessScopeLabel = (value: AccessVisibility): string => {
+    switch (value) {
+      case "all":
+        return t("settings.scope.all");
+      case "owners_admins":
+        return t("settings.scope.ownersAdmins");
+      case "admins":
+        return t("settings.scope.admins");
+    }
+  };
+
+  const requestScopeLabel = (value: RequestVisibility): string => {
+    switch (value) {
+      case "all":
+        return t("settings.scope.all");
+      case "participants":
+        return t("settings.scope.participants");
+    }
+  };
+
+  const standardModeLabel = (value: StandardApproverMode): string => {
+    switch (value) {
+      case "owner_or_admin":
+        return t("settings.approvals.mode.ownerOrAdmin");
+      case "owner_only":
+        return t("settings.approvals.mode.ownerOnly");
+      case "owner_then_admin":
+        return t("settings.approvals.mode.ownerThenAdmin");
+    }
+  };
+
+  const justificationLabel = (value: JustificationPolicy): string => {
+    return value === "always"
+      ? t("settings.justification.always")
+      : t("settings.justification.privileged");
+  };
+
+  const privilegedCountLabel = (count: 1 | 2): string => {
+    return count === 2 ? t("settings.approvals.two") : t("settings.approvals.one");
+  };
+
+  const requestForOthersLabel = (value: RequestForOthersPolicy): string => {
+    switch (value) {
+      case "all":
+        return t("settings.scope.all");
+      case "owners_admins":
+        return t("settings.scope.ownersAdmins");
+      case "admins":
+        return t("settings.scope.admins");
+    }
+  };
+
+  const { registrationModeLabel, languageLabel, formatDomains } = useSignInLabels();
+
+  const modeLabel = (mode: ReconcileMode): string => {
+    switch (mode) {
+      case "off":
+        return t("systems.mode.off");
+      case "observe":
+        return t("systems.mode.observe");
+      case "enforce":
+        return t("systems.mode.enforce");
+    }
+  };
+
+  const formatDaysValue = (days: number | undefined): string => {
+    if (days === undefined) return t("common.noExpiry");
+    return formatUnitDays(days, locale);
+  };
+
+  const formatAutoCancelValue = (days: number): string => {
+    if (days === 0) return t("settings.autoCancel.off");
+    return formatUnitDays(days, locale);
+  };
+
+  const validationMessage = (
+    code: SettingsValidationErrors[keyof SettingsValidationErrors],
+  ): string | undefined => {
+    if (!code) return undefined;
+    switch (code) {
+      case "positiveInt":
+        return t("settings.error.positiveInt");
+      case "nonNegativeInt":
+        return t("settings.error.nonNegativeInt");
+      case "domainRequired":
+        return t("settings.error.domainRequired");
+      case "windowRange":
+        return t("settings.error.windowRange");
+      case "defaultExceedsMax":
+        return t("settings.error.defaultExceedsMax");
+      case "remindersInvalid":
+        return t("settings.error.remindersInvalid");
+    }
+  };
+
+  const diffEntries: SettingsDiffEntry[] = useMemo(() => {
+    if (!serverData) return [];
+    const entries: SettingsDiffEntry[] = [];
+
+    if (modifiedFields.has("accessVisibility")) {
+      entries.push({
+        field: "accessVisibility",
+        was: accessScopeLabel(serverSettings.accessVisibility),
+        willBe: accessScopeLabel(values.accessVisibility),
+      });
+    }
+    if (modifiedFields.has("requestVisibility")) {
+      entries.push({
+        field: "requestVisibility",
+        was: requestScopeLabel(serverSettings.requestVisibility),
+        willBe: requestScopeLabel(values.requestVisibility),
+      });
+    }
+    if (modifiedFields.has("privilegedRequired")) {
+      entries.push({
+        field: "privilegedRequired",
+        was: privilegedCountLabel(serverSettings.approvals.privilegedRequired),
+        willBe: privilegedCountLabel(values.privilegedRequired === "2" ? 2 : 1),
+      });
+    }
+    if (modifiedFields.has("standardMode")) {
+      entries.push({
+        field: "standardMode",
+        was: standardModeLabel(serverSettings.approvals.standardMode),
+        willBe: standardModeLabel(values.standardMode),
+      });
+    }
+    if (modifiedFields.has("justification")) {
+      entries.push({
+        field: "justification",
+        was: justificationLabel(serverSettings.justification),
+        willBe: justificationLabel(values.justification),
+      });
+    }
+
+    const pushTermDiffs = (
+      baseTerm: AdminSettings["terms"]["standard"],
+      formTerm: SettingsFormValues["standardTerm"],
+      prefix: "standardTerm" | "privilegedTerm",
+    ) => {
+      if (modifiedFields.has(`${prefix}.perpetualDefault`)) {
+        entries.push({
+          field: `${prefix}.perpetualDefault`,
+          was: baseTerm.perpetualDefault
+            ? t("common.noExpiry")
+            : formatDaysValue(baseTerm.defaultDays),
+          willBe: formTerm.perpetualDefault
+            ? t("common.noExpiry")
+            : formatDaysValue(parsePositiveInt(formTerm.defaultDays) ?? undefined),
+        });
+      } else if (modifiedFields.has(`${prefix}.defaultDays`)) {
+        entries.push({
+          field: `${prefix}.defaultDays`,
+          was: formatDaysValue(baseTerm.defaultDays),
+          willBe: formatDaysValue(parsePositiveInt(formTerm.defaultDays) ?? undefined),
+        });
+      }
+      if (modifiedFields.has(`${prefix}.maxDays`)) {
+        entries.push({
+          field: `${prefix}.maxDays`,
+          was: formatDaysValue(baseTerm.maxDays),
+          willBe: formatDaysValue(parsePositiveInt(formTerm.maxDays) ?? undefined),
+        });
+      }
+      if (modifiedFields.has(`${prefix}.reminderDays`)) {
+        const parsed = parseReminderDays(formTerm.reminderDays);
+        entries.push({
+          field: `${prefix}.reminderDays`,
+          was: baseTerm.reminderDays.join(", ") || t("settings.autoCancel.off"),
+          willBe: parsed && parsed.length > 0 ? parsed.join(", ") : t("settings.autoCancel.off"),
+        });
+      }
+    };
+
+    pushTermDiffs(serverSettings.terms.standard, values.standardTerm, "standardTerm");
+    pushTermDiffs(serverSettings.terms.privileged, values.privilegedTerm, "privilegedTerm");
+
+    if (modifiedFields.has("requestForOthers")) {
+      entries.push({
+        field: "requestForOthers",
+        was: requestForOthersLabel(serverSettings.requestForOthers),
+        willBe: requestForOthersLabel(values.requestForOthers),
+      });
+    }
+    if (modifiedFields.has("autoCancelDays")) {
+      const parsed = parseNonNegativeInt(values.autoCancelDays);
+      entries.push({
+        field: "autoCancelDays",
+        was: formatAutoCancelValue(serverSettings.autoCancelDays),
+        willBe: parsed !== null ? formatAutoCancelValue(parsed) : values.autoCancelDays,
+      });
+    }
+    if (modifiedFields.has("registrationMode")) {
+      entries.push({
+        field: "registrationMode",
+        was: registrationModeLabel(serverSettings.registration.mode),
+        willBe: registrationModeLabel(values.registrationMode),
+      });
+    }
+    if (modifiedFields.has("allowedDomains")) {
+      entries.push({
+        field: "allowedDomains",
+        was: formatDomains(serverSettings.registration.allowedDomains),
+        willBe: formatDomains(values.allowedDomains),
+      });
+    }
+    if (modifiedFields.has("extensionWindowDays")) {
+      const parsed = parsePositiveInt(values.extensionWindowDays);
+      entries.push({
+        field: "extensionWindowDays",
+        was: formatUnitDays(serverSettings.extensionWindowDays, locale),
+        willBe: parsed !== null ? formatUnitDays(parsed, locale) : values.extensionWindowDays,
+      });
+    }
+    if (modifiedFields.has("defaultLanguage")) {
+      entries.push({
+        field: "defaultLanguage",
+        was: languageLabel(serverSettings.defaultLanguage),
+        willBe: languageLabel(values.defaultLanguage),
+      });
+    }
+
+    return entries;
+  }, [modifiedFields, serverData, serverSettings, values, locale]);
+
+  const dirtyCount = diffEntries.length;
+  const hasUnsavedChanges = dirtyCount > 0 && !allowNextNavigationRef.current;
+
+  const blocker = useBlocker({
+    shouldBlockFn: () => hasUnsavedChanges,
+    enableBeforeUnload: () => hasUnsavedChanges,
+    withResolver: true,
+  });
+
+  const diffRuleLabel = (field: SettingsFieldId): string => {
+    switch (field) {
+      case "accessVisibility":
+        return t("settings.accessVisibility.label");
+      case "requestVisibility":
+        return t("settings.requestVisibility.label");
+      case "privilegedRequired":
+        return t("settings.approvals.privilegedCount.label");
+      case "standardMode":
+        return t("settings.approvals.standardMode.label");
+      case "justification":
+        return t("settings.justification.label");
+      case "standardTerm.perpetualDefault":
+      case "standardTerm.defaultDays":
+        return `${t("common.standard")} · ${t("settings.terms.colDefault")}`;
+      case "standardTerm.maxDays":
+        return `${t("common.standard")} · ${t("settings.terms.colMax")}`;
+      case "standardTerm.reminderDays":
+        return `${t("common.standard")} · ${t("settings.terms.colReminders")}`;
+      case "privilegedTerm.perpetualDefault":
+      case "privilegedTerm.defaultDays":
+        return `${t("common.privileged")} · ${t("settings.terms.colDefault")}`;
+      case "privilegedTerm.maxDays":
+        return `${t("common.privileged")} · ${t("settings.terms.colMax")}`;
+      case "privilegedTerm.reminderDays":
+        return `${t("common.privileged")} · ${t("settings.terms.colReminders")}`;
+      case "requestForOthers":
+        return t("settings.requestForOthers.label");
+      case "autoCancelDays":
+        return t("settings.autoCancel.label");
+      case "registrationMode":
+        return t("settings.registration.mode.label");
+      case "allowedDomains":
+        return t("settings.registration.domains.label");
+      case "extensionWindowDays":
+        return t("settings.extensionWindow.label");
+      case "defaultLanguage":
+        return t("settings.language.label");
+    }
+  };
+
+  const tighteningWarnings = useMemo(
+    () => (serverData ? getTighteningWarnings(serverSettings, values) : []),
+    [serverData, serverSettings, values],
+  );
+
+  const warningText = useSettingsWarningText();
+
+  const fieldElementId = (path: keyof SettingsValidationErrors): string => {
+    return `${baseId}-${path.replaceAll(".", "-")}`;
+  };
+
+  const handleOpenSaveDialog = () => {
+    setSubmitAttempted(true);
+    setDialogError(undefined);
+    const errorKeys = Object.keys(validationErrors) as Array<keyof SettingsValidationErrors>;
+    if (errorKeys.length > 0) {
+      const firstKey = errorKeys[0];
+      if (firstKey) {
+        document.getElementById(fieldElementId(firstKey))?.focus();
+      }
+      return;
+    }
+    setConfirmOpen(true);
+  };
+
+  const handleReset = () => {
+    form.reset(adminSettingsToFormValues(serverSettings));
+    domainDraft.reset();
+    setServerDomainError(undefined);
+    setSubmitAttempted(false);
+    setDialogError(undefined);
+    setConflictState(null);
+    setShowServerComparison(false);
+    setPreviousServerSettings(null);
+  };
+
+  const handleReloadAfterConflict = async () => {
+    const prevSnapshot = serverSettings;
+    preserveEditsOnReloadRef.current = true;
+    const result = await settingsQuery.refetch();
+    if (result.isSuccess && result.data) {
+      setPreviousServerSettings(prevSnapshot);
+      setConflictState(null);
+      setShowServerComparison(true);
+      return;
+    }
+    preserveEditsOnReloadRef.current = false;
+  };
+
+  const handleConfirmSave = () => {
+    if (!serverData) return;
+    setDialogError(undefined);
+    const body = buildUpdateSettingsBody(serverSettings, values, serverRevision);
+    const savedCount = diffEntries.length;
+
+    updateMutation.mutate(body, {
+      onSuccess: (updated) => {
+        setConfirmOpen(false);
+        setConflictState(null);
+        setShowServerComparison(false);
+        setPreviousServerSettings(null);
+        setSubmitAttempted(false);
+        syncedRevisionRef.current = updated.revision;
+        queryClient.setQueryData<AdminSettingsResponse>(settingsKeys.admin, (prev) =>
+          prev
+            ? {
+                ...prev,
+                settings: updated.settings,
+                revision: updated.revision,
+                updatedAt: updated.updatedAt ?? prev.updatedAt,
+                updatedBy: updated.updatedBy ?? prev.updatedBy,
+              }
+            : prev,
+        );
+        void queryClient.invalidateQueries({ queryKey: settingsKeys.effective });
+        form.reset(adminSettingsToFormValues(updated.settings));
+        setServerDomainError(undefined);
+        toast.showSuccess(t("settings.toastSaved", { count: savedCount }));
+      },
+      onError: (err) => {
+        if (err instanceof ApiError && err.is("validation")) {
+          const issue = err.issues.find((item) =>
+            item.path.startsWith("settings.registration.allowedDomains"),
+          );
+          if (issue) {
+            setConfirmOpen(false);
+            setServerDomainError(
+              issue.path === "settings.registration.allowedDomains"
+                ? "domainRequired"
+                : "domainInvalid",
+            );
+            document.getElementById(fieldElementId("allowedDomains"))?.focus();
+            return;
+          }
+        }
+        if (err instanceof ApiError && err.is("conflict")) {
+          setConfirmOpen(false);
+          const person =
+            typeof err.details?.person === "string" && err.details.person.length > 0
+              ? err.details.person
+              : undefined;
+          const rawAt = err.details?.at;
+          const at =
+            rawAt instanceof Date
+              ? rawAt.toISOString()
+              : typeof rawAt === "string" && rawAt.length > 0
+                ? rawAt
+                : undefined;
+          setConflictState({ person, at });
+          return;
+        }
+        setDialogError(getErrorDisplay(err, locale).description);
+      },
+    });
+  };
+
+  const renderFieldMeta = (
+    field: SettingsFieldId,
+    serverLabel: string,
+    prevServerLabel?: string,
+  ) => {
+    const isModified = modifiedFields.has(field);
+    const serverChanged =
+      showServerComparison && prevServerLabel !== undefined && prevServerLabel !== serverLabel;
+
+    if (serverChanged) {
+      return <span>{t("settings.serverValue", { value: serverLabel })}</span>;
+    }
+    if (isModified) {
+      return <span>{t("settings.currentValue", { value: serverLabel })}</span>;
+    }
+    return undefined;
+  };
+
+  if (meQuery.data && !isAdmin) {
+    return <NoAccessState requiredAccess="admin" />;
+  }
+
+  if (settingsQuery.error instanceof ApiError && settingsQuery.error.is("forbidden")) {
+    return (
+      <NoAccessState
+        requiredAccess="admin"
+        description={getErrorDisplay(settingsQuery.error, locale).description}
+      />
+    );
+  }
+
+  const renderHeader = () => (
+    <PageHead
+      title={t("settings.title")}
+      lead={dirtyCount > 0 ? t("settings.leadUnsaved", { count: dirtyCount }) : t("settings.lead")}
+      who={
+        serverData?.updatedAt && serverData.updatedBy ? (
+          <span className="sm mu">
+            {t("settings.changedBy", {
+              person: serverData.updatedBy.fullName,
+              date: formatDate(serverData.updatedAt, locale, "short"),
+            })}
+          </span>
+        ) : undefined
+      }
+      actions={
+        <Link to={"/audit" as "/"} search={{ objectType: "setting" } as never} className="btn t">
+          {t("settings.historyLink")}
+        </Link>
+      }
+    />
+  );
+
+  if (settingsQuery.isLoading) {
+    return (
+      <div className="stack">
+        {renderHeader()}
+        <div className="cols">
+          <div className="stack">
+            <Panel>
+              <PanelHeader title={t("settings.section.visibility")} />
+              <PanelBody>
+                <SkeletonRows rows={3} />
+              </PanelBody>
+            </Panel>
+          </div>
+          <aside className="stack">
+            <Panel>
+              <PanelHeader title={t("settings.config.title")} />
+              <PanelBody>
+                <SkeletonRows rows={3} />
+              </PanelBody>
+            </Panel>
+          </aside>
+        </div>
+      </div>
+    );
+  }
+
+  if (settingsQuery.isError && !serverData) {
+    return (
+      <div className="stack">
+        {renderHeader()}
+        <Panel>
+          <BlockErrorState
+            description={getErrorDisplay(settingsQuery.error, locale).description}
+            onRetry={() => void settingsQuery.refetch()}
+          />
+        </Panel>
+      </div>
+    );
+  }
+
+  const config = serverData?.config;
+  const overrideSummary = (() => {
+    if (!config?.reconcileCeiling) return t("settings.config.overrideNone");
+    return config.reconcileCeiling === "observe"
+      ? t("settings.config.overrideObserve")
+      : t("settings.config.overrideOff");
+  })();
+
+  const employeeSeesAccess =
+    values.accessVisibility === "all" ? t("settings.visibility.yes") : t("settings.visibility.no");
+  const employeeSeesRequests =
+    values.requestVisibility === "all" ? t("settings.visibility.yes") : t("settings.visibility.no");
+
+  const renderTermGroup = (
+    prefix: "standardTerm" | "privilegedTerm",
+    baseTerm: AdminSettings["terms"]["standard"],
+    prevTerm: AdminSettings["terms"]["standard"] | undefined,
+    title: string,
+    defaultSummary: string,
+  ) => {
+    const formTerm = values[prefix];
+    const defaultErr = submitAttempted
+      ? validationMessage(validationErrors[`${prefix}.defaultDays`])
+      : undefined;
+    const maxErr = submitAttempted
+      ? validationMessage(validationErrors[`${prefix}.maxDays`])
+      : undefined;
+    const remErr = submitAttempted
+      ? validationMessage(validationErrors[`${prefix}.reminderDays`])
+      : undefined;
+    const defaultId = fieldElementId(`${prefix}.defaultDays`);
+    const maxId = fieldElementId(`${prefix}.maxDays`);
+    const remId = fieldElementId(`${prefix}.reminderDays`);
+
+    const formatReminders = (days: readonly number[]) =>
+      [...new Set(days)].sort((a, b) => b - a).join(", ") || t("settings.autoCancel.off");
+
+    const defaultLabel = baseTerm.perpetualDefault
+      ? t("common.noExpiry")
+      : formatDaysValue(baseTerm.defaultDays);
+    const prevDefaultLabel = prevTerm
+      ? prevTerm.perpetualDefault
+        ? t("common.noExpiry")
+        : formatDaysValue(prevTerm.defaultDays)
+      : undefined;
+    const defaultModified =
+      modifiedFields.has(`${prefix}.perpetualDefault`) ||
+      modifiedFields.has(`${prefix}.defaultDays`);
+    const defaultServerChanged =
+      showServerComparison && prevDefaultLabel !== undefined && prevDefaultLabel !== defaultLabel;
+
+    const defaultMeta = defaultServerChanged ? (
+      <span className="sm mu">
+        {t("settings.terms.colDefault")}: {t("settings.serverValue", { value: defaultLabel })}
+      </span>
+    ) : defaultModified ? (
+      <span className="sm mu">
+        {t("settings.terms.colDefault")}: {t("settings.currentValue", { value: defaultLabel })}
+      </span>
+    ) : null;
+
+    const maxMetaContent = renderFieldMeta(
+      `${prefix}.maxDays`,
+      formatDaysValue(baseTerm.maxDays),
+      prevTerm ? formatDaysValue(prevTerm.maxDays) : undefined,
+    );
+    const maxMeta = maxMetaContent ? (
+      <span className="sm mu">
+        {t("settings.terms.colMax")}: {maxMetaContent}
+      </span>
+    ) : null;
+
+    const reminderMetaContent = renderFieldMeta(
+      `${prefix}.reminderDays`,
+      formatReminders(baseTerm.reminderDays),
+      prevTerm ? formatReminders(prevTerm.reminderDays) : undefined,
+    );
+    const reminderMeta = reminderMetaContent ? (
+      <span className="sm mu">
+        {t("settings.terms.colReminders")}: {reminderMetaContent}
+      </span>
+    ) : null;
+
+    return (
+      <div className="li flex-wrap items-start justify-between">
+        <div className="col" style={{ flex: "1 1 55%", minWidth: "55%", gap: 8 }}>
+          <div className="row" style={{ gap: 8 }}>
+            {modifiedFields.has(`${prefix}.perpetualDefault`) ||
+            modifiedFields.has(`${prefix}.defaultDays`) ||
+            modifiedFields.has(`${prefix}.maxDays`) ||
+            modifiedFields.has(`${prefix}.reminderDays`) ? (
+              <span className="sdot now" aria-hidden="true" />
+            ) : null}
+            <span className="b">{title}</span>
+          </div>
+          <span className="sm mu">
+            {t("settings.terms.defaultHint", { value: defaultSummary })}
+          </span>
+          {defaultMeta}
+          {maxMeta}
+          {reminderMeta}
+        </div>
+
+        <div className="col setting-ctl" style={{ gap: 12 }}>
+          <form.Field name={`${prefix}.perpetualDefault`}>
+            {(field) => (
+              <Checkbox
+                id={`${baseId}-${prefix}-perpetual`}
+                label={t("settings.terms.perpetualDefault")}
+                checked={field.state.value}
+                onCheckedChange={(checked) => field.handleChange(checked)}
+              />
+            )}
+          </form.Field>
+
+          <form.Field name={`${prefix}.defaultDays`}>
+            {(field) => (
+              <TextField
+                id={defaultId}
+                compact
+                inputMode="numeric"
+                label={t("settings.terms.defaultDays")}
+                value={field.state.value}
+                readOnly={formTerm.perpetualDefault}
+                disabled={formTerm.perpetualDefault}
+                error={defaultErr}
+                onChange={(e) => field.handleChange(e.target.value)}
+              />
+            )}
+          </form.Field>
+
+          <form.Field name={`${prefix}.maxDays`}>
+            {(field) => (
+              <TextField
+                id={maxId}
+                compact
+                inputMode="numeric"
+                label={t("settings.terms.maxDays")}
+                value={field.state.value}
+                placeholder={t("common.noExpiry")}
+                error={maxErr}
+                onChange={(e) => field.handleChange(e.target.value)}
+              />
+            )}
+          </form.Field>
+
+          <form.Field name={`${prefix}.reminderDays`}>
+            {(field) => (
+              <TextField
+                id={remId}
+                compact
+                label={t("settings.terms.reminders")}
+                hint={t("settings.terms.remindersHint")}
+                value={field.state.value}
+                error={remErr}
+                onChange={(e) => field.handleChange(e.target.value)}
+              />
+            )}
+          </form.Field>
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <div className="stack">
+      {renderHeader()}
+
+      {settingsQuery.isError && serverData ? (
+        <LostConnectionBanner
+          lastDataAt={settingsQuery.dataUpdatedAt}
+          onRetry={() => void settingsQuery.refetch()}
+        />
+      ) : null}
+
+      {conflictState ? (
+        <Banner
+          tone="err"
+          action={
+            <Button
+              variant="tertiary"
+              size="sm"
+              busy={settingsQuery.isFetching}
+              busyLabel={t("common.sending")}
+              onClick={() => void handleReloadAfterConflict()}
+            >
+              {t("settings.reload")}
+            </Button>
+          }
+        >
+          {conflictState.person && conflictState.at
+            ? t("settings.conflictBanner", {
+                person: conflictState.person,
+                time: formatTime(conflictState.at, locale),
+              })
+            : t("settings.conflictBannerGeneric")}
+        </Banner>
+      ) : null}
+
+      <div className="cols">
+        <form
+          className="stack"
+          noValidate
+          onSubmit={(e) => {
+            e.preventDefault();
+            handleOpenSaveDialog();
+          }}
+        >
+          <SignInGroup
+            modeId={`${baseId}-reg-mode`}
+            domainInputId={fieldElementId("allowedDomains")}
+            mode={values.registrationMode}
+            domains={values.allowedDomains}
+            onModeChange={(next) => form.setFieldValue("registrationMode", next)}
+            onDomainsChange={(next) => form.setFieldValue("allowedDomains", next)}
+            modeModified={modifiedFields.has("registrationMode")}
+            domainsModified={modifiedFields.has("allowedDomains")}
+            modeMeta={renderFieldMeta(
+              "registrationMode",
+              registrationModeLabel(serverSettings.registration.mode),
+              previousServerSettings
+                ? registrationModeLabel(previousServerSettings.registration.mode)
+                : undefined,
+            )}
+            domainsMeta={renderFieldMeta(
+              "allowedDomains",
+              formatDomains(serverSettings.registration.allowedDomains),
+              previousServerSettings
+                ? formatDomains(previousServerSettings.registration.allowedDomains)
+                : undefined,
+            )}
+            domainValidationError={
+              submitAttempted ? validationMessage(validationErrors.allowedDomains) : undefined
+            }
+            serverDomainError={serverDomainError}
+            onServerDomainErrorClear={() => setServerDomainError(undefined)}
+            draft={domainDraft}
+          />
+
+          <Panel>
+            <PanelHeader title={t("settings.section.visibility")} />
+            <PanelBody>
+              <form.Field name="accessVisibility">
+                {(field) => (
+                  <SettingRow
+                    label={t("settings.accessVisibility.label")}
+                    htmlFor={`${baseId}-access-vis`}
+                    description={t("settings.accessVisibility.desc")}
+                    modified={modifiedFields.has("accessVisibility")}
+                    controlClassName="setting-ctl"
+                    meta={renderFieldMeta(
+                      "accessVisibility",
+                      accessScopeLabel(serverSettings.accessVisibility),
+                      previousServerSettings
+                        ? accessScopeLabel(previousServerSettings.accessVisibility)
+                        : undefined,
+                    )}
+                  >
+                    <InlineSelect<AccessVisibility>
+                      id={`${baseId}-access-vis`}
+                      ariaLabel={t("settings.accessVisibility.label")}
+                      className="w-full"
+                      value={field.state.value}
+                      onValueChange={(next) => field.handleChange(next)}
+                      options={[
+                        { value: "all", label: t("settings.scope.all") },
+                        { value: "owners_admins", label: t("settings.scope.ownersAdmins") },
+                        { value: "admins", label: t("settings.scope.admins") },
+                      ]}
+                    />
+                  </SettingRow>
+                )}
+              </form.Field>
+
+              <form.Field name="requestVisibility">
+                {(field) => (
+                  <SettingRow
+                    label={t("settings.requestVisibility.label")}
+                    htmlFor={`${baseId}-request-vis`}
+                    description={t("settings.requestVisibility.desc")}
+                    modified={modifiedFields.has("requestVisibility")}
+                    controlClassName="setting-ctl"
+                    meta={renderFieldMeta(
+                      "requestVisibility",
+                      requestScopeLabel(serverSettings.requestVisibility),
+                      previousServerSettings
+                        ? requestScopeLabel(previousServerSettings.requestVisibility)
+                        : undefined,
+                    )}
+                  >
+                    <InlineSelect<RequestVisibility>
+                      id={`${baseId}-request-vis`}
+                      ariaLabel={t("settings.requestVisibility.label")}
+                      className="w-full"
+                      value={field.state.value}
+                      onValueChange={(next) => field.handleChange(next)}
+                      options={[
+                        { value: "all", label: t("settings.scope.all") },
+                        { value: "participants", label: t("settings.scope.participants") },
+                      ]}
+                    />
+                  </SettingRow>
+                )}
+              </form.Field>
+            </PanelBody>
+            <PanelFooter
+              note={t("settings.visibility.preview", {
+                access: employeeSeesAccess,
+                requests: employeeSeesRequests,
+              })}
+            />
+          </Panel>
+
+          <Panel>
+            <PanelHeader title={t("settings.section.approval")} />
+            <PanelBody>
+              <SettingRow
+                label={t("settings.approvals.standardCount.label")}
+                description={t("settings.approvals.standardCount.desc")}
+              >
+                <span className="sm mu">{t("settings.approvals.standardCount.value")}</span>
+              </SettingRow>
+
+              <form.Field name="privilegedRequired">
+                {(field) => (
+                  <SettingRow
+                    label={t("settings.approvals.privilegedCount.label")}
+                    description={t("settings.approvals.privilegedCount.desc")}
+                    modified={modifiedFields.has("privilegedRequired")}
+                    meta={renderFieldMeta(
+                      "privilegedRequired",
+                      privilegedCountLabel(serverSettings.approvals.privilegedRequired),
+                      previousServerSettings
+                        ? privilegedCountLabel(previousServerSettings.approvals.privilegedRequired)
+                        : undefined,
+                    )}
+                  >
+                    <PillGroup<"1" | "2">
+                      label={t("settings.approvals.privilegedCount.label")}
+                      value={field.state.value}
+                      onValueChange={(next) => field.handleChange(next)}
+                      options={[
+                        { value: "1", label: t("settings.approvals.one") },
+                        { value: "2", label: t("settings.approvals.two") },
+                      ]}
+                    />
+                  </SettingRow>
+                )}
+              </form.Field>
+
+              <form.Field name="standardMode">
+                {(field) => (
+                  <SettingRow
+                    label={t("settings.approvals.standardMode.label")}
+                    htmlFor={`${baseId}-standard-mode`}
+                    description={t("settings.approvals.standardMode.desc")}
+                    modified={modifiedFields.has("standardMode")}
+                    controlClassName="setting-ctl"
+                    meta={renderFieldMeta(
+                      "standardMode",
+                      standardModeLabel(serverSettings.approvals.standardMode),
+                      previousServerSettings
+                        ? standardModeLabel(previousServerSettings.approvals.standardMode)
+                        : undefined,
+                    )}
+                  >
+                    <InlineSelect<StandardApproverMode>
+                      id={`${baseId}-standard-mode`}
+                      ariaLabel={t("settings.approvals.standardMode.label")}
+                      className="w-full"
+                      value={field.state.value}
+                      onValueChange={(next) => field.handleChange(next)}
+                      options={[
+                        {
+                          value: "owner_or_admin",
+                          label: t("settings.approvals.mode.ownerOrAdmin"),
+                        },
+                        { value: "owner_only", label: t("settings.approvals.mode.ownerOnly") },
+                        {
+                          value: "owner_then_admin",
+                          label: t("settings.approvals.mode.ownerThenAdmin"),
+                        },
+                      ]}
+                    />
+                  </SettingRow>
+                )}
+              </form.Field>
+
+              <form.Field name="justification">
+                {(field) => (
+                  <SettingRow
+                    label={t("settings.justification.label")}
+                    description={t("settings.justification.desc")}
+                    modified={modifiedFields.has("justification")}
+                    meta={renderFieldMeta(
+                      "justification",
+                      justificationLabel(serverSettings.justification),
+                      previousServerSettings
+                        ? justificationLabel(previousServerSettings.justification)
+                        : undefined,
+                    )}
+                  >
+                    <PillGroup<JustificationPolicy>
+                      label={t("settings.justification.label")}
+                      value={field.state.value}
+                      onValueChange={(next) => field.handleChange(next)}
+                      options={[
+                        { value: "always", label: t("settings.justification.always") },
+                        { value: "privileged", label: t("settings.justification.privileged") },
+                      ]}
+                    />
+                  </SettingRow>
+                )}
+              </form.Field>
+            </PanelBody>
+          </Panel>
+
+          <Panel>
+            <PanelHeader title={t("settings.section.terms")} />
+            <PanelBody>
+              {renderTermGroup(
+                "standardTerm",
+                serverSettings.terms.standard,
+                previousServerSettings?.terms.standard,
+                t("common.standard"),
+                t("common.noExpiry"),
+              )}
+              {renderTermGroup(
+                "privilegedTerm",
+                serverSettings.terms.privileged,
+                previousServerSettings?.terms.privileged,
+                t("common.privileged"),
+                formatUnitDays(30, locale),
+              )}
+              <form.Field name="extensionWindowDays">
+                {(field) => {
+                  const parsedWindow = parsePositiveInt(field.state.value);
+                  const windowErr = submitAttempted
+                    ? validationMessage(validationErrors.extensionWindowDays)
+                    : undefined;
+                  const windowHint =
+                    parsedWindow !== null && !windowErr
+                      ? t("settings.extensionWindow.hint", {
+                          days: formatUnitDays(parsedWindow, locale),
+                        })
+                      : undefined;
+                  return (
+                    <SettingRow
+                      label={t("settings.extensionWindow.label")}
+                      htmlFor={fieldElementId("extensionWindowDays")}
+                      description={t("settings.extensionWindow.desc")}
+                      modified={modifiedFields.has("extensionWindowDays")}
+                      error={windowErr}
+                      controlClassName="setting-ctl"
+                      meta={renderFieldMeta(
+                        "extensionWindowDays",
+                        formatUnitDays(serverSettings.extensionWindowDays, locale),
+                        previousServerSettings
+                          ? formatUnitDays(previousServerSettings.extensionWindowDays, locale)
+                          : undefined,
+                      )}
+                    >
+                      <div className="col w-full setting-stack-tight">
+                        <div className={windowErr ? "fld c bad" : "fld c"}>
+                          <input
+                            id={fieldElementId("extensionWindowDays")}
+                            inputMode="numeric"
+                            aria-label={t("settings.extensionWindow.label")}
+                            value={field.state.value}
+                            onChange={(e) => field.handleChange(e.target.value)}
+                          />
+                        </div>
+                        {windowHint ? <span className="hint">{windowHint}</span> : null}
+                      </div>
+                    </SettingRow>
+                  );
+                }}
+              </form.Field>
+            </PanelBody>
+            <PanelFooter note={t("settings.terms.note")} />
+          </Panel>
+
+          <Panel>
+            <PanelHeader title={t("settings.section.requests")} />
+            <PanelBody>
+              <form.Field name="requestForOthers">
+                {(field) => (
+                  <SettingRow
+                    label={t("settings.requestForOthers.label")}
+                    htmlFor={`${baseId}-request-others`}
+                    description={t("settings.requestForOthers.desc")}
+                    modified={modifiedFields.has("requestForOthers")}
+                    controlClassName="setting-ctl"
+                    meta={renderFieldMeta(
+                      "requestForOthers",
+                      requestForOthersLabel(serverSettings.requestForOthers),
+                      previousServerSettings
+                        ? requestForOthersLabel(previousServerSettings.requestForOthers)
+                        : undefined,
+                    )}
+                  >
+                    <InlineSelect<RequestForOthersPolicy>
+                      id={`${baseId}-request-others`}
+                      ariaLabel={t("settings.requestForOthers.label")}
+                      className="w-full"
+                      value={field.state.value}
+                      onValueChange={(next) => field.handleChange(next)}
+                      options={[
+                        { value: "all", label: t("settings.scope.all") },
+                        { value: "owners_admins", label: t("settings.scope.ownersAdmins") },
+                        { value: "admins", label: t("settings.scope.admins") },
+                      ]}
+                    />
+                  </SettingRow>
+                )}
+              </form.Field>
+
+              <form.Field name="autoCancelDays">
+                {(field) => {
+                  const parsedAuto = parseNonNegativeInt(field.state.value);
+                  const autoHint =
+                    parsedAuto === 0
+                      ? t("settings.autoCancel.off")
+                      : parsedAuto !== null
+                        ? t("settings.autoCancel.afterDays", {
+                            days: formatUnitDays(parsedAuto, locale),
+                          })
+                        : undefined;
+                  const autoErr = submitAttempted
+                    ? validationMessage(validationErrors.autoCancelDays)
+                    : undefined;
+                  return (
+                    <SettingRow
+                      label={t("settings.autoCancel.label")}
+                      htmlFor={fieldElementId("autoCancelDays")}
+                      description={t("settings.autoCancel.desc")}
+                      modified={modifiedFields.has("autoCancelDays")}
+                      error={autoErr}
+                      controlClassName="setting-ctl"
+                      meta={renderFieldMeta(
+                        "autoCancelDays",
+                        formatAutoCancelValue(serverSettings.autoCancelDays),
+                        previousServerSettings
+                          ? formatAutoCancelValue(previousServerSettings.autoCancelDays)
+                          : undefined,
+                      )}
+                    >
+                      <div className="col w-full" style={{ gap: 4 }}>
+                        <div className={autoErr ? "fld c bad" : "fld c"}>
+                          <input
+                            id={fieldElementId("autoCancelDays")}
+                            inputMode="numeric"
+                            aria-label={t("settings.autoCancel.label")}
+                            value={field.state.value}
+                            onChange={(e) => field.handleChange(e.target.value)}
+                          />
+                        </div>
+                        {autoHint ? <span className="hint">{autoHint}</span> : null}
+                      </div>
+                    </SettingRow>
+                  );
+                }}
+              </form.Field>
+            </PanelBody>
+          </Panel>
+
+          <Panel>
+            <PanelHeader title={t("settings.section.language")} />
+            <PanelBody>
+              <form.Field name="defaultLanguage">
+                {(field) => (
+                  <SettingRow
+                    label={t("settings.language.label")}
+                    htmlFor={`${baseId}-language`}
+                    description={t("settings.language.desc")}
+                    modified={modifiedFields.has("defaultLanguage")}
+                    controlClassName="setting-ctl"
+                    meta={renderFieldMeta(
+                      "defaultLanguage",
+                      languageLabel(serverSettings.defaultLanguage),
+                      previousServerSettings
+                        ? languageLabel(previousServerSettings.defaultLanguage)
+                        : undefined,
+                    )}
+                  >
+                    <InlineSelect<Locale>
+                      id={`${baseId}-language`}
+                      ariaLabel={t("settings.language.label")}
+                      className="w-full"
+                      value={field.state.value}
+                      onValueChange={(next) => field.handleChange(next)}
+                      options={[
+                        { value: "ru", label: t("settings.language.ru") },
+                        { value: "en", label: t("settings.language.en") },
+                      ]}
+                    />
+                  </SettingRow>
+                )}
+              </form.Field>
+            </PanelBody>
+          </Panel>
+
+          {dirtyCount > 0 ? (
+            <section
+              className="over bar"
+              aria-label={t("settings.unsavedCount", { count: dirtyCount })}
+            >
+              <span className="b flex-1 min-w-0">
+                {conflictState
+                  ? t("settings.conflictReloadPrompt")
+                  : t("settings.unsavedCount", { count: dirtyCount })}
+              </span>
+              <div className="acts">
+                <Button type="button" variant="tertiary" size="sm" onClick={handleReset}>
+                  {t("common.reset")}
+                </Button>
+                {conflictState ? (
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="sm"
+                    busy={settingsQuery.isFetching}
+                    busyLabel={t("common.sending")}
+                    onClick={() => void handleReloadAfterConflict()}
+                  >
+                    {t("settings.reload")}
+                  </Button>
+                ) : (
+                  <Button type="submit" variant="primary" size="sm">
+                    {t("common.save")}
+                  </Button>
+                )}
+              </div>
+            </section>
+          ) : null}
+        </form>
+
+        <aside className="stack">
+          <Panel>
+            <PanelHeader title={t("settings.config.title")} />
+            <dl className="panel-b pad dl">
+              <div>
+                <dt>{t("settings.config.override")}</dt>
+                <dd>{overrideSummary}</dd>
+              </div>
+
+              <div>
+                <dt>{t("settings.config.channels")}</dt>
+                <dd>
+                  {config && config.notifyChannels.length > 0 ? (
+                    <div className="col" style={{ gap: 4 }}>
+                      {config.notifyChannels.map((ch) => (
+                        <span key={ch.name}>
+                          {ch.name} <span className="sm mu mono">({ch.adapter})</span>
+                        </span>
+                      ))}
+                    </div>
+                  ) : (
+                    <span className="mu">{t("settings.config.noChannels")}</span>
+                  )}
+                </dd>
+              </div>
+
+              <div>
+                <dt>{t("settings.config.systems")}</dt>
+                <dd>
+                  {config && config.systems.length > 0 ? (
+                    <ul className="col" style={{ gap: 8, listStyle: "none" }}>
+                      {config.systems.map((sys) => (
+                        <li key={sys.code} className="row" style={{ gap: 8 }}>
+                          <SystemMark
+                            name={sys.name}
+                            code={sys.code}
+                            mark={sys.mark}
+                            iconAt={sys.iconAt}
+                            size={24}
+                          />
+                          <span className="col flex-1 min-w-0">
+                            <Link
+                              to="/systems/$code"
+                              params={{ code: sys.code }}
+                              className="b cut"
+                              title={sys.name}
+                            >
+                              {sys.name}
+                            </Link>
+                            <span className="sm mu">
+                              {t("settings.config.systemCeiling", {
+                                mode: modeLabel(sys.reconcileCeiling),
+                              })}
+                              {sys.effectiveCeiling !== sys.reconcileCeiling
+                                ? ` · ${t("systems.effectiveCeiling", {
+                                    mode: modeLabel(sys.effectiveCeiling),
+                                  })}`
+                                : ""}
+                            </span>
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <span className="mu">{t("settings.config.noSystems")}</span>
+                  )}
+                </dd>
+              </div>
+            </dl>
+            <PanelFooter note={t("settings.config.footerNote")} />
+          </Panel>
+          <SetupStatusPanel />
+        </aside>
+      </div>
+
+      <ConfirmDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        size="wide"
+        title={t("settings.saveChangesTitle", { count: diffEntries.length })}
+        description={t("settings.saveChangesBody")}
+        confirmLabel={t("settings.saveChangesConfirm")}
+        cancelLabel={t("common.back")}
+        busy={updateMutation.isPending}
+        busyLabel={t("common.sending")}
+        error={dialogError}
+        onConfirm={handleConfirmSave}
+      >
+        <div className="col dialog-stack">
+          {tighteningWarnings.length > 0 ? (
+            <Banner tone="warn">
+              <div className="col dialog-stack-tight">
+                {tighteningWarnings.map((warning) => (
+                  <span key={warning.key}>{warningText(warning)}</span>
+                ))}
+              </div>
+            </Banner>
+          ) : null}
+
+          <table className="tbl">
+            <thead>
+              <tr>
+                <th>{t("settings.diff.colRule")}</th>
+                <th>{t("settings.diff.colWas")}</th>
+                <th>{t("settings.diff.colWillBe")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {diffEntries.map((entry) => (
+                <tr key={entry.field}>
+                  <td className="b">{diffRuleLabel(entry.field)}</td>
+                  <td className="mu">{entry.was}</td>
+                  <td>{entry.willBe}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </ConfirmDialog>
+
+      <ConfirmDialog
+        open={blocker.status === "blocked"}
+        onOpenChange={(open) => {
+          if (!open && blocker.status === "blocked") {
+            blocker.reset();
+          }
+        }}
+        title={t("settings.leaveTitle")}
+        description={t("settings.leaveBody", { count: dirtyCount })}
+        confirmLabel={t("settings.leaveConfirm")}
+        cancelLabel={t("common.back")}
+        onConfirm={() => {
+          allowNextNavigationRef.current = true;
+          if (blocker.status === "blocked") {
+            blocker.proceed();
+          }
+        }}
+      />
+    </div>
+  );
+}

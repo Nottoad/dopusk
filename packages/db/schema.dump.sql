@@ -1,0 +1,1657 @@
+--
+-- PostgreSQL database dump
+--
+
+
+-- Dumped from database version 18.6 (Debian 18.6-1.pgdg13+2)
+-- Dumped by pg_dump version 18.6 (Debian 18.6-1.pgdg13+2)
+
+SET statement_timeout = 0;
+SET lock_timeout = 0;
+SET idle_in_transaction_session_timeout = 0;
+SET transaction_timeout = 0;
+SET client_encoding = 'UTF8';
+SET standard_conforming_strings = on;
+SELECT pg_catalog.set_config('search_path', '', false);
+SET check_function_bodies = false;
+SET xmloption = content;
+SET client_min_messages = warning;
+SET row_security = off;
+
+--
+-- Name: audit_event_append_only(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.audit_event_append_only() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+    BEGIN
+      RAISE EXCEPTION 'audit_event is append-only';
+    END;
+    $$;
+
+
+SET default_tablespace = '';
+
+SET default_table_access_method = heap;
+
+--
+-- Name: access_grant; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.access_grant (
+    id bigint NOT NULL,
+    person_id bigint NOT NULL,
+    entitlement_id bigint NOT NULL,
+    request_item_id bigint,
+    origin text NOT NULL,
+    status text DEFAULT 'pending'::text NOT NULL,
+    valid_from timestamp with time zone DEFAULT now() NOT NULL,
+    expires_at timestamp with time zone,
+    revoked_at timestamp with time zone,
+    revoke_reason text,
+    CONSTRAINT access_grant_check CHECK (((expires_at IS NULL) OR (expires_at > valid_from))),
+    CONSTRAINT access_grant_check1 CHECK (((status = 'revoked'::text) = (revoked_at IS NOT NULL))),
+    CONSTRAINT access_grant_check2 CHECK (((origin = 'request'::text) = (request_item_id IS NOT NULL))),
+    CONSTRAINT access_grant_origin_check CHECK ((origin = ANY (ARRAY['request'::text, 'import'::text, 'bootstrap'::text]))),
+    CONSTRAINT access_grant_revoke_reason_check CHECK ((revoke_reason = ANY (ARRAY['expired'::text, 'manual'::text, 'given_up'::text, 'offboarding'::text]))),
+    CONSTRAINT access_grant_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'active'::text, 'revoking'::text, 'revoked'::text, 'failed'::text])))
+);
+
+
+--
+-- Name: access_grant_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.access_grant ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.access_grant_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: approval; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.approval (
+    id bigint NOT NULL,
+    request_item_id bigint NOT NULL,
+    step smallint DEFAULT 1 NOT NULL,
+    approver_id bigint NOT NULL,
+    decision text NOT NULL,
+    comment text,
+    decided_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT approval_decision_check CHECK ((decision = ANY (ARRAY['approved'::text, 'rejected'::text]))),
+    CONSTRAINT approval_step_check CHECK ((step = ANY (ARRAY[1, 2])))
+);
+
+
+--
+-- Name: approval_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.approval ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.approval_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: audit_event; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.audit_event (
+    id bigint NOT NULL,
+    occurred_at timestamp with time zone DEFAULT now() NOT NULL,
+    actor_kind text NOT NULL,
+    actor_id bigint,
+    actor_login text NOT NULL,
+    action text NOT NULL,
+    object_type text NOT NULL,
+    object_id bigint,
+    correlation_id uuid,
+    details jsonb DEFAULT '{}'::jsonb NOT NULL,
+    CONSTRAINT audit_event_actor_kind_check CHECK ((actor_kind = ANY (ARRAY['user'::text, 'system'::text, 'agent'::text])))
+);
+
+
+--
+-- Name: audit_event_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.audit_event ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.audit_event_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: auth_account; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.auth_account (
+    id text NOT NULL,
+    user_id text NOT NULL,
+    provider_id text NOT NULL,
+    account_id text NOT NULL,
+    scope text,
+    access_token text,
+    refresh_token text,
+    id_token text,
+    access_token_expires_at timestamp with time zone,
+    refresh_token_expires_at timestamp with time zone,
+    password text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT auth_account_check CHECK ((num_nonnulls(access_token, refresh_token, id_token, password) = 0))
+);
+
+
+--
+-- Name: auth_session; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.auth_session (
+    id text NOT NULL,
+    user_id text NOT NULL,
+    token text NOT NULL,
+    expires_at timestamp with time zone NOT NULL,
+    ip_address text,
+    user_agent text,
+    impersonated_by text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: auth_user; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.auth_user (
+    id text NOT NULL,
+    name text NOT NULL,
+    email text NOT NULL,
+    email_verified boolean DEFAULT false NOT NULL,
+    image text,
+    role text DEFAULT 'user'::text NOT NULL,
+    banned boolean DEFAULT false NOT NULL,
+    ban_reason text,
+    ban_expires timestamp with time zone,
+    person_id bigint,
+    locale text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT auth_user_locale_check CHECK ((locale = ANY (ARRAY['ru'::text, 'en'::text])))
+);
+
+
+--
+-- Name: auth_verification; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.auth_verification (
+    id text NOT NULL,
+    identifier text NOT NULL,
+    value text NOT NULL,
+    expires_at timestamp with time zone NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: drift_event; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.drift_event (
+    id bigint NOT NULL,
+    run_id bigint NOT NULL,
+    entitlement_id bigint NOT NULL,
+    kind text NOT NULL,
+    external_account_id bigint,
+    grant_id bigint,
+    detected_at timestamp with time zone DEFAULT now() NOT NULL,
+    resolved_at timestamp with time zone,
+    resolution text,
+    details jsonb DEFAULT '{}'::jsonb NOT NULL,
+    last_error text,
+    CONSTRAINT drift_event_check CHECK ((((kind = 'extra'::text) AND (external_account_id IS NOT NULL) AND (grant_id IS NULL)) OR ((kind = 'missing'::text) AND (grant_id IS NOT NULL)))),
+    CONSTRAINT drift_event_check1 CHECK (((resolved_at IS NULL) = (resolution IS NULL))),
+    CONSTRAINT drift_event_check2 CHECK (((resolution IS DISTINCT FROM 'accepted'::text) OR (kind = 'extra'::text))),
+    CONSTRAINT drift_event_kind_check CHECK ((kind = ANY (ARRAY['extra'::text, 'missing'::text]))),
+    CONSTRAINT drift_event_resolution_check CHECK ((resolution = ANY (ARRAY['enforced'::text, 'accepted'::text, 'disappeared'::text])))
+);
+
+
+--
+-- Name: drift_event_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.drift_event ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.drift_event_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: entitlement; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.entitlement (
+    id bigint NOT NULL,
+    system_id bigint NOT NULL,
+    code text NOT NULL,
+    name text NOT NULL,
+    description text,
+    external_ref jsonb NOT NULL,
+    approval_class text DEFAULT 'standard'::text NOT NULL,
+    term_policy text DEFAULT 'class'::text NOT NULL,
+    default_term_days integer,
+    max_term_days integer,
+    approvals_required smallint,
+    is_requestable boolean DEFAULT true NOT NULL,
+    reconcile_mode text DEFAULT 'observe'::text NOT NULL,
+    revision integer DEFAULT 1 NOT NULL,
+    retired_at timestamp with time zone,
+    CONSTRAINT entitlement_approval_class_check CHECK ((approval_class = ANY (ARRAY['standard'::text, 'privileged'::text]))),
+    CONSTRAINT entitlement_approvals_required_check CHECK ((approvals_required = ANY (ARRAY[1, 2]))),
+    CONSTRAINT entitlement_check CHECK (((term_policy = 'fixed'::text) = ((default_term_days IS NOT NULL) AND (max_term_days IS NOT NULL)))),
+    CONSTRAINT entitlement_check1 CHECK (((default_term_days IS NULL) OR ((default_term_days > 0) AND (default_term_days <= max_term_days)))),
+    CONSTRAINT entitlement_external_ref_check CHECK ((external_ref ? 'object'::text)),
+    CONSTRAINT entitlement_reconcile_mode_check CHECK ((reconcile_mode = ANY (ARRAY['off'::text, 'observe'::text, 'enforce'::text]))),
+    CONSTRAINT entitlement_term_policy_check CHECK ((term_policy = ANY (ARRAY['class'::text, 'fixed'::text, 'perpetual'::text])))
+);
+
+
+--
+-- Name: entitlement_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.entitlement ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.entitlement_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: entitlement_owner; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.entitlement_owner (
+    entitlement_id bigint NOT NULL,
+    person_id bigint NOT NULL,
+    assigned_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: external_account; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.external_account (
+    id bigint NOT NULL,
+    system_id bigint NOT NULL,
+    external_id text NOT NULL,
+    login text,
+    person_id bigint,
+    created_by_dopusk boolean DEFAULT false NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    disabled_at timestamp with time zone
+);
+
+
+--
+-- Name: external_account_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.external_account ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.external_account_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: external_object; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.external_object (
+    id bigint NOT NULL,
+    system_id bigint NOT NULL,
+    kind text NOT NULL,
+    external_id text NOT NULL,
+    parent_external_id text DEFAULT ''::text NOT NULL,
+    name text,
+    attrs jsonb DEFAULT '{}'::jsonb NOT NULL,
+    seen_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT external_object_kind_check CHECK ((kind = ANY (ARRAY['group'::text, 'role'::text, 'account'::text, 'membership'::text])))
+);
+
+
+--
+-- Name: external_object_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.external_object ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.external_object_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: kysely_migration; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.kysely_migration (
+    name character varying(255) NOT NULL,
+    "timestamp" character varying(255) NOT NULL
+);
+
+
+--
+-- Name: kysely_migration_lock; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.kysely_migration_lock (
+    id character varying(255) NOT NULL,
+    is_locked integer DEFAULT 0 NOT NULL
+);
+
+
+--
+-- Name: notification; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.notification (
+    id bigint NOT NULL,
+    event text NOT NULL,
+    recipient_id bigint,
+    channel text NOT NULL,
+    dedupe_key text NOT NULL,
+    payload jsonb DEFAULT '{}'::jsonb NOT NULL,
+    status text DEFAULT 'pending'::text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    sent_at timestamp with time zone,
+    CONSTRAINT notification_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'sent'::text, 'failed'::text])))
+);
+
+
+--
+-- Name: notification_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.notification ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.notification_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: outbox_task; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.outbox_task (
+    id bigint NOT NULL,
+    operation text NOT NULL,
+    grant_id bigint,
+    person_id bigint,
+    system_id bigint,
+    entitlement_id bigint,
+    notification_id bigint,
+    drift_event_id bigint,
+    payload jsonb DEFAULT '{}'::jsonb NOT NULL,
+    idempotency_key text NOT NULL,
+    status text DEFAULT 'queued'::text NOT NULL,
+    attempts integer DEFAULT 0 NOT NULL,
+    last_error text,
+    result jsonb,
+    requested_by bigint,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    finished_at timestamp with time zone,
+    CONSTRAINT outbox_task_check CHECK ((((operation = 'sync_grant'::text) AND (num_nonnulls(grant_id) = 1) AND (num_nonnulls(person_id, system_id, entitlement_id, notification_id, drift_event_id) = 0)) OR ((operation = ANY (ARRAY['ensure_account'::text, 'disable_account'::text])) AND (num_nonnulls(person_id, system_id) = 2) AND (num_nonnulls(grant_id, entitlement_id, notification_id, drift_event_id) = 0)) OR ((operation = 'apply_entitlement'::text) AND (num_nonnulls(entitlement_id) = 1) AND (num_nonnulls(grant_id, person_id, system_id, notification_id, drift_event_id) = 0)) OR ((operation = ANY (ARRAY['refresh_snapshot'::text, 'check_connection'::text])) AND (num_nonnulls(system_id) = 1) AND (num_nonnulls(grant_id, person_id, entitlement_id, notification_id, drift_event_id) = 0)) OR ((operation = 'notify'::text) AND (num_nonnulls(notification_id) = 1) AND (num_nonnulls(grant_id, person_id, system_id, entitlement_id, drift_event_id) = 0)) OR ((operation = 'resolve_drift'::text) AND (num_nonnulls(drift_event_id) = 1) AND (num_nonnulls(grant_id, person_id, system_id, entitlement_id, notification_id) = 0)))),
+    CONSTRAINT outbox_task_operation_check CHECK ((operation = ANY (ARRAY['sync_grant'::text, 'ensure_account'::text, 'disable_account'::text, 'apply_entitlement'::text, 'refresh_snapshot'::text, 'check_connection'::text, 'notify'::text, 'resolve_drift'::text]))),
+    CONSTRAINT outbox_task_status_check CHECK ((status = ANY (ARRAY['queued'::text, 'done'::text, 'failed'::text])))
+);
+
+
+--
+-- Name: outbox_task_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.outbox_task ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.outbox_task_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: person; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.person (
+    id bigint NOT NULL,
+    login text NOT NULL,
+    full_name text NOT NULL,
+    email text,
+    title text,
+    team text,
+    kind text DEFAULT 'employee'::text NOT NULL,
+    status text DEFAULT 'active'::text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    disabled_at timestamp with time zone,
+    CONSTRAINT person_check CHECK (((status = 'disabled'::text) = (disabled_at IS NOT NULL))),
+    CONSTRAINT person_kind_check CHECK ((kind = ANY (ARRAY['employee'::text, 'guest'::text, 'legacy'::text, 'service'::text]))),
+    CONSTRAINT person_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'active'::text, 'disabled'::text])))
+);
+
+
+--
+-- Name: person_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.person ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.person_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: reconcile_run; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.reconcile_run (
+    id bigint NOT NULL,
+    system_id bigint NOT NULL,
+    started_at timestamp with time zone DEFAULT now() NOT NULL,
+    finished_at timestamp with time zone,
+    status text DEFAULT 'running'::text NOT NULL,
+    ceiling text NOT NULL,
+    entitlements_checked integer DEFAULT 0 NOT NULL,
+    extra_found integer DEFAULT 0 NOT NULL,
+    missing_found integer DEFAULT 0 NOT NULL,
+    enforced integer DEFAULT 0 NOT NULL,
+    error text,
+    CONSTRAINT reconcile_run_ceiling_check CHECK ((ceiling = ANY (ARRAY['off'::text, 'observe'::text, 'enforce'::text]))),
+    CONSTRAINT reconcile_run_status_check CHECK ((status = ANY (ARRAY['running'::text, 'done'::text, 'failed'::text])))
+);
+
+
+--
+-- Name: reconcile_run_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.reconcile_run ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.reconcile_run_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: request; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.request (
+    id bigint NOT NULL,
+    kind text DEFAULT 'access'::text NOT NULL,
+    author_id bigint NOT NULL,
+    beneficiary_id bigint NOT NULL,
+    justification text NOT NULL,
+    status text DEFAULT 'pending'::text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    closed_at timestamp with time zone,
+    CONSTRAINT request_kind_check CHECK ((kind = ANY (ARRAY['access'::text, 'onboarding'::text, 'offboarding'::text]))),
+    CONSTRAINT request_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'in_progress'::text, 'completed'::text, 'rejected'::text, 'cancelled'::text, 'failed'::text])))
+);
+
+
+--
+-- Name: request_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.request ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.request_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: request_item; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.request_item (
+    id bigint NOT NULL,
+    request_id bigint NOT NULL,
+    entitlement_id bigint NOT NULL,
+    kind text DEFAULT 'grant'::text NOT NULL,
+    grant_id bigint,
+    requested_until timestamp with time zone,
+    status text DEFAULT 'pending'::text NOT NULL,
+    cancel_reason text,
+    CONSTRAINT request_item_cancel_reason_check CHECK ((cancel_reason = ANY (ARRAY['author_cancelled'::text, 'retired'::text, 'auto_cancel_timeout'::text, 'offboarding'::text, 'term_passed'::text, 'already_granted'::text, 'grant_revoked'::text]))),
+    CONSTRAINT request_item_check CHECK (((status = 'cancelled'::text) = (cancel_reason IS NOT NULL))),
+    CONSTRAINT request_item_check1 CHECK (((kind = 'extension'::text) = (grant_id IS NOT NULL))),
+    CONSTRAINT request_item_kind_check CHECK ((kind = ANY (ARRAY['grant'::text, 'extension'::text]))),
+    CONSTRAINT request_item_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'approved'::text, 'rejected'::text, 'cancelled'::text, 'provisioned'::text, 'failed'::text])))
+);
+
+
+--
+-- Name: request_item_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.request_item ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.request_item_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: setting; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.setting (
+    key text NOT NULL,
+    value jsonb NOT NULL,
+    revision integer DEFAULT 1 NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_by bigint
+);
+
+
+--
+-- Name: system_owner; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.system_owner (
+    system_id bigint NOT NULL,
+    person_id bigint NOT NULL,
+    assigned_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: target_system; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.target_system (
+    id bigint NOT NULL,
+    code text NOT NULL,
+    name text NOT NULL,
+    connector_type text NOT NULL,
+    mark smallint NOT NULL,
+    icon bytea,
+    icon_type text,
+    icon_at timestamp with time zone,
+    CONSTRAINT target_system_check CHECK ((num_nonnulls(icon, icon_type, icon_at) = ANY (ARRAY[0, 3]))),
+    CONSTRAINT target_system_icon_check CHECK ((octet_length(icon) <= 65536)),
+    CONSTRAINT target_system_icon_type_check CHECK ((icon_type = ANY (ARRAY['image/png'::text, 'image/x-icon'::text]))),
+    CONSTRAINT target_system_mark_check CHECK (((mark >= 0) AND (mark <= 11)))
+);
+
+
+--
+-- Name: target_system_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.target_system ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.target_system_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: access_grant access_grant_id_entitlement_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.access_grant
+    ADD CONSTRAINT access_grant_id_entitlement_id_key UNIQUE (id, entitlement_id);
+
+
+--
+-- Name: access_grant access_grant_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.access_grant
+    ADD CONSTRAINT access_grant_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: access_grant access_grant_request_item_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.access_grant
+    ADD CONSTRAINT access_grant_request_item_id_key UNIQUE (request_item_id);
+
+
+--
+-- Name: approval approval_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.approval
+    ADD CONSTRAINT approval_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: approval approval_request_item_id_approver_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.approval
+    ADD CONSTRAINT approval_request_item_id_approver_id_key UNIQUE (request_item_id, approver_id);
+
+
+--
+-- Name: approval approval_request_item_id_step_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.approval
+    ADD CONSTRAINT approval_request_item_id_step_key UNIQUE (request_item_id, step);
+
+
+--
+-- Name: audit_event audit_event_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.audit_event
+    ADD CONSTRAINT audit_event_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: auth_account auth_account_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.auth_account
+    ADD CONSTRAINT auth_account_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: auth_account auth_account_provider_id_account_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.auth_account
+    ADD CONSTRAINT auth_account_provider_id_account_id_key UNIQUE (provider_id, account_id);
+
+
+--
+-- Name: auth_session auth_session_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.auth_session
+    ADD CONSTRAINT auth_session_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: auth_session auth_session_token_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.auth_session
+    ADD CONSTRAINT auth_session_token_key UNIQUE (token);
+
+
+--
+-- Name: auth_user auth_user_email_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.auth_user
+    ADD CONSTRAINT auth_user_email_key UNIQUE (email);
+
+
+--
+-- Name: auth_user auth_user_person_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.auth_user
+    ADD CONSTRAINT auth_user_person_id_key UNIQUE (person_id);
+
+
+--
+-- Name: auth_user auth_user_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.auth_user
+    ADD CONSTRAINT auth_user_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: auth_verification auth_verification_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.auth_verification
+    ADD CONSTRAINT auth_verification_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: drift_event drift_event_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.drift_event
+    ADD CONSTRAINT drift_event_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: entitlement_owner entitlement_owner_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.entitlement_owner
+    ADD CONSTRAINT entitlement_owner_pkey PRIMARY KEY (entitlement_id, person_id);
+
+
+--
+-- Name: entitlement entitlement_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.entitlement
+    ADD CONSTRAINT entitlement_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: entitlement entitlement_system_id_code_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.entitlement
+    ADD CONSTRAINT entitlement_system_id_code_key UNIQUE (system_id, code);
+
+
+--
+-- Name: external_account external_account_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.external_account
+    ADD CONSTRAINT external_account_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: external_account external_account_system_id_external_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.external_account
+    ADD CONSTRAINT external_account_system_id_external_id_key UNIQUE (system_id, external_id);
+
+
+--
+-- Name: external_object external_object_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.external_object
+    ADD CONSTRAINT external_object_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: external_object external_object_system_id_kind_parent_external_id_external__key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.external_object
+    ADD CONSTRAINT external_object_system_id_kind_parent_external_id_external__key UNIQUE (system_id, kind, parent_external_id, external_id);
+
+
+--
+-- Name: kysely_migration_lock kysely_migration_lock_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.kysely_migration_lock
+    ADD CONSTRAINT kysely_migration_lock_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: kysely_migration kysely_migration_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.kysely_migration
+    ADD CONSTRAINT kysely_migration_pkey PRIMARY KEY (name);
+
+
+--
+-- Name: notification notification_dedupe_key_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.notification
+    ADD CONSTRAINT notification_dedupe_key_key UNIQUE (dedupe_key);
+
+
+--
+-- Name: notification notification_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.notification
+    ADD CONSTRAINT notification_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: outbox_task outbox_task_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.outbox_task
+    ADD CONSTRAINT outbox_task_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: person person_login_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.person
+    ADD CONSTRAINT person_login_key UNIQUE (login);
+
+
+--
+-- Name: person person_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.person
+    ADD CONSTRAINT person_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: reconcile_run reconcile_run_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reconcile_run
+    ADD CONSTRAINT reconcile_run_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: request_item request_item_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.request_item
+    ADD CONSTRAINT request_item_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: request_item request_item_request_id_entitlement_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.request_item
+    ADD CONSTRAINT request_item_request_id_entitlement_id_key UNIQUE (request_id, entitlement_id);
+
+
+--
+-- Name: request request_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.request
+    ADD CONSTRAINT request_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: setting setting_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.setting
+    ADD CONSTRAINT setting_pkey PRIMARY KEY (key);
+
+
+--
+-- Name: system_owner system_owner_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.system_owner
+    ADD CONSTRAINT system_owner_pkey PRIMARY KEY (system_id, person_id);
+
+
+--
+-- Name: target_system target_system_code_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.target_system
+    ADD CONSTRAINT target_system_code_key UNIQUE (code);
+
+
+--
+-- Name: target_system target_system_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.target_system
+    ADD CONSTRAINT target_system_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: access_grant_entitlement_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX access_grant_entitlement_idx ON public.access_grant USING btree (entitlement_id) WHERE (status = 'active'::text);
+
+
+--
+-- Name: access_grant_expiry_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX access_grant_expiry_idx ON public.access_grant USING btree (expires_at) WHERE ((status = 'active'::text) AND (expires_at IS NOT NULL));
+
+
+--
+-- Name: access_grant_open_uq; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX access_grant_open_uq ON public.access_grant USING btree (person_id, entitlement_id) WHERE (status = ANY (ARRAY['pending'::text, 'active'::text, 'revoking'::text]));
+
+
+--
+-- Name: audit_event_correlation_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX audit_event_correlation_idx ON public.audit_event USING btree (correlation_id) WHERE (correlation_id IS NOT NULL);
+
+
+--
+-- Name: audit_event_object_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX audit_event_object_idx ON public.audit_event USING btree (object_type, object_id);
+
+
+--
+-- Name: audit_event_time_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX audit_event_time_idx ON public.audit_event USING btree (occurred_at DESC);
+
+
+--
+-- Name: auth_account_user_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX auth_account_user_idx ON public.auth_account USING btree (user_id);
+
+
+--
+-- Name: auth_session_user_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX auth_session_user_idx ON public.auth_session USING btree (user_id);
+
+
+--
+-- Name: auth_verification_identifier_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX auth_verification_identifier_idx ON public.auth_verification USING btree (identifier);
+
+
+--
+-- Name: drift_event_open_extra_uq; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX drift_event_open_extra_uq ON public.drift_event USING btree (entitlement_id, external_account_id) WHERE ((resolved_at IS NULL) AND (kind = 'extra'::text));
+
+
+--
+-- Name: drift_event_open_missing_uq; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX drift_event_open_missing_uq ON public.drift_event USING btree (grant_id) WHERE ((resolved_at IS NULL) AND (kind = 'missing'::text));
+
+
+--
+-- Name: entitlement_object_uq; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX entitlement_object_uq ON public.entitlement USING btree (system_id, ((external_ref ->> 'object'::text)));
+
+
+--
+-- Name: external_account_person_uq; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX external_account_person_uq ON public.external_account USING btree (system_id, person_id) WHERE (person_id IS NOT NULL);
+
+
+--
+-- Name: outbox_task_entitlement_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX outbox_task_entitlement_idx ON public.outbox_task USING btree (entitlement_id, id DESC) WHERE (entitlement_id IS NOT NULL);
+
+
+--
+-- Name: outbox_task_idempotency_uq; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX outbox_task_idempotency_uq ON public.outbox_task USING btree (idempotency_key) WHERE (status = 'queued'::text);
+
+
+--
+-- Name: outbox_task_person_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX outbox_task_person_idx ON public.outbox_task USING btree (person_id, id DESC) WHERE (person_id IS NOT NULL);
+
+
+--
+-- Name: person_email_uq; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX person_email_uq ON public.person USING btree (lower(email)) WHERE ((email IS NOT NULL) AND (kind = ANY (ARRAY['employee'::text, 'guest'::text])));
+
+
+--
+-- Name: reconcile_run_system_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX reconcile_run_system_idx ON public.reconcile_run USING btree (system_id, started_at DESC);
+
+
+--
+-- Name: request_beneficiary_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX request_beneficiary_idx ON public.request USING btree (beneficiary_id, created_at DESC);
+
+
+--
+-- Name: request_item_grant_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX request_item_grant_idx ON public.request_item USING btree (grant_id) WHERE (grant_id IS NOT NULL);
+
+
+--
+-- Name: request_item_pending_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX request_item_pending_idx ON public.request_item USING btree (entitlement_id) WHERE (status = 'pending'::text);
+
+
+--
+-- Name: audit_event audit_event_no_change; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER audit_event_no_change BEFORE DELETE OR UPDATE ON public.audit_event FOR EACH ROW EXECUTE FUNCTION public.audit_event_append_only();
+
+
+--
+-- Name: audit_event audit_event_no_truncate; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER audit_event_no_truncate BEFORE TRUNCATE ON public.audit_event FOR EACH STATEMENT EXECUTE FUNCTION public.audit_event_append_only();
+
+
+--
+-- Name: access_grant access_grant_entitlement_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.access_grant
+    ADD CONSTRAINT access_grant_entitlement_id_fkey FOREIGN KEY (entitlement_id) REFERENCES public.entitlement(id);
+
+
+--
+-- Name: access_grant access_grant_person_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.access_grant
+    ADD CONSTRAINT access_grant_person_id_fkey FOREIGN KEY (person_id) REFERENCES public.person(id);
+
+
+--
+-- Name: access_grant access_grant_request_item_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.access_grant
+    ADD CONSTRAINT access_grant_request_item_id_fkey FOREIGN KEY (request_item_id) REFERENCES public.request_item(id);
+
+
+--
+-- Name: approval approval_approver_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.approval
+    ADD CONSTRAINT approval_approver_id_fkey FOREIGN KEY (approver_id) REFERENCES public.person(id);
+
+
+--
+-- Name: approval approval_request_item_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.approval
+    ADD CONSTRAINT approval_request_item_id_fkey FOREIGN KEY (request_item_id) REFERENCES public.request_item(id) ON DELETE CASCADE;
+
+
+--
+-- Name: auth_account auth_account_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.auth_account
+    ADD CONSTRAINT auth_account_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.auth_user(id) ON DELETE CASCADE;
+
+
+--
+-- Name: auth_session auth_session_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.auth_session
+    ADD CONSTRAINT auth_session_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.auth_user(id) ON DELETE CASCADE;
+
+
+--
+-- Name: auth_user auth_user_person_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.auth_user
+    ADD CONSTRAINT auth_user_person_id_fkey FOREIGN KEY (person_id) REFERENCES public.person(id);
+
+
+--
+-- Name: drift_event drift_event_entitlement_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.drift_event
+    ADD CONSTRAINT drift_event_entitlement_id_fkey FOREIGN KEY (entitlement_id) REFERENCES public.entitlement(id);
+
+
+--
+-- Name: drift_event drift_event_external_account_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.drift_event
+    ADD CONSTRAINT drift_event_external_account_id_fkey FOREIGN KEY (external_account_id) REFERENCES public.external_account(id);
+
+
+--
+-- Name: drift_event drift_event_grant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.drift_event
+    ADD CONSTRAINT drift_event_grant_id_fkey FOREIGN KEY (grant_id) REFERENCES public.access_grant(id);
+
+
+--
+-- Name: drift_event drift_event_run_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.drift_event
+    ADD CONSTRAINT drift_event_run_id_fkey FOREIGN KEY (run_id) REFERENCES public.reconcile_run(id);
+
+
+--
+-- Name: entitlement_owner entitlement_owner_entitlement_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.entitlement_owner
+    ADD CONSTRAINT entitlement_owner_entitlement_id_fkey FOREIGN KEY (entitlement_id) REFERENCES public.entitlement(id) ON DELETE CASCADE;
+
+
+--
+-- Name: entitlement_owner entitlement_owner_person_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.entitlement_owner
+    ADD CONSTRAINT entitlement_owner_person_id_fkey FOREIGN KEY (person_id) REFERENCES public.person(id);
+
+
+--
+-- Name: entitlement entitlement_system_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.entitlement
+    ADD CONSTRAINT entitlement_system_id_fkey FOREIGN KEY (system_id) REFERENCES public.target_system(id);
+
+
+--
+-- Name: external_account external_account_person_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.external_account
+    ADD CONSTRAINT external_account_person_id_fkey FOREIGN KEY (person_id) REFERENCES public.person(id);
+
+
+--
+-- Name: external_account external_account_system_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.external_account
+    ADD CONSTRAINT external_account_system_id_fkey FOREIGN KEY (system_id) REFERENCES public.target_system(id);
+
+
+--
+-- Name: external_object external_object_system_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.external_object
+    ADD CONSTRAINT external_object_system_id_fkey FOREIGN KEY (system_id) REFERENCES public.target_system(id);
+
+
+--
+-- Name: notification notification_recipient_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.notification
+    ADD CONSTRAINT notification_recipient_id_fkey FOREIGN KEY (recipient_id) REFERENCES public.person(id);
+
+
+--
+-- Name: outbox_task outbox_task_drift_event_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.outbox_task
+    ADD CONSTRAINT outbox_task_drift_event_id_fkey FOREIGN KEY (drift_event_id) REFERENCES public.drift_event(id);
+
+
+--
+-- Name: outbox_task outbox_task_entitlement_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.outbox_task
+    ADD CONSTRAINT outbox_task_entitlement_id_fkey FOREIGN KEY (entitlement_id) REFERENCES public.entitlement(id);
+
+
+--
+-- Name: outbox_task outbox_task_grant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.outbox_task
+    ADD CONSTRAINT outbox_task_grant_id_fkey FOREIGN KEY (grant_id) REFERENCES public.access_grant(id);
+
+
+--
+-- Name: outbox_task outbox_task_notification_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.outbox_task
+    ADD CONSTRAINT outbox_task_notification_id_fkey FOREIGN KEY (notification_id) REFERENCES public.notification(id);
+
+
+--
+-- Name: outbox_task outbox_task_person_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.outbox_task
+    ADD CONSTRAINT outbox_task_person_id_fkey FOREIGN KEY (person_id) REFERENCES public.person(id);
+
+
+--
+-- Name: outbox_task outbox_task_requested_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.outbox_task
+    ADD CONSTRAINT outbox_task_requested_by_fkey FOREIGN KEY (requested_by) REFERENCES public.person(id);
+
+
+--
+-- Name: outbox_task outbox_task_system_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.outbox_task
+    ADD CONSTRAINT outbox_task_system_id_fkey FOREIGN KEY (system_id) REFERENCES public.target_system(id);
+
+
+--
+-- Name: reconcile_run reconcile_run_system_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reconcile_run
+    ADD CONSTRAINT reconcile_run_system_id_fkey FOREIGN KEY (system_id) REFERENCES public.target_system(id);
+
+
+--
+-- Name: request request_author_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.request
+    ADD CONSTRAINT request_author_id_fkey FOREIGN KEY (author_id) REFERENCES public.person(id);
+
+
+--
+-- Name: request request_beneficiary_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.request
+    ADD CONSTRAINT request_beneficiary_id_fkey FOREIGN KEY (beneficiary_id) REFERENCES public.person(id);
+
+
+--
+-- Name: request_item request_item_entitlement_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.request_item
+    ADD CONSTRAINT request_item_entitlement_id_fkey FOREIGN KEY (entitlement_id) REFERENCES public.entitlement(id);
+
+
+--
+-- Name: request_item request_item_grant_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.request_item
+    ADD CONSTRAINT request_item_grant_fk FOREIGN KEY (grant_id, entitlement_id) REFERENCES public.access_grant(id, entitlement_id);
+
+
+--
+-- Name: request_item request_item_request_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.request_item
+    ADD CONSTRAINT request_item_request_id_fkey FOREIGN KEY (request_id) REFERENCES public.request(id) ON DELETE CASCADE;
+
+
+--
+-- Name: setting setting_updated_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.setting
+    ADD CONSTRAINT setting_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES public.person(id);
+
+
+--
+-- Name: system_owner system_owner_person_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.system_owner
+    ADD CONSTRAINT system_owner_person_id_fkey FOREIGN KEY (person_id) REFERENCES public.person(id);
+
+
+--
+-- Name: system_owner system_owner_system_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.system_owner
+    ADD CONSTRAINT system_owner_system_id_fkey FOREIGN KEY (system_id) REFERENCES public.target_system(id) ON DELETE CASCADE;
+
+
+--
+-- Name: TABLE access_grant; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.access_grant TO dopusk_app;
+
+
+--
+-- Name: SEQUENCE access_grant_id_seq; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT USAGE ON SEQUENCE public.access_grant_id_seq TO dopusk_app;
+
+
+--
+-- Name: TABLE approval; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.approval TO dopusk_app;
+
+
+--
+-- Name: SEQUENCE approval_id_seq; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT USAGE ON SEQUENCE public.approval_id_seq TO dopusk_app;
+
+
+--
+-- Name: TABLE audit_event; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT ON TABLE public.audit_event TO dopusk_app;
+
+
+--
+-- Name: SEQUENCE audit_event_id_seq; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT USAGE ON SEQUENCE public.audit_event_id_seq TO dopusk_app;
+
+
+--
+-- Name: TABLE auth_account; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.auth_account TO dopusk_app;
+
+
+--
+-- Name: TABLE auth_session; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.auth_session TO dopusk_app;
+
+
+--
+-- Name: TABLE auth_user; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.auth_user TO dopusk_app;
+
+
+--
+-- Name: TABLE auth_verification; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.auth_verification TO dopusk_app;
+
+
+--
+-- Name: TABLE drift_event; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.drift_event TO dopusk_app;
+
+
+--
+-- Name: SEQUENCE drift_event_id_seq; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT USAGE ON SEQUENCE public.drift_event_id_seq TO dopusk_app;
+
+
+--
+-- Name: TABLE entitlement; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.entitlement TO dopusk_app;
+
+
+--
+-- Name: SEQUENCE entitlement_id_seq; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT USAGE ON SEQUENCE public.entitlement_id_seq TO dopusk_app;
+
+
+--
+-- Name: TABLE entitlement_owner; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.entitlement_owner TO dopusk_app;
+
+
+--
+-- Name: TABLE external_account; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.external_account TO dopusk_app;
+
+
+--
+-- Name: SEQUENCE external_account_id_seq; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT USAGE ON SEQUENCE public.external_account_id_seq TO dopusk_app;
+
+
+--
+-- Name: TABLE external_object; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.external_object TO dopusk_app;
+
+
+--
+-- Name: SEQUENCE external_object_id_seq; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT USAGE ON SEQUENCE public.external_object_id_seq TO dopusk_app;
+
+
+--
+-- Name: TABLE kysely_migration; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT ON TABLE public.kysely_migration TO dopusk_app;
+
+
+--
+-- Name: TABLE notification; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.notification TO dopusk_app;
+
+
+--
+-- Name: SEQUENCE notification_id_seq; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT USAGE ON SEQUENCE public.notification_id_seq TO dopusk_app;
+
+
+--
+-- Name: TABLE outbox_task; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.outbox_task TO dopusk_app;
+
+
+--
+-- Name: SEQUENCE outbox_task_id_seq; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT USAGE ON SEQUENCE public.outbox_task_id_seq TO dopusk_app;
+
+
+--
+-- Name: TABLE person; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.person TO dopusk_app;
+
+
+--
+-- Name: SEQUENCE person_id_seq; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT USAGE ON SEQUENCE public.person_id_seq TO dopusk_app;
+
+
+--
+-- Name: TABLE reconcile_run; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.reconcile_run TO dopusk_app;
+
+
+--
+-- Name: SEQUENCE reconcile_run_id_seq; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT USAGE ON SEQUENCE public.reconcile_run_id_seq TO dopusk_app;
+
+
+--
+-- Name: TABLE request; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.request TO dopusk_app;
+
+
+--
+-- Name: SEQUENCE request_id_seq; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT USAGE ON SEQUENCE public.request_id_seq TO dopusk_app;
+
+
+--
+-- Name: TABLE request_item; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.request_item TO dopusk_app;
+
+
+--
+-- Name: SEQUENCE request_item_id_seq; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT USAGE ON SEQUENCE public.request_item_id_seq TO dopusk_app;
+
+
+--
+-- Name: TABLE setting; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.setting TO dopusk_app;
+
+
+--
+-- Name: TABLE system_owner; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.system_owner TO dopusk_app;
+
+
+--
+-- Name: TABLE target_system; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.target_system TO dopusk_app;
+
+
+--
+-- Name: SEQUENCE target_system_id_seq; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT USAGE ON SEQUENCE public.target_system_id_seq TO dopusk_app;
+
+
+--
+-- PostgreSQL database dump complete
+--

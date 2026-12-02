@@ -1,0 +1,258 @@
+import type { ConnectorSchema, ExternalRef } from "@dopusk/connector-kit";
+import { z } from "zod";
+
+export const KEYCLOAK_CONNECTOR_TYPE = "keycloak";
+
+export const KEYCLOAK_NAME_FORMATS = ["lastFirst", "firstLast"] as const;
+export type KeycloakNameFormat = (typeof KEYCLOAK_NAME_FORMATS)[number];
+
+export const DEFAULT_ACTION_LIFESPAN_SECONDS = 86_400;
+
+export interface ParsedFullName {
+  readonly firstName: string;
+  readonly lastName: string;
+}
+
+export function parseFullName(
+  fullName: string,
+  format: KeycloakNameFormat = "lastFirst",
+): ParsedFullName {
+  const parts = fullName.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) {
+    return { firstName: "", lastName: "" };
+  }
+  if (parts.length === 1) {
+    const single = parts[0] ?? "";
+    return { firstName: single, lastName: "" };
+  }
+  const first = parts[0] ?? "";
+  const rest = parts.slice(1).join(" ");
+  if (format === "firstLast") {
+    return { firstName: first, lastName: rest };
+  }
+  return { firstName: rest, lastName: first };
+}
+
+export const DEFAULT_FORBIDDEN_REALM_ROLES = [
+  "admin",
+  "create-realm",
+  "manage-realm",
+  "realm-admin",
+] as const;
+
+export const DEFAULT_FORBIDDEN_CLIENTS = ["realm-management"] as const;
+
+export const DEFAULT_PERSON_ATTRIBUTES = {
+  title: "jobTitle",
+  team: "department",
+} as const;
+
+// Keycloak keeps the spaces around a role or client name, but dopusk stores and grants the trimmed
+// name: roles that differ only by those spaces are one role here, and every forbidden-role check
+// compares this form.
+export function canonicalRoleName(name: string): string {
+  return name.trim();
+}
+
+function roleNameSchema(message?: string) {
+  return z.string().overwrite(canonicalRoleName).min(1, message);
+}
+
+export const keycloakForbiddenRolesSchema = z
+  .object({
+    realm: z.array(roleNameSchema()).default([]),
+    clients: z.record(roleNameSchema(), z.array(roleNameSchema())).default({}),
+  })
+  .strict();
+
+export type KeycloakForbiddenRolesConfig = z.input<typeof keycloakForbiddenRolesSchema>;
+export type ParsedKeycloakForbiddenRoles = z.output<typeof keycloakForbiddenRolesSchema>;
+
+export const keycloakPersonAttributesSchema = z
+  .object({
+    title: z.string().trim().min(1).default(DEFAULT_PERSON_ATTRIBUTES.title),
+    team: z.string().trim().min(1).default(DEFAULT_PERSON_ATTRIBUTES.team),
+  })
+  .strict();
+
+export type KeycloakPersonAttributesConfig = z.input<typeof keycloakPersonAttributesSchema>;
+export type ParsedKeycloakPersonAttributes = z.output<typeof keycloakPersonAttributesSchema>;
+
+export const keycloakImportSchema = z
+  .object({
+    excludeGroups: z.array(z.string().trim().min(1)).optional(),
+    excludeAccounts: z.array(z.string().trim().min(1)).optional(),
+    serviceAccounts: z.array(z.string().trim().min(1)).optional(),
+    legacyAccounts: z.array(z.string().trim().min(1)).optional(),
+    externalAccounts: z.array(z.string().trim().min(1)).optional(),
+  })
+  .strict();
+
+export type KeycloakImportConfig = z.output<typeof keycloakImportSchema>;
+
+const httpUrlSchema = z
+  .url({ message: "Expected a valid URL" })
+  .refine((value) => value.startsWith("http://") || value.startsWith("https://"), {
+    message: "Expected an http or https URL",
+  });
+
+export const keycloakConnectionSchema = z
+  .object({
+    baseUrl: httpUrlSchema,
+    realm: z.string().trim().min(1, "Keycloak realm is required"),
+    clientId: z.string().trim().min(1, "Keycloak clientId is required"),
+    forbiddenRoles: keycloakForbiddenRolesSchema.optional(),
+    personAttributes: keycloakPersonAttributesSchema.optional(),
+    import: keycloakImportSchema.optional(),
+    protectedAccounts: z.array(z.string().trim().min(1)).optional(),
+    actionLifespanSeconds: z.number().int().positive().optional(),
+    nameFormat: z.enum(KEYCLOAK_NAME_FORMATS).optional(),
+  })
+  .strict();
+
+export type KeycloakConnectionConfig = z.output<typeof keycloakConnectionSchema>;
+
+export const keycloakClientRoleRefSchema = z.object({
+  client: roleNameSchema("Client ID is required"),
+  role: roleNameSchema("Role name is required"),
+});
+
+export type KeycloakClientRoleRef = z.output<typeof keycloakClientRoleRefSchema>;
+
+export interface KeycloakExternalRef extends ExternalRef {
+  readonly object: string;
+  readonly realmRoles?: readonly string[];
+  readonly clientRoles?: readonly KeycloakClientRoleRef[];
+}
+
+export type KeycloakRoleTarget =
+  | { readonly kind: "realm"; readonly name: string }
+  | { readonly kind: "client"; readonly client: string; readonly name: string };
+
+const defaultForbiddenRealmSet = new Set<string>(DEFAULT_FORBIDDEN_REALM_ROLES);
+const defaultForbiddenClientSet = new Set<string>(DEFAULT_FORBIDDEN_CLIENTS);
+
+export function normalizeForbiddenRoles(
+  config?: KeycloakForbiddenRolesConfig,
+): ParsedKeycloakForbiddenRoles {
+  if (!config) {
+    return { realm: [], clients: {} };
+  }
+  return keycloakForbiddenRolesSchema.parse(config);
+}
+
+export function isKeycloakRoleForbidden(
+  role: KeycloakRoleTarget,
+  extra?: KeycloakForbiddenRolesConfig,
+): boolean {
+  const parsed = normalizeForbiddenRoles(extra);
+  const name = canonicalRoleName(role.name);
+  if (role.kind === "realm") {
+    return defaultForbiddenRealmSet.has(name) || parsed.realm.includes(name);
+  }
+  const client = canonicalRoleName(role.client);
+  if (defaultForbiddenClientSet.has(client)) {
+    return true;
+  }
+  const clientRoles = Object.hasOwn(parsed.clients, client) ? parsed.clients[client] : undefined;
+  return clientRoles ? clientRoles.includes(name) : false;
+}
+
+const groupPathSchema = z
+  .string()
+  .trim()
+  .min(2, "Group path must start with '/' and name a group")
+  .refine(
+    (value) => value.startsWith("/") && !value.endsWith("/") && !value.includes("//"),
+    "Group path must start with '/' without trailing or empty segments",
+  )
+  .refine(
+    (value) =>
+      value
+        .slice(1)
+        .split("/")
+        .every((segment) => segment !== "." && segment !== ".."),
+    "Group path must not contain '.' or '..' segments",
+  );
+
+export function createKeycloakExternalRefSchema(
+  forbiddenRoles?: KeycloakForbiddenRolesConfig,
+): z.ZodType<KeycloakExternalRef> {
+  const normalized = normalizeForbiddenRoles(forbiddenRoles);
+  return z
+    .object({
+      object: groupPathSchema,
+      realmRoles: z.array(roleNameSchema()).optional(),
+      clientRoles: z.array(keycloakClientRoleRefSchema).optional(),
+    })
+    .superRefine((ref, ctx) => {
+      if (ref.realmRoles) {
+        for (let i = 0; i < ref.realmRoles.length; i += 1) {
+          const roleName = ref.realmRoles[i];
+          if (roleName && isKeycloakRoleForbidden({ kind: "realm", name: roleName }, normalized)) {
+            ctx.addIssue({
+              code: "custom",
+              path: ["realmRoles", i],
+              message: `Realm role "${roleName}" is forbidden`,
+            });
+          }
+        }
+      }
+      if (ref.clientRoles) {
+        for (let i = 0; i < ref.clientRoles.length; i += 1) {
+          const entry = ref.clientRoles[i];
+          if (
+            entry &&
+            isKeycloakRoleForbidden(
+              { kind: "client", client: entry.client, name: entry.role },
+              normalized,
+            )
+          ) {
+            ctx.addIssue({
+              code: "custom",
+              path: ["clientRoles", i],
+              message: `Client role "${entry.client}:${entry.role}" is forbidden`,
+            });
+          }
+        }
+      }
+    });
+}
+
+export const keycloakExternalRefSchema: z.ZodType<KeycloakExternalRef> =
+  createKeycloakExternalRefSchema();
+
+export const KEYCLOAK_CONNECTOR_CAPABILITIES = [
+  "ensureAccount",
+  "disableAccount",
+  "ensureEntitlement",
+] as const;
+
+export const KEYCLOAK_CONNECTOR_SCHEMA: ConnectorSchema<KeycloakExternalRef> = {
+  type: KEYCLOAK_CONNECTOR_TYPE,
+  capabilities: KEYCLOAK_CONNECTOR_CAPABILITIES,
+  externalRef: keycloakExternalRefSchema,
+};
+
+export function extractForbiddenRolesFromConnection(
+  connection: unknown,
+): ParsedKeycloakForbiddenRoles {
+  if (connection && typeof connection === "object" && "forbiddenRoles" in connection) {
+    const raw = (connection as { forbiddenRoles?: unknown }).forbiddenRoles;
+    if (raw !== undefined) {
+      return keycloakForbiddenRolesSchema.parse(raw);
+    }
+  }
+  return { realm: [], clients: {} };
+}
+
+export function createKeycloakConnectorSchema(
+  connection?: unknown,
+): ConnectorSchema<KeycloakExternalRef> {
+  const forbiddenRoles = extractForbiddenRolesFromConnection(connection);
+  return {
+    type: KEYCLOAK_CONNECTOR_TYPE,
+    capabilities: KEYCLOAK_CONNECTOR_CAPABILITIES,
+    externalRef: createKeycloakExternalRefSchema(forbiddenRoles),
+  };
+}

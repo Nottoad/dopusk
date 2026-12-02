@@ -1,0 +1,785 @@
+import { redactSecrets } from "@dopusk/config";
+import {
+  type Connector,
+  type ConnectorAccount,
+  ConnectorError,
+  type ExternalRef,
+  type MutationResult,
+} from "@dopusk/connector-kit";
+import { type ConnectorErrorReason, connectorErrorReasonSchema } from "@dopusk/contract";
+import type { DB, Json } from "@dopusk/db";
+import { getMeter } from "@dopusk/observability";
+import type { Transaction } from "kysely";
+import type { Actor } from "../actor";
+import {
+  AUDIT_ACTION,
+  AUDIT_OBJECT_TYPE,
+  AUDIT_REASON_CODE_SET,
+  type AuditLogger,
+  type AuditReasonCode,
+  audit,
+  flushTransactionAuditLogs,
+} from "../audit";
+import { recalculateRequestStatuses } from "../catalog/request-status";
+import type { Clock } from "../clock";
+import {
+  type OutboxFailureInfo,
+  type OutboxHandlerContext,
+  type OutboxService,
+  type OutboxTaskFor,
+  TaskError,
+} from "../outbox";
+import {
+  type GrantNotifier,
+  notifyDriftRegrantFailed,
+  notifyGrantActive,
+  notifyGrantFailed,
+  notifyGrantRevoked,
+  notifyRevokeFailed,
+} from "./notifications";
+import { cancelUndeliveredItems, type UndeliveredCancelReason } from "./undelivered";
+
+const SYSTEM_ACTOR: Actor = { kind: "system", login: "system" };
+const CONNECTOR_ERROR_REASON_SET: ReadonlySet<string> = new Set(connectorErrorReasonSchema.options);
+const EXPIRED_REVOKE_BUCKET_BOUNDARIES_SECONDS = [0.5, 1, 2.5, 5, 10, 30, 60, 120, 300, 600];
+
+function recordExpiredToRevokedMetric(durationSeconds: number, systemCode: string): void {
+  try {
+    getMeter()
+      .createHistogram("expired_to_revoked_duration_seconds", {
+        description: "Duration in seconds from grant expiry to completed revocation",
+        unit: "s",
+        advice: {
+          explicitBucketBoundaries: EXPIRED_REVOKE_BUCKET_BOUNDARIES_SECONDS,
+        },
+      })
+      .record(durationSeconds, { system: systemCode });
+  } catch {
+    // Metrics failure must not affect the committed use case.
+  }
+}
+
+export interface SyncGrantDeps {
+  resolveConnector: (systemCode: string) => Connector;
+  outbox: OutboxService;
+  notify: GrantNotifier;
+  supportsAccountCreation?: (systemCode: string, connector: Connector) => boolean;
+  onSecretRejected?: (systemCode: string, error: unknown) => Promise<void>;
+  onApprovalToGrantingDuration?: (durationSeconds: number, systemCode: string) => void;
+  secretValues?: readonly string[];
+  logger?: AuditLogger;
+}
+
+export interface SyncGrantFailureDeps {
+  notify: GrantNotifier;
+  secretValues?: readonly string[];
+}
+
+export interface SyncGrantResult {
+  status: "active" | "revoking" | "revoked" | "failed";
+  result: "changed" | "already" | "noop";
+}
+
+interface MissingAccount {
+  missingAccount: { personId: string; systemId: string; systemCode: string };
+}
+
+type SyncOutcome = SyncGrantResult | MissingAccount;
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function parseExternalRef(raw: Json, entitlementId: string): ExternalRef {
+  if (!isPlainObject(raw) || typeof raw.object !== "string" || raw.object.trim() === "") {
+    throw new TaskError("permanent", `Entitlement ${entitlementId} has invalid external_ref`, {
+      code: "group_missing",
+    });
+  }
+  return { ...raw, object: raw.object };
+}
+
+function asAuditReasonCode(value: string | null): AuditReasonCode | undefined {
+  if (value !== null && AUDIT_REASON_CODE_SET.has(value)) {
+    return value as AuditReasonCode;
+  }
+  return undefined;
+}
+
+function defaultSupportsAccountCreation(connector: Connector): boolean {
+  return (
+    typeof connector.ensureAccount === "function" &&
+    connector.describe().capabilities.includes("ensureAccount")
+  );
+}
+
+function toConnectorErrorReason(error: OutboxFailureInfo): ConnectorErrorReason {
+  if (error.code !== undefined && CONNECTOR_ERROR_REASON_SET.has(error.code)) {
+    return error.code as ConnectorErrorReason;
+  }
+  return error.kind === "retryable" ? "system_unavailable" : "unknown";
+}
+
+function convertToTaskError(error: unknown, secretValues: readonly string[]): never {
+  if (error instanceof TaskError) {
+    throw error;
+  }
+  if (error instanceof ConnectorError) {
+    throw new TaskError(error.kind, redactSecrets(error.message, secretValues), {
+      code: error.reason,
+      cause: error,
+    });
+  }
+  const message = error instanceof Error ? error.message : String(error);
+  throw new TaskError("retryable", redactSecrets(message, secretValues), { cause: error });
+}
+
+async function loadSyncTarget(trx: Transaction<DB>, grantId: string) {
+  const grant = await trx
+    .selectFrom("access_grant")
+    .selectAll()
+    .where("id", "=", grantId)
+    .forUpdate()
+    .executeTakeFirst();
+  if (!grant) {
+    return undefined;
+  }
+
+  const [entitlement, person] = await Promise.all([
+    trx
+      .selectFrom("entitlement")
+      .innerJoin("target_system", "target_system.id", "entitlement.system_id")
+      .select((eb) => [
+        "entitlement.id",
+        "entitlement.system_id",
+        "entitlement.code",
+        "entitlement.name",
+        "entitlement.external_ref",
+        eb.ref("target_system.code").as("system_code"),
+        eb.ref("target_system.name").as("system_name"),
+      ])
+      .where("entitlement.id", "=", grant.entitlement_id)
+      .executeTakeFirstOrThrow(),
+    trx
+      .selectFrom("person")
+      .select(["id", "login", "full_name", "status"])
+      .where("id", "=", grant.person_id)
+      .executeTakeFirstOrThrow(),
+  ]);
+
+  const account = await trx
+    .selectFrom("external_account")
+    .select(["id", "external_id", "login"])
+    .where("system_id", "=", entitlement.system_id)
+    .where("person_id", "=", grant.person_id)
+    .executeTakeFirst();
+
+  const requestItem =
+    grant.request_item_id === null
+      ? undefined
+      : await trx
+          .selectFrom("request_item")
+          .innerJoin("request", "request.id", "request_item.request_id")
+          .select([
+            "request_item.id",
+            "request_item.request_id",
+            "request_item.status",
+            "request.author_id",
+          ])
+          .where("request_item.id", "=", grant.request_item_id)
+          .executeTakeFirst();
+
+  return { grant, entitlement, person, account, requestItem };
+}
+
+type SyncTarget = NonNullable<Awaited<ReturnType<typeof loadSyncTarget>>>;
+
+const WITHDRAWN_ITEM_REASON = {
+  expired: "term_passed",
+  offboarding: "offboarding",
+} as const satisfies Record<string, UndeliveredCancelReason>;
+
+// A grant that must not be granted any more (expired before it was granted, or its holder is
+// disabled) is withdrawn under its lock before any external call: revoking with the reason, a
+// revoke job for an earlier attempt that may have reached the system, and the item closed.
+async function withdrawBeforeGranting(
+  trx: Transaction<DB>,
+  target: SyncTarget,
+  reason: keyof typeof WITHDRAWN_ITEM_REASON,
+  options: { clock: Clock; now: Date; outbox: OutboxService; secretValues: readonly string[] },
+): Promise<SyncGrantResult> {
+  const { grant, entitlement, person, requestItem } = target;
+  const auditOptions = { clock: options.clock, secretValues: options.secretValues };
+
+  await trx
+    .updateTable("access_grant")
+    .set({ status: "revoking", revoke_reason: reason })
+    .where("id", "=", grant.id)
+    .execute();
+
+  await options.outbox.enqueue(trx, {
+    operation: "sync_grant",
+    grantId: grant.id,
+    grantStatus: "revoking",
+    expiresAt: grant.expires_at,
+    requestedBy: null,
+  });
+
+  await audit(
+    trx,
+    SYSTEM_ACTOR,
+    {
+      action: AUDIT_ACTION.GRANT_REVOKED,
+      objectType: AUDIT_OBJECT_TYPE.ACCESS_GRANT,
+      objectId: Number(grant.id),
+      details: {
+        systemCode: entitlement.system_code,
+        systemName: entitlement.system_name,
+        entitlementId: Number(entitlement.id),
+        entitlementCode: entitlement.code,
+        entitlementName: entitlement.name,
+        personId: Number(person.id),
+        personLogin: person.login,
+        personName: person.full_name,
+        status: "revoking",
+        reason,
+        ...(requestItem ? { requestId: Number(requestItem.request_id) } : {}),
+      },
+    },
+    auditOptions,
+  );
+
+  await cancelUndeliveredItems(trx, [grant.id], WITHDRAWN_ITEM_REASON[reason], {
+    now: options.now,
+    record: (input) => audit(trx, SYSTEM_ACTOR, input, auditOptions),
+  });
+
+  return { status: "revoking", result: "noop" };
+}
+
+// Holds no grant lock, so it may wait for the person row: an in-flight ensure_account keeps that
+// row from its first statement until its account commits, and the read after the lock sees that
+// commit. The idempotency key deduplicates only queued jobs, so a finished one needs that read.
+async function enqueueEnsureAccount(
+  ctx: OutboxHandlerContext,
+  task: OutboxTaskFor<"sync_grant">,
+  outbox: OutboxService,
+  target: MissingAccount["missingAccount"],
+): Promise<"enqueued" | "account_created" | "person_disabled"> {
+  return ctx.db.transaction().execute(async (trx) => {
+    const person = await trx
+      .selectFrom("person")
+      .select("status")
+      .where("id", "=", target.personId)
+      .forNoKeyUpdate()
+      .executeTakeFirstOrThrow();
+    if (person.status === "disabled") {
+      return "person_disabled";
+    }
+    const account = await trx
+      .selectFrom("external_account")
+      .select("id")
+      .where("system_id", "=", target.systemId)
+      .where("person_id", "=", target.personId)
+      .executeTakeFirst();
+    if (account) {
+      return "account_created";
+    }
+    await outbox.enqueue(trx, {
+      operation: "ensure_account",
+      personId: target.personId,
+      systemId: target.systemId,
+      requestedBy: task.requestedBy,
+    });
+    return "enqueued";
+  });
+}
+
+export async function executeSyncGrant(
+  ctx: OutboxHandlerContext,
+  task: OutboxTaskFor<"sync_grant">,
+  deps: SyncGrantDeps,
+): Promise<SyncGrantResult> {
+  const secretValues = deps.secretValues ?? [];
+  let committedTrx: Transaction<DB> | undefined;
+  let durationMetric: { durationSeconds: number; systemCode: string } | undefined;
+  let expiredRevokeMetric: { durationSeconds: number; systemCode: string } | undefined;
+
+  const result = await ctx.db.transaction().execute(async (trx): Promise<SyncOutcome> => {
+    committedTrx = trx;
+    const loaded = await loadSyncTarget(trx, task.grantId);
+    if (!loaded) {
+      throw new TaskError("permanent", `Grant ${task.grantId} not found`, { code: "unknown" });
+    }
+    // Read after the grant lock: waiting for it can outlast the expiry.
+    const now = ctx.clock.now();
+
+    const { grant, entitlement, person, account, requestItem } = loaded;
+    if (grant.status === "revoked" || grant.status === "failed") {
+      return { status: grant.status, result: "noop" };
+    }
+
+    const withdrawReason =
+      grant.status !== "revoking" && person.status === "disabled"
+        ? "offboarding"
+        : grant.status === "pending" &&
+            grant.expires_at !== null &&
+            grant.expires_at.getTime() <= now.getTime()
+          ? "expired"
+          : undefined;
+    if (withdrawReason !== undefined) {
+      return withdrawBeforeGranting(trx, loaded, withdrawReason, {
+        clock: ctx.clock,
+        now,
+        outbox: deps.outbox,
+        secretValues,
+      });
+    }
+
+    let connector: Connector;
+    try {
+      connector = deps.resolveConnector(entitlement.system_code);
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      throw new TaskError("permanent", redactSecrets(msg, secretValues), {
+        code: "unknown",
+        cause: error,
+      });
+    }
+
+    const externalRef = parseExternalRef(entitlement.external_ref, entitlement.id);
+    const connectorAccount: ConnectorAccount | undefined = account
+      ? {
+          externalId: account.external_id,
+          ...(account.login !== null ? { login: account.login } : {}),
+        }
+      : undefined;
+
+    if (grant.status === "revoking") {
+      let mutationResult: "changed" | "already" = "already";
+      const accountMissing = !connectorAccount;
+
+      if (connectorAccount) {
+        try {
+          const outcome = await connector.revoke(connectorAccount, externalRef);
+          mutationResult = outcome.result;
+        } catch (error) {
+          await deps.onSecretRejected?.(entitlement.system_code, error);
+          convertToTaskError(error, secretValues);
+        }
+      }
+
+      await trx
+        .updateTable("access_grant")
+        .set({ status: "revoked", revoked_at: now })
+        .where("id", "=", grant.id)
+        .execute();
+
+      const revokeReason = asAuditReasonCode(grant.revoke_reason);
+      await audit(
+        trx,
+        SYSTEM_ACTOR,
+        {
+          action: AUDIT_ACTION.GRANT_REVOKED,
+          objectType: AUDIT_OBJECT_TYPE.ACCESS_GRANT,
+          objectId: Number(grant.id),
+          details: {
+            systemCode: entitlement.system_code,
+            systemName: entitlement.system_name,
+            entitlementId: Number(entitlement.id),
+            entitlementCode: entitlement.code,
+            entitlementName: entitlement.name,
+            personId: Number(person.id),
+            personLogin: person.login,
+            personName: person.full_name,
+            result: mutationResult,
+            ...(accountMissing ? { accountMissing: true } : {}),
+            ...(revokeReason !== undefined ? { reason: revokeReason } : {}),
+            ...(requestItem ? { requestId: Number(requestItem.request_id) } : {}),
+          },
+        },
+        { clock: ctx.clock, secretValues },
+      );
+
+      await notifyGrantRevoked(trx, deps.notify, {
+        grantId: grant.id,
+        recipientId: Number(grant.person_id),
+        resource: entitlement.name,
+        holderName: person.full_name,
+        revokedAt: now,
+        reasonCode: grant.revoke_reason ?? "manual",
+      });
+
+      if (grant.revoke_reason === "expired" && grant.expires_at !== null) {
+        expiredRevokeMetric = {
+          durationSeconds: Math.max(0, (now.getTime() - grant.expires_at.getTime()) / 1000),
+          systemCode: entitlement.system_code,
+        };
+      }
+
+      return { status: "revoked", result: mutationResult };
+    }
+
+    // Granting path for pending and active (verification / extension / drift re-grant).
+    if (!connectorAccount) {
+      const canCreate = deps.supportsAccountCreation
+        ? deps.supportsAccountCreation(entitlement.system_code, connector)
+        : defaultSupportsAccountCreation(connector);
+
+      if (canCreate) {
+        // Enqueued after this transaction lets the grant go: offboarding locks the person, then the
+        // grant, and PostgreSQL cannot see a cycle that passes through an await on another
+        // transaction. Nothing has been written here yet.
+        return {
+          missingAccount: {
+            personId: grant.person_id,
+            systemId: entitlement.system_id,
+            systemCode: entitlement.system_code,
+          },
+        };
+      }
+
+      throw new TaskError(
+        "permanent",
+        `No external account for person ${person.id} in system "${entitlement.system_code}" and connector does not support account creation`,
+        { code: "account_missing" },
+      );
+    }
+
+    let mutation: MutationResult;
+    try {
+      mutation = await connector.grant(
+        connectorAccount,
+        externalRef,
+        grant.expires_at !== null ? { expiresAt: grant.expires_at } : undefined,
+      );
+    } catch (error) {
+      await deps.onSecretRejected?.(entitlement.system_code, error);
+      convertToTaskError(error, secretValues);
+    }
+
+    if (grant.status === "pending") {
+      await trx
+        .updateTable("access_grant")
+        .set({ status: "active" })
+        .where("id", "=", grant.id)
+        .execute();
+
+      if (requestItem) {
+        await trx
+          .updateTable("request_item")
+          .set({ status: "provisioned" })
+          .where("id", "=", requestItem.id)
+          .execute();
+        await recalculateRequestStatuses(trx, [requestItem.request_id], now);
+      }
+
+      await audit(
+        trx,
+        SYSTEM_ACTOR,
+        {
+          action: AUDIT_ACTION.GRANT_ACTIVATED,
+          objectType: AUDIT_OBJECT_TYPE.ACCESS_GRANT,
+          objectId: Number(grant.id),
+          details: {
+            systemCode: entitlement.system_code,
+            systemName: entitlement.system_name,
+            entitlementId: Number(entitlement.id),
+            entitlementCode: entitlement.code,
+            entitlementName: entitlement.name,
+            personId: Number(person.id),
+            personLogin: person.login,
+            personName: person.full_name,
+            result: mutation.result,
+            status: "active",
+            ...(requestItem
+              ? {
+                  requestId: Number(requestItem.request_id),
+                  requestItemId: Number(requestItem.id),
+                }
+              : {}),
+          },
+        },
+        { clock: ctx.clock, secretValues },
+      );
+
+      await notifyGrantActive(trx, deps.notify, {
+        grantId: grant.id,
+        recipientId: Number(requestItem?.author_id ?? grant.person_id),
+        // The holder comes first so a shared address goes to the holder's language.
+        recipients: [
+          ...new Set([
+            Number(grant.person_id),
+            ...(requestItem ? [Number(requestItem.author_id)] : []),
+          ]),
+        ],
+        resource: entitlement.name,
+        recipientName: person.full_name,
+        expiresAt: grant.expires_at,
+      });
+
+      durationMetric = {
+        durationSeconds: Math.max(0, (now.getTime() - grant.valid_from.getTime()) / 1000),
+        systemCode: entitlement.system_code,
+      };
+
+      return { status: "active", result: mutation.result };
+    }
+
+    // Active grant verification / re-granting: close open missing drift item if present.
+    const resolvedDrifts = await trx
+      .updateTable("drift_event")
+      .set({ resolved_at: now, resolution: "enforced", last_error: null })
+      .where("grant_id", "=", grant.id)
+      .where("kind", "=", "missing")
+      .where("resolved_at", "is", null)
+      .returning("id")
+      .execute();
+
+    if (mutation.result !== "already" || resolvedDrifts.length > 0) {
+      await audit(
+        trx,
+        SYSTEM_ACTOR,
+        {
+          action: AUDIT_ACTION.GRANT_ACTIVATED,
+          objectType: AUDIT_OBJECT_TYPE.ACCESS_GRANT,
+          objectId: Number(grant.id),
+          details: {
+            systemCode: entitlement.system_code,
+            systemName: entitlement.system_name,
+            entitlementId: Number(entitlement.id),
+            entitlementCode: entitlement.code,
+            entitlementName: entitlement.name,
+            personId: Number(person.id),
+            personLogin: person.login,
+            personName: person.full_name,
+            result: mutation.result,
+            status: "active",
+            verification: true,
+            ...(resolvedDrifts[0] ? { driftEventId: Number(resolvedDrifts[0].id) } : {}),
+          },
+        },
+        { clock: ctx.clock, secretValues },
+      );
+    }
+
+    return { status: "active", result: mutation.result };
+  });
+
+  if ("missingAccount" in result) {
+    const target = result.missingAccount;
+    const outcome = await enqueueEnsureAccount(ctx, task, deps.outbox, target);
+    const missing = `No external account for person ${target.personId} in system "${target.systemCode}"`;
+    const message =
+      outcome === "enqueued"
+        ? `${missing}; ensure_account enqueued`
+        : outcome === "account_created"
+          ? `${missing} at read time; it was created concurrently, ensure_account not enqueued`
+          : `${missing}; person was disabled concurrently, ensure_account not enqueued`;
+    throw new TaskError("retryable", message, { code: "account_missing" });
+  }
+
+  if (committedTrx) {
+    flushTransactionAuditLogs(committedTrx, deps.logger);
+  }
+  if (durationMetric) {
+    deps.onApprovalToGrantingDuration?.(durationMetric.durationSeconds, durationMetric.systemCode);
+  }
+  if (expiredRevokeMetric) {
+    recordExpiredToRevokedMetric(
+      expiredRevokeMetric.durationSeconds,
+      expiredRevokeMetric.systemCode,
+    );
+  }
+
+  return result;
+}
+
+export async function failSyncGrant(
+  trx: Transaction<DB>,
+  task: OutboxTaskFor<"sync_grant">,
+  error: OutboxFailureInfo,
+  deps: SyncGrantFailureDeps,
+  ctx: { clock: Clock },
+): Promise<void> {
+  const secretValues = deps.secretValues ?? [];
+  const now = ctx.clock.now();
+  const loaded = await loadSyncTarget(trx, task.grantId);
+  if (!loaded) {
+    return;
+  }
+
+  const newerTask = await trx
+    .selectFrom("outbox_task")
+    .select("id")
+    .where("grant_id", "=", loaded.grant.id)
+    .where("operation", "=", "sync_grant")
+    .where("id", ">", task.id)
+    .limit(1)
+    .executeTakeFirst();
+  if (newerTask) {
+    return;
+  }
+
+  const { grant, entitlement, person, requestItem } = loaded;
+  if (grant.status === "revoked" || grant.status === "failed") {
+    return;
+  }
+
+  const reasonCode = toConnectorErrorReason(error);
+
+  if (grant.status === "pending") {
+    await trx
+      .updateTable("access_grant")
+      .set({ status: "failed" })
+      .where("id", "=", grant.id)
+      .execute();
+
+    if (requestItem) {
+      await trx
+        .updateTable("request_item")
+        .set({ status: "failed" })
+        .where("id", "=", requestItem.id)
+        .where("status", "=", "approved")
+        .execute();
+      await recalculateRequestStatuses(trx, [requestItem.request_id], now);
+    }
+
+    await audit(
+      trx,
+      SYSTEM_ACTOR,
+      {
+        action: AUDIT_ACTION.GRANT_FAILED,
+        objectType: AUDIT_OBJECT_TYPE.ACCESS_GRANT,
+        objectId: Number(grant.id),
+        details: {
+          systemCode: entitlement.system_code,
+          systemName: entitlement.system_name,
+          entitlementId: Number(entitlement.id),
+          entitlementCode: entitlement.code,
+          entitlementName: entitlement.name,
+          personId: Number(person.id),
+          personLogin: person.login,
+          personName: person.full_name,
+          reason: reasonCode,
+          ...(requestItem
+            ? {
+                requestId: Number(requestItem.request_id),
+                requestItemId: Number(requestItem.id),
+              }
+            : {}),
+        },
+      },
+      { clock: ctx.clock, secretValues },
+    );
+
+    await notifyGrantFailed(trx, deps.notify, {
+      grantId: grant.id,
+      taskId: task.id,
+      requestId: Number(requestItem?.request_id ?? grant.id),
+      resource: entitlement.name,
+      recipientName: person.full_name,
+      occurredAt: now,
+      reasonCode,
+    });
+    return;
+  }
+
+  if (grant.status === "revoking") {
+    await audit(
+      trx,
+      SYSTEM_ACTOR,
+      {
+        action: AUDIT_ACTION.GRANT_FAILED,
+        objectType: AUDIT_OBJECT_TYPE.ACCESS_GRANT,
+        objectId: Number(grant.id),
+        details: {
+          operation: "revoke",
+          systemCode: entitlement.system_code,
+          systemName: entitlement.system_name,
+          entitlementId: Number(entitlement.id),
+          entitlementCode: entitlement.code,
+          entitlementName: entitlement.name,
+          personId: Number(person.id),
+          personLogin: person.login,
+          personName: person.full_name,
+          reason: reasonCode,
+          ...(grant.revoke_reason !== null ? { revokeReason: grant.revoke_reason } : {}),
+        },
+      },
+      { clock: ctx.clock, secretValues },
+    );
+
+    await notifyRevokeFailed(trx, deps.notify, {
+      grantId: grant.id,
+      taskId: task.id,
+      personId: Number(person.id),
+      resource: entitlement.name,
+      holderName: person.full_name,
+      occurredAt: now,
+      reasonCode,
+    });
+    return;
+  }
+
+  // Active grant re-grant / extension failure: grant stays active, item and request stay unchanged.
+  const openMissingDrift = await trx
+    .selectFrom("drift_event")
+    .select(["id"])
+    .where("grant_id", "=", grant.id)
+    .where("kind", "=", "missing")
+    .where("resolved_at", "is", null)
+    .forUpdate()
+    .executeTakeFirst();
+
+  if (openMissingDrift) {
+    await trx
+      .updateTable("drift_event")
+      .set({ last_error: reasonCode })
+      .where("id", "=", openMissingDrift.id)
+      .execute();
+
+    await notifyDriftRegrantFailed(trx, deps.notify, {
+      driftEventId: Number(openMissingDrift.id),
+      resource: entitlement.name,
+      systemName: entitlement.system_name,
+      occurredAt: now,
+      reasonCode,
+    });
+  } else if (requestItem) {
+    await notifyGrantFailed(trx, deps.notify, {
+      grantId: grant.id,
+      taskId: task.id,
+      requestId: Number(requestItem.request_id),
+      resource: entitlement.name,
+      recipientName: person.full_name,
+      occurredAt: now,
+      reasonCode,
+    });
+  }
+
+  await audit(
+    trx,
+    SYSTEM_ACTOR,
+    {
+      action: AUDIT_ACTION.GRANT_FAILED,
+      objectType: AUDIT_OBJECT_TYPE.ACCESS_GRANT,
+      objectId: Number(grant.id),
+      details: {
+        operation: "regrant",
+        systemCode: entitlement.system_code,
+        systemName: entitlement.system_name,
+        entitlementId: Number(entitlement.id),
+        entitlementCode: entitlement.code,
+        entitlementName: entitlement.name,
+        personId: Number(person.id),
+        personLogin: person.login,
+        personName: person.full_name,
+        reason: reasonCode,
+        ...(openMissingDrift ? { driftEventId: Number(openMissingDrift.id) } : {}),
+        ...(requestItem ? { requestId: Number(requestItem.request_id) } : {}),
+      },
+    },
+    { clock: ctx.clock, secretValues },
+  );
+}

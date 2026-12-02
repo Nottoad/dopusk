@@ -1,0 +1,474 @@
+export type RouteMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "*";
+
+export type RouteAccess =
+  | "public"
+  | "authenticated"
+  | "visibility"
+  | "request_visibility"
+  | "owner_or_admin"
+  | "admin"
+  | "requester"
+  | "approver"
+  | "holder_or_owner_or_admin"
+  | "holder"
+  | "requester_or_admin";
+
+export interface RouteMeta {
+  readonly method: RouteMethod;
+  readonly path: string;
+  readonly access: RouteAccess;
+  readonly caller: string;
+  readonly notSelf?: boolean;
+}
+
+export const ROUTES = {
+  "probes.healthz": {
+    method: "GET",
+    path: "/healthz",
+    access: "public",
+    caller: "public",
+  },
+  "probes.readyz": {
+    method: "GET",
+    path: "/readyz",
+    access: "public",
+    caller: "public",
+  },
+  "auth.handler": {
+    method: "*",
+    path: "/api/auth/*",
+    access: "public",
+    caller: "public",
+  },
+  "me.get": {
+    method: "GET",
+    path: "/api/me",
+    access: "authenticated",
+    caller: "all",
+  },
+  "me.update": {
+    method: "PATCH",
+    path: "/api/me",
+    access: "authenticated",
+    caller: "all",
+  },
+  "tasks.get": {
+    method: "GET",
+    path: "/api/tasks/:id",
+    access: "requester_or_admin",
+    caller: "requester, admin",
+  },
+
+  "catalog.list": {
+    method: "GET",
+    path: "/api/catalog",
+    access: "authenticated",
+    caller: "all",
+  },
+  "catalog.get": {
+    method: "GET",
+    path: "/api/catalog/:id",
+    access: "authenticated",
+    caller: "all",
+  },
+  "entitlements.holders": {
+    method: "GET",
+    path: "/api/entitlements/:id/holders",
+    access: "visibility",
+    caller: "visibility",
+  },
+  "adminCatalog.list": {
+    method: "GET",
+    path: "/api/admin/catalog",
+    access: "owner_or_admin",
+    caller: "admin, owner",
+  },
+  "adminEntitlements.get": {
+    method: "GET",
+    path: "/api/admin/entitlements/:id",
+    access: "owner_or_admin",
+    caller: "admin, owner",
+  },
+  "adminEntitlements.create": {
+    method: "POST",
+    path: "/api/admin/entitlements",
+    access: "admin",
+    caller: "admin",
+  },
+  "adminEntitlements.update": {
+    method: "PATCH",
+    path: "/api/admin/entitlements/:id",
+    access: "admin",
+    caller: "admin",
+  },
+  "adminEntitlements.retire": {
+    method: "POST",
+    path: "/api/admin/entitlements/:id/retire",
+    access: "admin",
+    caller: "admin",
+  },
+  "adminEntitlements.restore": {
+    method: "POST",
+    path: "/api/admin/entitlements/:id/restore",
+    access: "admin",
+    caller: "admin",
+  },
+  "adminEntitlements.delete": {
+    method: "DELETE",
+    path: "/api/admin/entitlements/:id",
+    access: "admin",
+    caller: "admin",
+  },
+  "adminEntitlements.apply": {
+    method: "POST",
+    path: "/api/admin/entitlements/:id/apply",
+    access: "admin",
+    caller: "admin",
+  },
+  "adminEntitlements.setOwners": {
+    method: "PUT",
+    path: "/api/admin/entitlements/:id/owners",
+    access: "admin",
+    caller: "admin",
+  },
+  "adminSystems.setOwners": {
+    method: "PUT",
+    path: "/api/admin/systems/:code/owners",
+    access: "admin",
+    caller: "admin",
+  },
+  "systems.list": {
+    method: "GET",
+    path: "/api/systems",
+    access: "authenticated",
+    caller: "all",
+  },
+  "systems.icon": {
+    method: "GET",
+    path: "/api/systems/:code/icon",
+    access: "authenticated",
+    caller: "all",
+  },
+
+  "requests.create": {
+    method: "POST",
+    path: "/api/requests",
+    access: "authenticated",
+    caller: "all; for others per setting",
+  },
+  "requests.list": {
+    method: "GET",
+    path: "/api/requests",
+    access: "request_visibility",
+    caller: "all (mine); others per request visibility",
+  },
+  "requests.get": {
+    method: "GET",
+    path: "/api/requests/:id",
+    access: "request_visibility",
+    caller: "request visibility (participant and admin always)",
+  },
+  "requests.cancel": {
+    method: "POST",
+    path: "/api/requests/:id/cancel",
+    access: "requester",
+    caller: "author",
+  },
+  "requestItems.cancel": {
+    method: "POST",
+    path: "/api/request-items/:id/cancel",
+    access: "requester",
+    caller: "author (before decision on item)",
+  },
+  "approvals.list": {
+    method: "GET",
+    path: "/api/approvals",
+    access: "owner_or_admin",
+    caller: "owner, admin",
+  },
+  "approvals.decided": {
+    method: "GET",
+    path: "/api/approvals/decided",
+    access: "owner_or_admin",
+    caller: "owner, admin",
+  },
+  "requestItems.decision": {
+    method: "POST",
+    path: "/api/request-items/:id/decision",
+    access: "approver",
+    caller: "current step approver (not author, not beneficiary, not prior step)",
+    notSelf: true,
+  },
+
+  "grants.mine": {
+    method: "GET",
+    path: "/api/grants/mine",
+    access: "authenticated",
+    caller: "all",
+  },
+  "grants.revoke": {
+    method: "POST",
+    path: "/api/grants/:id/revoke",
+    access: "holder_or_owner_or_admin",
+    caller: "admin, owner, holder",
+  },
+  "grants.extend": {
+    method: "POST",
+    path: "/api/grants/:id/extend",
+    access: "holder",
+    caller: "holder of term grant",
+  },
+  "grants.retry": {
+    method: "POST",
+    path: "/api/grants/:id/retry",
+    access: "admin",
+    caller: "admin",
+  },
+  "grants.close": {
+    method: "POST",
+    path: "/api/grants/:id/close",
+    access: "admin",
+    caller: "admin",
+  },
+
+  "people.list": {
+    method: "GET",
+    path: "/api/people",
+    access: "authenticated",
+    caller: "all",
+  },
+  "adminPeople.update": {
+    method: "PATCH",
+    path: "/api/admin/people/:id",
+    access: "admin",
+    caller: "admin",
+  },
+  "people.get": {
+    method: "GET",
+    path: "/api/people/:id",
+    access: "authenticated",
+    caller: "all (grants/history per visibility settings; self and admin always)",
+  },
+  "onboarding.create": {
+    method: "POST",
+    path: "/api/onboarding",
+    access: "admin",
+    caller: "admin",
+  },
+  "onboarding.check": {
+    method: "GET",
+    path: "/api/onboarding/check",
+    access: "admin",
+    caller: "admin",
+  },
+  "onboarding.retryAccount": {
+    method: "POST",
+    path: "/api/onboarding/:requestId/retry-account",
+    access: "admin",
+    caller: "admin",
+  },
+  "people.resendInvite": {
+    method: "POST",
+    path: "/api/people/:id/resend-invite",
+    access: "admin",
+    caller: "admin",
+  },
+  "people.offboard": {
+    method: "POST",
+    path: "/api/people/:id/offboard",
+    access: "admin",
+    caller: "admin (not self, not last admin)",
+    notSelf: true,
+  },
+  "people.offboardRetry": {
+    method: "POST",
+    path: "/api/people/:id/offboard/retry",
+    access: "admin",
+    caller: "admin",
+  },
+
+  "adminUsers.list": {
+    method: "GET",
+    path: "/api/admin/users",
+    access: "admin",
+    caller: "admin",
+  },
+  "adminUsers.sessions": {
+    method: "GET",
+    path: "/api/admin/users/:id/sessions",
+    access: "admin",
+    caller: "admin",
+  },
+  "adminUsers.grantAdmin": {
+    method: "POST",
+    path: "/api/admin/users/:id/grant-admin",
+    access: "admin",
+    caller: "admin (not self)",
+    notSelf: true,
+  },
+  "adminUsers.revokeAdmin": {
+    method: "POST",
+    path: "/api/admin/users/:id/revoke-admin",
+    access: "admin",
+    caller: "admin (not self, not last admin)",
+    notSelf: true,
+  },
+  "adminUsers.ban": {
+    method: "POST",
+    path: "/api/admin/users/:id/ban",
+    access: "admin",
+    caller: "admin (not self, not last admin)",
+    notSelf: true,
+  },
+  "adminUsers.unban": {
+    method: "POST",
+    path: "/api/admin/users/:id/unban",
+    access: "admin",
+    caller: "admin (not self, not last admin)",
+    notSelf: true,
+  },
+  "adminUsers.revokeSessions": {
+    method: "POST",
+    path: "/api/admin/users/:id/sessions/revoke",
+    access: "admin",
+    caller: "admin",
+  },
+
+  "adminSystems.list": {
+    method: "GET",
+    path: "/api/admin/systems",
+    access: "admin",
+    caller: "admin",
+  },
+  "adminSystems.refresh": {
+    method: "POST",
+    path: "/api/admin/systems/:code/refresh",
+    access: "admin",
+    caller: "admin",
+  },
+  "adminSystems.check": {
+    method: "POST",
+    path: "/api/admin/systems/:code/check",
+    access: "admin",
+    caller: "admin",
+  },
+  "adminSystems.objects": {
+    method: "GET",
+    path: "/api/admin/systems/:code/objects",
+    access: "admin",
+    caller: "admin",
+  },
+
+  "import.groupsPreview": {
+    method: "GET",
+    path: "/api/admin/catalog/import/preview",
+    access: "admin",
+    caller: "admin",
+  },
+  "import.groupsApply": {
+    method: "POST",
+    path: "/api/admin/catalog/import/apply",
+    access: "admin",
+    caller: "admin",
+  },
+  "import.membersPreview": {
+    method: "GET",
+    path: "/api/admin/catalog/import/members/preview",
+    access: "admin",
+    caller: "admin",
+  },
+  "import.membersApply": {
+    method: "POST",
+    path: "/api/admin/catalog/import/members/apply",
+    access: "admin",
+    caller: "admin",
+  },
+
+  "drift.list": {
+    method: "GET",
+    path: "/api/drift",
+    access: "admin",
+    caller: "admin",
+  },
+  "reconcile.runs": {
+    method: "GET",
+    path: "/api/reconcile/runs",
+    access: "admin",
+    caller: "admin",
+  },
+  "reconcile.summary": {
+    method: "GET",
+    path: "/api/reconcile/summary",
+    access: "admin",
+    caller: "admin",
+  },
+  "drift.accept": {
+    method: "POST",
+    path: "/api/drift/:id/accept",
+    access: "admin",
+    caller: "admin (not self)",
+    notSelf: true,
+  },
+  "drift.enforce": {
+    method: "POST",
+    path: "/api/drift/:id/enforce",
+    access: "admin",
+    caller: "admin (not self)",
+    notSelf: true,
+  },
+  "externalAccounts.link": {
+    method: "POST",
+    path: "/api/external-accounts/:id/link",
+    access: "admin",
+    caller: "admin (not self, matching email)",
+    notSelf: true,
+  },
+
+  "settings.effective": {
+    method: "GET",
+    path: "/api/settings/effective",
+    access: "authenticated",
+    caller: "all",
+  },
+  "adminSettings.get": {
+    method: "GET",
+    path: "/api/admin/settings",
+    access: "admin",
+    caller: "admin",
+  },
+  "adminSettings.update": {
+    method: "PUT",
+    path: "/api/admin/settings",
+    access: "admin",
+    caller: "admin",
+  },
+
+  "setup.get": {
+    method: "GET",
+    path: "/api/admin/setup",
+    access: "admin",
+    caller: "admin",
+  },
+  "setup.complete": {
+    method: "POST",
+    path: "/api/admin/setup/complete",
+    access: "admin",
+    caller: "admin",
+  },
+
+  "audit.list": {
+    method: "GET",
+    path: "/api/audit",
+    access: "admin",
+    caller: "admin",
+  },
+  "metrics.report": {
+    method: "GET",
+    path: "/api/metrics/report",
+    access: "admin",
+    caller: "admin",
+  },
+} as const satisfies Record<string, RouteMeta>;
+
+export type RouteKey = keyof typeof ROUTES;
+export const ROUTE_KEYS = Object.keys(ROUTES) as RouteKey[];

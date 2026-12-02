@@ -1,0 +1,1106 @@
+import type {
+  AdminCatalogItem,
+  AdminCatalogListQuery,
+  ConnectorErrorReason,
+} from "@dopusk/contract";
+import { formatDate } from "@dopusk/i18n";
+import {
+  Avatar,
+  Button,
+  Checkbox,
+  ConfirmDialog,
+  EmptyState,
+  GroupHeader,
+  InfoDialog,
+  MoreHorizontalIcon,
+  PageHead,
+  Panel,
+  PanelBody,
+  PanelFooter,
+  PanelHeader,
+  PillGroup,
+  PopoverMenu,
+  type PopoverMenuItem,
+  SearchIcon,
+  SkeletonRows,
+  StatusBadge,
+  Summary,
+  SystemMark,
+  TableCheckbox,
+  Tag,
+  useToast,
+} from "@dopusk/ui";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { createColumnHelper, tableFeatures, useTable } from "@tanstack/react-table";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { ApiError, getErrorDisplay } from "../../lib/errors";
+import { useI18n } from "../../lib/i18n";
+import {
+  adminCatalogQueryOptions,
+  adminEntitlementQueryOptions,
+  applyEntitlementMutationOptions,
+  catalogKeys,
+  deleteEntitlementMutationOptions,
+  meQueryOptions,
+  restoreEntitlementMutationOptions,
+  retireEntitlementMutationOptions,
+  systemsQueryOptions,
+  updateEntitlementMutationOptions,
+} from "../../services";
+import { BlockErrorState, LostConnectionBanner, NoAccessState } from "../shell/StateScreens";
+import { useJobPoll } from "../tasks/useJobPoll";
+import { openItemsForRequests } from "./bulkOpen";
+import {
+  ApprovalClassBadge,
+  formatTermSummary,
+  getModeLabel,
+  renderEntitlementState,
+} from "./CatalogAdminShared";
+
+export interface CatalogAdminFilters {
+  q?: string;
+  system?: string;
+  draft?: boolean;
+  notRequestable?: boolean;
+  noOwners?: boolean;
+  notApplied?: boolean;
+  retired?: boolean;
+}
+
+export interface CatalogAdminListViewProps {
+  filters: CatalogAdminFilters;
+  onFiltersChange: (next: CatalogAdminFilters, replace?: boolean) => void;
+}
+
+type QuickFilterKey = "all" | "draft" | "notRequestable" | "noOwners" | "notApplied";
+
+interface PendingDialogState {
+  kind: "retire" | "restore" | "delete";
+  item: AdminCatalogItem;
+  revision: number;
+  activeGrantsCount: number;
+  pendingItemsCount: number;
+  blocked?: boolean;
+  error?: string;
+}
+
+const MAX_APPLY_POLLS = 30;
+const MAX_APPLY_POLL_MS = 2 * 60 * 1000;
+
+const catalogTableFeatures = tableFeatures({});
+const columnHelper = createColumnHelper<typeof catalogTableFeatures, AdminCatalogItem>();
+
+function getCellClass(columnId: string): string | undefined {
+  if (columnId === "actions") return "act";
+  if (columnId === "externalObject") return "catalog-admin-ext";
+  return undefined;
+}
+
+function ApplyTaskPoller({
+  entitlementId,
+  taskId,
+  onDone,
+  onFailed,
+}: {
+  entitlementId: number;
+  taskId: number;
+  onDone: (id: number) => void;
+  onFailed: (id: number, errorCode: ConnectorErrorReason | null) => void;
+}) {
+  useJobPoll({
+    taskId,
+    invalidateQueryKeys: [catalogKeys.all],
+    onSuccess: () => onDone(entitlementId),
+    onError: (task) => onFailed(entitlementId, task?.error ?? "unknown"),
+  });
+  return null;
+}
+
+export function CatalogAdminListView({ filters, onFiltersChange }: CatalogAdminListViewProps) {
+  const { t, locale } = useI18n();
+  const toast = useToast();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+
+  const meQuery = useQuery(meQueryOptions());
+  const me = meQuery.data;
+  const isAdmin = me?.role === "admin";
+  const canViewSection = Boolean(me && (me.role === "admin" || me.owns.length > 0));
+
+  const apiQuery: AdminCatalogListQuery = useMemo(
+    () => ({
+      q: filters.q || undefined,
+      system: filters.system || undefined,
+      draft: filters.draft ? true : undefined,
+      requestable: filters.notRequestable ? false : undefined,
+      noOwners: filters.noOwners ? true : undefined,
+      notApplied: filters.notApplied ? true : undefined,
+      retired: filters.retired ? undefined : false,
+    }),
+    [filters],
+  );
+
+  const pendingPollMetaRef = useRef<{ startedAt: number; baseCount: number } | null>(null);
+  const prevPendingIdsRef = useRef<Set<number>>(new Set());
+
+  const catalogQuery = useQuery({
+    ...adminCatalogQueryOptions(apiQuery),
+    enabled: canViewSection,
+    refetchInterval: (q) => {
+      if (q.state.status === "error") {
+        pendingPollMetaRef.current = null;
+        return false;
+      }
+      const list = q.state.data?.items;
+      const hasPending = Boolean(
+        list?.some((item) => !item.retired && item.applyState === "pending"),
+      );
+      if (!hasPending) {
+        pendingPollMetaRef.current = null;
+        return false;
+      }
+      if (!pendingPollMetaRef.current) {
+        pendingPollMetaRef.current = {
+          startedAt: Date.now(),
+          baseCount: q.state.dataUpdateCount,
+        };
+      }
+      const polls = Math.max(0, q.state.dataUpdateCount - pendingPollMetaRef.current.baseCount);
+      if (
+        polls >= MAX_APPLY_POLLS ||
+        Date.now() - pendingPollMetaRef.current.startedAt >= MAX_APPLY_POLL_MS
+      ) {
+        return false;
+      }
+      return polls <= 1 ? 2000 : 5000;
+    },
+  });
+
+  const systemsQuery = useQuery({
+    ...systemsQueryOptions(),
+    enabled: canViewSection,
+  });
+
+  const applyMutation = useMutation(applyEntitlementMutationOptions());
+  const retireMutation = useMutation(retireEntitlementMutationOptions());
+  const restoreMutation = useMutation(restoreEntitlementMutationOptions());
+  const deleteMutation = useMutation(deleteEntitlementMutationOptions());
+  const updateMutation = useMutation(updateEntitlementMutationOptions());
+
+  const [selectedIds, setSelectedIds] = useState<ReadonlySet<number>>(new Set());
+  const [bulkOpenDialog, setBulkOpenDialog] = useState(false);
+  const [bulkRunning, setBulkRunning] = useState(false);
+  const [bulkErrors, setBulkErrors] = useState<Record<number, string>>({});
+  const [applyTaskIds, setApplyTaskIds] = useState<Record<number, number>>({});
+  const [applyErrors, setApplyErrors] = useState<Record<number, ConnectorErrorReason | null>>({});
+  const [dialog, setDialog] = useState<PendingDialogState | null>(null);
+
+  const items = catalogQuery.data?.items ?? [];
+  const systems = systemsQuery.data?.items ?? [];
+
+  const selectableItems = useMemo(
+    () => (isAdmin ? items.filter((item) => !item.isRequestable && !item.retired) : []),
+    [isAdmin, items],
+  );
+  const selectedItems = useMemo(
+    () => selectableItems.filter((item) => selectedIds.has(item.id)),
+    [selectableItems, selectedIds],
+  );
+  const withoutOwners = selectedItems.filter((item) => item.owners.length === 0);
+  const allSelected = selectableItems.length > 0 && selectedItems.length === selectableItems.length;
+
+  useEffect(() => {
+    const nextPending = new Set<number>();
+    let becameApplied = false;
+    for (const item of items) {
+      if (!item.retired && item.applyState === "pending") {
+        nextPending.add(item.id);
+      } else if (
+        prevPendingIdsRef.current.has(item.id) &&
+        !item.retired &&
+        item.applyState === "applied" &&
+        !applyTaskIds[item.id]
+      ) {
+        becameApplied = true;
+      }
+    }
+    prevPendingIdsRef.current = nextPending;
+    if (becameApplied) {
+      toast.showSuccess(t("catalogAdmin.toast.applied"));
+    }
+  }, [applyTaskIds, items, t, toast]);
+
+  const hasActiveFilters = Boolean(
+    filters.q ||
+      filters.system ||
+      filters.draft ||
+      filters.notRequestable ||
+      filters.noOwners ||
+      filters.notApplied ||
+      filters.retired,
+  );
+
+  const quickFilter: QuickFilterKey = filters.draft
+    ? "draft"
+    : filters.notRequestable
+      ? "notRequestable"
+      : filters.noOwners
+        ? "noOwners"
+        : filters.notApplied
+          ? "notApplied"
+          : "all";
+
+  const handleQuickFilterChange = (next: QuickFilterKey) => {
+    onFiltersChange({
+      ...filters,
+      draft: next === "draft" ? true : undefined,
+      notRequestable: next === "notRequestable" ? true : undefined,
+      noOwners: next === "noOwners" ? true : undefined,
+      notApplied: next === "notApplied" ? true : undefined,
+    });
+  };
+
+  const handleResetFilters = () => {
+    onFiltersChange({});
+  };
+
+  const handleRetryApply = (item: AdminCatalogItem) => {
+    setApplyErrors((prev) => ({ ...prev, [item.id]: null }));
+    applyMutation.mutate(item.id, {
+      onSuccess: (accepted) => {
+        setApplyTaskIds((prev) => ({ ...prev, [item.id]: accepted.taskId }));
+      },
+      onError: (err) => {
+        const code =
+          err instanceof ApiError && err.reason ? (err.reason as ConnectorErrorReason) : "unknown";
+        setApplyErrors((prev) => ({ ...prev, [item.id]: code }));
+      },
+    });
+  };
+
+  const openLifecycleDialog = async (
+    kind: "retire" | "restore" | "delete",
+    item: AdminCatalogItem,
+  ) => {
+    if (kind === "restore") {
+      setDialog({
+        kind,
+        item,
+        revision: item.revision,
+        activeGrantsCount: 0,
+        pendingItemsCount: 0,
+      });
+      return;
+    }
+
+    try {
+      const detail = await queryClient.fetchQuery(adminEntitlementQueryOptions(item.id));
+      const activeGrantsCount = detail.activeGrantsCount ?? 0;
+      const pendingItemsCount = detail.pendingItemsCount ?? 0;
+      setDialog({
+        kind,
+        item,
+        revision: detail.revision,
+        activeGrantsCount,
+        pendingItemsCount,
+        blocked: kind === "delete" && (activeGrantsCount > 0 || pendingItemsCount > 0),
+      });
+    } catch (err) {
+      setDialog({
+        kind,
+        item,
+        revision: item.revision,
+        activeGrantsCount: 0,
+        pendingItemsCount: 0,
+        blocked: kind === "delete",
+        error: kind === "delete" ? getErrorDisplay(err, locale).description : undefined,
+      });
+    }
+  };
+
+  const handleConfirmDialog = () => {
+    if (!dialog) return;
+    const { kind, item, revision } = dialog;
+    if (kind === "retire") {
+      retireMutation.mutate(
+        { id: item.id, body: { revision } },
+        {
+          onSuccess: (res) => {
+            setDialog(null);
+            void queryClient.invalidateQueries({ queryKey: catalogKeys.all });
+            toast.showSuccess(t("catalogAdmin.toast.retired", { count: res.cancelledItems }));
+          },
+          onError: (err) => {
+            setDialog((prev) =>
+              prev ? { ...prev, error: getErrorDisplay(err, locale).description } : null,
+            );
+          },
+        },
+      );
+      return;
+    }
+
+    if (kind === "restore") {
+      restoreMutation.mutate(
+        { id: item.id, body: { revision } },
+        {
+          onSuccess: () => {
+            setDialog(null);
+            void queryClient.invalidateQueries({ queryKey: catalogKeys.all });
+            toast.showSuccess(t("catalogAdmin.toast.restored", { name: item.name }));
+          },
+          onError: (err) => {
+            setDialog((prev) =>
+              prev ? { ...prev, error: getErrorDisplay(err, locale).description } : null,
+            );
+          },
+        },
+      );
+      return;
+    }
+
+    if (dialog.blocked || dialog.activeGrantsCount > 0 || dialog.pendingItemsCount > 0) {
+      return;
+    }
+
+    deleteMutation.mutate(item.id, {
+      onSuccess: () => {
+        setDialog(null);
+        void queryClient.invalidateQueries({ queryKey: catalogKeys.all });
+        toast.showSuccess(t("catalogAdmin.toast.deleted", { name: item.name }));
+      },
+      onError: (err) => {
+        const message = getErrorDisplay(err, locale).description;
+        setDialog((prev) => (prev ? { ...prev, error: message } : null));
+      },
+    });
+  };
+
+  const toggleSelected = (id: number, checked: boolean) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (checked) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  };
+
+  const closeBulkDialog = () => {
+    setBulkOpenDialog(false);
+    setBulkErrors({});
+  };
+
+  const handleBulkOpen = async () => {
+    setBulkRunning(true);
+    setBulkErrors({});
+    const result = await openItemsForRequests(selectedItems, (item) =>
+      updateMutation.mutateAsync({
+        id: item.id,
+        body: { isRequestable: true, revision: item.revision },
+      }),
+    );
+    setBulkRunning(false);
+    void queryClient.invalidateQueries({ queryKey: catalogKeys.all });
+    if (result.opened.length > 0) {
+      toast.showSuccess(t("catalogAdmin.bulk.toastDone", { count: result.opened.length }));
+    }
+    setSelectedIds(new Set(result.failed.map((failure) => failure.id)));
+    if (result.failed.length === 0) {
+      closeBulkDialog();
+      return;
+    }
+    setBulkErrors(
+      Object.fromEntries(
+        result.failed.map((failure) => [
+          failure.id,
+          getErrorDisplay(failure.error, locale).description,
+        ]),
+      ),
+    );
+  };
+
+  const appliedCount = items.filter((i) => !i.retired && i.applyState === "applied").length;
+  const pendingCount = items.filter(
+    (i) => !i.retired && (i.applyState === "pending" || Boolean(applyTaskIds[i.id])),
+  ).length;
+  const failedCount = items.filter(
+    (i) => !i.retired && i.applyState === "failed" && !applyTaskIds[i.id],
+  ).length;
+
+  const columns = useMemo(() => {
+    const baseCols = [
+      ...(isAdmin
+        ? [
+            columnHelper.display({
+              id: "select",
+              header: () =>
+                selectableItems.length > 0 ? (
+                  <TableCheckbox
+                    ariaLabel={t("catalogAdmin.bulk.selectAllAria")}
+                    checked={allSelected}
+                    indeterminate={selectedItems.length > 0 && !allSelected}
+                    onCheckedChange={(checked) =>
+                      setSelectedIds(
+                        checked ? new Set(selectableItems.map((item) => item.id)) : new Set(),
+                      )
+                    }
+                  />
+                ) : null,
+              cell: ({ row }) => {
+                const item = row.original;
+                if (item.isRequestable || item.retired) return null;
+                return (
+                  <TableCheckbox
+                    ariaLabel={t("catalogAdmin.bulk.selectRowAria", { name: item.name })}
+                    checked={selectedIds.has(item.id)}
+                    onCheckedChange={(checked) => toggleSelected(item.id, checked)}
+                  />
+                );
+              },
+            }),
+          ]
+        : []),
+      columnHelper.display({
+        id: "resource",
+        header: () => t("catalogAdmin.colResource"),
+        cell: ({ row }) => {
+          const item = row.original;
+          return (
+            <div className="row" style={{ gap: 12 }}>
+              <SystemMark
+                name={item.system.name}
+                code={item.system.code}
+                mark={item.system.mark}
+                iconAt={item.system.iconAt}
+                size={32}
+              />
+              <div className="catalog-admin-cut catalog-admin-name">
+                <Link to={`/catalog/${item.id}` as "/"} className="b cut" title={item.name}>
+                  {item.name}
+                </Link>
+                <span className="sm mu mono cut" title={`${item.system.name} · ${item.code}`}>
+                  {item.system.name} · {item.code}
+                </span>
+                <span className="sm mu mono cut catalog-admin-ext-line" title={item.externalObject}>
+                  {item.externalObject}
+                </span>
+              </div>
+            </div>
+          );
+        },
+      }),
+      columnHelper.display({
+        id: "externalObject",
+        header: () => t("catalogAdmin.colExternalObject"),
+        cell: ({ row }) => (
+          <div className="catalog-admin-cut">
+            <span className="mono cut" title={row.original.externalObject}>
+              {row.original.externalObject}
+            </span>
+          </div>
+        ),
+      }),
+      columnHelper.display({
+        id: "classDuration",
+        header: () => t("catalogAdmin.colClassDuration"),
+        cell: ({ row }) => {
+          const item = row.original;
+          return (
+            <div className="col" style={{ gap: 4 }}>
+              <div>
+                <ApprovalClassBadge approvalClass={item.approvalClass} t={t} />
+              </div>
+              <span className="sm mu">{formatTermSummary(item.term, locale, t)}</span>
+            </div>
+          );
+        },
+      }),
+      columnHelper.display({
+        id: "owners",
+        header: () => t("catalogAdmin.colOwners"),
+        cell: ({ row }) => {
+          const owners = row.original.owners;
+          if (owners.length === 0) {
+            return <Tag tone="warn">{t("catalogAdmin.noOwnersBadge")}</Tag>;
+          }
+          const visible = owners.slice(0, 3);
+          const extra = owners.length - visible.length;
+          return (
+            <div className="row" style={{ gap: 4 }}>
+              {visible.map((owner) => (
+                <span key={owner.id} title={owner.fullName}>
+                  <Avatar seed={owner.login} size={24} />
+                </span>
+              ))}
+              {extra > 0 ? <span className="sm mu mono">{`+${extra}`}</span> : null}
+            </div>
+          );
+        },
+      }),
+      columnHelper.display({
+        id: "requestable",
+        header: () => t("catalogAdmin.colRequestable"),
+        cell: ({ row }) => (
+          <span>{row.original.isRequestable ? t("catalogAdmin.yes") : t("catalogAdmin.no")}</span>
+        ),
+      }),
+      columnHelper.display({
+        id: "reconciliation",
+        header: () => t("catalogAdmin.colReconciliation"),
+        cell: ({ row }) => {
+          const item = row.original;
+          return (
+            <div className="col">
+              <span>{getModeLabel(item.reconcileMode, t)}</span>
+              {item.effectiveMode !== item.reconcileMode ? (
+                <span className="sm mu">
+                  {t("catalogAdmin.effectiveMode", { mode: getModeLabel(item.effectiveMode, t) })}
+                </span>
+              ) : null}
+            </div>
+          );
+        },
+      }),
+      columnHelper.display({
+        id: "state",
+        header: () => t("catalogAdmin.colState"),
+        cell: ({ row }) => {
+          const item = row.original;
+          // The dated label is wider than the column, so the date moves under it.
+          if (item.retired && item.retiredAt) {
+            return (
+              <div className="col" style={{ gap: 4 }}>
+                <StatusBadge
+                  label={t("catalogAdmin.state.retiredNoDate")}
+                  tone="muted"
+                  shape="circle"
+                />
+                <span className="sm mu">{formatDate(item.retiredAt, locale, "shortMonth")}</span>
+              </div>
+            );
+          }
+          const isPolling = Boolean(applyTaskIds[item.id]);
+          const pollError = applyErrors[item.id];
+          if (isPolling) {
+            return renderEntitlementState(
+              { ...item, applyState: "pending", lastApplyError: undefined },
+              locale,
+              t,
+            );
+          }
+          if (pollError) {
+            return renderEntitlementState(
+              { ...item, applyState: "failed", lastApplyError: pollError },
+              locale,
+              t,
+            );
+          }
+          return renderEntitlementState(item, locale, t);
+        },
+      }),
+    ];
+
+    if (isAdmin) {
+      baseCols.push(
+        columnHelper.display({
+          id: "actions",
+          header: () => t("catalogAdmin.colActions"),
+          cell: ({ row }) => {
+            const item = row.original;
+            const isPolling = Boolean(applyTaskIds[item.id]);
+            const menuItems: PopoverMenuItem[] = [];
+
+            if (item.applyState === "failed" && !item.retired) {
+              menuItems.push({
+                id: "edit",
+                label: t("catalogAdmin.actionEdit"),
+                onSelect: () => {
+                  void navigate({ to: `/admin/catalog/${item.id}` as "/" });
+                },
+              });
+            }
+
+            menuItems.push({
+              id: "card",
+              label: t("catalogAdmin.actionOpenCard"),
+              onSelect: () => {
+                void navigate({ to: `/catalog/${item.id}` as "/" });
+              },
+            });
+
+            if (item.retired) {
+              menuItems.push({
+                id: "edit",
+                label: t("catalogAdmin.actionEdit"),
+                onSelect: () => {
+                  void navigate({ to: `/admin/catalog/${item.id}` as "/" });
+                },
+              });
+            } else {
+              menuItems.push({
+                id: "retire",
+                label: t("catalogAdmin.actionRetire"),
+                onSelect: () => {
+                  void openLifecycleDialog("retire", item);
+                },
+              });
+            }
+
+            menuItems.push({
+              id: "delete",
+              label: t("catalogAdmin.actionDelete"),
+              danger: true,
+              onSelect: () => {
+                void openLifecycleDialog("delete", item);
+              },
+            });
+
+            return (
+              <span>
+                {item.applyState === "failed" && !item.retired ? (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    busy={isPolling}
+                    busyLabel={t("common.sending")}
+                    onClick={() => handleRetryApply(item)}
+                  >
+                    {t("common.retry")}
+                  </Button>
+                ) : item.retired ? (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => void openLifecycleDialog("restore", item)}
+                  >
+                    {t("catalogAdmin.actionRestore")}
+                  </Button>
+                ) : (
+                  <Link to={`/admin/catalog/${item.id}` as "/"} className="btn s">
+                    {t("catalogAdmin.actionEdit")}
+                  </Link>
+                )}
+                <PopoverMenu
+                  triggerVariant="icon"
+                  trigger={<MoreHorizontalIcon />}
+                  triggerLabel={t("common.moreActions")}
+                  items={menuItems}
+                />
+              </span>
+            );
+          },
+        }),
+      );
+    }
+
+    return baseCols;
+  }, [
+    allSelected,
+    applyErrors,
+    applyTaskIds,
+    isAdmin,
+    locale,
+    navigate,
+    selectableItems,
+    selectedIds,
+    selectedItems.length,
+    t,
+  ]);
+
+  const table = useTable({
+    features: catalogTableFeatures,
+    columns,
+    data: items,
+  });
+
+  const isDialogBusy =
+    retireMutation.isPending || restoreMutation.isPending || deleteMutation.isPending;
+
+  const groupedBySystem = useMemo(() => {
+    if (items.length < 7) return null;
+    const map = new Map<string, { title: string; rows: typeof items }>();
+    for (const row of table.getCoreRowModel().rows) {
+      const sys = row.original.system;
+      const existing = map.get(sys.code);
+      if (existing) {
+        existing.rows.push(row.original);
+      } else {
+        map.set(sys.code, { title: sys.name, rows: [row.original] });
+      }
+    }
+    return map;
+  }, [items, table]);
+
+  if (me && !canViewSection) {
+    return <NoAccessState requiredAccess="owner_or_admin" />;
+  }
+
+  if (catalogQuery.error instanceof ApiError && catalogQuery.error.is("forbidden")) {
+    return (
+      <NoAccessState
+        requiredAccess="owner_or_admin"
+        description={getErrorDisplay(catalogQuery.error, locale).description}
+      />
+    );
+  }
+
+  return (
+    <div className="stack">
+      <PageHead
+        title={isAdmin ? t("catalogAdmin.title") : t("catalogAdmin.ownerTitle")}
+        lead={!isAdmin ? t("catalogAdmin.ownerLead") : undefined}
+        summary={
+          isAdmin && items.length > 0 ? (
+            <Summary
+              figure={items.length}
+              unit={t("catalogAdmin.summaryUnit")}
+              tone={failedCount > 0 ? "err" : "default"}
+              ariaLabel={t("catalogAdmin.summaryUnit")}
+              segments={[
+                {
+                  tone: "ink" as const,
+                  value: appliedCount,
+                  label: t("catalogAdmin.summaryApplied"),
+                },
+                {
+                  tone: "now" as const,
+                  value: pendingCount,
+                  label: t("catalogAdmin.summaryPending"),
+                },
+                {
+                  tone: "err" as const,
+                  value: failedCount,
+                  label: t("catalogAdmin.summaryFailed"),
+                },
+              ].filter((seg) => seg.value > 0)}
+            />
+          ) : undefined
+        }
+        actions={
+          isAdmin ? (
+            <>
+              <Link to={"/admin/import" as "/"} className="btn s">
+                {t("catalogAdmin.importGroups")}
+              </Link>
+              <Link to={"/admin/catalog/new" as "/"} className="btn p">
+                {t("catalogAdmin.newResource")}
+              </Link>
+            </>
+          ) : undefined
+        }
+      />
+
+      {catalogQuery.isError && catalogQuery.data ? (
+        <LostConnectionBanner
+          lastDataAt={catalogQuery.dataUpdatedAt}
+          onRetry={() => void catalogQuery.refetch()}
+        />
+      ) : null}
+
+      {Object.entries(applyTaskIds).map(([idStr, taskId]) => (
+        <ApplyTaskPoller
+          key={`${idStr}-${taskId}`}
+          entitlementId={Number(idStr)}
+          taskId={taskId}
+          onDone={(id) => {
+            setApplyTaskIds((prev) => {
+              const next = { ...prev };
+              delete next[id];
+              return next;
+            });
+            toast.showSuccess(t("catalogAdmin.toast.applied"));
+          }}
+          onFailed={(id, errorCode) => {
+            setApplyTaskIds((prev) => {
+              const next = { ...prev };
+              delete next[id];
+              return next;
+            });
+            setApplyErrors((prev) => ({ ...prev, [id]: errorCode }));
+          }}
+        />
+      ))}
+
+      <Panel>
+        <PanelHeader tools>
+          <div className="fld c fld-filter">
+            <SearchIcon />
+            <input
+              type="search"
+              value={filters.q ?? ""}
+              aria-label={t("catalogAdmin.searchAria")}
+              placeholder={t("catalogAdmin.searchPlaceholder")}
+              onChange={(e) =>
+                onFiltersChange({ ...filters, q: e.target.value || undefined }, true)
+              }
+            />
+          </div>
+          <div className="fld c" style={{ width: "auto" }}>
+            <select
+              id="catalog-admin-system-filter"
+              aria-label={t("catalogAdmin.filterSystemAria")}
+              value={filters.system ?? ""}
+              onChange={(e) => onFiltersChange({ ...filters, system: e.target.value || undefined })}
+            >
+              <option value="">{t("catalogAdmin.filterAllSystems")}</option>
+              {systems.map((sys) => (
+                <option key={sys.code} value={sys.code}>
+                  {sys.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <PillGroup
+            label={t("catalogAdmin.colState")}
+            value={quickFilter}
+            onValueChange={handleQuickFilterChange}
+            options={[
+              { value: "all", label: t("catalogAdmin.filterAll") },
+              { value: "draft", label: t("catalogAdmin.filterDrafts") },
+              { value: "notRequestable", label: t("catalogAdmin.filterNotRequestable") },
+              { value: "noOwners", label: t("catalogAdmin.filterNoOwners") },
+              { value: "notApplied", label: t("catalogAdmin.filterNotApplied") },
+            ]}
+          />
+          <Checkbox
+            id="catalog-admin-show-retired"
+            label={t("catalogAdmin.filterShowRetired")}
+            checked={Boolean(filters.retired)}
+            onCheckedChange={(checked) =>
+              onFiltersChange({ ...filters, retired: checked ? true : undefined })
+            }
+          />
+          <span className="sp" />
+        </PanelHeader>
+
+        <PanelBody>
+          {catalogQuery.isLoading ? (
+            <SkeletonRows rows={4} />
+          ) : catalogQuery.isError && !catalogQuery.data ? (
+            <BlockErrorState
+              description={getErrorDisplay(catalogQuery.error, locale).description}
+              onRetry={() => void catalogQuery.refetch()}
+            />
+          ) : items.length === 0 && hasActiveFilters ? (
+            <EmptyState
+              art="search"
+              title={t("kit.state.searchTitle")}
+              description={t("kit.state.searchBody")}
+              action={
+                <Button variant="secondary" size="sm" onClick={handleResetFilters}>
+                  {t("common.resetFilters")}
+                </Button>
+              }
+            />
+          ) : items.length === 0 ? (
+            <EmptyState
+              art="empty"
+              title={isAdmin ? t("catalogAdmin.emptyTitle") : t("catalogAdmin.ownerEmptyTitle")}
+              description={isAdmin ? t("catalogAdmin.emptyBody") : t("catalogAdmin.ownerEmptyBody")}
+              action={
+                isAdmin ? (
+                  <div className="acts">
+                    <Link to={"/admin/catalog/new" as "/"} className="btn p">
+                      {t("catalogAdmin.newResource")}
+                    </Link>
+                    <Link to={"/admin/import" as "/"} className="btn s">
+                      {t("catalogAdmin.importGroups")}
+                    </Link>
+                  </div>
+                ) : undefined
+              }
+            />
+          ) : (
+            <div className="tbl-scroll">
+              <table className="tbl tbl-catalog-admin">
+                <thead>
+                  {table.getHeaderGroups().map((headerGroup) => (
+                    <tr key={headerGroup.id}>
+                      {headerGroup.headers.map((header) => (
+                        <th
+                          key={header.id}
+                          className={
+                            header.column.id === "externalObject" ? "catalog-admin-ext" : undefined
+                          }
+                        >
+                          {header.isPlaceholder ? null : <table.FlexRender header={header} />}
+                        </th>
+                      ))}
+                    </tr>
+                  ))}
+                </thead>
+                <tbody>
+                  {groupedBySystem
+                    ? Array.from(groupedBySystem.entries()).map(([sysCode, group], gIdx) => (
+                        <Fragment key={sysCode}>
+                          <tr className="grp-row">
+                            <td colSpan={columns.length}>
+                              <GroupHeader
+                                title={group.title}
+                                count={group.rows.length}
+                                first={gIdx === 0}
+                              />
+                            </td>
+                          </tr>
+                          {table
+                            .getCoreRowModel()
+                            .rows.filter((r) => r.original.system.code === sysCode)
+                            .map((row) => (
+                              <tr key={row.id}>
+                                {row.getAllCells().map((cell) => (
+                                  <td key={cell.id} className={getCellClass(cell.column.id)}>
+                                    <table.FlexRender cell={cell} />
+                                  </td>
+                                ))}
+                              </tr>
+                            ))}
+                        </Fragment>
+                      ))
+                    : table.getCoreRowModel().rows.map((row) => (
+                        <tr key={row.id}>
+                          {row.getAllCells().map((cell) => (
+                            <td key={cell.id} className={getCellClass(cell.column.id)}>
+                              <table.FlexRender cell={cell} />
+                            </td>
+                          ))}
+                        </tr>
+                      ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </PanelBody>
+
+        {items.length > 0 ? (
+          <PanelFooter
+            count={t("catalogAdmin.footerCount", { count: items.length })}
+            note={t("catalogAdmin.footerNote")}
+          />
+        ) : null}
+      </Panel>
+
+      {selectedItems.length > 0 ? (
+        <section className="over bar" aria-label={t("catalogAdmin.bulk.barAria")}>
+          <span className="b flex-1 min-w-0">
+            {t("catalogAdmin.bulk.selected", { count: selectedItems.length })}
+          </span>
+          <div className="acts">
+            <Button
+              type="button"
+              variant="tertiary"
+              size="sm"
+              onClick={() => setSelectedIds(new Set())}
+            >
+              {t("catalogAdmin.bulk.clear")}
+            </Button>
+            <Button
+              type="button"
+              variant="primary"
+              size="sm"
+              onClick={() => setBulkOpenDialog(true)}
+            >
+              {t("catalogAdmin.bulk.open", { count: selectedItems.length })}
+            </Button>
+          </div>
+        </section>
+      ) : null}
+
+      <ConfirmDialog
+        open={bulkOpenDialog}
+        onOpenChange={(open) => {
+          if (!open && !bulkRunning) closeBulkDialog();
+        }}
+        title={t("catalogAdmin.bulk.title", { count: selectedItems.length })}
+        description={t("catalogAdmin.bulk.body")}
+        confirmLabel={t("catalogAdmin.bulk.confirm")}
+        cancelLabel={t("common.back")}
+        busy={bulkRunning}
+        busyLabel={t("common.sending")}
+        onConfirm={() => void handleBulkOpen()}
+      >
+        <div className="col" style={{ gap: 8 }}>
+          {withoutOwners.length > 0 ? (
+            <>
+              <span className="sm mu">
+                {t("catalogAdmin.bulk.noOwners", { count: withoutOwners.length })}
+              </span>
+              <ul className="dialog-names sm">
+                {withoutOwners.map((item) => (
+                  <li key={item.id}>{item.name}</li>
+                ))}
+              </ul>
+            </>
+          ) : null}
+          {Object.keys(bulkErrors).length > 0 ? (
+            <div className="col" style={{ gap: 4 }} role="alert">
+              <span className="b">
+                {t("catalogAdmin.bulk.partialFailure", { count: Object.keys(bulkErrors).length })}
+              </span>
+              {selectedItems
+                .filter((item) => bulkErrors[item.id] !== undefined)
+                .map((item) => (
+                  <span key={item.id} className="sm st err">
+                    {item.name}: {bulkErrors[item.id]}
+                  </span>
+                ))}
+            </div>
+          ) : null}
+        </div>
+      </ConfirmDialog>
+
+      {dialog ? (
+        dialog.kind === "delete" &&
+        (dialog.blocked || dialog.activeGrantsCount > 0 || dialog.pendingItemsCount > 0) ? (
+          <InfoDialog
+            open
+            onOpenChange={(open) => {
+              if (!open) setDialog(null);
+            }}
+            title={t("catalogAdmin.dialog.deleteTitle", { name: dialog.item.name })}
+            description={t("catalogAdmin.form.deletionBlocked")}
+            error={dialog.error}
+            closeLabel={t("common.back")}
+          />
+        ) : (
+          <ConfirmDialog
+            open
+            onOpenChange={(open) => {
+              if (!open && !isDialogBusy) setDialog(null);
+            }}
+            title={
+              dialog.kind === "retire"
+                ? t("catalogAdmin.dialog.retireTitle", { name: dialog.item.name })
+                : dialog.kind === "restore"
+                  ? t("catalogAdmin.dialog.restoreTitle", { name: dialog.item.name })
+                  : t("catalogAdmin.dialog.deleteTitle", { name: dialog.item.name })
+            }
+            description={
+              dialog.kind === "retire"
+                ? t("catalogAdmin.dialog.retireBody", {
+                    pending: dialog.pendingItemsCount,
+                    active: dialog.activeGrantsCount,
+                  })
+                : dialog.kind === "restore"
+                  ? t("catalogAdmin.dialog.restoreBody")
+                  : t("catalogAdmin.dialog.deleteBody")
+            }
+            confirmLabel={
+              dialog.kind === "retire"
+                ? t("catalogAdmin.dialog.retireConfirm")
+                : dialog.kind === "restore"
+                  ? t("catalogAdmin.dialog.restoreConfirm")
+                  : t("catalogAdmin.dialog.deleteConfirm")
+            }
+            cancelLabel={dialog.kind === "restore" ? t("common.back") : t("common.keep")}
+            intent={dialog.kind === "restore" ? "default" : "destructive"}
+            busy={isDialogBusy}
+            busyLabel={t("common.sending")}
+            error={dialog.error}
+            onConfirm={handleConfirmDialog}
+          />
+        )
+      ) : null}
+    </div>
+  );
+}

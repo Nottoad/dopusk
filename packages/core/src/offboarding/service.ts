@@ -1,0 +1,1130 @@
+import { systemClock } from "@dopusk/config";
+import type { ConnectorSchemaMap } from "@dopusk/connector-kit";
+import {
+  type ConnectorErrorReason,
+  connectorErrorReasonSchema,
+  type OffboardBody,
+  type OffboardingProgress,
+  type OffboardRetryResponse,
+  type RequestDetail,
+  type RequestStatus,
+} from "@dopusk/contract";
+import type { DB, DopuskDatabase, Json } from "@dopusk/db";
+import { getAppLogger, getMeter } from "@dopusk/observability";
+import type { Transaction } from "kysely";
+import type { Actor } from "../actor";
+import { AUDIT_ACTION, AUDIT_OBJECT_TYPE, type AuditLogger, auditedTransaction } from "../audit";
+import { isUserBanned, requireAdmin } from "../auth";
+import { recalculateRequestStatuses } from "../catalog/request-status";
+import type { Clock } from "../clock";
+import { AppError } from "../errors";
+import { cancelUndeliveredItems } from "../grants/undelivered";
+import type { OutboxService } from "../outbox";
+import { buildRequestDetail } from "../requests/read";
+
+export const DISABLE_ACCOUNT_PRIORITY = 100;
+
+const MAX_PG_BIGINT = 9_223_372_036_854_775_807n;
+const MAX_DEADLOCK_ATTEMPTS = 5;
+const PG_DEADLOCK_SQLSTATE = "40P01";
+const CONNECTOR_ERROR_REASON_SET: ReadonlySet<string> = new Set(connectorErrorReasonSchema.options);
+const OFFBOARDING_DURATION_BUCKETS_SECONDS = [0.5, 1, 2.5, 5, 10, 30, 60, 120, 300, 600];
+
+export interface OffboardingCompletedNotifyEvent {
+  event: "offboarding.completed";
+  dedupeKey: string;
+  payload: {
+    personId: number;
+    personName: string;
+    completedAt: string;
+    revokedCount: number;
+    failedCount: number;
+  };
+}
+
+export type OffboardingNotifier = (
+  trx: Transaction<DB>,
+  event: OffboardingCompletedNotifyEvent,
+) => Promise<unknown>;
+
+export interface OffboardOptions {
+  clock?: Clock;
+  correlationId?: string;
+  logger?: AuditLogger;
+  secretValues?: readonly string[];
+  outbox: OutboxService;
+  connectorSchemas: ConnectorSchemaMap;
+  notify?: OffboardingNotifier;
+  onOffboardingDuration?: (durationSeconds: number) => void;
+}
+
+export interface OffboardingRecalculateOptions {
+  completedTaskId?: string;
+  notify?: OffboardingNotifier;
+  onOffboardingDuration?: (durationSeconds: number) => void;
+}
+
+function isDeadlockError(error: unknown): boolean {
+  const seen = new Set<unknown>();
+  let current: unknown = error;
+  while (current !== null && typeof current === "object" && !seen.has(current)) {
+    seen.add(current);
+    if ("code" in current && current.code === PG_DEADLOCK_SQLSTATE) {
+      return true;
+    }
+    current = "cause" in current ? current.cause : null;
+  }
+  return false;
+}
+
+async function withDeadlockRetry<T>(fn: () => Promise<T>): Promise<T> {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await fn();
+    } catch (error) {
+      if (!isDeadlockError(error) || attempt >= MAX_DEADLOCK_ATTEMPTS) {
+        throw error;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 15 * attempt));
+    }
+  }
+}
+
+function normalizePersonId(id: number): string {
+  if (!Number.isSafeInteger(id) || id <= 0 || BigInt(id) > MAX_PG_BIGINT) {
+    throw new AppError("validation", "Invalid person ID", {
+      issues: [{ path: "id", message: "Expected a positive integer" }],
+    });
+  }
+  return String(id);
+}
+
+function normalizeJustification(raw: string): string {
+  if (raw.includes("\0")) {
+    throw new AppError("validation", "Justification contains invalid characters", {
+      issues: [{ path: "justification", message: "Must not contain NUL bytes" }],
+    });
+  }
+  const trimmed = raw.trim();
+  if (trimmed.length === 0) {
+    throw new AppError("validation", "Justification is required", {
+      issues: [{ path: "justification", message: "Justification is required" }],
+    });
+  }
+  return trimmed;
+}
+
+function resolveAccountManagement(
+  systemCode: string,
+  connectorSchemas: ConnectorSchemaMap,
+): "managed" | "unmanaged" | "missing_schema" {
+  const schema = Object.hasOwn(connectorSchemas, systemCode)
+    ? connectorSchemas[systemCode]
+    : undefined;
+  if (!schema) {
+    return "missing_schema";
+  }
+  return schema.capabilities.includes("disableAccount") ? "managed" : "unmanaged";
+}
+
+function isPlainRecord(value: Json | null): value is Record<string, Json | undefined> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function extractTaskErrorReason(result: Json | null): ConnectorErrorReason {
+  if (isPlainRecord(result) && typeof result.code === "string") {
+    if (CONNECTOR_ERROR_REASON_SET.has(result.code)) {
+      return result.code as ConnectorErrorReason;
+    }
+  }
+  return "unknown";
+}
+
+function extractTaskRequestId(payload: Json): string | null {
+  if (
+    isPlainRecord(payload) &&
+    (typeof payload.requestId === "number" || typeof payload.requestId === "string")
+  ) {
+    return String(payload.requestId);
+  }
+  return null;
+}
+
+function recordOffboardingDurationMetric(
+  durationSeconds: number,
+  callback?: (durationSeconds: number) => void,
+): void {
+  try {
+    getMeter()
+      .createHistogram("offboarding_to_revoked_duration_seconds", {
+        description: "Duration in seconds from offboarding start to all access revoked",
+        unit: "s",
+        advice: {
+          explicitBucketBoundaries: OFFBOARDING_DURATION_BUCKETS_SECONDS,
+        },
+      })
+      .record(durationSeconds);
+  } catch {
+    // Metrics failure must not affect the committed use case.
+  }
+  callback?.(durationSeconds);
+}
+
+interface DisableTaskSummary {
+  id: string;
+  system_id: string;
+  status: string;
+  result: Json | null;
+  payload: Json;
+}
+
+function selectLatestTasksByKey<T extends { id: string }>(
+  rows: readonly T[],
+  keyOf: (row: T) => string,
+): Map<string, T> {
+  const latest = new Map<string, T>();
+  for (const row of rows) {
+    const key = keyOf(row);
+    const prev = latest.get(key);
+    if (!prev || BigInt(row.id) > BigInt(prev.id)) {
+      latest.set(key, row);
+    }
+  }
+  return latest;
+}
+
+async function loadRequestDisableTasks(
+  db: DopuskDatabase | Transaction<DB>,
+  personId: string,
+  requestId: string,
+): Promise<Map<string, DisableTaskSummary>> {
+  const rows = await db
+    .selectFrom("outbox_task")
+    .select(["id", "system_id", "status", "result", "payload"])
+    .where("operation", "=", "disable_account")
+    .where("person_id", "=", personId)
+    .orderBy("id", "desc")
+    .execute();
+
+  const matching = rows.filter((row): row is DisableTaskSummary & { system_id: string } => {
+    if (row.system_id === null) return false;
+    const reqId = extractTaskRequestId(row.payload);
+    return reqId === requestId || reqId === null;
+  });
+
+  return selectLatestTasksByKey(matching, (row) => row.system_id);
+}
+
+async function loadLatestSyncTasksForGrants(
+  db: DopuskDatabase | Transaction<DB>,
+  grantIds: readonly string[],
+): Promise<Map<string, { id: string; status: string; result: Json | null }>> {
+  if (grantIds.length === 0) {
+    return new Map();
+  }
+  const rows = await db
+    .selectFrom("outbox_task")
+    .select(["id", "grant_id", "status", "result"])
+    .where("operation", "=", "sync_grant")
+    .where("grant_id", "in", [...grantIds])
+    .orderBy("id", "desc")
+    .execute();
+
+  const valid = rows.filter(
+    (row): row is { id: string; grant_id: string; status: string; result: Json | null } =>
+      row.grant_id !== null,
+  );
+  return selectLatestTasksByKey(valid, (row) => row.grant_id);
+}
+
+export async function recalculateOffboardingStatus(
+  trx: Transaction<DB>,
+  personId: string,
+  now: Date,
+  options: OffboardingRecalculateOptions = {},
+): Promise<RequestStatus | undefined> {
+  const person = await trx
+    .selectFrom("person")
+    .select(["id", "full_name", "status"])
+    .where("id", "=", personId)
+    .executeTakeFirst();
+  if (person?.status !== "disabled") {
+    return undefined;
+  }
+
+  const request = await trx
+    .selectFrom("request")
+    .select(["id", "status", "created_at", "closed_at"])
+    .where("beneficiary_id", "=", personId)
+    .where("kind", "=", "offboarding")
+    .orderBy("created_at", "desc")
+    .orderBy("id", "desc")
+    .limit(1)
+    .forUpdate()
+    .executeTakeFirst();
+
+  if (!request) {
+    return undefined;
+  }
+
+  const [revokingGrants, accounts, disableTaskBySystem] = await Promise.all([
+    trx
+      .selectFrom("access_grant")
+      .select(["id"])
+      .where("person_id", "=", personId)
+      .where("status", "=", "revoking")
+      .execute(),
+    trx
+      .selectFrom("external_account")
+      .select(["id", "system_id", "disabled_at"])
+      .where("person_id", "=", personId)
+      .execute(),
+    loadRequestDisableTasks(trx, personId, request.id),
+  ]);
+
+  const syncTasksByGrant = await loadLatestSyncTasksForGrants(
+    trx,
+    revokingGrants.map((g) => g.id),
+  );
+
+  const disabledAtBySystem = new Map(accounts.map((a) => [a.system_id, a.disabled_at]));
+
+  let queuedCount = 0;
+  let failedCount = 0;
+
+  for (const [systemId, task] of disableTaskBySystem.entries()) {
+    const isCompletedNow =
+      task.id === options.completedTaskId || disabledAtBySystem.get(systemId) !== null;
+    if (isCompletedNow || task.status === "done") {
+      continue;
+    }
+    if (task.status === "failed") {
+      failedCount += 1;
+    } else {
+      queuedCount += 1;
+    }
+  }
+
+  for (const grant of revokingGrants) {
+    const task = syncTasksByGrant.get(grant.id);
+    if (task?.status === "failed") {
+      failedCount += 1;
+    } else {
+      queuedCount += 1;
+    }
+  }
+
+  const nextStatus: RequestStatus =
+    queuedCount > 0 ? "in_progress" : failedCount > 0 ? "failed" : "completed";
+  const nextClosedAt =
+    nextStatus === "completed"
+      ? request.status === "completed"
+        ? (request.closed_at ?? now)
+        : now
+      : null;
+
+  if (
+    request.status !== nextStatus ||
+    (request.closed_at?.getTime() ?? null) !== (nextClosedAt?.getTime() ?? null)
+  ) {
+    await trx
+      .updateTable("request")
+      .set({
+        status: nextStatus,
+        closed_at: nextClosedAt,
+      })
+      .where("id", "=", request.id)
+      .execute();
+  }
+
+  if (request.status !== nextStatus && (nextStatus === "completed" || nextStatus === "failed")) {
+    const revokedRow = await trx
+      .selectFrom("access_grant")
+      .select((eb) => eb.fn.count<string>("id").as("cnt"))
+      .where("person_id", "=", personId)
+      .where("status", "=", "revoked")
+      .where("revoke_reason", "=", "offboarding")
+      .where("revoked_at", ">=", request.created_at)
+      .executeTakeFirstOrThrow();
+    const revokedCount = Number(revokedRow.cnt);
+
+    if (options.notify) {
+      await options.notify(trx, {
+        event: "offboarding.completed",
+        dedupeKey: `offboarding.completed:${request.id}:${nextStatus}`,
+        payload: {
+          personId: Number(person.id),
+          personName: person.full_name,
+          completedAt: now.toISOString(),
+          revokedCount,
+          failedCount,
+        },
+      });
+    }
+
+    if (nextStatus === "completed") {
+      const durationSeconds = Math.max(0, (now.getTime() - request.created_at.getTime()) / 1000);
+      recordOffboardingDurationMetric(durationSeconds, options.onOffboardingDuration);
+    }
+  }
+
+  return nextStatus;
+}
+
+export async function loadOffboardingProgress(
+  db: DopuskDatabase | Transaction<DB>,
+  personId: string,
+): Promise<OffboardingProgress | undefined> {
+  const person = await db
+    .selectFrom("person")
+    .select(["id", "status"])
+    .where("id", "=", personId)
+    .executeTakeFirst();
+  if (person?.status !== "disabled") {
+    return undefined;
+  }
+
+  const request = await db
+    .selectFrom("request")
+    .select(["id", "status", "created_at", "closed_at"])
+    .where("beneficiary_id", "=", personId)
+    .where("kind", "=", "offboarding")
+    .orderBy("created_at", "desc")
+    .orderBy("id", "desc")
+    .limit(1)
+    .executeTakeFirst();
+
+  if (!request) {
+    return undefined;
+  }
+
+  const [accountRows, disableTasksBySystem, grantRows] = await Promise.all([
+    db
+      .selectFrom("external_account")
+      .innerJoin("target_system", "target_system.id", "external_account.system_id")
+      .select([
+        "external_account.id as account_id",
+        "external_account.system_id",
+        "external_account.login",
+        "external_account.disabled_at",
+        "target_system.code as system_code",
+        "target_system.name as system_name",
+        "target_system.mark as system_mark",
+        "target_system.icon_at as system_icon_at",
+      ])
+      .where("external_account.person_id", "=", personId)
+      .orderBy("target_system.code", "asc")
+      .orderBy("external_account.id", "asc")
+      .execute(),
+    loadRequestDisableTasks(db, personId, request.id),
+    db
+      .selectFrom("access_grant")
+      .innerJoin("entitlement", "entitlement.id", "access_grant.entitlement_id")
+      .innerJoin("target_system", "target_system.id", "entitlement.system_id")
+      .select([
+        "access_grant.id as grant_id",
+        "access_grant.status",
+        "entitlement.name as entitlement_name",
+        "target_system.code as system_code",
+        "target_system.name as system_name",
+        "target_system.mark as system_mark",
+        "target_system.icon_at as system_icon_at",
+      ])
+      .where("access_grant.person_id", "=", personId)
+      .where((eb) =>
+        eb.or([
+          eb("access_grant.status", "=", "revoking"),
+          eb.and([
+            eb("access_grant.status", "=", "revoked"),
+            eb("access_grant.revoke_reason", "=", "offboarding"),
+            eb("access_grant.revoked_at", ">=", request.created_at),
+          ]),
+        ]),
+      )
+      .orderBy("target_system.code", "asc")
+      .orderBy("access_grant.id", "asc")
+      .execute(),
+  ]);
+
+  const accounts: OffboardingProgress["accounts"] = [];
+  for (const row of accountRows) {
+    const task = disableTasksBySystem.get(row.system_id);
+    if (!task && row.disabled_at === null) {
+      continue;
+    }
+    const status: "queued" | "done" | "failed" =
+      row.disabled_at !== null || task?.status === "done"
+        ? "done"
+        : task?.status === "failed"
+          ? "failed"
+          : "queued";
+
+    accounts.push({
+      accountId: Number(row.account_id),
+      system: {
+        code: row.system_code,
+        name: row.system_name,
+        mark: row.system_mark,
+        ...(row.system_icon_at !== null ? { iconAt: row.system_icon_at.toISOString() } : {}),
+      },
+      ...(row.login !== null ? { login: row.login } : {}),
+      status,
+      ...(status === "failed" ? { error: extractTaskErrorReason(task?.result ?? null) } : {}),
+    });
+  }
+
+  const revokingGrantIds = grantRows
+    .filter((row) => row.status === "revoking")
+    .map((row) => row.grant_id);
+  const syncTasksByGrant = await loadLatestSyncTasksForGrants(db, revokingGrantIds);
+
+  const grants: OffboardingProgress["grants"] = grantRows.map((row) => {
+    let status: "revoking" | "revoked" | "failed" = "revoking";
+    let error: ConnectorErrorReason | undefined;
+
+    if (row.status === "revoked") {
+      status = "revoked";
+    } else {
+      const task = syncTasksByGrant.get(row.grant_id);
+      if (task?.status === "failed") {
+        status = "failed";
+        error = extractTaskErrorReason(task.result);
+      }
+    }
+
+    return {
+      grantId: Number(row.grant_id),
+      entitlementName: row.entitlement_name,
+      system: {
+        code: row.system_code,
+        name: row.system_name,
+        mark: row.system_mark,
+        ...(row.system_icon_at !== null ? { iconAt: row.system_icon_at.toISOString() } : {}),
+      },
+      status,
+      ...(error !== undefined ? { error } : {}),
+    };
+  });
+
+  return {
+    requestId: Number(request.id),
+    status: request.status as RequestStatus,
+    startedAt: request.created_at.toISOString(),
+    ...(request.closed_at !== null ? { closedAt: request.closed_at.toISOString() } : {}),
+    accounts,
+    grants,
+  };
+}
+
+async function assertPersonNotLastAdmin(
+  trx: Transaction<DB>,
+  personId: string,
+  now: Date,
+): Promise<{ authUserId: string; banned: boolean; banReason: string | null } | undefined> {
+  const adminUsers = await trx
+    .selectFrom("auth_user")
+    .select(["id", "role", "banned", "ban_expires", "ban_reason", "person_id"])
+    .where((eb) => eb.or([eb("role", "=", "admin"), eb("person_id", "=", personId)]))
+    .orderBy("id", "asc")
+    .forNoKeyUpdate()
+    .execute();
+
+  const targetUser = adminUsers.find((row) => row.person_id === personId);
+  if (!targetUser) {
+    return undefined;
+  }
+
+  if (targetUser.role === "admin") {
+    const otherAdmins = adminUsers.filter(
+      (row) => row.role === "admin" && row.id !== targetUser.id,
+    );
+    if (otherAdmins.length === 0) {
+      throw new AppError("conflict", "Cannot offboard the last admin", { reason: "last_admin" });
+    }
+
+    const otherPersonIds = otherAdmins
+      .map((row) => row.person_id)
+      .filter((id): id is string => id !== null);
+    const disabledPersonIds = new Set<string>();
+    if (otherPersonIds.length > 0) {
+      const otherPeople = await trx
+        .selectFrom("person")
+        .select(["id", "status"])
+        .where("id", "in", otherPersonIds)
+        .execute();
+      for (const other of otherPeople) {
+        if (other.status === "disabled") {
+          disabledPersonIds.add(other.id);
+        }
+      }
+    }
+
+    const hasAnotherActiveAdmin = otherAdmins.some(
+      (row) =>
+        !isUserBanned(row.banned, row.ban_expires, now) &&
+        (row.person_id === null || !disabledPersonIds.has(row.person_id)),
+    );
+    if (!hasAnotherActiveAdmin) {
+      throw new AppError("conflict", "Cannot offboard the last admin", { reason: "last_admin" });
+    }
+  }
+
+  return {
+    authUserId: targetUser.id,
+    banned: targetUser.banned,
+    banReason: targetUser.ban_reason,
+  };
+}
+
+// Failed grants are locked with the open ones, so an admin retry that would make one pending
+// again either commits first and is revoked here or waits and finds it closed. A failed grant
+// may have reached the system with the answer lost, so it is revoked like an open one, but only
+// on the re-check: by then the person's requests are locked and no approval can add a grant of
+// the same access. One grant per access may be open, so the newest failed grant of an access
+// without an open grant is the one closed.
+async function revokeOpenGrantsInTrx(
+  trx: Transaction<DB>,
+  personId: string,
+  requestedBy: number,
+  outbox: OutboxService,
+  pass: "first" | "recheck",
+): Promise<number[]> {
+  const lockedGrants = await trx
+    .selectFrom("access_grant")
+    .select(["id", "entitlement_id", "status", "expires_at"])
+    .where("person_id", "=", personId)
+    .where("status", "in", ["pending", "active", "failed"])
+    .orderBy("id", "asc")
+    .forUpdate()
+    .execute();
+
+  const openGrants = lockedGrants.filter((g) => g.status !== "failed");
+  if (pass === "recheck") {
+    const revoking = await trx
+      .selectFrom("access_grant")
+      .select("entitlement_id")
+      .where("person_id", "=", personId)
+      .where("status", "=", "revoking")
+      .execute();
+    const openEntitlements = new Set([...revoking, ...openGrants].map((g) => g.entitlement_id));
+    for (const grant of [...lockedGrants].reverse()) {
+      if (grant.status === "failed" && !openEntitlements.has(grant.entitlement_id)) {
+        openEntitlements.add(grant.entitlement_id);
+        openGrants.push(grant);
+      }
+    }
+  }
+
+  if (openGrants.length === 0) {
+    return [];
+  }
+
+  await trx
+    .updateTable("access_grant")
+    .set({ status: "revoking", revoke_reason: "offboarding" })
+    .where(
+      "id",
+      "in",
+      openGrants.map((g) => g.id),
+    )
+    .execute();
+
+  const revokingGrantIds: number[] = [];
+  for (const grant of openGrants) {
+    await outbox.enqueue(trx, {
+      operation: "sync_grant",
+      grantId: grant.id,
+      grantStatus: "revoking",
+      expiresAt: grant.expires_at,
+      requestedBy,
+    });
+    revokingGrantIds.push(Number(grant.id));
+  }
+  return revokingGrantIds;
+}
+
+export async function offboardPerson(
+  db: DopuskDatabase,
+  actor: Actor | null,
+  personId: number,
+  body: OffboardBody,
+  options: OffboardOptions,
+): Promise<RequestDetail> {
+  const admin = requireAdmin(actor);
+  const targetPersonId = normalizePersonId(personId);
+  const justification = normalizeJustification(body.justification);
+
+  if (Number(targetPersonId) === admin.personId) {
+    throw new AppError("forbidden", "Cannot offboard yourself", { reason: "own_account" });
+  }
+
+  const clock = options.clock ?? systemClock;
+  let unconfiguredAccountSystemCodes: string[] = [];
+
+  const detail = await withDeadlockRetry(async () => {
+    const now = clock.now();
+    const attemptUnconfigured = new Set<string>();
+
+    const out = await auditedTransaction(
+      db,
+      {
+        actor: admin,
+        clock,
+        correlationId: options.correlationId,
+        logger: options.logger,
+        secretValues: options.secretValues,
+      },
+      async ({ trx, audit: record }) => {
+        // forNoKeyUpdate serializes offboarding/createRequest without blocking FK checks.
+        const person = await trx
+          .selectFrom("person")
+          .selectAll()
+          .where("id", "=", targetPersonId)
+          .forNoKeyUpdate()
+          .executeTakeFirst();
+
+        if (!person) {
+          throw new AppError("not_found", "Person not found");
+        }
+
+        if (person.status === "disabled") {
+          throw new AppError("conflict", "Person is already offboarded", {
+            reason: "person_disabled",
+          });
+        }
+
+        const targetAuthUser = await assertPersonNotLastAdmin(trx, person.id, now);
+
+        await trx
+          .updateTable("person")
+          .set({ status: "disabled", disabled_at: now })
+          .where("id", "=", person.id)
+          .execute();
+
+        let sessionsRevoked = 0;
+        if (targetAuthUser) {
+          await trx
+            .updateTable("auth_user")
+            .set({
+              banned: true,
+              ban_reason: "Offboarded",
+              ban_expires: null,
+              updated_at: now,
+            })
+            .where("id", "=", targetAuthUser.authUserId)
+            .execute();
+
+          const deletedSessions = await trx
+            .deleteFrom("auth_session")
+            .where("user_id", "=", targetAuthUser.authUserId)
+            .returning("id")
+            .execute();
+          sessionsRevoked = deletedSessions.length;
+        }
+
+        const offboardingRequest = await trx
+          .insertInto("request")
+          .values({
+            kind: "offboarding",
+            author_id: String(admin.personId),
+            beneficiary_id: person.id,
+            justification,
+            status: "in_progress",
+            created_at: now,
+          })
+          .returningAll()
+          .executeTakeFirstOrThrow();
+
+        // Lock open grants before locking requests so in-flight sync_grant can finish recalculateRequestStatuses without deadlocking.
+        const initialRevokingGrantIds = await revokeOpenGrantsInTrx(
+          trx,
+          person.id,
+          admin.personId,
+          options.outbox,
+          "first",
+        );
+
+        const personRequests = await trx
+          .selectFrom("request")
+          .select(["id"])
+          .where("beneficiary_id", "=", person.id)
+          .where("id", "!=", offboardingRequest.id)
+          .orderBy("id", "asc")
+          .forUpdate()
+          .execute();
+
+        const cancelledItems: Array<{ id: string; requestId: string; entitlementName: string }> =
+          [];
+        if (personRequests.length > 0) {
+          const pendingItems = await trx
+            .selectFrom("request_item")
+            .select(["id", "request_id", "entitlement_id"])
+            .where(
+              "request_id",
+              "in",
+              personRequests.map((r) => r.id),
+            )
+            .where("status", "=", "pending")
+            .orderBy("id", "asc")
+            .forUpdate()
+            .execute();
+
+          if (pendingItems.length > 0) {
+            const entRows = await trx
+              .selectFrom("entitlement")
+              .select(["id", "name"])
+              .where("id", "in", [...new Set(pendingItems.map((i) => i.entitlement_id))])
+              .execute();
+            const nameByEntId = new Map(entRows.map((e) => [e.id, e.name]));
+
+            await trx
+              .updateTable("request_item")
+              .set({ status: "cancelled", cancel_reason: "offboarding" })
+              .where(
+                "id",
+                "in",
+                pendingItems.map((i) => i.id),
+              )
+              .execute();
+
+            await recalculateRequestStatuses(
+              trx,
+              pendingItems.map((i) => i.request_id),
+              now,
+            );
+
+            for (const item of pendingItems) {
+              const entitlementName = nameByEntId.get(item.entitlement_id) ?? "";
+              cancelledItems.push({
+                id: item.id,
+                requestId: item.request_id,
+                entitlementName,
+              });
+              await record({
+                action: AUDIT_ACTION.REQUEST_ITEM_CANCELLED,
+                objectType: AUDIT_OBJECT_TYPE.REQUEST_ITEM,
+                objectId: Number(item.id),
+                details: {
+                  requestId: Number(item.request_id),
+                  entitlementName,
+                  reason: "offboarding",
+                },
+              });
+            }
+          }
+        }
+
+        // Re-check after locking requests to catch grants created by a concurrent approval between steps.
+        const racedRevokingGrantIds = await revokeOpenGrantsInTrx(
+          trx,
+          person.id,
+          admin.personId,
+          options.outbox,
+          "recheck",
+        );
+        const revokingGrantIds = [...initialRevokingGrantIds, ...racedRevokingGrantIds];
+        await cancelUndeliveredItems(trx, revokingGrantIds.map(String), "offboarding", {
+          now,
+          record,
+        });
+
+        const accounts = await trx
+          .selectFrom("external_account")
+          .select(["id", "system_id", "external_id", "disabled_at"])
+          .where("person_id", "=", person.id)
+          .where("disabled_at", "is", null)
+          .orderBy("id", "asc")
+          .forUpdate()
+          .execute();
+
+        const disableAccountTaskIds: number[] = [];
+        if (accounts.length > 0) {
+          const systems = await trx
+            .selectFrom("target_system")
+            .select(["id", "code"])
+            .where("id", "in", [...new Set(accounts.map((a) => a.system_id))])
+            .execute();
+          const systemById = new Map(systems.map((s) => [s.id, s]));
+
+          for (const account of accounts) {
+            const system = systemById.get(account.system_id);
+            if (!system) {
+              continue;
+            }
+            const management = resolveAccountManagement(system.code, options.connectorSchemas);
+            if (management === "missing_schema") {
+              attemptUnconfigured.add(system.code);
+              continue;
+            }
+            if (management === "unmanaged") {
+              continue;
+            }
+            const task = await options.outbox.enqueue(trx, {
+              operation: "disable_account",
+              personId: person.id,
+              systemId: account.system_id,
+              priority: DISABLE_ACCOUNT_PRIORITY,
+              payload: { requestId: Number(offboardingRequest.id) },
+              requestedBy: admin.personId,
+            });
+            disableAccountTaskIds.push(Number(task.id));
+          }
+        }
+
+        const removedDirect = await trx
+          .deleteFrom("entitlement_owner")
+          .where("person_id", "=", person.id)
+          .returning("entitlement_id")
+          .execute();
+        const removedSystem = await trx
+          .deleteFrom("system_owner")
+          .where("person_id", "=", person.id)
+          .returning("system_id")
+          .execute();
+
+        const candidateEntIds = new Set(removedDirect.map((r) => r.entitlement_id));
+        if (removedSystem.length > 0) {
+          const systemEnts = await trx
+            .selectFrom("entitlement")
+            .select("id")
+            .where(
+              "system_id",
+              "in",
+              removedSystem.map((r) => r.system_id),
+            )
+            .execute();
+          for (const ent of systemEnts) {
+            candidateEntIds.add(ent.id);
+          }
+        }
+
+        let ownerlessEntitlementIds: number[] = [];
+        if (candidateEntIds.size > 0) {
+          const ownerlessRows = await trx
+            .selectFrom("entitlement")
+            .select("id")
+            .where("id", "in", [...candidateEntIds])
+            .where((eb) =>
+              eb.and([
+                eb.not(
+                  eb.exists(
+                    eb
+                      .selectFrom("entitlement_owner")
+                      .select("entitlement_owner.person_id")
+                      .whereRef("entitlement_owner.entitlement_id", "=", "entitlement.id"),
+                  ),
+                ),
+                eb.not(
+                  eb.exists(
+                    eb
+                      .selectFrom("system_owner")
+                      .select("system_owner.person_id")
+                      .whereRef("system_owner.system_id", "=", "entitlement.system_id"),
+                  ),
+                ),
+              ]),
+            )
+            .orderBy("id", "asc")
+            .execute();
+          ownerlessEntitlementIds = ownerlessRows.map((r) => Number(r.id));
+        }
+
+        let finalStatus: RequestStatus = "in_progress";
+        let finalClosedAt: Date | null = null;
+        if (disableAccountTaskIds.length === 0 && revokingGrantIds.length === 0) {
+          finalStatus =
+            (await recalculateOffboardingStatus(trx, person.id, now, {
+              notify: options.notify,
+              onOffboardingDuration: options.onOffboardingDuration,
+            })) ?? "completed";
+          finalClosedAt = finalStatus === "completed" ? now : null;
+        }
+
+        const unconfiguredList = [...attemptUnconfigured].sort();
+        const receipt = await record({
+          action: AUDIT_ACTION.PERSON_OFFBOARDED,
+          objectType: AUDIT_OBJECT_TYPE.PERSON,
+          objectId: Number(person.id),
+          details: {
+            personId: Number(person.id),
+            personLogin: person.login,
+            personName: person.full_name,
+            requestId: Number(offboardingRequest.id),
+            reason: "offboarding",
+            comment: justification,
+            userBlocked: targetAuthUser !== undefined,
+            sessionsRevoked,
+            cancelledItemIds: cancelledItems.map((i) => Number(i.id)),
+            revokedGrantIds: revokingGrantIds,
+            disableAccountTaskIds,
+            removedEntitlementOwnershipIds: removedDirect.map((r) => Number(r.entitlement_id)),
+            removedSystemOwnershipIds: removedSystem.map((r) => Number(r.system_id)),
+            ownerlessEntitlementIds,
+            ...(unconfiguredList.length > 0
+              ? { unconfiguredAccountSystemCodes: unconfiguredList }
+              : {}),
+          },
+        });
+
+        const built = await buildRequestDetail(
+          trx,
+          {
+            ...offboardingRequest,
+            status: finalStatus,
+            closed_at: finalClosedAt,
+          },
+          { personId: admin.personId, isAdmin: true },
+        );
+
+        return { result: built, audit: receipt };
+      },
+    );
+
+    unconfiguredAccountSystemCodes = [...attemptUnconfigured].sort();
+    return out;
+  });
+
+  if (unconfiguredAccountSystemCodes.length > 0) {
+    try {
+      getAppLogger("offboarding").warn("offboarding.missing_connector_schema", {
+        personId: Number(targetPersonId),
+        systemCodes: unconfiguredAccountSystemCodes,
+      });
+    } catch {
+      // Logging failure must not affect the committed use case.
+    }
+  }
+
+  return detail;
+}
+
+export async function retryOffboarding(
+  db: DopuskDatabase,
+  actor: Actor | null,
+  personId: number,
+  options: OffboardOptions,
+): Promise<OffboardRetryResponse> {
+  const admin = requireAdmin(actor);
+  const targetPersonId = normalizePersonId(personId);
+  const clock = options.clock ?? systemClock;
+
+  return withDeadlockRetry(async () => {
+    const now = clock.now();
+    return auditedTransaction(
+      db,
+      {
+        actor: admin,
+        clock,
+        correlationId: options.correlationId,
+        logger: options.logger,
+        secretValues: options.secretValues,
+      },
+      async ({ trx, audit: record }) => {
+        const person = await trx
+          .selectFrom("person")
+          .select(["id", "login", "full_name", "status"])
+          .where("id", "=", targetPersonId)
+          .forUpdate()
+          .executeTakeFirst();
+
+        if (!person) {
+          throw new AppError("not_found", "Person not found");
+        }
+        if (person.status !== "disabled") {
+          throw new AppError("conflict", "Person is not offboarded", { reason: "not_offboarded" });
+        }
+
+        // Read request ID first without FOR UPDATE so revokingGrants lock before request, matching sync_grant.onFailure.
+        const request = await trx
+          .selectFrom("request")
+          .select(["id", "status", "created_at", "closed_at"])
+          .where("beneficiary_id", "=", person.id)
+          .where("kind", "=", "offboarding")
+          .orderBy("created_at", "desc")
+          .orderBy("id", "desc")
+          .limit(1)
+          .executeTakeFirst();
+
+        if (!request) {
+          throw new AppError("not_found", "Offboarding request not found");
+        }
+
+        const tasks: number[] = [];
+
+        const [revokingGrants, accounts, disableTasksBySystem] = await Promise.all([
+          trx
+            .selectFrom("access_grant")
+            .select(["id", "expires_at"])
+            .where("person_id", "=", person.id)
+            .where("status", "=", "revoking")
+            .orderBy("id", "asc")
+            .forUpdate()
+            .execute(),
+          trx
+            .selectFrom("external_account")
+            .select(["id", "system_id", "disabled_at"])
+            .where("person_id", "=", person.id)
+            .where("disabled_at", "is", null)
+            .orderBy("id", "asc")
+            .forUpdate()
+            .execute(),
+          loadRequestDisableTasks(trx, person.id, request.id),
+        ]);
+
+        for (const account of accounts) {
+          const latest = disableTasksBySystem.get(account.system_id);
+          if (latest?.status === "failed") {
+            const enqueued = await options.outbox.enqueue(trx, {
+              operation: "disable_account",
+              personId: person.id,
+              systemId: account.system_id,
+              priority: DISABLE_ACCOUNT_PRIORITY,
+              payload: { requestId: Number(request.id) },
+              requestedBy: admin.personId,
+            });
+            tasks.push(Number(enqueued.id));
+          }
+        }
+
+        const syncTasksByGrant = await loadLatestSyncTasksForGrants(
+          trx,
+          revokingGrants.map((g) => g.id),
+        );
+        for (const grant of revokingGrants) {
+          const latest = syncTasksByGrant.get(grant.id);
+          if (!latest || latest.status === "failed") {
+            const enqueued = await options.outbox.enqueue(trx, {
+              operation: "sync_grant",
+              grantId: grant.id,
+              grantStatus: "revoking",
+              expiresAt: grant.expires_at,
+              requestedBy: admin.personId,
+            });
+            tasks.push(Number(enqueued.id));
+          }
+        }
+
+        await recalculateOffboardingStatus(trx, person.id, now, {
+          notify: options.notify,
+          onOffboardingDuration: options.onOffboardingDuration,
+        });
+
+        const receipt = await record({
+          action: AUDIT_ACTION.PERSON_OFFBOARDED,
+          objectType: AUDIT_OBJECT_TYPE.PERSON,
+          objectId: Number(person.id),
+          details: {
+            personId: Number(person.id),
+            personLogin: person.login,
+            personName: person.full_name,
+            requestId: Number(request.id),
+            retry: true,
+            taskIds: tasks,
+          },
+        });
+
+        return { result: { tasks }, audit: receipt };
+      },
+    );
+  });
+}

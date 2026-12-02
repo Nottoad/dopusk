@@ -1,0 +1,209 @@
+# dopusk chart values for an installation: copy, replace the placeholders, keep the file in the installation's GitOps repository.
+# Placeholders: dopusk.example.com (panel), idp.example.com (Keycloak), git.example.com (GitLab), example.com (email domain).
+# Guide: docs/INSTALL.md. Keys and defaults: deploy/chart/values.yaml.
+
+image:
+  # GHCR directly, or the host and path of the installation's registry pull-through cache.
+  repository: ghcr.io/nottoad/dopusk
+  # Empty follows the chart's appVersion: one release ships the chart and the image of the same version.
+  tag: ""
+  pullPolicy: IfNotPresent
+
+app:
+  # Public URL of the panel: the base of links in notifications and of the OIDC redirect URI.
+  baseUrl: "https://dopusk.example.com"
+
+# Email of the first administrator: receives the admin role at sign-in while the system has no administrator.
+bootstrapAdmin: "admin@example.com"
+
+db:
+  urlEnv: "DOPUSK_DATABASE_URL"
+  # Connections each process opens to PostgreSQL.
+  maxConnections: 10
+
+auth:
+  # OIDC issuer of the Keycloak realm used for sign-in.
+  issuer: "https://idp.example.com/realms/main"
+  # Sign-in client. Its redirect URI is {app.baseUrl}/api/auth/callback/keycloak.
+  clientId: "dopusk-web"
+  clientSecretEnv: "DOPUSK_OIDC_CLIENT_SECRET"
+  sessionSecretEnv: "DOPUSK_AUTH_SECRET"
+  # Code of the system from systems[] whose accounts carry the sign-in identifier.
+  identitySystem: "keycloak"
+  sessionLifetime: "12h"
+
+# Connections of the target systems. Secret values never go here: only the names of the environment variables that hold them.
+systems:
+  - code: keycloak
+    name: Keycloak
+    type: keycloak
+    connection:
+      baseUrl: "https://idp.example.com"
+      realm: "main"
+      # Service client of the connector, see docs/adr/0002-keycloak-service-client.md.
+      clientId: "dopusk-service"
+      # Accounts dopusk never disables and skips in drift enforcement (add dopusk admins and break-glass accounts).
+      protectedAccounts:
+        - break-glass
+        - dopusk-admin
+    secrets:
+      clientSecretEnv: DOPUSK_KEYCLOAK_CLIENT_SECRET
+    # Day the secrets expire: dopusk warns 30 and 7 days before it.
+    secretExpiresAt: "2027-06-01"
+    mark: 0
+    # Reconciliation mode ceiling of the system: off, observe or enforce.
+    reconcileCeiling: observe
+
+  - code: gitlab
+    name: GitLab
+    type: gitlab
+    connection:
+      baseUrl: "https://git.example.com"
+      # Name of the GitLab OIDC provider linked to Keycloak accounts (required when createAccounts is true).
+      oidcProvider: "keycloak"
+      # The connector lists and changes membership only under these paths. Without scope: the whole instance.
+      scope:
+        groups:
+          - example/tooling
+      # root is always protected; include bots, service accounts, and the admin-token account itself.
+      protectedAccounts:
+        - dopusk-admin
+        - ci-bot
+    secrets:
+      tokenEnv: GITLAB_ADMIN_TOKEN
+    secretExpiresAt: "2027-06-01"
+    mark: 1
+    reconcileCeiling: observe
+
+# Notification channels. None by default: without a channel nothing is sent and no webhook secret is needed.
+# A messenger or webhook channel names the variable that holds its URL; the variable comes from the Secret of worker.
+notify:
+  channels:
+    - name: team-chat
+      # pachka, webhook (generic JSON), log or none.
+      adapter: pachka
+      webhookUrlEnv: DOPUSK_NOTIFY_WEBHOOK_URL
+  # Event to channel; "*" is the default route. With one channel and no routes, every event goes to it.
+  routes:
+    "*": team-chat
+  # Participant emails: a relay of the installation. Off by default; see "Email" in docs/INSTALL.md.
+  email:
+    enabled: true
+    # Sender with an optional display name. The domain needs SPF and DKIM records of the installation.
+    from: "dopusk <noreply@example.com>"
+    smtp:
+      host: smtp.example.com
+      port: 587
+      # starttls (587), tls (465) or none (a trusted relay inside the cluster network).
+      security: starttls
+      # Remove user, and secrets.worker.smtp below, for a relay without authentication.
+      user: dopusk
+
+# Existing Secrets of the release namespace and the keys read from them: deploy/examples/externalsecret.example.yaml.
+secrets:
+  api:
+    existingSecret: "dopusk-api-secrets"
+    databaseUrlKey: "DOPUSK_DATABASE_URL"
+    sessionSecretKey: "DOPUSK_AUTH_SECRET"
+    oidcClientSecretKey: "DOPUSK_OIDC_CLIENT_SECRET"
+  worker:
+    existingSecret: "dopusk-worker-secrets"
+    databaseUrlKey: "DOPUSK_DATABASE_URL"
+    # Per-variable override for a connector secret or a channel webhook kept in another Secret: existingSecret and key under the variable name.
+    connectorKeys: {}
+    # Password of notify.email.smtp.user, passed to worker only. Key and variable name default to DOPUSK_SMTP_PASSWORD.
+    smtp:
+      enabled: true
+      existingSecret: ""
+      key: "DOPUSK_SMTP_PASSWORD"
+      envName: "DOPUSK_SMTP_PASSWORD"
+  migrate:
+    existingSecret: "dopusk-migrate-secrets"
+    databaseUrlKey: "DOPUSK_DATABASE_URL"
+
+api:
+  replicas: 2
+
+worker:
+  # 0 stops every background job: the first step of a restore from a backup.
+  replicas: 1
+
+ingress:
+  enabled: true
+  className: "nginx"
+  hosts:
+    - host: dopusk.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+  tls:
+    - secretName: dopusk-tls
+      hosts:
+        - dopusk.example.com
+
+# Gateway API instead of Ingress: set ingress.enabled to false and attach an HTTPRoute to a Gateway of the cluster.
+# TLS stays on the Gateway; add its data-plane namespace to networkPolicy.api.ingress.from.
+# httpRoute:
+#   enabled: true
+#   parentRefs:
+#     - name: shared-gateway
+#       namespace: gateway-system
+#       sectionName: https
+#   hostnames:
+#     - dopusk.example.com
+
+networkPolicy:
+  enabled: true
+  api:
+    # Sources allowed to reach the panel: here the namespace of the ingress controller. Empty allows every source.
+    ingress:
+      from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: ingress-nginx
+    database:
+      ports:
+        - 5432
+      namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: database
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/name: postgres
+    # Sign-in only: HTTPS to the IdP.
+    idp:
+      ports:
+        - 443
+      ipBlock:
+        cidr: 198.51.100.10/32
+  worker:
+    database:
+      ports:
+        - 5432
+      namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: database
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/name: postgres
+    # Keycloak, GitLab and the messenger: HTTPS to the networks behind them.
+    egress:
+      - ports:
+          - 443
+        ipBlock:
+          cidr: 198.51.100.0/24
+      # SMTP relay of notify.email: its address and port (587 for starttls, 465 for tls, 25 for none).
+      - ports:
+          - 587
+        ipBlock:
+          cidr: 203.0.113.25/32
+  migrate:
+    database:
+      ports:
+        - 5432
+      namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: database
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/name: postgres

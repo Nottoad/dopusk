@@ -1,0 +1,840 @@
+import type { MyGrant, RevokeReason } from "@dopusk/contract";
+import { formatDate, formatRelativeTime, formatUnitDays, selectPlural } from "@dopusk/i18n";
+import {
+  Button,
+  EmptyState,
+  GroupHeader,
+  MoreHorizontalIcon,
+  PageHead,
+  Panel,
+  PanelBody,
+  PanelFooter,
+  PanelHeader,
+  PillGroup,
+  PopoverMenu,
+  type PopoverMenuItem,
+  SearchIcon,
+  SkeletonRows,
+  StatusBadge,
+  Summary,
+  SystemMark,
+  Tabs,
+  Tag,
+  TermBar,
+} from "@dopusk/ui";
+import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { createColumnHelper, tableFeatures, useTable } from "@tanstack/react-table";
+import { Fragment, useEffect, useMemo, useState } from "react";
+import { getErrorDisplay } from "../../lib/errors";
+import { useI18n } from "../../lib/i18n";
+import { grantsMineQueryOptions, useEffectiveSettings } from "../../services";
+import { BlockErrorState, LostConnectionBanner } from "../shell/StateScreens";
+import { ExtendGrantDialog } from "./ExtendGrantDialog";
+import { GiveUpGrantDialog } from "./GiveUpGrantDialog";
+import {
+  computeDaysLeft,
+  computeTotalDays,
+  isExpiringSoon,
+  isGrantEligibleForEarlyExtend,
+  isGrantEligibleForExtendButton,
+  parseServerTimeMs,
+  utcCalendarDateForFormat,
+} from "./grantDates";
+
+export type MyAccessTab = "active" | "history";
+export type MyAccessFilter = "all" | "expiring" | "privileged";
+
+export interface MyAccessViewProps {
+  tab: MyAccessTab;
+  queryText: string;
+  filter: MyAccessFilter;
+  extendGrantId?: number;
+  onTabChange: (tab: MyAccessTab) => void;
+  onQueryChange: (q: string | undefined) => void;
+  onFilterChange: (filter: MyAccessFilter) => void;
+  onExtendGrantIdChange: (grantId: number | undefined) => void;
+}
+
+const GROUP_THRESHOLD = 7;
+const grantsTableFeatures = tableFeatures({});
+const activeColumnHelper = createColumnHelper<typeof grantsTableFeatures, MyGrant>();
+const historyColumnHelper = createColumnHelper<typeof grantsTableFeatures, MyGrant>();
+
+function matchesQuery(grant: MyGrant, normalizedQuery: string): boolean {
+  if (!normalizedQuery) return true;
+  return (
+    grant.entitlement.name.toLowerCase().includes(normalizedQuery) ||
+    grant.entitlement.code.toLowerCase().includes(normalizedQuery) ||
+    grant.system.name.toLowerCase().includes(normalizedQuery) ||
+    grant.system.code.toLowerCase().includes(normalizedQuery)
+  );
+}
+
+function sortActiveGrants(grants: readonly MyGrant[]): MyGrant[] {
+  return [...grants].sort((a, b) => {
+    const aHasExpiry = Boolean(a.expiresAt);
+    const bHasExpiry = Boolean(b.expiresAt);
+    if (aHasExpiry && !bHasExpiry) return -1;
+    if (!aHasExpiry && bHasExpiry) return 1;
+    if (a.expiresAt && b.expiresAt) {
+      const diff = Date.parse(a.expiresAt) - Date.parse(b.expiresAt);
+      if (diff !== 0) return diff;
+    }
+    return a.id - b.id;
+  });
+}
+
+function resolveRevokeReasonKey(reason?: RevokeReason) {
+  switch (reason) {
+    case "expired":
+      return "reason.revoke.expired" as const;
+    case "given_up":
+      return "reason.revoke.given_up.self" as const;
+    case "offboarding":
+      return "reason.revoke.offboarding" as const;
+    default:
+      return "reason.revoke.manual" as const;
+  }
+}
+
+export function MyAccessView({
+  tab,
+  queryText,
+  filter,
+  extendGrantId,
+  onTabChange,
+  onQueryChange,
+  onFilterChange,
+  onExtendGrantIdChange,
+}: MyAccessViewProps) {
+  const { t, locale } = useI18n();
+
+  const activeQuery = useQuery(grantsMineQueryOptions());
+  const historyQuery = useQuery({
+    ...grantsMineQueryOptions({ history: true }),
+    enabled: tab === "history",
+  });
+  const effectiveSettingsQuery = useEffectiveSettings();
+
+  const [extendTargetGrants, setExtendTargetGrants] = useState<readonly MyGrant[]>([]);
+  const [extendDialogOpen, setExtendDialogOpen] = useState(false);
+  const [giveUpGrant, setGiveUpGrant] = useState<MyGrant | null>(null);
+
+  const serverTimeMs = parseServerTimeMs(
+    activeQuery.data?.serverTime ?? historyQuery.data?.serverTime,
+    activeQuery.dataUpdatedAt || historyQuery.dataUpdatedAt,
+  );
+
+  const allActive = activeQuery.data?.items ?? [];
+  const allHistory = historyQuery.data?.items ?? [];
+
+  const sortedActive = useMemo(() => sortActiveGrants(allActive), [allActive]);
+
+  const noExpiryCount = useMemo(() => allActive.filter((g) => !g.expiresAt).length, [allActive]);
+  const withExpiryCount = allActive.length - noExpiryCount;
+
+  const nowExpiringGrants = useMemo(
+    () => sortedActive.filter((g) => isGrantEligibleForExtendButton(g, serverTimeMs)),
+    [sortedActive, serverTimeMs],
+  );
+
+  useEffect(() => {
+    if (!extendGrantId || !activeQuery.data) return;
+    const match = allActive.find(
+      (g) =>
+        g.id === extendGrantId &&
+        g.status === "active" &&
+        Boolean(g.expiresAt) &&
+        g.canExtend &&
+        !g.pendingExtensionItemId,
+    );
+    if (match) {
+      setExtendTargetGrants([match]);
+      setExtendDialogOpen(true);
+    }
+  }, [extendGrantId, activeQuery.data, allActive]);
+
+  const openExtendDialog = (grants: readonly MyGrant[]) => {
+    setExtendTargetGrants(grants);
+    setExtendDialogOpen(true);
+  };
+
+  const handleExtendOpenChange = (nextOpen: boolean) => {
+    setExtendDialogOpen(nextOpen);
+    if (!nextOpen && extendGrantId !== undefined) {
+      onExtendGrantIdChange(undefined);
+    }
+  };
+
+  const normalizedQuery = queryText.trim().toLowerCase();
+  const hasActiveFilters = normalizedQuery.length > 0 || (tab === "active" && filter !== "all");
+
+  const filteredActive = useMemo(() => {
+    return sortedActive.filter((g) => {
+      if (!matchesQuery(g, normalizedQuery)) return false;
+      if (filter === "expiring") return isExpiringSoon(g, serverTimeMs);
+      if (filter === "privileged") return g.entitlement.approvalClass === "privileged";
+      return true;
+    });
+  }, [sortedActive, normalizedQuery, filter, serverTimeMs]);
+
+  const filteredHistory = useMemo(
+    () => allHistory.filter((g) => matchesQuery(g, normalizedQuery)),
+    [allHistory, normalizedQuery],
+  );
+
+  const showGroupHeaders = filteredActive.length >= GROUP_THRESHOLD;
+
+  const activeGroups = useMemo(() => {
+    const expiring: MyGrant[] = [];
+    const withExpiry: MyGrant[] = [];
+    const noExpiry: MyGrant[] = [];
+
+    for (const grant of filteredActive) {
+      if (!grant.expiresAt) {
+        noExpiry.push(grant);
+      } else if (isExpiringSoon(grant, serverTimeMs)) {
+        expiring.push(grant);
+      } else {
+        withExpiry.push(grant);
+      }
+    }
+
+    return [
+      {
+        id: "expiring",
+        title: t("myAccess.grp.expiring"),
+        note: t("myAccess.grp.expiringNote"),
+        rows: expiring,
+      },
+      {
+        id: "with-expiry",
+        title: t("myAccess.grp.withExpiry"),
+        note: t("myAccess.grp.withExpiryNote"),
+        rows: withExpiry,
+      },
+      {
+        id: "no-expiry",
+        title: t("myAccess.grp.noExpiry"),
+        note: t("myAccess.grp.noExpiryNote"),
+        rows: noExpiry,
+      },
+    ];
+  }, [filteredActive, serverTimeMs, t]);
+
+  const formatExpiryText = (expiresAt: string): string => {
+    const daysLeft = computeDaysLeft(expiresAt, serverTimeMs);
+    if (daysLeft < 0) return t("myAccess.remaining.expired");
+    if (daysLeft === 0) return t("myAccess.remaining.todayUntil");
+    return formatRelativeTime(daysLeft, "day", locale);
+  };
+
+  const activeColumns = [
+    activeColumnHelper.display({
+      id: "access",
+      header: () => t("myAccess.col.access"),
+      cell: ({ row }) => {
+        const grant = row.original;
+        const subtitle = `${grant.system.name} · ${grant.entitlement.code}`;
+        return (
+          <div className="row" style={{ gap: 12 }}>
+            <SystemMark
+              name={grant.system.name}
+              code={grant.system.code}
+              mark={grant.system.mark}
+              iconAt={grant.system.iconAt}
+              size={32}
+            />
+            <div className="col" style={{ minWidth: 0 }}>
+              <div className="row" style={{ gap: 8, minWidth: 0 }}>
+                <span className="b cut" title={grant.entitlement.name}>
+                  {grant.entitlement.name}
+                </span>
+                {grant.entitlement.approvalClass === "privileged" ? (
+                  <Tag>{t("common.privileged")}</Tag>
+                ) : null}
+              </div>
+              <span className="sm mu mono cut" title={subtitle}>
+                {subtitle}
+              </span>
+            </div>
+          </div>
+        );
+      },
+    }),
+    activeColumnHelper.display({
+      id: "granted",
+      header: () => t("myAccess.col.granted"),
+      cell: ({ row }) => {
+        const grant = row.original;
+        const validFromDate = utcCalendarDateForFormat(grant.validFrom) ?? grant.validFrom;
+        return (
+          <div className="col">
+            <span className="mono">{formatDate(validFromDate, locale, "short")}</span>
+            {grant.origin === "import" ? (
+              <span className="sm mu">{t("myAccess.origin.imported")}</span>
+            ) : null}
+          </div>
+        );
+      },
+    }),
+    activeColumnHelper.display({
+      id: "expires",
+      header: () => t("myAccess.col.expires"),
+      cell: ({ row }) => {
+        const grant = row.original;
+        if (!grant.expiresAt) {
+          return showGroupHeaders ? null : <span className="mu">{t("common.noExpiry")}</span>;
+        }
+        const daysLeft = computeDaysLeft(grant.expiresAt, serverTimeMs);
+        const totalDays = computeTotalDays(grant.validFrom, grant.expiresAt);
+        const ratio = daysLeft < 0 ? 0 : daysLeft / totalDays;
+        const tone = daysLeft < 0 ? "err" : daysLeft < 14 ? "warn" : "default";
+        const remainingLabel =
+          daysLeft < 0
+            ? t("myAccess.remaining.expired")
+            : t("myAccess.remaining.ofTotal", {
+                remaining: formatExpiryText(grant.expiresAt),
+                total: formatUnitDays(totalDays, locale),
+              });
+        const expiresDate = utcCalendarDateForFormat(grant.expiresAt) ?? grant.expiresAt;
+        return (
+          <TermBar
+            dateLabel={formatDate(expiresDate, locale, "short")}
+            remainingLabel={remainingLabel}
+            ratio={ratio}
+            tone={tone}
+          />
+        );
+      },
+    }),
+    activeColumnHelper.display({
+      id: "status",
+      header: () => t("myAccess.col.status"),
+      cell: ({ row }) => {
+        const grant = row.original;
+        if (grant.status === "pending") {
+          return <StatusBadge label={t("status.granting")} tone="now" shape="progress" />;
+        }
+        if (grant.status === "revoking") {
+          return <StatusBadge label={t("status.revoking")} tone="warn" shape="progress" />;
+        }
+        if (grant.status === "failed") {
+          return <StatusBadge label={t("status.notGranted")} tone="err" shape="cross" />;
+        }
+        if (grant.pendingExtensionItemId) {
+          return (
+            <div className="col" style={{ gap: 4 }}>
+              <StatusBadge label={t("status.extensionPending")} tone="warn" shape="clock" />
+              {grant.pendingExtensionRequestId ? (
+                <Link to={`/requests/${grant.pendingExtensionRequestId}` as "/"} className="sm">
+                  {t("myAccess.pendingRequestLink", {
+                    id: grant.pendingExtensionRequestId,
+                  })}
+                </Link>
+              ) : null}
+            </div>
+          );
+        }
+        if (isExpiringSoon(grant, serverTimeMs)) {
+          return <StatusBadge label={t("status.active")} tone="warn" shape="clock" />;
+        }
+        return <StatusBadge label={t("status.active")} tone="default" shape="check" />;
+      },
+    }),
+    activeColumnHelper.display({
+      id: "actions",
+      header: () => t("myAccess.col.actions"),
+      cell: ({ row }) => {
+        const grant = row.original;
+        if (grant.status !== "active") {
+          return null;
+        }
+        const daysLeft = grant.expiresAt ? computeDaysLeft(grant.expiresAt, serverTimeMs) : null;
+        if (daysLeft !== null && daysLeft < 0) {
+          return (
+            <span>
+              <Link to={"/catalog" as "/"} className="btn s">
+                {t("myAccess.action.requestAgain")}
+              </Link>
+            </span>
+          );
+        }
+
+        const menuItems: PopoverMenuItem[] = [];
+        if (isGrantEligibleForEarlyExtend(grant, serverTimeMs)) {
+          menuItems.push({
+            id: "extend-early",
+            label: t("myAccess.action.extendEarly"),
+            onSelect: () => openExtendDialog([grant]),
+          });
+        }
+        menuItems.push({
+          id: "give-up",
+          label: t("myAccess.action.giveUp"),
+          danger: true,
+          onSelect: () => setGiveUpGrant(grant),
+        });
+
+        return (
+          <span>
+            {isGrantEligibleForExtendButton(grant, serverTimeMs) ? (
+              <Button variant="secondary" size="sm" onClick={() => openExtendDialog([grant])}>
+                {t("common.extend")}
+              </Button>
+            ) : null}
+            <PopoverMenu
+              triggerVariant="icon"
+              trigger={<MoreHorizontalIcon />}
+              triggerLabel={t("myAccess.rowMoreAria", { resource: grant.entitlement.name })}
+              items={menuItems}
+            />
+          </span>
+        );
+      },
+    }),
+  ];
+
+  const historyColumns = [
+    historyColumnHelper.display({
+      id: "access",
+      header: () => t("myAccess.col.access"),
+      cell: ({ row }) => {
+        const grant = row.original;
+        const subtitle = `${grant.system.name} · ${grant.entitlement.code}`;
+        return (
+          <div className="row" style={{ gap: 12 }}>
+            <SystemMark
+              name={grant.system.name}
+              code={grant.system.code}
+              mark={grant.system.mark}
+              iconAt={grant.system.iconAt}
+              size={32}
+            />
+            <div className="col" style={{ minWidth: 0 }}>
+              <span className="b cut" title={grant.entitlement.name}>
+                {grant.entitlement.name}
+              </span>
+              <span className="sm mu mono cut" title={subtitle}>
+                {subtitle}
+              </span>
+            </div>
+          </div>
+        );
+      },
+    }),
+    historyColumnHelper.display({
+      id: "granted",
+      header: () => t("myAccess.col.granted"),
+      cell: ({ row }) => {
+        const grant = row.original;
+        const validFromDate = utcCalendarDateForFormat(grant.validFrom) ?? grant.validFrom;
+        return (
+          <div className="col">
+            <span className="mono">{formatDate(validFromDate, locale, "short")}</span>
+            {grant.origin === "import" ? (
+              <span className="sm mu">{t("myAccess.origin.imported")}</span>
+            ) : null}
+          </div>
+        );
+      },
+    }),
+    historyColumnHelper.display({
+      id: "revoked",
+      header: () => t("myAccess.col.revoked"),
+      cell: ({ row }) => {
+        const grant = row.original;
+        const revokedAt = grant.revokedAt ?? grant.expiresAt ?? grant.validFrom;
+        const revokedDate = utcCalendarDateForFormat(revokedAt) ?? revokedAt;
+        return <span className="mono">{formatDate(revokedDate, locale, "short")}</span>;
+      },
+    }),
+    historyColumnHelper.display({
+      id: "reason",
+      header: () => t("myAccess.col.reason"),
+      cell: ({ row }) => {
+        const grant = row.original;
+        return (
+          <StatusBadge
+            label={t(resolveRevokeReasonKey(grant.revokeReason))}
+            tone="muted"
+            shape="circle"
+          />
+        );
+      },
+    }),
+    historyColumnHelper.display({
+      id: "actions",
+      header: () => t("myAccess.col.actions"),
+      cell: () => (
+        <span>
+          <Link to={"/catalog" as "/"} className="btn s">
+            {t("myAccess.action.requestAgain")}
+          </Link>
+        </span>
+      ),
+    }),
+  ];
+
+  const activeTable = useTable({
+    features: grantsTableFeatures,
+    columns: activeColumns,
+    data: filteredActive,
+    getRowId: (row) => String(row.id),
+  });
+
+  const historyTable = useTable({
+    features: grantsTableFeatures,
+    columns: historyColumns,
+    data: filteredHistory,
+    getRowId: (row) => String(row.id),
+  });
+
+  const activeRowMap = new Map(activeTable.getCoreRowModel().rows.map((r) => [r.original.id, r]));
+
+  const showSummary = !activeQuery.isLoading && !activeQuery.isError && allActive.length > 0;
+  const activeQueryInErrorWithData =
+    tab === "active" && activeQuery.isError && Boolean(activeQuery.data);
+  const historyQueryInErrorWithData =
+    tab === "history" && historyQuery.isError && Boolean(historyQuery.data);
+
+  const nowHeading = selectPlural(nowExpiringGrants.length, locale, {
+    one: t("myAccess.now.expiringOne", { count: nowExpiringGrants.length }),
+    few: t("myAccess.now.expiringFew", { count: nowExpiringGrants.length }),
+    other: t("myAccess.now.expiringOther", { count: nowExpiringGrants.length }),
+  });
+
+  const nowItemsSummary = nowExpiringGrants
+    .map((g) => `${g.entitlement.name} — ${g.expiresAt ? formatExpiryText(g.expiresAt) : ""}`)
+    .join(", ");
+
+  const nowDescription =
+    nowExpiringGrants.length === 1
+      ? t("myAccess.now.noteSingle", { item: nowItemsSummary })
+      : t("myAccess.now.noteMultiple", { items: nowItemsSummary });
+
+  const nowActionLabel =
+    nowExpiringGrants.length === 1
+      ? t("common.extend")
+      : nowExpiringGrants.length === 2
+        ? t("myAccess.now.extendBoth")
+        : t("myAccess.now.extendAll", { count: nowExpiringGrants.length });
+
+  const resetFilters = () => {
+    onQueryChange(undefined);
+    onFilterChange("all");
+  };
+
+  return (
+    <div className="stack">
+      <PageHead
+        title={t("myAccess.title")}
+        lead={!showSummary ? t("myAccess.leadEmpty") : undefined}
+        summary={
+          showSummary ? (
+            <Summary
+              figure={allActive.length}
+              unit={t("myAccess.summary.unit")}
+              tone="default"
+              ariaLabel={t("myAccess.summary.aria")}
+              segments={[
+                { tone: "ink", value: noExpiryCount, label: t("myAccess.summary.noExpiry") },
+                { tone: "warn", value: withExpiryCount, label: t("myAccess.summary.withExpiry") },
+              ]}
+            />
+          ) : undefined
+        }
+        tabs={
+          <Tabs
+            ariaLabel={t("myAccess.tabs.aria")}
+            value={tab}
+            onValueChange={onTabChange}
+            items={[
+              {
+                value: "active",
+                label: t("myAccess.tabs.active"),
+                count: activeQuery.data ? allActive.length : undefined,
+              },
+              {
+                value: "history",
+                label: t("myAccess.tabs.history"),
+                count: historyQuery.data ? allHistory.length : undefined,
+              },
+            ]}
+          />
+        }
+      />
+
+      {activeQueryInErrorWithData ? (
+        <LostConnectionBanner
+          lastDataAt={activeQuery.dataUpdatedAt}
+          onRetry={() => void activeQuery.refetch()}
+        />
+      ) : historyQueryInErrorWithData ? (
+        <LostConnectionBanner
+          lastDataAt={historyQuery.dataUpdatedAt}
+          onRetry={() => void historyQuery.refetch()}
+        />
+      ) : null}
+
+      {tab === "active" && nowExpiringGrants.length > 0 ? (
+        <Panel>
+          <PanelHeader title={t("myAccess.now.title")} />
+          <PanelBody>
+            <div className="li" style={{ justifyContent: "space-between" }}>
+              <div className="col" style={{ minWidth: 0, gap: 4 }}>
+                <span className="b">{nowHeading}</span>
+                <span className="mu">{nowDescription}</span>
+              </div>
+              <div className="d-only">
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={() => openExtendDialog(nowExpiringGrants)}
+                >
+                  {nowActionLabel}
+                </Button>
+              </div>
+            </div>
+          </PanelBody>
+        </Panel>
+      ) : null}
+
+      <Panel>
+        <PanelHeader tools>
+          <div className="fld c fld-filter">
+            <SearchIcon />
+            <input
+              type="search"
+              value={queryText}
+              aria-label={t("myAccess.searchAria")}
+              placeholder={t("myAccess.searchPlaceholder")}
+              onChange={(e) => onQueryChange(e.target.value || undefined)}
+            />
+          </div>
+          {tab === "active" ? (
+            <PillGroup
+              label={t("myAccess.filterAria")}
+              value={filter}
+              onValueChange={onFilterChange}
+              options={[
+                { value: "all", label: t("myAccess.filter.all") },
+                { value: "expiring", label: t("myAccess.filter.expiring") },
+                { value: "privileged", label: t("myAccess.filter.privileged") },
+              ]}
+            />
+          ) : null}
+          <span className="sp" />
+          {hasActiveFilters ? (
+            <Button variant="tertiary" size="sm" onClick={resetFilters}>
+              {t("common.resetFilters")}
+            </Button>
+          ) : null}
+        </PanelHeader>
+
+        <PanelBody>
+          {tab === "active" ? (
+            activeQuery.isLoading ? (
+              <SkeletonRows rows={4} />
+            ) : activeQuery.isError && !activeQuery.data ? (
+              <BlockErrorState
+                title={t("myAccess.errorTitle")}
+                description={getErrorDisplay(activeQuery.error, locale).description}
+                onRetry={() => void activeQuery.refetch()}
+              />
+            ) : allActive.length === 0 ? (
+              <EmptyState
+                art="empty"
+                title={t("myAccess.emptyTitle")}
+                description={t("myAccess.emptyBody")}
+                action={
+                  <Link to={"/catalog" as "/"} className="btn p">
+                    {t("myAccess.emptyAction")}
+                  </Link>
+                }
+              />
+            ) : filteredActive.length === 0 ? (
+              <EmptyState
+                art="search"
+                title={t("kit.state.searchTitle")}
+                description={t("kit.state.searchBody")}
+                action={
+                  <Button variant="secondary" size="sm" onClick={resetFilters}>
+                    {t("common.resetFilters")}
+                  </Button>
+                }
+              />
+            ) : (
+              <table className="tbl">
+                <thead>
+                  {activeTable.getHeaderGroups().map((headerGroup) => (
+                    <tr key={headerGroup.id}>
+                      {headerGroup.headers.map((header) => (
+                        <th
+                          key={header.id}
+                          className={header.column.id === "actions" ? "num" : undefined}
+                        >
+                          {header.isPlaceholder ? null : <activeTable.FlexRender header={header} />}
+                        </th>
+                      ))}
+                    </tr>
+                  ))}
+                </thead>
+                <tbody>
+                  {showGroupHeaders
+                    ? activeGroups
+                        .filter((group) => group.rows.length > 0)
+                        .map((group, gIdx) => (
+                          <Fragment key={group.id}>
+                            <tr className="grp-row">
+                              <td colSpan={activeColumns.length}>
+                                <GroupHeader
+                                  title={group.title}
+                                  count={group.rows.length}
+                                  note={group.note}
+                                  first={gIdx === 0}
+                                />
+                              </td>
+                            </tr>
+                            {group.rows.map((grant) => {
+                              const tableRow = activeRowMap.get(grant.id);
+                              if (!tableRow) return null;
+                              return (
+                                <tr key={tableRow.id}>
+                                  {tableRow.getAllCells().map((cell) => (
+                                    <td
+                                      key={cell.id}
+                                      className={cell.column.id === "actions" ? "act" : undefined}
+                                    >
+                                      <activeTable.FlexRender cell={cell} />
+                                    </td>
+                                  ))}
+                                </tr>
+                              );
+                            })}
+                          </Fragment>
+                        ))
+                    : activeTable.getCoreRowModel().rows.map((row) => (
+                        <tr key={row.id}>
+                          {row.getAllCells().map((cell) => (
+                            <td
+                              key={cell.id}
+                              className={cell.column.id === "actions" ? "act" : undefined}
+                            >
+                              <activeTable.FlexRender cell={cell} />
+                            </td>
+                          ))}
+                        </tr>
+                      ))}
+                </tbody>
+              </table>
+            )
+          ) : historyQuery.isLoading ? (
+            <SkeletonRows rows={3} />
+          ) : historyQuery.isError && !historyQuery.data ? (
+            <BlockErrorState
+              title={t("myAccess.errorTitle")}
+              description={getErrorDisplay(historyQuery.error, locale).description}
+              onRetry={() => void historyQuery.refetch()}
+            />
+          ) : allHistory.length === 0 ? (
+            <EmptyState
+              art="empty"
+              title={t("myAccess.historyEmptyTitle")}
+              description={t("myAccess.historyEmptyBody")}
+              action={
+                <Link to={"/catalog" as "/"} className="btn s">
+                  {t("myAccess.emptyAction")}
+                </Link>
+              }
+            />
+          ) : filteredHistory.length === 0 ? (
+            <EmptyState
+              art="search"
+              title={t("kit.state.searchTitle")}
+              description={t("kit.state.searchBody")}
+              action={
+                <Button variant="secondary" size="sm" onClick={resetFilters}>
+                  {t("common.resetFilters")}
+                </Button>
+              }
+            />
+          ) : (
+            <table className="tbl">
+              <thead>
+                {historyTable.getHeaderGroups().map((headerGroup) => (
+                  <tr key={headerGroup.id}>
+                    {headerGroup.headers.map((header) => (
+                      <th
+                        key={header.id}
+                        className={header.column.id === "actions" ? "num" : undefined}
+                      >
+                        {header.isPlaceholder ? null : <historyTable.FlexRender header={header} />}
+                      </th>
+                    ))}
+                  </tr>
+                ))}
+              </thead>
+              <tbody>
+                {historyTable.getCoreRowModel().rows.map((row) => (
+                  <tr key={row.id}>
+                    {row.getAllCells().map((cell) => (
+                      <td
+                        key={cell.id}
+                        className={cell.column.id === "actions" ? "act" : undefined}
+                      >
+                        <historyTable.FlexRender cell={cell} />
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </PanelBody>
+
+        {tab === "active" && allActive.length > 0 ? (
+          <PanelFooter
+            count={t("myAccess.footerCount", {
+              shown: filteredActive.length,
+              total: allActive.length,
+            })}
+            note={t("myAccess.footerNote")}
+          />
+        ) : tab === "history" && allHistory.length > 0 ? (
+          <PanelFooter
+            count={t("myAccess.footerCount", {
+              shown: filteredHistory.length,
+              total: allHistory.length,
+            })}
+            note={t("myAccess.historyFooterNote")}
+          />
+        ) : null}
+      </Panel>
+
+      {tab === "active" && nowExpiringGrants.length > 0 ? (
+        <div className="m-bar">
+          <Button variant="primary" size="lg" onClick={() => openExtendDialog(nowExpiringGrants)}>
+            {nowActionLabel}
+          </Button>
+        </div>
+      ) : null}
+
+      <ExtendGrantDialog
+        open={extendDialogOpen}
+        grants={extendTargetGrants}
+        serverTimeMs={serverTimeMs}
+        effectiveSettings={effectiveSettingsQuery.data}
+        onOpenChange={handleExtendOpenChange}
+      />
+
+      <GiveUpGrantDialog
+        grant={giveUpGrant}
+        onOpenChange={(next) => {
+          if (!next) setGiveUpGrant(null);
+        }}
+      />
+    </div>
+  );
+}

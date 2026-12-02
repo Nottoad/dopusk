@@ -1,0 +1,145 @@
+export const drift = {
+  // Сверка (/drift)
+  "drift.title": "Сверка",
+  "drift.leadEmpty": "Прогоны сверки и\u00a0расхождения между dopusk и\u00a0целевыми системами.",
+  "drift.leadGlobalOff": "Сверка выключена для всех систем. Расхождения не\u00a0записываются.",
+  "drift.summary.unit": "открыто",
+  "drift.summary.aria": "Сводка открытых расхождений",
+  "drift.summary.extra": "лишних",
+  "drift.summary.missing": "отсутствующих",
+  "drift.tabs.aria": "Разделы сверки",
+  "drift.tabs.drift": "Расхождения",
+  "drift.tabs.closed": "Закрытые",
+  "drift.tabs.runs": "Прогоны",
+
+  "drift.banner.globalObserve":
+    "Сверка ограничена: все системы\u00a0— в\u00a0наблюдении. Расхождения записываются, автоматического приведения нет. Снять ограничение можно только в\u00a0конфигурации установки.",
+  "drift.banner.globalOff":
+    "Сверка выключена для всех систем. Расхождения не\u00a0записываются. Снять ограничение можно только в\u00a0конфигурации установки.",
+
+  "drift.systems.title": "Режим по\u00a0системам",
+  "drift.systems.subtitle": "потолок для всех доступов системы",
+  "drift.systems.empty": "Системы для сверки не\u00a0настроены.",
+  "drift.systems.errorTitle": "Не\u00a0удалось загрузить сводку сверки",
+  "drift.systems.ceilingObserve":
+    "{system}: вся система в\u00a0наблюдении\u00a0— автоматическое приведение выключено",
+  "drift.systems.ceilingOff": "Сверка выключена",
+  "drift.systems.modeObserve":
+    "Наблюдение: расхождения только фиксируются, действия\u00a0— вручную",
+  "drift.systems.modeEnforce":
+    "Приведение: лишнее снимается, отсутствующее выдаётся заново автоматически",
+  "drift.systems.lastRun": "Последний прогон: {time}",
+  "drift.systems.noRuns": "Прогонов ещё не\u00a0было",
+  "drift.systems.runFailed": "Прогон с\u00a0ошибкой",
+  "drift.systems.runRunning": "Идёт прогон",
+  "drift.systems.noDrift": "Расхождений нет",
+  "drift.systems.openOne": "{count}\u00a0расхождение",
+  "drift.systems.openFew": "{count}\u00a0расхождения",
+  "drift.systems.openOther": "{count}\u00a0расхождений",
+
+  "drift.searchPlaceholder": "Доступ, учётка или сотрудник",
+  "drift.searchAria": "Поиск расхождений и\u00a0прогонов",
+  "drift.filterSystemAria": "Фильтр по\u00a0системе",
+  "drift.filterAllSystems": "Все системы",
+  "drift.filterKindAria": "Фильтр по\u00a0виду расхождения",
+  "drift.filterAllKinds": "Все",
+  "drift.filterExtra": "Лишние",
+  "drift.filterMissing": "Отсутствующие",
+
+  "drift.col.access": "Доступ",
+  "drift.col.mode": "Режим",
+  "drift.col.account": "Учётная запись и\u00a0сотрудник",
+  "drift.col.kind": "Вид",
+  "drift.col.detected": "Замечено",
+  "drift.col.resolution": "Решение",
+  "drift.col.actions": "Действия",
+
+  "drift.kind.extra": "лишнее",
+  "drift.kind.missing": "отсутствующее",
+  "drift.kind.differentLevel": "другой уровень",
+  "drift.note.noSuchAccess": "в\u00a0dopusk такого доступа нет",
+  "drift.unlinkedAccount": "Учётка без человека",
+  "drift.unlinkedHint": "сначала привяжите к\u00a0сотруднику",
+  "drift.ownAccountCaption": "решает другой администратор",
+  "drift.status.inProgress": "Выполняется",
+  "drift.status.notEnforced": "не\u00a0приведено",
+  "drift.fixInCatalog": "Открыть в\u00a0каталоге",
+  "drift.resolvedAt": "Закрыто: {time}",
+
+  "drift.resolution.enforced": "приведено",
+  "drift.resolution.accepted": "принято",
+  "drift.resolution.disappeared": "исчезло само",
+
+  "drift.action.accept": "Принять",
+  "drift.action.enforce": "Привести",
+  "drift.action.grantAgain": "Выдать снова",
+  "drift.action.link": "Привязать к\u00a0сотруднику",
+
+  "drift.accept.title": "Принять {access} у\u00a0{person}?",
+  "drift.accept.description":
+    "Право {code} останется в\u00a0{system} для {account}. В\u00a0dopusk появится доступ: происхождение «импорт», срок\u00a0— по\u00a0умолчанию. Расхождение закроется.",
+  "drift.accept.confirm": "Принять и\u00a0создать доступ",
+  "drift.accept.toast": "Принято: доступ создан",
+
+  "drift.enforceExtra.title": "Снять {access} у\u00a0{target}?",
+  "drift.enforceExtra.description":
+    "У\u00a0{account} в\u00a0{system} будет снято право. В\u00a0dopusk такого доступа нет\u00a0— если он нужен, сотрудник подаст заявку.",
+  "drift.enforceExtra.confirm": "Снять право",
+  "drift.enforceExtra.toast": "Приведено: {resource}",
+
+  "drift.enforceMissing.title": "Выдать {access} снова для {target}?",
+  "drift.enforceMissing.description": "Право будет выдано повторно в\u00a0{system} для {account}.",
+  "drift.enforceMissing.levelNote":
+    "{levelText}. Возврат уровня может понизить текущие права в\u00a0{system}.",
+  "drift.enforceMissing.confirm": "Выдать снова",
+  "drift.enforceMissing.toast": "Выдано заново: {resource}",
+
+  "drift.link.title": "Привязать учётку {account} к\u00a0сотруднику",
+  "drift.link.description":
+    "Привязать можно только к\u00a0сотруднику с\u00a0той\u00a0же почтой ({email}).",
+  "drift.link.noEmailDescription":
+    "У\u00a0этой учётной записи в\u00a0снимке нет почты\u00a0— привязать по\u00a0почте нельзя.",
+  "drift.link.fieldLabel": "Сотрудники с\u00a0той\u00a0же почтой",
+  "drift.link.noMatchesTitle": "Привязать не\u00a0к\u00a0кому",
+  "drift.link.noMatchesBody":
+    "Сотрудника с\u00a0почтой {email} в\u00a0dopusk нет. Заведите его через онбординг или исправьте почту учётной записи в\u00a0{system}.",
+  "drift.link.noEmailBody":
+    "Укажите почту учётной записи в\u00a0{system} и\u00a0обновите снимок либо заведите сотрудника через онбординг.",
+  "drift.link.openOnboarding": "Открыть онбординг",
+  "drift.link.selectError": "Выберите сотрудника",
+  "drift.link.confirm": "Привязать",
+  "drift.link.toast": "Учётная запись привязана к\u00a0{person}",
+
+  "drift.runs.colSystem": "Система",
+  "drift.runs.colTime": "Время",
+  "drift.runs.colCeiling": "Потолок системы",
+  "drift.runs.colChecked": "Проверено",
+  "drift.runs.colExtra": "Лишних",
+  "drift.runs.colMissing": "Отсутствующих",
+  "drift.runs.colEnforced": "Приведено",
+  "drift.runs.colStatus": "Статус",
+  "drift.runs.statusDone": "Завершён",
+  "drift.runs.statusRunning": "Выполняется",
+  "drift.runs.statusFailed": "С\u00a0ошибкой",
+
+  "drift.empty.title": "Расхождений нет",
+  "drift.empty.lastRun": "Последний прогон: {time}, проверено систем: {count}.",
+  "drift.empty.noRuns": "Завершённых прогонов сверки пока нет.",
+  "drift.closedEmpty.title": "Закрытых расхождений нет",
+  "drift.closedEmpty.body":
+    "Принятые, приведённые и\u00a0исчезнувшие сами расхождения появятся здесь.",
+  "drift.runsEmpty.title": "Прогонов пока нет",
+  "drift.runsEmpty.body": "Плановые и\u00a0ручные прогоны сверки появятся здесь.",
+  "drift.errorTitle": "Не\u00a0удалось загрузить расхождения",
+  "drift.runsErrorTitle": "Не\u00a0удалось загрузить прогоны сверки",
+
+  "drift.footerCount": "Показано: {count}",
+  "drift.footerNotePrefix":
+    "Лишнее право: «Принять» оставляет его и\u00a0создаёт доступ с\u00a0пометкой «импорт», «Привести»\u00a0— снимает. Отсутствующее: «Выдать снова» возвращает право. Доступ больше не\u00a0нужен? Отзовите его в\u00a0разделе ",
+  "drift.footerPersonLink": "людей",
+  "drift.footerOr": " или ",
+  "drift.footerCatalogLink": "каталоге",
+  "drift.footerNoteMiddle": ". Режим сверки задаётся в\u00a0",
+  "drift.footerCatalogAdminLink": "управлении каталогом",
+  "drift.footerNoteSuffix": ".",
+} as const;

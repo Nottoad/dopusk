@@ -1,0 +1,589 @@
+import { existsSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { type AppConfig, getConfigSecretValues, systemClock } from "@dopusk/config";
+import { type ContractHandlers, createApp as createContractApp } from "@dopusk/contract";
+import {
+  type Actor,
+  AppError,
+  type Clock,
+  countActiveAdmins,
+  createOutbox,
+  type DriftNotifier,
+  getMe,
+  type OffboardingNotifier,
+  type OutboxService,
+  type RoleNotifier,
+  type SettingsChangedNotifier,
+  updateMyLocale,
+} from "@dopusk/core";
+import type { DopuskDatabase } from "@dopusk/db";
+import { createNotifier } from "@dopusk/notify";
+import { type ObservabilityRuntime, traceHttpRequest } from "@dopusk/observability";
+import { staticPlugin } from "@elysiajs/static";
+import { Elysia } from "elysia";
+import type { PgBoss } from "pg-boss";
+import { createAdminSystemTaskHandlers } from "./admin-systems";
+import { createApprovalHandlers } from "./approvals";
+import { createAuditHandlers, resolveAuditCorrelationUuid, runWithAuditCorrelation } from "./audit";
+import {
+  type ApiAuth,
+  assertUserActor,
+  createAuthSessionResolver,
+  createBossReadyGuard,
+  lazyBossStart,
+} from "./auth";
+import { createCatalogHandlers } from "./catalog";
+import { createCatalogReadHandlers } from "./catalog/read";
+import { createCatalogImportHandlers } from "./catalog-import";
+import { createCatalogImportMembersHandlers } from "./catalog-import/members";
+import { createDriftHandlers } from "./drift";
+import { createExtensionHandlers } from "./extension";
+import { createGrantHandlers } from "./grants";
+import { requireRouteRole } from "./http/access";
+import { type ErrorLogger, mapErrorToResponse } from "./http/errors";
+import { checkDatabaseReady } from "./http/probes";
+import {
+  applySecurityHeaders,
+  createCorsDeniedResponse,
+  isCrossOriginUnsafeRequest,
+  SECURITY_HEADERS,
+} from "./http/security";
+import { createMetricsReportHandlers } from "./metrics-report";
+import { createOffboardingHandlers } from "./offboarding";
+import { createOnboardingHandlers } from "./onboarding";
+import { createPeopleHandlers, createPeopleReadHandlers } from "./people";
+import { createRequestHandlers } from "./requests";
+import { createAdminUserHandlers } from "./roles";
+import { createSettingsHandlers } from "./settings";
+import { createSetupHandlers } from "./setup";
+import { createSnapshotHandlers } from "./snapshot";
+import { createSystemHandlers } from "./systems";
+import { createTaskHandlers } from "./tasks";
+import { createTimelineHandlers } from "./timeline";
+
+export {
+  type ApiAuth,
+  assertUserActor,
+  type CreateApiAuthOptions,
+  createApiAuth,
+  createAuthSessionResolver,
+  DISABLED_ADMIN_PATHS,
+} from "./auth";
+export {
+  ERROR_HTTP_STATUS,
+  type ErrorLogger,
+  errorCodeSchema,
+  errorEnvelopeSchema,
+  jsonErrorResponse,
+  mapErrorToResponse,
+  rejectionReasonSchema,
+} from "./http/errors";
+export {
+  createListQuerySchema,
+  createListResponseSchema,
+  DEFAULT_LIST_LIMIT,
+  type ListQueryInput,
+  listCursorSchema,
+  listLimitSchema,
+  listQuerySchema,
+  MAX_LIST_LIMIT,
+} from "./http/list";
+export { checkDatabaseReady, REQUIRED_MIGRATIONS } from "./http/probes";
+export { applySecurityHeaders, createCorsDeniedResponse, SECURITY_HEADERS } from "./http/security";
+
+export interface ApiDeps {
+  config: AppConfig;
+  db: DopuskDatabase;
+  clock?: Clock;
+  auth?: ApiAuth;
+  boss: PgBoss;
+  resolveActor?: (request: Request) => Promise<Actor | null>;
+  port?: number;
+  hostname?: string;
+  staticDir?: string;
+  checkReady?: () => Promise<boolean>;
+  handlers?: ContractHandlers;
+  mountApi?: (api: Elysia<"/api">) => unknown;
+  logger?: ErrorLogger;
+  observability?: ObservabilityRuntime;
+  adminCountCacheTtlMs?: number;
+}
+
+export interface ApiApp {
+  readonly port: number | undefined;
+  handle: (request: Request) => Promise<Response>;
+  start: () => Promise<void>;
+  stop: () => Promise<void>;
+}
+
+const DEFAULT_PORT = 3000;
+const DEFAULT_HOSTNAME = "0.0.0.0";
+const DEFAULT_STATIC_DIR = resolve(import.meta.dir, "../../web/dist");
+const DEFAULT_ADMIN_COUNT_CACHE_TTL_MS = 5_000;
+
+function isApiPath(requestUrl: string): boolean {
+  const pathname = new URL(requestUrl, "http://localhost").pathname;
+  return pathname === "/api" || pathname.startsWith("/api/");
+}
+
+function isAuthPath(requestUrl: string): boolean {
+  const pathname = new URL(requestUrl, "http://localhost").pathname;
+  return pathname === "/api/auth" || pathname.startsWith("/api/auth/");
+}
+
+interface ElysiaServerLike {
+  readonly modules: PromiseLike<unknown>;
+  handle: (request: Request) => Promise<Response>;
+}
+
+function toApiApp(
+  elysia: ElysiaServerLike,
+  port: number,
+  hostname: string,
+  observability?: ObservabilityRuntime,
+  lifecycle?: { onStart?: () => Promise<void>; onStop?: () => Promise<void> },
+): ApiApp {
+  let server: ReturnType<typeof Bun.serve> | undefined;
+
+  const executeRequest = async (request: Request): Promise<Response> => {
+    await elysia.modules;
+    return traceHttpRequest(
+      {
+        request,
+        logger: observability?.logger,
+        metrics: observability?.metrics,
+        tracer: observability?.tracer,
+        component: "api",
+      },
+      async ({ correlationId }) =>
+        runWithAuditCorrelation(resolveAuditCorrelationUuid(correlationId), () =>
+          elysia.handle(request),
+        ),
+    );
+  };
+
+  return {
+    get port() {
+      return server?.port;
+    },
+    handle: executeRequest,
+    start: async () => {
+      if (server) return;
+      await elysia.modules;
+      await lifecycle?.onStart?.().catch(() => {});
+      server = Bun.serve({
+        port,
+        hostname,
+        fetch: executeRequest,
+      });
+    },
+    stop: async () => {
+      if (server) {
+        const active = server;
+        server = undefined;
+        await active.stop(false);
+      }
+      await lifecycle?.onStop?.().catch(() => {});
+    },
+  };
+}
+
+export function createApp(deps: ApiDeps): ApiApp {
+  const port = deps.port ?? DEFAULT_PORT;
+  const hostname = deps.hostname ?? DEFAULT_HOSTNAME;
+  const staticDir = deps.staticDir ?? DEFAULT_STATIC_DIR;
+  const indexHtmlPath = join(staticDir, "index.html");
+  const clock = deps.clock ?? systemClock;
+  const checkReady = deps.checkReady ?? (() => checkDatabaseReady(deps.db));
+  const secretValues = getConfigSecretValues(deps.config);
+  const appOrigin = new URL(deps.config.app.baseUrl).origin;
+  const logger: ErrorLogger = deps.logger ??
+    deps.observability?.logger ?? {
+      warn: (message, details) => {
+        console.warn(`[api] ${message}`, details ?? "");
+      },
+      error: (message, details) => {
+        console.error(`[api] ${message}`, details instanceof Error ? details.message : details);
+      },
+    };
+
+  const adminCountCacheTtlMs = deps.adminCountCacheTtlMs ?? DEFAULT_ADMIN_COUNT_CACHE_TTL_MS;
+  let cachedAdminCount: number | undefined;
+  let cachedAdminCountAtMs = -Infinity;
+  let inFlightAdminCount: Promise<number> | undefined;
+  let adminCountGeneration = 0;
+
+  let lastWarnedAdminCount: number | undefined;
+  const updateAdminCountState = (count: number): void => {
+    if (count < 2 && lastWarnedAdminCount !== count) {
+      lastWarnedAdminCount = count;
+      logger.warn?.(
+        "Fewer than two active admins configured; assign a second admin to approve privileged requests",
+        { admin_count: count },
+      );
+    } else if (count >= 2) {
+      lastWarnedAdminCount = undefined;
+    }
+  };
+
+  const refreshAdminCount = async (): Promise<number> => {
+    const generation = ++adminCountGeneration;
+    const count = await countActiveAdmins(deps.db, clock);
+    if (generation >= adminCountGeneration) {
+      cachedAdminCount = count;
+      cachedAdminCountAtMs = performance.now();
+      updateAdminCountState(count);
+    }
+    return count;
+  };
+
+  if (deps.observability) {
+    const adminCountGauge = deps.observability.metrics.meter.createObservableGauge("admin_count", {
+      description: "Number of active dopusk administrators",
+    });
+    adminCountGauge.addCallback(async (result) => {
+      const cacheFresh =
+        cachedAdminCount !== undefined &&
+        performance.now() - cachedAdminCountAtMs < adminCountCacheTtlMs;
+      if (!cacheFresh) {
+        inFlightAdminCount ??= refreshAdminCount().finally(() => {
+          inFlightAdminCount = undefined;
+        });
+        try {
+          await inFlightAdminCount;
+        } catch {
+          // Keep the last observed count if the database is temporarily unavailable.
+        }
+      }
+      if (cachedAdminCount !== undefined) {
+        result.observe(cachedAdminCount);
+      }
+    });
+  }
+
+  const resolveActor =
+    deps.resolveActor ??
+    (deps.auth
+      ? createAuthSessionResolver(deps.auth, deps.db, clock)
+      : async (): Promise<Actor | null> => null);
+  const requestActors = new WeakMap<Request, Actor>();
+
+  const resolveRequestActor = async (request: Request): Promise<Actor | null> => {
+    const cached = requestActors.get(request);
+    if (cached) {
+      return cached;
+    }
+    const actor = await resolveActor(request);
+    if (actor) {
+      requestActors.set(request, actor);
+    }
+    return actor;
+  };
+
+  const auth = deps.auth;
+  const boss = deps.boss;
+  const bossReady = lazyBossStart(boss, logger);
+  // Start the queue only after core auth/validation checks pass and a job is actually enqueued.
+  const ensureBossReady = createBossReadyGuard(bossReady);
+  const rawOutbox = createOutbox({ boss, outboxConfig: deps.config.outbox });
+  const outbox: OutboxService = {
+    enqueue: async (trx, task) => {
+      await ensureBossReady();
+      return rawOutbox.enqueue(trx, task);
+    },
+  };
+  const notifier = createNotifier({
+    boss,
+    config: deps.config,
+    outboxConfig: deps.config.outbox,
+  });
+  const driftNotify: DriftNotifier = async (trx, event) => {
+    await ensureBossReady();
+    return notifier.notify(trx, event);
+  };
+  const settingsNotify: SettingsChangedNotifier = async (trx, event) => {
+    await ensureBossReady();
+    return notifier.notify(trx, event);
+  };
+  const offboardingNotify: OffboardingNotifier = async (trx, event) => {
+    await ensureBossReady();
+    return notifier.notify(trx, event);
+  };
+  const rolesNotify: RoleNotifier = async (trx, event) => {
+    await ensureBossReady();
+    return notifier.notify(trx, event);
+  };
+  const approvalHandlers = createApprovalHandlers({
+    db: deps.db,
+    config: deps.config,
+    clock,
+    resolveRequestActor,
+    secretValues,
+    boss,
+    bossReady,
+  });
+  const adminSystemTaskHandlers = createAdminSystemTaskHandlers({
+    db: deps.db,
+    config: deps.config,
+    resolveRequestActor,
+    boss,
+    bossReady,
+  });
+  const catalogHandlers = createCatalogHandlers({
+    db: deps.db,
+    config: deps.config,
+    clock,
+    resolveRequestActor,
+    secretValues,
+    boss,
+    bossReady,
+  });
+  const requestHandlers = createRequestHandlers({
+    db: deps.db,
+    config: deps.config,
+    clock,
+    resolveRequestActor,
+    secretValues,
+    boss,
+    bossReady,
+  });
+  const grantHandlers = createGrantHandlers({
+    db: deps.db,
+    config: deps.config,
+    clock,
+    resolveRequestActor,
+    secretValues,
+    boss,
+    bossReady,
+  });
+  const extensionHandlers = createExtensionHandlers({
+    db: deps.db,
+    config: deps.config,
+    clock,
+    resolveRequestActor,
+    secretValues,
+    boss,
+    bossReady,
+  });
+  const onboardingHandlers = createOnboardingHandlers({
+    db: deps.db,
+    config: deps.config,
+    clock,
+    resolveRequestActor,
+    secretValues,
+    boss,
+    bossReady,
+  });
+  const offboardingHandlers = createOffboardingHandlers({
+    db: deps.db,
+    config: deps.config,
+    clock,
+    outbox,
+    notify: offboardingNotify,
+    resolveRequestActor,
+    secretValues,
+    onAdminStateChanged: async () => {
+      await refreshAdminCount();
+    },
+  });
+  const peopleHandlers = createPeopleHandlers({
+    db: deps.db,
+    config: deps.config,
+    clock,
+    outbox,
+    resolveRequestActor,
+    secretValues,
+  });
+  const lifecycle = {
+    onStart: async () => {
+      await refreshAdminCount();
+    },
+    onStop: async () => {
+      await deps.boss.stop();
+    },
+  };
+  const mergedHandlers: ContractHandlers = {
+    ...(auth
+      ? {
+          "auth.handler": ({ request }) => auth.handler(request),
+        }
+      : {}),
+    "me.get": async ({ request }) => {
+      const actor = assertUserActor(await resolveRequestActor(request));
+      const me = await getMe(deps.db, actor);
+      if (me.role === "admin") {
+        const adminCount = await refreshAdminCount();
+        return { ...me, adminCount };
+      }
+      return me;
+    },
+    "me.update": async ({ request, body }) => {
+      const actor = assertUserActor(await resolveRequestActor(request));
+      return updateMyLocale(deps.db, actor, body.locale, clock);
+    },
+    ...adminSystemTaskHandlers,
+    ...approvalHandlers,
+    ...createAuditHandlers({ db: deps.db, resolveRequestActor }),
+    ...catalogHandlers,
+    ...onboardingHandlers,
+    ...createCatalogImportHandlers({
+      db: deps.db,
+      config: deps.config,
+      clock,
+      resolveRequestActor,
+      secretValues,
+    }),
+    ...createCatalogImportMembersHandlers({
+      db: deps.db,
+      config: deps.config,
+      clock,
+      resolveRequestActor,
+      secretValues,
+    }),
+    ...peopleHandlers,
+    ...createPeopleReadHandlers({
+      db: deps.db,
+      clock,
+      resolveRequestActor,
+      secretValues,
+    }),
+    ...createCatalogReadHandlers({
+      db: deps.db,
+      config: deps.config,
+      clock,
+      resolveRequestActor,
+      secretValues,
+    }),
+    ...createDriftHandlers({
+      db: deps.db,
+      config: deps.config,
+      clock,
+      resolveRequestActor,
+      secretValues,
+      notify: driftNotify,
+      outbox,
+    }),
+    ...grantHandlers,
+    ...extensionHandlers,
+    ...offboardingHandlers,
+    ...createAdminUserHandlers({
+      db: deps.db,
+      clock,
+      resolveRequestActor,
+      secretValues,
+      notify: rolesNotify,
+      onAdminStateChanged: async () => {
+        await refreshAdminCount();
+      },
+    }),
+    ...createSettingsHandlers({
+      db: deps.db,
+      config: deps.config,
+      clock,
+      resolveRequestActor,
+      secretValues,
+      notify: settingsNotify,
+    }),
+    ...createSetupHandlers({
+      db: deps.db,
+      config: deps.config,
+      clock,
+      resolveRequestActor,
+      secretValues,
+    }),
+    ...createSnapshotHandlers({
+      db: deps.db,
+      config: deps.config,
+      resolveRequestActor,
+      secretValues,
+    }),
+    ...requestHandlers,
+    ...createTimelineHandlers({
+      db: deps.db,
+      config: deps.config,
+      clock,
+      resolveRequestActor,
+    }),
+    ...createSystemHandlers({ db: deps.db, resolveRequestActor }),
+    ...createMetricsReportHandlers({ db: deps.db, clock, resolveRequestActor }),
+    ...createTaskHandlers({ db: deps.db, resolveRequestActor }),
+    ...deps.handlers,
+  };
+
+  const apiGroup = new Elysia({ prefix: "/api" });
+  if (deps.mountApi) {
+    deps.mountApi(apiGroup);
+  }
+
+  const baseApp = new Elysia()
+    .onRequest(async ({ request, set }) => {
+      applySecurityHeaders(set.headers);
+      if (request.method === "OPTIONS" && request.headers.has("origin")) {
+        return createCorsDeniedResponse();
+      }
+      if (!isApiPath(request.url) || isAuthPath(request.url)) {
+        return;
+      }
+      if (isCrossOriginUnsafeRequest(request, appOrigin)) {
+        return createCorsDeniedResponse();
+      }
+      const actor = await resolveRequestActor(request);
+      if (!actor) {
+        throw new AppError("unauthenticated", "Authentication required");
+      }
+      requireRouteRole(request, actor);
+    })
+    .onError({ as: "global" }, ({ code, error, request, set }) => {
+      if (code === "NOT_FOUND") {
+        if (!isApiPath(request.url) && (request.method === "GET" || request.method === "HEAD")) {
+          if (existsSync(indexHtmlPath)) {
+            set.status = 200;
+            return new Response(request.method === "HEAD" ? null : Bun.file(indexHtmlPath), {
+              status: 200,
+              headers: {
+                "content-type": "text/html; charset=utf-8",
+                ...SECURITY_HEADERS,
+              },
+            });
+          }
+        }
+        const res = mapErrorToResponse("NOT_FOUND", error, logger);
+        set.status = res.status;
+        return res;
+      }
+
+      const res = mapErrorToResponse(code, error, logger);
+      set.status = res.status;
+      return res;
+    })
+    .get("/healthz", () => ({ status: "ok" as const }))
+    .get("/readyz", async ({ set }) => {
+      const ready = await checkReady();
+      if (!ready) {
+        set.status = 503;
+        return { status: "not_ready" as const };
+      }
+      return { status: "ready" as const };
+    })
+    .use(createContractApp(mergedHandlers))
+    .use(apiGroup);
+
+  if (existsSync(staticDir)) {
+    return toApiApp(
+      baseApp.use(
+        staticPlugin({
+          assets: staticDir,
+          prefix: "/",
+          indexHTML: true,
+          silent: true,
+        }),
+      ),
+      port,
+      hostname,
+      deps.observability,
+      lifecycle,
+    );
+  }
+
+  return toApiApp(baseApp, port, hostname, deps.observability, lifecycle);
+}

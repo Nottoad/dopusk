@@ -1,0 +1,724 @@
+import type {
+  ConnectorErrorReason,
+  DriftItem,
+  DriftListQuery,
+  ReconcileRunsQuery,
+} from "@dopusk/contract";
+import { formatDateTime } from "@dopusk/i18n";
+import {
+  Banner,
+  Button,
+  EmptyState,
+  PageHead,
+  Panel,
+  PanelBody,
+  PanelFooter,
+  PanelHeader,
+  PillGroup,
+  SearchIcon,
+  SkeletonRows,
+  Summary,
+  Tabs,
+  useToast,
+} from "@dopusk/ui";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { useMemo, useState } from "react";
+import { ApiError, getErrorDisplay } from "../../lib/errors";
+import { useI18n } from "../../lib/i18n";
+import {
+  driftKeys,
+  driftListQueryOptions,
+  meQueryOptions,
+  reconcileRunsQueryOptions,
+  reconcileSummaryQueryOptions,
+  refreshSystemSnapshotMutationOptions,
+  systemKeys,
+} from "../../services";
+import { BlockErrorState, LostConnectionBanner, NoAccessState } from "../shell/StateScreens";
+import { useJobPoll } from "../tasks/useJobPoll";
+import { AcceptDriftDialog, EnforceDriftDialog, LinkPersonDialog } from "./DriftDialogs";
+import { DriftSummaryPanel } from "./DriftSummaryPanel";
+import { DriftItemsTable, ReconcileRunsTable } from "./DriftTables";
+import {
+  type DriftFilters,
+  type DriftKindFilter,
+  type DriftTab,
+  matchesDriftQuery,
+  matchesRunQuery,
+  toIsoStringOrNull,
+} from "./driftHelpers";
+
+export interface DriftViewProps {
+  filters: DriftFilters;
+  onFiltersChange: (next: DriftFilters, replace?: boolean) => void;
+}
+
+function DriftTaskPoller({
+  driftId,
+  taskId,
+  item,
+  onDone,
+  onFailed,
+}: {
+  driftId: number;
+  taskId: number;
+  item?: DriftItem;
+  onDone: (driftId: number, item?: DriftItem) => void;
+  onFailed: (driftId: number, errorCode: ConnectorErrorReason) => void;
+}) {
+  useJobPoll({
+    taskId,
+    invalidateQueryKeys: [driftKeys.all],
+    onSuccess: () => onDone(driftId, item),
+    onError: (task) => onFailed(driftId, task?.error ?? "unknown"),
+  });
+  return null;
+}
+
+function SystemRefreshPoller({
+  systemCode,
+  systemName,
+  taskId,
+  onDone,
+  onFailed,
+}: {
+  systemCode: string;
+  systemName: string;
+  taskId: number;
+  onDone: (code: string, name: string) => void;
+  onFailed: (code: string, errorCode: ConnectorErrorReason) => void;
+}) {
+  useJobPoll({
+    taskId,
+    invalidateQueryKeys: [driftKeys.summary, systemKeys.adminList],
+    onSuccess: () => onDone(systemCode, systemName),
+    onError: (task) => onFailed(systemCode, task?.error ?? "unknown"),
+  });
+  return null;
+}
+
+export function DriftView({ filters, onFiltersChange }: DriftViewProps) {
+  const { t, locale } = useI18n();
+  const toast = useToast();
+  const queryClient = useQueryClient();
+
+  const meQuery = useQuery(meQueryOptions());
+  const isAdmin = meQuery.data?.role === "admin";
+
+  const summaryQuery = useQuery({
+    ...reconcileSummaryQueryOptions(),
+    enabled: isAdmin,
+  });
+
+  const openApiQuery: DriftListQuery = useMemo(
+    () => ({
+      open: true,
+      system: filters.system || undefined,
+      kind: filters.kind || undefined,
+      entitlement: filters.entitlement,
+    }),
+    [filters.entitlement, filters.kind, filters.system],
+  );
+
+  const closedApiQuery: DriftListQuery = useMemo(
+    () => ({
+      open: false,
+      system: filters.system || undefined,
+      kind: filters.kind || undefined,
+      entitlement: filters.entitlement,
+    }),
+    [filters.entitlement, filters.kind, filters.system],
+  );
+
+  const runsApiQuery: ReconcileRunsQuery = useMemo(
+    () => ({
+      system: filters.system || undefined,
+    }),
+    [filters.system],
+  );
+
+  const openUnfilteredQuery = useQuery({
+    ...driftListQueryOptions({ open: true }),
+    enabled: isAdmin,
+  });
+
+  const openDriftQuery = useQuery({
+    ...driftListQueryOptions(openApiQuery),
+    enabled: isAdmin && filters.tab === "drift",
+  });
+
+  const closedDriftQuery = useQuery({
+    ...driftListQueryOptions(closedApiQuery),
+    enabled: isAdmin && filters.tab === "closed",
+  });
+
+  const runsQuery = useQuery({
+    ...reconcileRunsQueryOptions(runsApiQuery),
+    enabled: isAdmin && filters.tab === "runs",
+  });
+
+  const refreshMutation = useMutation(refreshSystemSnapshotMutationOptions());
+
+  const [inFlightTasks, setInFlightTasks] = useState<Record<number, number>>({});
+  const [taskItems, setTaskItems] = useState<Record<number, DriftItem>>({});
+  const [localErrors, setLocalErrors] = useState<Record<number, ConnectorErrorReason | null>>({});
+  const [refreshTaskIds, setRefreshTaskIds] = useState<Record<string, number>>({});
+  const [refreshErrors, setRefreshErrors] = useState<Record<string, ConnectorErrorReason | null>>(
+    {},
+  );
+
+  const [acceptTarget, setAcceptTarget] = useState<DriftItem | null>(null);
+  const [enforceTarget, setEnforceTarget] = useState<DriftItem | null>(null);
+  const [linkTarget, setLinkTarget] = useState<DriftItem | null>(null);
+
+  const summary = summaryQuery.data;
+  const openUnfilteredItems = openUnfilteredQuery.data?.items ?? [];
+  const rawOpenItems = openDriftQuery.data?.items ?? [];
+  const rawClosedItems = closedDriftQuery.data?.items ?? [];
+  const rawRuns = runsQuery.data?.items ?? [];
+
+  const normalizedQuery = (filters.q ?? "").trim().toLowerCase();
+
+  const filteredOpenItems = useMemo(
+    () => rawOpenItems.filter((item) => matchesDriftQuery(item, normalizedQuery)),
+    [normalizedQuery, rawOpenItems],
+  );
+
+  const filteredClosedItems = useMemo(
+    () => rawClosedItems.filter((item) => matchesDriftQuery(item, normalizedQuery)),
+    [normalizedQuery, rawClosedItems],
+  );
+
+  const filteredRuns = useMemo(
+    () => rawRuns.filter((run) => matchesRunQuery(run, normalizedQuery)),
+    [normalizedQuery, rawRuns],
+  );
+
+  const systemOptions = useMemo(() => {
+    const systems = summary?.systems ?? [];
+    return [
+      { value: "", label: t("drift.filterAllSystems") },
+      ...systems.map((s) => ({ value: s.system.code, label: s.system.name })),
+    ];
+  }, [summary?.systems, t]);
+
+  const handleRefreshSnapshot = (systemCode: string) => {
+    setRefreshErrors((prev) => ({ ...prev, [systemCode]: null }));
+    refreshMutation.mutate(systemCode, {
+      onSuccess: (accepted) => {
+        setRefreshTaskIds((prev) => ({ ...prev, [systemCode]: accepted.taskId }));
+      },
+      onError: (err) => {
+        const code =
+          err instanceof ApiError && err.reason ? (err.reason as ConnectorErrorReason) : "unknown";
+        setRefreshErrors((prev) => ({ ...prev, [systemCode]: code }));
+      },
+    });
+  };
+
+  const handleTaskStarted = (item: DriftItem, taskId: number) => {
+    setLocalErrors((prev) => {
+      const next = { ...prev };
+      delete next[item.id];
+      return next;
+    });
+    setTaskItems((prev) => ({ ...prev, [item.id]: item }));
+    setInFlightTasks((prev) => ({ ...prev, [item.id]: taskId }));
+  };
+
+  const handleTaskDone = (driftId: number, item?: DriftItem) => {
+    setInFlightTasks((prev) => {
+      const next = { ...prev };
+      delete next[driftId];
+      return next;
+    });
+    setTaskItems((prev) => {
+      const next = { ...prev };
+      delete next[driftId];
+      return next;
+    });
+    if (item) {
+      toast.showSuccess(
+        item.kind === "extra"
+          ? t("drift.enforceExtra.toast", { resource: item.entitlement.name })
+          : t("drift.enforceMissing.toast", { resource: item.entitlement.name }),
+      );
+    }
+    void queryClient.invalidateQueries({ queryKey: driftKeys.all });
+  };
+
+  const handleTaskFailed = (driftId: number, errorCode: ConnectorErrorReason) => {
+    setInFlightTasks((prev) => {
+      const next = { ...prev };
+      delete next[driftId];
+      return next;
+    });
+    setLocalErrors((prev) => ({ ...prev, [driftId]: errorCode }));
+    void queryClient.invalidateQueries({ queryKey: driftKeys.all });
+  };
+
+  const latestRunTime = useMemo(() => {
+    const timestamps = (summary?.systems ?? [])
+      .map((s) => toIsoStringOrNull(s.lastRun?.finishedAt ?? s.lastRun?.startedAt))
+      .filter((ts): ts is string => Boolean(ts))
+      .sort();
+    return timestamps[timestamps.length - 1];
+  }, [summary?.systems]);
+
+  const handleRefreshDone = (code: string, name: string) => {
+    setRefreshTaskIds((prev) => {
+      const next = { ...prev };
+      delete next[code];
+      return next;
+    });
+    toast.showSuccess(t("systems.toastRefreshed", { system: name }));
+    void queryClient.invalidateQueries({ queryKey: driftKeys.summary });
+  };
+
+  const handleRefreshFailed = (code: string, errorCode: ConnectorErrorReason) => {
+    setRefreshTaskIds((prev) => {
+      const next = { ...prev };
+      delete next[code];
+      return next;
+    });
+    setRefreshErrors((prev) => ({ ...prev, [code]: errorCode }));
+  };
+
+  if (meQuery.isLoading) {
+    return (
+      <div className="stack">
+        <PageHead title={t("drift.title")} lead={t("drift.leadEmpty")} />
+        <Panel>
+          <PanelBody>
+            <SkeletonRows rows={4} />
+          </PanelBody>
+        </Panel>
+      </div>
+    );
+  }
+
+  if (meQuery.isError && !meQuery.data) {
+    return (
+      <div className="stack">
+        <PageHead title={t("drift.title")} />
+        <Panel>
+          <BlockErrorState
+            description={getErrorDisplay(meQuery.error, locale).description}
+            onRetry={() => void meQuery.refetch()}
+          />
+        </Panel>
+      </div>
+    );
+  }
+
+  if (!isAdmin) {
+    return <NoAccessState requiredAccess="admin" />;
+  }
+
+  const totalOpenFromSummary = summary
+    ? summary.systems.reduce((sum, s) => sum + s.openDriftCount, 0)
+    : undefined;
+  const totalOpenCount =
+    openUnfilteredQuery.data !== undefined ? openUnfilteredItems.length : totalOpenFromSummary;
+
+  const extraOpenCount = openUnfilteredItems.filter((i) => i.kind === "extra").length;
+  const missingOpenCount = openUnfilteredItems.filter((i) => i.kind === "missing").length;
+
+  const showSummaryFigure =
+    !summaryQuery.isLoading &&
+    !summaryQuery.isError &&
+    totalOpenCount !== undefined &&
+    totalOpenCount > 0;
+
+  const leadText =
+    summary?.globalCeiling === "off" ? t("drift.leadGlobalOff") : t("drift.leadEmpty");
+
+  const hasActiveFilters = Boolean(
+    filters.system ||
+      (filters.tab !== "runs" && filters.kind) ||
+      filters.entitlement ||
+      normalizedQuery.length > 0,
+  );
+
+  const resetFilters = () => {
+    onFiltersChange({ tab: filters.tab });
+  };
+
+  const activeTabQuery =
+    filters.tab === "drift"
+      ? openDriftQuery
+      : filters.tab === "closed"
+        ? closedDriftQuery
+        : runsQuery;
+
+  const lostConnectionQuery =
+    summaryQuery.isError && summaryQuery.data
+      ? summaryQuery
+      : activeTabQuery.isError && activeTabQuery.data
+        ? activeTabQuery
+        : null;
+
+  const activeBanner = lostConnectionQuery ? (
+    <LostConnectionBanner
+      lastDataAt={lostConnectionQuery.dataUpdatedAt}
+      onRetry={() => void lostConnectionQuery.refetch()}
+    />
+  ) : summary?.globalCeiling ? (
+    <Banner tone={summary.globalCeiling === "off" ? "err" : "warn"}>
+      {summary.globalCeiling === "off"
+        ? t("drift.banner.globalOff")
+        : t("drift.banner.globalObserve")}
+    </Banner>
+  ) : null;
+
+  const emptyClearDescription = latestRunTime
+    ? t("drift.empty.lastRun", {
+        time: formatDateTime(latestRunTime, locale),
+        count: summary?.systems.length ?? 0,
+      })
+    : t("drift.empty.noRuns");
+
+  const activeRowCount =
+    filters.tab === "drift"
+      ? filteredOpenItems.length
+      : filters.tab === "closed"
+        ? filteredClosedItems.length
+        : filteredRuns.length;
+
+  const summaryPanel = (
+    <DriftSummaryPanel
+      summary={summary}
+      isLoading={summaryQuery.isLoading}
+      isError={summaryQuery.isError}
+      error={summaryQuery.error}
+      onRetry={() => void summaryQuery.refetch()}
+      refreshTaskIds={refreshTaskIds}
+      refreshErrors={refreshErrors}
+      onRefreshSnapshot={handleRefreshSnapshot}
+    />
+  );
+
+  return (
+    <div className="stack">
+      {Object.entries(inFlightTasks).map(([idStr, taskId]) => {
+        const driftId = Number(idStr);
+        return (
+          <DriftTaskPoller
+            key={`${driftId}:${taskId}`}
+            driftId={driftId}
+            taskId={taskId}
+            item={taskItems[driftId]}
+            onDone={handleTaskDone}
+            onFailed={handleTaskFailed}
+          />
+        );
+      })}
+
+      {Object.entries(refreshTaskIds).map(([code, taskId]) => {
+        const sysName = summary?.systems.find((s) => s.system.code === code)?.system.name ?? code;
+        return (
+          <SystemRefreshPoller
+            key={`${code}:${taskId}`}
+            systemCode={code}
+            systemName={sysName}
+            taskId={taskId}
+            onDone={handleRefreshDone}
+            onFailed={handleRefreshFailed}
+          />
+        );
+      })}
+
+      <PageHead
+        title={t("drift.title")}
+        lead={leadText}
+        summary={
+          showSummaryFigure ? (
+            <Summary
+              figure={totalOpenCount}
+              unit={t("drift.summary.unit")}
+              tone="warn"
+              ariaLabel={t("drift.summary.aria")}
+              segments={
+                extraOpenCount + missingOpenCount > 0
+                  ? [
+                      {
+                        tone: "warn",
+                        value: extraOpenCount,
+                        label: t("drift.summary.extra"),
+                      },
+                      {
+                        tone: "err",
+                        value: missingOpenCount,
+                        label: t("drift.summary.missing"),
+                      },
+                    ]
+                  : undefined
+              }
+            />
+          ) : undefined
+        }
+        tabs={
+          <Tabs
+            ariaLabel={t("drift.tabs.aria")}
+            value={filters.tab}
+            onValueChange={(nextTab: DriftTab) =>
+              onFiltersChange({
+                ...filters,
+                tab: nextTab,
+                kind: nextTab === "runs" ? undefined : filters.kind,
+              })
+            }
+            items={[
+              {
+                value: "drift",
+                label: t("drift.tabs.drift"),
+                count: totalOpenCount,
+              },
+              {
+                value: "closed",
+                label: t("drift.tabs.closed"),
+                count: closedDriftQuery.data ? rawClosedItems.length : undefined,
+              },
+              {
+                value: "runs",
+                label: t("drift.tabs.runs"),
+                count: runsQuery.data ? rawRuns.length : undefined,
+              },
+            ]}
+          />
+        }
+      />
+
+      {activeBanner ? (
+        <div>
+          {activeBanner}
+          {summaryPanel}
+        </div>
+      ) : (
+        summaryPanel
+      )}
+
+      <Panel>
+        <PanelHeader tools>
+          <div className="fld c fld-filter">
+            <SearchIcon />
+            <input
+              type="search"
+              value={filters.q ?? ""}
+              aria-label={t("drift.searchAria")}
+              placeholder={t("drift.searchPlaceholder")}
+              onChange={(e) =>
+                onFiltersChange(
+                  {
+                    ...filters,
+                    q: e.target.value || undefined,
+                  },
+                  true,
+                )
+              }
+            />
+          </div>
+
+          {systemOptions.length > 1 ? (
+            <PillGroup
+              label={t("drift.filterSystemAria")}
+              value={filters.system ?? ""}
+              onValueChange={(nextSystem) =>
+                onFiltersChange({
+                  ...filters,
+                  system: nextSystem || undefined,
+                })
+              }
+              options={systemOptions}
+            />
+          ) : null}
+
+          {filters.tab !== "runs" ? (
+            <PillGroup
+              label={t("drift.filterKindAria")}
+              value={(filters.kind ?? "all") as DriftKindFilter}
+              onValueChange={(nextKind) =>
+                onFiltersChange({
+                  ...filters,
+                  kind: nextKind === "all" ? undefined : nextKind,
+                })
+              }
+              options={[
+                { value: "all", label: t("drift.filterAllKinds") },
+                { value: "extra", label: t("drift.filterExtra") },
+                { value: "missing", label: t("drift.filterMissing") },
+              ]}
+            />
+          ) : null}
+
+          <span className="sp" />
+
+          {hasActiveFilters ? (
+            <Button variant="tertiary" size="sm" onClick={resetFilters}>
+              {t("common.resetFilters")}
+            </Button>
+          ) : null}
+        </PanelHeader>
+
+        <PanelBody>
+          {filters.tab === "drift" ? (
+            openDriftQuery.isLoading ? (
+              <SkeletonRows rows={4} />
+            ) : openDriftQuery.isError && !openDriftQuery.data ? (
+              <BlockErrorState
+                title={t("drift.errorTitle")}
+                description={getErrorDisplay(openDriftQuery.error, locale).description}
+                onRetry={() => void openDriftQuery.refetch()}
+              />
+            ) : filteredOpenItems.length === 0 ? (
+              hasActiveFilters ? (
+                <EmptyState
+                  art="search"
+                  title={t("kit.state.searchTitle")}
+                  description={t("kit.state.searchBody")}
+                  action={
+                    <Button variant="secondary" size="sm" onClick={resetFilters}>
+                      {t("common.resetFilters")}
+                    </Button>
+                  }
+                />
+              ) : (
+                <EmptyState
+                  art="clear"
+                  title={t("drift.empty.title")}
+                  description={emptyClearDescription}
+                />
+              )
+            ) : (
+              <DriftItemsTable
+                mode="open"
+                items={filteredOpenItems}
+                summary={summary}
+                inFlightTasks={inFlightTasks}
+                localErrors={localErrors}
+                groupByKind={!filters.kind}
+                onAccept={(item) => setAcceptTarget(item)}
+                onEnforce={(item) => setEnforceTarget(item)}
+                onLink={(item) => setLinkTarget(item)}
+              />
+            )
+          ) : filters.tab === "closed" ? (
+            closedDriftQuery.isLoading ? (
+              <SkeletonRows rows={4} />
+            ) : closedDriftQuery.isError && !closedDriftQuery.data ? (
+              <BlockErrorState
+                title={t("drift.errorTitle")}
+                description={getErrorDisplay(closedDriftQuery.error, locale).description}
+                onRetry={() => void closedDriftQuery.refetch()}
+              />
+            ) : filteredClosedItems.length === 0 ? (
+              hasActiveFilters ? (
+                <EmptyState
+                  art="search"
+                  title={t("kit.state.searchTitle")}
+                  description={t("kit.state.searchBody")}
+                  action={
+                    <Button variant="secondary" size="sm" onClick={resetFilters}>
+                      {t("common.resetFilters")}
+                    </Button>
+                  }
+                />
+              ) : (
+                <EmptyState
+                  art="empty"
+                  title={t("drift.closedEmpty.title")}
+                  description={t("drift.closedEmpty.body")}
+                />
+              )
+            ) : (
+              <DriftItemsTable
+                mode="closed"
+                items={filteredClosedItems}
+                summary={summary}
+                inFlightTasks={inFlightTasks}
+                localErrors={localErrors}
+                groupByKind={false}
+                onAccept={(item) => setAcceptTarget(item)}
+                onEnforce={(item) => setEnforceTarget(item)}
+                onLink={(item) => setLinkTarget(item)}
+              />
+            )
+          ) : runsQuery.isLoading ? (
+            <SkeletonRows rows={4} />
+          ) : runsQuery.isError && !runsQuery.data ? (
+            <BlockErrorState
+              title={t("drift.runsErrorTitle")}
+              description={getErrorDisplay(runsQuery.error, locale).description}
+              onRetry={() => void runsQuery.refetch()}
+            />
+          ) : filteredRuns.length === 0 ? (
+            hasActiveFilters ? (
+              <EmptyState
+                art="search"
+                title={t("kit.state.searchTitle")}
+                description={t("kit.state.searchBody")}
+                action={
+                  <Button variant="secondary" size="sm" onClick={resetFilters}>
+                    {t("common.resetFilters")}
+                  </Button>
+                }
+              />
+            ) : (
+              <EmptyState
+                art="empty"
+                title={t("drift.runsEmpty.title")}
+                description={t("drift.runsEmpty.body")}
+              />
+            )
+          ) : (
+            <ReconcileRunsTable runs={filteredRuns} />
+          )}
+        </PanelBody>
+
+        {activeRowCount > 0 ? (
+          <PanelFooter
+            count={t("drift.footerCount", { count: activeRowCount })}
+            note={
+              <>
+                {t("drift.footerNotePrefix")}
+                <Link to={"/people" as "/"}>{t("drift.footerPersonLink")}</Link>
+                {t("drift.footerOr")}
+                <Link to={"/catalog" as "/"}>{t("drift.footerCatalogLink")}</Link>
+                {t("drift.footerNoteMiddle")}
+                <Link to="/admin/catalog">{t("drift.footerCatalogAdminLink")}</Link>
+                {t("drift.footerNoteSuffix")}
+              </>
+            }
+          />
+        ) : null}
+      </Panel>
+
+      <AcceptDriftDialog
+        item={acceptTarget}
+        onOpenChange={(next) => {
+          if (!next) setAcceptTarget(null);
+        }}
+      />
+
+      <EnforceDriftDialog
+        item={enforceTarget}
+        onOpenChange={(next) => {
+          if (!next) setEnforceTarget(null);
+        }}
+        onTaskStarted={(driftId, taskId) => {
+          if (enforceTarget && enforceTarget.id === driftId) {
+            handleTaskStarted(enforceTarget, taskId);
+          }
+        }}
+      />
+
+      <LinkPersonDialog
+        item={linkTarget}
+        onOpenChange={(next) => {
+          if (!next) setLinkTarget(null);
+        }}
+      />
+    </div>
+  );
+}

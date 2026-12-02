@@ -1,0 +1,48 @@
+import type { ContractHandlers, ImportMembersApplyResponse } from "@dopusk/contract";
+import { applyMemberImport, type MemberImportOptions, previewMemberImport } from "@dopusk/core";
+import { getAuditCorrelationId } from "../audit";
+import type { CatalogImportHandlersDeps } from "./index";
+
+export type CatalogImportMembersHandlerKeys = "import.membersPreview" | "import.membersApply";
+
+// The same rows as `byEntitlement` of the JSON report.
+function toCsvResponse(report: ImportMembersApplyResponse): Response {
+  const lines = [
+    "entitlementId,created,skipped",
+    ...report.byEntitlement.map((row) => `${row.entitlementId},${row.created},${row.skipped}`),
+  ];
+  return new Response(`${lines.join("\n")}\n`, {
+    status: 200,
+    headers: { "content-type": "text/csv; charset=utf-8" },
+  });
+}
+
+export function createCatalogImportMembersHandlers(
+  deps: CatalogImportHandlersDeps,
+): Pick<ContractHandlers, CatalogImportMembersHandlerKeys> {
+  const options = (): MemberImportOptions => ({
+    config: deps.config,
+    clock: deps.clock,
+    correlationId: getAuditCorrelationId(),
+    secretValues: deps.secretValues,
+  });
+
+  return {
+    "import.membersPreview": async ({ request, query }) => {
+      const actor = await deps.resolveRequestActor(request);
+      const entitlementIds =
+        typeof query.entitlement === "number" ? [query.entitlement] : query.entitlement;
+      return previewMemberImport(deps.db, actor, entitlementIds, options());
+    },
+    // The promises stay separate: the contract type has no `Promise<Response | DTO>`.
+    "import.membersApply": ({ request, query, body }) => {
+      const report = deps
+        .resolveRequestActor(request)
+        .then((actor) => applyMemberImport(deps.db, actor, body.entitlementIds, options()));
+      if (query.format === "csv") {
+        return report.then<Response>(toCsvResponse);
+      }
+      return report;
+    },
+  };
+}

@@ -1,0 +1,512 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    name: Check, typecheck, and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .tool-versions
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .tool-versions
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Lint and layer check
+        run: bun run check
+
+      - name: Neutrality check
+        run: bun run neutral:check
+
+      - name: Dashboard and rules copies check
+        run: bun run scripts/check-dashboards.ts
+
+      - name: Typecheck
+        run: bun run typecheck
+
+      - name: Check database schema dump
+        run: bun run db:schema:check
+
+      - name: Run backend tests with coverage
+        shell: bash
+        env:
+          # Tests that inherit the environment bind an ephemeral metrics port, not the fixed 9464.
+          DOPUSK_METRICS_PORT: "0"
+        run: |
+          set -euo pipefail
+          LOG_FILE="${RUNNER_TEMP}/bun-test.log"
+          set +e
+          bun test --coverage --timeout 60000 apps/api apps/worker apps/cli packages scripts 2>&1 | tee "$LOG_FILE"
+          TEST_EXIT=${PIPESTATUS[0]}
+          set -e
+          bun run scripts/ci-test-summary.ts "$LOG_FILE"
+          exit "$TEST_EXIT"
+
+      - name: Run web tests
+        run: bun run test:web
+
+  dco:
+    name: Verify DCO sign-off
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Check Signed-off-by on non-merge commits
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          PUSH_SHA: ${{ github.sha }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+        run: |
+          set -euo pipefail
+          DEPENDABOT_EMAIL="49699333+dependabot[bot]@users.noreply.github.com"
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            RANGE="${PR_BASE}..${PR_HEAD}"
+          elif [ "$PUSH_BEFORE" != "0000000000000000000000000000000000000000" ] && [ -n "$PUSH_BEFORE" ]; then
+            RANGE="${PUSH_BEFORE}..${PUSH_SHA}"
+          else
+            RANGE="${PUSH_SHA}"
+          fi
+
+          if [ "$RANGE" = "$PUSH_SHA" ]; then
+            COMMITS=$(git rev-list --no-merges -n 1 "$PUSH_SHA")
+          else
+            COMMITS=$(git rev-list --no-merges "$RANGE")
+          fi
+
+          FAILED=0
+          for sha in $COMMITS; do
+            # Dependabot cannot sign off. Its commits pass only in its own pull requests and on main.
+            if [ "$(git log -1 --format=%ae "$sha")" = "$DEPENDABOT_EMAIL" ] &&
+              { [ "$EVENT_NAME" != "pull_request" ] || [ "$PR_AUTHOR" = "dependabot[bot]" ]; }; then
+              echo "Skipping Dependabot commit $sha"
+              continue
+            fi
+            if ! git log -1 --format=%B "$sha" | grep -qE '^Signed-off-by:[[:space:]]+.+[[:space:]]+<[^<>[:space:]]+>$'; then
+              echo "Missing DCO Signed-off-by trailer in commit $sha"
+              git log -1 --oneline "$sha"
+              FAILED=1
+            fi
+          done
+
+          if [ "$FAILED" -ne 0 ]; then
+            exit 1
+          fi
+          echo "All non-merge commits carry Signed-off-by, except Dependabot commits."
+
+  helm:
+    name: Lint and validate Helm chart
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .tool-versions
+
+      - name: Set up Helm and kubeconform
+        shell: bash
+        run: |
+          set -euo pipefail
+          HELM_VERSION="v4.3.1"
+          KUBECONFORM_VERSION="v0.8.0"
+          KUBECONFORM_SHA256="9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883"
+          BIN_DIR="${RUNNER_TEMP}/bin"
+
+          tmpdir=$(mktemp -d)
+          trap 'rm -rf "$tmpdir"' EXIT
+
+          curl -fsSL "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz" -o "${tmpdir}/helm.tgz"
+          curl -fsSL "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz.sha256sum" -o "${tmpdir}/helm.sha256"
+          (cd "$tmpdir" && echo "$(awk '{print $1}' helm.sha256)  helm.tgz" | sha256sum -c -)
+          tar -xzf "${tmpdir}/helm.tgz" -C "$tmpdir"
+          install -m 0755 -D "${tmpdir}/linux-amd64/helm" "${BIN_DIR}/helm"
+
+          curl -fsSL "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz" -o "${tmpdir}/kubeconform.tgz"
+          echo "${KUBECONFORM_SHA256}  ${tmpdir}/kubeconform.tgz" | sha256sum -c -
+          tar -xzf "${tmpdir}/kubeconform.tgz" -C "$tmpdir"
+          install -m 0755 -D "${tmpdir}/kubeconform" "${BIN_DIR}/kubeconform"
+          echo "$BIN_DIR" >> "$GITHUB_PATH"
+
+      - name: Helm lint and schema validation
+        shell: bash
+        run: |
+          set -euo pipefail
+          helm lint deploy/chart --set networkPolicy.enabled=false
+          helm lint deploy/chart -f deploy/chart/values.example.yaml
+
+          SCHEMA_LOCATIONS=(
+            -schema-location default
+            -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'
+          )
+          helm template dopusk deploy/chart --set networkPolicy.enabled=false | kubeconform -strict -summary "${SCHEMA_LOCATIONS[@]}" -
+          helm template dopusk deploy/chart -f deploy/chart/values.example.yaml | kubeconform -strict -summary "${SCHEMA_LOCATIONS[@]}" -
+          helm lint deploy/chart -f deploy/examples/values.example.yaml
+          helm template dopusk deploy/chart -f deploy/examples/values.example.yaml | kubeconform -strict -summary "${SCHEMA_LOCATIONS[@]}" -
+          helm lint deploy/chart --set networkPolicy.enabled=false --set metrics.dashboard.enabled=true --set metrics.prometheusRule.enabled=true
+          helm template dopusk deploy/chart --set networkPolicy.enabled=false --set metrics.dashboard.enabled=true --set metrics.prometheusRule.enabled=true | kubeconform -strict -summary "${SCHEMA_LOCATIONS[@]}" -
+          kubeconform -strict -summary "${SCHEMA_LOCATIONS[@]}" deploy/examples/argocd-application.example.yaml deploy/examples/externalsecret.example.yaml
+
+      - name: Check Prometheus alert rules
+        run: |
+          docker run --rm --entrypoint promtool -v "$PWD/deploy/rules:/rules:ro" prom/prometheus:v3.16.0 check rules /rules/dopusk.rules.yaml
+
+      - name: Test Prometheus alert rules
+        run: |
+          docker run --rm --entrypoint promtool -v "$PWD/deploy/rules:/rules:ro" prom/prometheus:v3.16.0 test rules /rules/dopusk.rules.test.yaml
+
+      - name: Validate minimal Compose deployment
+        working-directory: deploy/compose/minimal
+        shell: bash
+        run: |
+          set -euo pipefail
+          # CI-only values: the committed example keeps placeholders and no secret.
+          ENV_FILE="${RUNNER_TEMP}/compose-minimal.env"
+          cat > "${ENV_FILE}" <<'EOF'
+          DOPUSK_VERSION=ci
+          DOPUSK_APP_URL=https://dopusk.example.com
+          DOPUSK_BOOTSTRAP_ADMIN=admin@example.com
+          DOPUSK_KEYCLOAK_URL=https://idp.example.com
+          DOPUSK_KEYCLOAK_REALM=main
+          DOPUSK_OIDC_CLIENT_ID=dopusk-web
+          DOPUSK_KEYCLOAK_CLIENT_ID=dopusk-service
+          DOPUSK_GITLAB_URL=https://git.example.com
+          DOPUSK_AUTH_SECRET=ci-session-secret
+          DOPUSK_OIDC_CLIENT_SECRET=ci-oidc-secret
+          DOPUSK_KEYCLOAK_CLIENT_SECRET=ci-keycloak-secret
+          GITLAB_ADMIN_TOKEN=ci-gitlab-token
+          DOPUSK_DB_OWNER_PASSWORD=ci-owner-password
+          DOPUSK_DB_APP_PASSWORD=ci-app-password
+          EOF
+          docker compose --env-file "${ENV_FILE}" config -q
+
+          # Every variable of the env file is required: without it config fails and names it.
+          MISSING_FILE="${RUNNER_TEMP}/compose-minimal-missing.env"
+          ERROR_FILE="${RUNNER_TEMP}/compose-config-error.txt"
+          mapfile -t NAMES < <(cut -d= -f1 "${ENV_FILE}")
+          if [ "${#NAMES[@]}" -eq 0 ]; then
+            echo "No variable found in ${ENV_FILE}"
+            exit 1
+          fi
+          for name in "${NAMES[@]}"; do
+            grep -v "^${name}=" "${ENV_FILE}" > "${MISSING_FILE}"
+            if docker compose --env-file "${MISSING_FILE}" config -q 2> "${ERROR_FILE}"; then
+              echo "Expected docker compose config to fail without ${name}"
+              exit 1
+            fi
+            if ! grep -q "required variable ${name} is missing a value" "${ERROR_FILE}"; then
+              echo "Expected config to name ${name} as the missing variable, got:"
+              cat "${ERROR_FILE}"
+              exit 1
+            fi
+          done
+
+          # Each service receives exactly its own variables, no secret of another one.
+          CONFIG_JSON="${RUNNER_TEMP}/compose-config.json"
+          docker compose --env-file "${ENV_FILE}" config --format json > "${CONFIG_JSON}"
+          CONFIG_JSON="${CONFIG_JSON}" bun -e '
+            const expected = {
+              postgres: ["DOPUSK_DB_APP_PASSWORD", "POSTGRES_DB", "POSTGRES_PASSWORD", "POSTGRES_USER"],
+              migrate: ["DOPUSK_BOOTSTRAP_ADMIN", "DOPUSK_CONFIG", "DOPUSK_DATABASE_URL"],
+              api: ["DOPUSK_AUTH_SECRET", "DOPUSK_BOOTSTRAP_ADMIN", "DOPUSK_CONFIG", "DOPUSK_DATABASE_URL", "DOPUSK_OIDC_CLIENT_SECRET"],
+              worker: ["DOPUSK_CONFIG", "DOPUSK_DATABASE_URL", "DOPUSK_KEYCLOAK_CLIENT_SECRET", "DOPUSK_WORKER_PORT", "GITLAB_ADMIN_TOKEN"],
+            };
+            const services = JSON.parse(await Bun.file(process.env.CONFIG_JSON).text()).services;
+            const names = Object.keys(services).sort();
+            if (names.join(",") !== Object.keys(expected).sort().join(",")) {
+              throw new Error("unexpected services: " + names.join(", "));
+            }
+            for (const [name, want] of Object.entries(expected)) {
+              const got = Object.keys(services[name].environment).sort();
+              if (got.join(",") !== want.join(",")) {
+                throw new Error(name + " must have exactly [" + want.join(", ") + "], got [" + got.join(", ") + "]");
+              }
+            }
+          '
+
+      - name: Validate full Compose deployment
+        working-directory: deploy/compose/full
+        shell: bash
+        run: |
+          set -euo pipefail
+          # CI-only values: the committed example keeps the demo values; the required variables are checked here with values of their own.
+          ENV_FILE="${RUNNER_TEMP}/compose-full.env"
+          cat > "${ENV_FILE}" <<'EOF'
+          DOPUSK_VERSION=ci
+          DOPUSK_APP_URL=http://localhost:3000
+          DOPUSK_BOOTSTRAP_ADMIN=admin@example.com
+          DOPUSK_KEYCLOAK_REALM=dopusk-test
+          DOPUSK_OIDC_CLIENT_ID=dopusk-web
+          DOPUSK_KEYCLOAK_CLIENT_ID=dopusk-connector
+          KEYCLOAK_ADMIN_USER=admin
+          KEYCLOAK_ADMIN_PASSWORD=ci-keycloak-admin-password
+          GRAFANA_ADMIN_PASSWORD=ci-grafana-admin-password
+          DOPUSK_AUTH_SECRET=ci-session-secret
+          DOPUSK_OIDC_CLIENT_SECRET=ci-oidc-secret
+          DOPUSK_KEYCLOAK_CLIENT_SECRET=ci-keycloak-secret
+          DOPUSK_DEMO_USERS_PASSWORD=ci-demo-user-password
+          DOPUSK_DB_OWNER_PASSWORD=ci-owner-password
+          DOPUSK_DB_APP_PASSWORD=ci-app-password
+          EOF
+          docker compose --env-file "${ENV_FILE}" config -q
+
+          # Every variable of the env file is required: without it config fails and names it.
+          MISSING_FILE="${RUNNER_TEMP}/compose-full-missing.env"
+          ERROR_FILE="${RUNNER_TEMP}/compose-full-config-error.txt"
+          mapfile -t NAMES < <(cut -d= -f1 "${ENV_FILE}")
+          if [ "${#NAMES[@]}" -eq 0 ]; then
+            echo "No variable found in ${ENV_FILE}"
+            exit 1
+          fi
+          for name in "${NAMES[@]}"; do
+            grep -v "^${name}=" "${ENV_FILE}" > "${MISSING_FILE}"
+            if docker compose --env-file "${MISSING_FILE}" config -q 2> "${ERROR_FILE}"; then
+              echo "Expected docker compose config to fail without ${name}"
+              exit 1
+            fi
+            if ! grep -q "required variable ${name} is missing a value" "${ERROR_FILE}"; then
+              echo "Expected config to name ${name} as the missing variable, got:"
+              cat "${ERROR_FILE}"
+              exit 1
+            fi
+          done
+
+          # Each service receives exactly its own variables; the demo realm renders as JSON with the secrets of the env file.
+          CONFIG_JSON="${RUNNER_TEMP}/compose-full-config.json"
+          docker compose --env-file "${ENV_FILE}" config --format json > "${CONFIG_JSON}"
+          CONFIG_JSON="${CONFIG_JSON}" bun -e '
+            const expected = {
+              postgres: ["DOPUSK_DB_APP_PASSWORD", "POSTGRES_DB", "POSTGRES_PASSWORD", "POSTGRES_USER"],
+              mailpit: [],
+              keycloak: ["KC_BOOTSTRAP_ADMIN_PASSWORD", "KC_BOOTSTRAP_ADMIN_USERNAME", "KC_HEALTH_ENABLED", "KC_HOSTNAME", "KC_HOSTNAME_BACKCHANNEL_DYNAMIC", "KC_HTTP_ENABLED"],
+              migrate: ["DOPUSK_BOOTSTRAP_ADMIN", "DOPUSK_CONFIG", "DOPUSK_DATABASE_URL"],
+              "keycloak-setup": ["DOPUSK_KC_SETUP_ADMIN_PASSWORD", "DOPUSK_KC_SETUP_ADMIN_USER", "DOPUSK_KC_SETUP_BASE_URL", "DOPUSK_KC_SETUP_CONFIG"],
+              api: ["DOPUSK_AUTH_SECRET", "DOPUSK_BOOTSTRAP_ADMIN", "DOPUSK_CONFIG", "DOPUSK_DATABASE_URL", "DOPUSK_OIDC_CLIENT_SECRET"],
+              worker: ["DOPUSK_CONFIG", "DOPUSK_DATABASE_URL", "DOPUSK_KEYCLOAK_CLIENT_SECRET", "DOPUSK_WORKER_PORT"],
+              prometheus: [],
+              grafana: ["GF_SECURITY_ADMIN_PASSWORD", "GF_SECURITY_ADMIN_USER", "GF_USERS_ALLOW_SIGN_UP"],
+            };
+            const config = JSON.parse(await Bun.file(process.env.CONFIG_JSON).text());
+            const services = config.services;
+            const names = Object.keys(services).sort();
+            if (names.join(",") !== Object.keys(expected).sort().join(",")) {
+              throw new Error("unexpected services: " + names.join(", "));
+            }
+            for (const [name, want] of Object.entries(expected)) {
+              const got = Object.keys(services[name].environment ?? {}).sort();
+              if (got.join(",") !== want.join(",")) {
+                throw new Error(name + " must have exactly [" + want.join(", ") + "], got [" + got.join(", ") + "]");
+              }
+            }
+            const realm = JSON.parse(config.configs["keycloak-realm"].content);
+            const service = realm.clients.find((client) => client.clientId === "dopusk-connector");
+            if (service?.secret !== "ci-keycloak-secret") {
+              throw new Error("the realm must import the service client secret from the env file");
+            }
+            const setup = services["keycloak-setup"];
+            if (setup.volumes !== undefined || setup.entrypoint?.join(" ") !== "dopusk keycloak-setup") {
+              throw new Error("keycloak-setup must run dopusk keycloak-setup from the image, without a mount");
+            }
+          '
+
+      - name: Chart render tests
+        run: bun test test/chart
+
+      - name: Verify chart invariants
+        shell: bash
+        run: |
+          set -euo pipefail
+          for bad in \
+            "--set networkPolicy.enabled=false --set secret=test" \
+            "-f deploy/chart/values.example.yaml --set systems[0].connection.clientSecret=test" \
+            "-f deploy/chart/values.example.yaml --set systems[0].connection.auth.token=test" \
+            "-f deploy/chart/values.example.yaml --set systems[0].connection.endpoints[0].secret=test" \
+            "--set networkPolicy.enabled=false --set podDisruptionBudget.maxUnavailable=1" \
+            "--set networkPolicy.enabled=false --set reconcileCeiling=enforce" \
+            "--set networkPolicy.enabled=false --set clockFile=/tmp/clock" \
+            "--set networkPolicy.enabled=false --set env=stand"; do
+            # shellcheck disable=SC2086
+            if helm template dopusk deploy/chart $bad >/dev/null 2>&1; then
+              echo "Expected values schema error for: $bad"
+              exit 1
+            fi
+          done
+
+          # The policy needs explicit database and IdP peers: the default values are refused by name.
+          if ERR=$(helm template dopusk deploy/chart 2>&1 >/dev/null); then
+            echo "Expected helm template to refuse the NetworkPolicy without peers"
+            exit 1
+          fi
+          grep -q "networkPolicy.api.database needs a destination" <<< "$ERR"
+
+          # shellcheck disable=SC2016
+          bun -e '
+            const renderDocs = (extraArgs: string[]) => {
+              const res = Bun.spawnSync(["helm", "template", "dopusk", "deploy/chart", ...extraArgs]);
+              if (res.exitCode !== 0) {
+                throw new Error(`helm template failed: ${res.stderr.toString()}`);
+              }
+              return res.stdout
+                .toString()
+                .split(/^---$/m)
+                .map((s) => s.trim())
+                .filter(Boolean)
+                .map((s) => Bun.YAML.parse(s));
+            };
+
+            const docs = renderDocs(["-f", "deploy/chart/values.example.yaml"]);
+            const byKey = (kind: string, name: string) => docs.find((d) => d?.kind === kind && d?.metadata?.name === name);
+
+            const api = byKey("Deployment", "dopusk-api");
+            const worker = byKey("Deployment", "dopusk-worker");
+            const migrate = byKey("Job", "dopusk-migrate");
+            const apiNetPol = byKey("NetworkPolicy", "dopusk-api");
+
+            const envNames = (c) => (c?.env ?? []).map((e) => e.name);
+            const apiContainer = api.spec.template.spec.containers[0];
+            const workerContainer = worker.spec.template.spec.containers[0];
+            const migrateContainer = migrate.spec.template.spec.containers[0];
+            const apiEnv = envNames(apiContainer);
+            const workerEnv = envNames(workerContainer);
+            const migrateEnv = envNames(migrateContainer);
+
+            if (apiEnv.includes("DOPUSK_KEYCLOAK_CLIENT_SECRET") || apiEnv.includes("GITLAB_ADMIN_TOKEN") || apiEnv.includes("DOPUSK_NOTIFY_WEBHOOK_URL")) {
+              throw new Error(`api must not receive connector or webhook secrets: ${apiEnv.join(",")}`);
+            }
+            if (!apiEnv.includes("DOPUSK_AUTH_SECRET") || workerEnv.includes("DOPUSK_AUTH_SECRET") || migrateEnv.includes("DOPUSK_AUTH_SECRET")) {
+              throw new Error("DOPUSK_AUTH_SECRET must be present only on api");
+            }
+            if (!workerEnv.includes("DOPUSK_KEYCLOAK_CLIENT_SECRET") || !workerEnv.includes("GITLAB_ADMIN_TOKEN") || !workerEnv.includes("DOPUSK_NOTIFY_WEBHOOK_URL")) {
+              throw new Error(`worker missing connector or webhook secrets: ${workerEnv.join(",")}`);
+            }
+            if (!workerEnv.includes("DOPUSK_WORKER_PORT")) {
+              throw new Error("worker missing DOPUSK_WORKER_PORT env var");
+            }
+            if (workerContainer.livenessProbe?.httpGet?.path !== "/healthz" || workerContainer.livenessProbe?.httpGet?.port !== "http") {
+              throw new Error("worker livenessProbe must target /healthz on http port");
+            }
+            if (workerContainer.readinessProbe?.httpGet?.path !== "/healthz" || workerContainer.readinessProbe?.httpGet?.port !== "http") {
+              throw new Error("worker readinessProbe must target /healthz on http port");
+            }
+            if (migrate.metadata.annotations["helm.sh/hook"] !== "pre-install,pre-upgrade") {
+              throw new Error("migrate Job missing pre-install,pre-upgrade hook annotation");
+            }
+
+            const migrateSaName = migrate.spec.template.spec.serviceAccountName;
+            if (migrateSaName !== "default") {
+              const migrateSa = byKey("ServiceAccount", migrateSaName);
+              if (!migrateSa) {
+                throw new Error(`migrate Job references missing hook ServiceAccount: ${migrateSaName}`);
+              }
+              if (migrateSa.metadata?.annotations?.["helm.sh/hook"] !== "pre-install,pre-upgrade") {
+                throw new Error(`migrate ServiceAccount ${migrateSaName} missing pre-install,pre-upgrade hook annotation`);
+              }
+              const saWeight = Number(migrateSa.metadata?.annotations?.["helm.sh/hook-weight"] ?? "0");
+              const jobWeight = Number(migrate.metadata.annotations["helm.sh/hook-weight"] ?? "0");
+              if (!(saWeight < jobWeight)) {
+                throw new Error(`migrate ServiceAccount hook-weight (${saWeight}) must be less than Job hook-weight (${jobWeight})`);
+              }
+            }
+
+            const externalSaDocs = renderDocs(["-f", "deploy/chart/values.example.yaml", "--set", "serviceAccount.create=false", "--set", "serviceAccount.name=external-sa"]);
+            const externalMigrate = externalSaDocs.find((d) => d?.kind === "Job" && d?.metadata?.name === "dopusk-migrate");
+            if (externalMigrate?.spec?.template?.spec?.serviceAccountName !== "external-sa") {
+              throw new Error("migrate Job must use external serviceAccount.name when serviceAccount.create=false");
+            }
+
+            const emptyDnsDocs = renderDocs(["-f", "deploy/chart/values.example.yaml", "--set", "networkPolicy.dns.namespaceSelector=null", "--set", "networkPolicy.dns.podSelector=null"]);
+            for (const doc of emptyDnsDocs.filter((d) => d?.kind === "NetworkPolicy")) {
+              for (const rule of doc.spec?.egress ?? []) {
+                if (Array.isArray(rule.to) && rule.to.some((peer) => peer === null || peer === undefined)) {
+                  throw new Error(`NetworkPolicy ${doc.metadata.name} contains null peer in egress.to`);
+                }
+              }
+            }
+
+            if ((apiNetPol.spec.egress ?? []).length !== 3) {
+              throw new Error(`Expected 3 egress rules (db, idp, dns) for api, got ${apiNetPol.spec.egress?.length}`);
+            }
+          '
+
+  e2e:
+    name: E2E smoke scenarios
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .tool-versions
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .tool-versions
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Install Playwright Chromium
+        run: ./apps/web/node_modules/.bin/playwright install --with-deps chromium
+
+      - name: Start and seed stand from empty volumes
+        run: |
+          bun run stand:reset
+          bun run stand:seed
+
+      - name: Run E2E smoke scenarios
+        run: bun run e2e
+
+      - name: Dump stand logs on failure
+        if: failure()
+        run: docker compose -f deploy/compose/docker-compose.dev.yml -p dopusk-stand --profile app logs --tail=100 || true
+
+      - name: Upload Playwright HTML report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-html-report
+          path: apps/web/playwright-report/
+
+      - name: Upload failed scenario traces
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-failed-traces
+          path: apps/web/test-results/
+          if-no-files-found: ignore
+
+      - name: Stop stand
+        if: always()
+        run: bun run stand:down || true

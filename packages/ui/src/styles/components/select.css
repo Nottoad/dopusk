@@ -1,0 +1,6 @@
+@layer components {
+  .select-positioner,
+  .select-popup {
+    z-index: 65;
+  }
+}

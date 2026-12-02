@@ -1,0 +1,20 @@
+export const nav = {
+  // Оболочка и навигация
+  "nav.primaryAria": "Основная навигация",
+  "nav.myAccess": "Мои доступы",
+  "nav.catalog": "Каталог",
+  "nav.requests": "Заявки",
+  "nav.people": "Люди",
+  "nav.group.owners": "Владельцу",
+  "nav.approvals": "На\u00a0согласование",
+  "nav.myResources": "Мои ресурсы",
+  "nav.group.admin": "Администрирование",
+  "nav.setup": "Первая настройка",
+  "nav.onboarding": "Онбординг",
+  "nav.reconciliation": "Сверка",
+  "nav.auditLog": "Журнал аудита",
+  "nav.catalogAdmin": "Управление каталогом",
+  "nav.usersRoles": "Пользователи и\u00a0роли",
+  "nav.systems": "Системы",
+  "nav.settings": "Настройки",
+} as const;

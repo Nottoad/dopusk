@@ -1,0 +1,805 @@
+import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import { type AppConfig, loadConfig } from "@dopusk/config";
+import { createTestDatabase, ManualClock, type TestDatabase } from "@dopusk/testing";
+import { AUDIT_ACTION, AUDIT_OBJECT_TYPE } from "../../src/audit";
+import {
+  acceptDrift,
+  type DriftNotifierEvent,
+  enforceDrift,
+  getReconcileSummary,
+  linkExternalAccount,
+  listDrift,
+  listReconcileRuns,
+} from "../../src/drift";
+import { AppError } from "../../src/errors";
+import type { OutboxService } from "../../src/outbox";
+import { runSystemReconcile } from "../../src/reconcile";
+
+const BASE_ENV: Record<string, string> = {
+  DOPUSK_ENV: "test",
+  DOPUSK_APP_BASE_URL: "https://dopusk.example.com",
+  DOPUSK_AUTH_ISSUER: "https://idp.example.com/realms/main",
+  DOPUSK_AUTH_CLIENT_ID: "dopusk-web",
+  DOPUSK_AUTH_IDENTITY_SYSTEM: "keycloak",
+  DOPUSK_DATABASE_URL: "postgres://user:pass@127.0.0.1:5432/dopusk",
+  DOPUSK_AUTH_SECRET: "core-drift-session-secret-32-chars",
+  DOPUSK_OIDC_CLIENT_SECRET: "core-drift-oidc-secret",
+};
+
+const BASE_YAML = `
+env: test
+app:
+  baseUrl: https://dopusk.example.com
+auth:
+  issuer: https://idp.example.com/realms/main
+  clientId: dopusk-web
+  identitySystem: keycloak
+systems:
+  - code: keycloak
+    name: Keycloak
+    type: keycloak
+    connection:
+      baseUrl: https://idp.example.com
+      realm: main
+    secrets:
+      clientSecret: KC_DRIFT_TEST_SECRET
+    reconcileCeiling: enforce
+  - code: gitlab
+    name: GitLab
+    type: gitlab
+    connection:
+      baseUrl: https://gitlab.example.com
+    secrets:
+      token: GL_DRIFT_TEST_SECRET
+    reconcileCeiling: observe
+`;
+
+function makeConfig(overrideCeiling?: "observe" | "off"): AppConfig {
+  return loadConfig(
+    {
+      ...BASE_ENV,
+      ...(overrideCeiling !== undefined ? { DOPUSK_RECONCILE_CEILING: overrideCeiling } : {}),
+    },
+    { profile: "api", yaml: BASE_YAML },
+  );
+}
+
+describe("core drift read, accept, and account linking", () => {
+  let tdb: TestDatabase;
+  const clock = new ManualClock("2026-11-10T10:00:00.000Z");
+  const notifications: DriftNotifierEvent[] = [];
+
+  let kcSystemId: string;
+  let glSystemId: string;
+  let adminPersonId: string;
+  let bobPersonId: string;
+  let carolPersonId: string;
+  let davePersonId: string;
+  let kcEntId: string;
+  let glEntId: string;
+  let bobKcAccountId: string;
+  let adminGlAccountId: string;
+  let unlinkedGlAccountId: string;
+  let noEmailGlAccountId: string;
+  let missingGrantId: string;
+  let kcRunId: string;
+  let glRunId: string;
+
+  const adminActor = () => ({
+    kind: "user" as const,
+    userId: "core-drift-admin",
+    personId: Number(adminPersonId),
+    login: "drift.admin",
+    role: "admin" as const,
+    locale: "en" as const,
+  });
+
+  const userActor = () => ({
+    kind: "user" as const,
+    userId: "core-drift-bob",
+    personId: Number(bobPersonId),
+    login: "drift.bob",
+    role: "user" as const,
+    locale: "en" as const,
+  });
+
+  beforeAll(async () => {
+    tdb = await createTestDatabase();
+    const db = tdb.ownerDb;
+
+    kcSystemId = (
+      await db
+        .insertInto("target_system")
+        .values({ code: "keycloak", name: "Keycloak", connector_type: "keycloak", mark: 0 })
+        .returning("id")
+        .executeTakeFirstOrThrow()
+    ).id;
+    glSystemId = (
+      await db
+        .insertInto("target_system")
+        .values({ code: "gitlab", name: "GitLab", connector_type: "gitlab", mark: 1 })
+        .returning("id")
+        .executeTakeFirstOrThrow()
+    ).id;
+
+    const insertPerson = async (login: string, fullName: string, email: string) =>
+      (
+        await db
+          .insertInto("person")
+          .values({ login, full_name: fullName, email, kind: "employee", status: "active" })
+          .returning("id")
+          .executeTakeFirstOrThrow()
+      ).id;
+
+    adminPersonId = await insertPerson("drift.admin", "Drift Admin", "drift.admin@example.com");
+    bobPersonId = await insertPerson("drift.bob", "Bob Member", "Bob.Member@Example.com");
+    carolPersonId = await insertPerson("drift.carol", "Carol Link", "carol.link@example.com");
+    davePersonId = await insertPerson("drift.dave", "Dave Other", "dave.other@example.com");
+
+    kcEntId = (
+      await db
+        .insertInto("entitlement")
+        .values({
+          system_id: kcSystemId,
+          code: "kc-privileged",
+          name: "Keycloak Privileged",
+          external_ref: JSON.stringify({ object: "/priv" }),
+          approval_class: "privileged",
+          term_policy: "class",
+          reconcile_mode: "enforce",
+        })
+        .returning("id")
+        .executeTakeFirstOrThrow()
+    ).id;
+    glEntId = (
+      await db
+        .insertInto("entitlement")
+        .values({
+          system_id: glSystemId,
+          code: "gl-devs",
+          name: "GitLab Devs",
+          external_ref: JSON.stringify({ object: "platform/core", accessLevel: "Developer" }),
+          approval_class: "standard",
+          term_policy: "class",
+          reconcile_mode: "enforce",
+        })
+        .returning("id")
+        .executeTakeFirstOrThrow()
+    ).id;
+
+    const insertAccount = async (
+      systemId: string,
+      externalId: string,
+      login: string,
+      personId: string | null,
+      email?: string,
+    ) => {
+      const acc = await db
+        .insertInto("external_account")
+        .values({
+          system_id: systemId,
+          external_id: externalId,
+          login,
+          person_id: personId,
+        })
+        .returning("id")
+        .executeTakeFirstOrThrow();
+
+      await db
+        .insertInto("external_object")
+        .values({
+          system_id: systemId,
+          kind: "account",
+          external_id: externalId,
+          name: login,
+          attrs: JSON.stringify(email !== undefined ? { email } : {}),
+          seen_at: clock.now(),
+        })
+        .execute();
+
+      return acc.id;
+    };
+
+    bobKcAccountId = await insertAccount(
+      kcSystemId,
+      "kc-bob",
+      "bob",
+      bobPersonId,
+      "bob.member@example.com",
+    );
+    adminGlAccountId = await insertAccount(
+      glSystemId,
+      "gl-admin",
+      "drift.admin",
+      adminPersonId,
+      "drift.admin@example.com",
+    );
+    await insertAccount(glSystemId, "gl-dave", "dave", davePersonId, "dave.other@example.com");
+    unlinkedGlAccountId = await insertAccount(
+      glSystemId,
+      "gl-unlinked",
+      "unlinked.carol",
+      null,
+      "CAROL.LINK@EXAMPLE.COM",
+    );
+    noEmailGlAccountId = await insertAccount(glSystemId, "gl-no-email", "no.email", null);
+
+    await db
+      .insertInto("external_object")
+      .values([
+        {
+          system_id: kcSystemId,
+          kind: "group",
+          external_id: "/priv",
+          attrs: "{}",
+          seen_at: clock.now(),
+        },
+        {
+          system_id: kcSystemId,
+          kind: "membership",
+          external_id: "kc-bob",
+          parent_external_id: "/priv",
+          attrs: "{}",
+          seen_at: clock.now(),
+        },
+        {
+          system_id: glSystemId,
+          kind: "group",
+          external_id: "platform/core",
+          attrs: "{}",
+          seen_at: clock.now(),
+        },
+        {
+          system_id: glSystemId,
+          kind: "membership",
+          external_id: "gl-admin",
+          parent_external_id: "platform/core",
+          attrs: JSON.stringify({ accessLevel: "Developer" }),
+          seen_at: clock.now(),
+        },
+        {
+          system_id: glSystemId,
+          kind: "membership",
+          external_id: "gl-unlinked",
+          parent_external_id: "platform/core",
+          attrs: JSON.stringify({ accessLevel: "Developer" }),
+          seen_at: clock.now(),
+        },
+        {
+          system_id: glSystemId,
+          kind: "membership",
+          external_id: "gl-dave",
+          parent_external_id: "platform/core",
+          attrs: JSON.stringify({ accessLevel: "Maintainer" }),
+          seen_at: clock.now(),
+        },
+      ])
+      .execute();
+
+    missingGrantId = (
+      await db
+        .insertInto("access_grant")
+        .values({
+          person_id: davePersonId,
+          entitlement_id: glEntId,
+          origin: "import",
+          status: "active",
+          valid_from: clock.now(),
+        })
+        .returning("id")
+        .executeTakeFirstOrThrow()
+    ).id;
+
+    const kcRun = await runSystemReconcile(tdb.appDb, kcSystemId, { clock, ceiling: "enforce" });
+    if (kcRun.status !== "done") throw new Error("Expected kc reconcile run to succeed");
+    kcRunId = kcRun.runId;
+
+    clock.advanceBy(5_000);
+    const glRun = await runSystemReconcile(tdb.appDb, glSystemId, { clock, ceiling: "observe" });
+    if (glRun.status !== "done") throw new Error("Expected gl reconcile run to succeed");
+    glRunId = glRun.runId;
+
+    await db
+      .updateTable("drift_event")
+      .set({ last_error: "group_missing" })
+      .where("grant_id", "=", missingGrantId)
+      .execute();
+  }, 60_000);
+
+  afterAll(async () => {
+    await tdb?.stop();
+  }, 60_000);
+
+  it("enforces admin access on read and mutation functions", async () => {
+    const config = makeConfig();
+    await expect(listDrift(tdb.appDb, userActor(), { limit: 10 }, { config })).rejects.toThrow(
+      AppError,
+    );
+    await expect(listReconcileRuns(tdb.appDb, userActor(), { limit: 10 })).rejects.toThrow(
+      AppError,
+    );
+    await expect(getReconcileSummary(tdb.appDb, userActor(), { config })).rejects.toThrow(AppError);
+    await expect(acceptDrift(tdb.appDb, userActor(), 1, { config })).rejects.toThrow(AppError);
+    await expect(
+      linkExternalAccount(tdb.appDb, userActor(), Number(unlinkedGlAccountId), {
+        personId: Number(carolPersonId),
+      }),
+    ).rejects.toThrow(AppError);
+  });
+
+  it("lists drift items with filters, pagination, level, lastError, and isOwnAccount", async () => {
+    const config = makeConfig();
+    const page1 = await listDrift(tdb.appDb, adminActor(), { limit: 2, open: true }, { config });
+    expect(page1.items).toHaveLength(2);
+    expect(page1.nextCursor).not.toBeNull();
+
+    const page2 = await listDrift(
+      tdb.appDb,
+      adminActor(),
+      { limit: 2, open: true, cursor: page1.nextCursor ?? undefined },
+      { config },
+    );
+    expect(page2.items).toHaveLength(2);
+    expect(page2.nextCursor).toBeNull();
+
+    const all = [...page1.items, ...page2.items];
+    const missingItem = all.find((item) => item.kind === "missing");
+    expect(missingItem).toMatchObject({
+      kind: "missing",
+      grantId: Number(missingGrantId),
+      effectiveMode: "observe",
+      level: { actual: "Maintainer", expected: "Developer" },
+      lastError: "group_missing",
+      isOwnAccount: false,
+      person: { id: Number(davePersonId) },
+      account: { email: "dave.other@example.com" },
+    });
+
+    const ownItem = all.find((item) => item.account?.id === Number(adminGlAccountId));
+    expect(ownItem?.isOwnAccount).toBe(true);
+
+    const kcOnly = await listDrift(
+      tdb.appDb,
+      adminActor(),
+      { limit: 10, system: "keycloak", entitlement: Number(kcEntId) },
+      { config },
+    );
+    expect(kcOnly.items).toHaveLength(1);
+    expect(kcOnly.items[0]?.effectiveMode).toBe("enforce");
+    expect(kcOnly.items[0]?.account?.id).toBe(Number(bobKcAccountId));
+
+    // When DOPUSK_RECONCILE_CEILING=observe is active, effectiveMode and summary reflect it.
+    const capped = await listDrift(
+      tdb.appDb,
+      adminActor(),
+      { limit: 10, system: "keycloak" },
+      { config: makeConfig("observe") },
+    );
+    expect(capped.items[0]?.effectiveMode).toBe("observe");
+  });
+
+  it("lists reconcile runs and computes system summary with globalCeiling", async () => {
+    const runsPage1 = await listReconcileRuns(tdb.appDb, adminActor(), { limit: 1 });
+    expect(runsPage1.items).toHaveLength(1);
+    expect(runsPage1.items[0]?.id).toBe(Number(glRunId));
+    expect(runsPage1.nextCursor).not.toBeNull();
+
+    const runsPage2 = await listReconcileRuns(tdb.appDb, adminActor(), {
+      limit: 1,
+      cursor: runsPage1.nextCursor ?? undefined,
+    });
+    expect(runsPage2.items).toHaveLength(1);
+    expect(runsPage2.items[0]?.id).toBe(Number(kcRunId));
+    expect(runsPage2.nextCursor).toBeNull();
+
+    const summary = await getReconcileSummary(tdb.appDb, adminActor(), { config: makeConfig() });
+    expect(summary.globalCeiling).toBeUndefined();
+    expect(summary.systems).toHaveLength(2);
+    expect(summary.systems[0]).toMatchObject({
+      system: { code: "keycloak", name: "Keycloak" },
+      ceiling: "enforce",
+      openDriftCount: 1,
+      snapshotMissing: false,
+      lastRun: { id: Number(kcRunId) },
+    });
+    expect(summary.systems[1]).toMatchObject({
+      system: { code: "gitlab", name: "GitLab" },
+      ceiling: "observe",
+      openDriftCount: 3,
+      snapshotMissing: false,
+      lastRun: { id: Number(glRunId) },
+    });
+
+    const cappedSummary = await getReconcileSummary(tdb.appDb, adminActor(), {
+      config: makeConfig("observe"),
+    });
+    expect(cappedSummary.globalCeiling).toBe("observe");
+    expect(cappedSummary.systems[0]?.ceiling).toBe("observe");
+  });
+
+  it("accepts extra drift with default expiry, rejects missing and own drift", async () => {
+    const config = makeConfig();
+    const allOpen = await listDrift(tdb.appDb, adminActor(), { limit: 20, open: true }, { config });
+    const bobDrift = allOpen.items.find((d) => d.account?.id === Number(bobKcAccountId));
+    const missingDrift = allOpen.items.find((d) => d.kind === "missing");
+    const ownDrift = allOpen.items.find((d) => d.account?.id === Number(adminGlAccountId));
+    if (!bobDrift || !missingDrift || !ownDrift) {
+      throw new Error("Missing expected drift items");
+    }
+
+    await expect(
+      acceptDrift(tdb.appDb, adminActor(), ownDrift.id, { config, clock }),
+    ).rejects.toMatchObject({ code: "forbidden", details: { reason: "own_account" } });
+
+    await expect(
+      acceptDrift(tdb.appDb, adminActor(), missingDrift.id, { config, clock }),
+    ).rejects.toMatchObject({ code: "conflict" });
+
+    const missingGrantRow = await tdb.appDb
+      .selectFrom("access_grant")
+      .select("status")
+      .where("id", "=", missingGrantId)
+      .executeTakeFirstOrThrow();
+    expect(missingGrantRow.status).toBe("active");
+
+    const accepted = await acceptDrift(tdb.appDb, adminActor(), bobDrift.id, {
+      config,
+      clock,
+      notify: async (_trx, event) => {
+        notifications.push(event);
+      },
+    });
+    expect(accepted.drift.resolution).toBe("accepted");
+    expect(accepted.drift.resolvedAt).toBe(clock.now().toISOString());
+
+    const createdGrant = await tdb.appDb
+      .selectFrom("access_grant")
+      .selectAll()
+      .where("id", "=", String(accepted.grantId))
+      .executeTakeFirstOrThrow();
+    expect(createdGrant.origin).toBe("import");
+    expect(createdGrant.request_item_id).toBeNull();
+    expect(createdGrant.status).toBe("active");
+    // Privileged default term is 30 days.
+    expect(createdGrant.expires_at?.toISOString()).toBe("2026-12-10T10:00:05.000Z");
+
+    const auditRow = await tdb.appDb
+      .selectFrom("audit_event")
+      .selectAll()
+      .where("action", "=", AUDIT_ACTION.DRIFT_RESOLVED)
+      .where("object_type", "=", AUDIT_OBJECT_TYPE.DRIFT_EVENT)
+      .where("object_id", "=", String(bobDrift.id))
+      .executeTakeFirstOrThrow();
+    expect(auditRow.details).toMatchObject({ reason: "accepted", grantId: accepted.grantId });
+    expect(notifications.some((n) => n.event === "drift.accepted")).toBe(true);
+  });
+
+  it("blocks accepting unlinked account drift, links on matching email, then accepts", async () => {
+    const config = makeConfig();
+    const open = await listDrift(tdb.appDb, adminActor(), { limit: 20, open: true }, { config });
+    const unlinkedDrift = open.items.find((d) => d.account?.id === Number(unlinkedGlAccountId));
+    if (!unlinkedDrift) {
+      throw new Error("Missing unlinked drift item");
+    }
+
+    await expect(
+      acceptDrift(tdb.appDb, adminActor(), unlinkedDrift.id, { config, clock }),
+    ).rejects.toMatchObject({ code: "conflict", details: { reason: "account_missing" } });
+
+    // Self-linking is forbidden.
+    await expect(
+      linkExternalAccount(
+        tdb.appDb,
+        adminActor(),
+        Number(unlinkedGlAccountId),
+        { personId: Number(adminPersonId) },
+        { clock },
+      ),
+    ).rejects.toMatchObject({ code: "forbidden", details: { reason: "own_account" } });
+
+    // Mismatched email is rejected with conflict.
+    await expect(
+      linkExternalAccount(
+        tdb.appDb,
+        adminActor(),
+        Number(unlinkedGlAccountId),
+        { personId: Number(bobPersonId) },
+        { clock },
+      ),
+    ).rejects.toMatchObject({ code: "conflict" });
+
+    // Missing snapshot email is rejected with conflict.
+    await expect(
+      linkExternalAccount(
+        tdb.appDb,
+        adminActor(),
+        Number(noEmailGlAccountId),
+        { personId: Number(carolPersonId) },
+        { clock },
+      ),
+    ).rejects.toMatchObject({ code: "conflict" });
+
+    // Matching email (case-insensitive) succeeds, audits, and notifies.
+    const linked = await linkExternalAccount(
+      tdb.appDb,
+      adminActor(),
+      Number(unlinkedGlAccountId),
+      { personId: Number(carolPersonId) },
+      {
+        clock,
+        notify: async (_trx, event) => {
+          notifications.push(event);
+        },
+      },
+    );
+    expect(linked.personId).toBe(Number(carolPersonId));
+    expect(linked.email).toBe("CAROL.LINK@EXAMPLE.COM");
+
+    const linkAudit = await tdb.appDb
+      .selectFrom("audit_event")
+      .selectAll()
+      .where("action", "=", AUDIT_ACTION.EXTERNAL_ACCOUNT_LINKED)
+      .where("object_type", "=", AUDIT_OBJECT_TYPE.EXTERNAL_ACCOUNT)
+      .where("object_id", "=", unlinkedGlAccountId)
+      .executeTakeFirstOrThrow();
+    expect(linkAudit.details).toMatchObject({ personId: Number(carolPersonId) });
+    expect(notifications.some((n) => n.event === "account.linked")).toBe(true);
+
+    // After linking, accepting succeeds (standard class default term is perpetual -> expires_at null).
+    const accepted = await acceptDrift(tdb.appDb, adminActor(), unlinkedDrift.id, {
+      config,
+      clock,
+    });
+    expect(accepted.drift.resolution).toBe("accepted");
+    expect(accepted.drift.person?.id).toBe(Number(carolPersonId));
+    const grantRow = await tdb.appDb
+      .selectFrom("access_grant")
+      .select(["origin", "request_item_id", "expires_at"])
+      .where("id", "=", String(accepted.grantId))
+      .executeTakeFirstOrThrow();
+    expect(grantRow.origin).toBe("import");
+    expect(grantRow.request_item_id).toBeNull();
+    expect(grantRow.expires_at).toBeNull();
+  });
+
+  it("enforceDrift refuses dopusk admins, GitLab token accounts, and GitLab root without protectedAccounts configuration", async () => {
+    const db = tdb.ownerDb;
+    const config = makeConfig();
+    const failOutbox: OutboxService = {
+      enqueue: async () => {
+        throw new Error("enforceDrift must not enqueue a task for protected accounts");
+      },
+    };
+
+    const secondAdminPersonId = (
+      await db
+        .insertInto("person")
+        .values({
+          login: "drift.admin2",
+          full_name: "Second Admin",
+          email: "drift.admin2@example.com",
+          kind: "employee",
+          status: "active",
+        })
+        .returning("id")
+        .executeTakeFirstOrThrow()
+    ).id;
+    await db
+      .insertInto("auth_user")
+      .values({
+        id: "core-drift-admin2",
+        name: "Second Admin",
+        email: "drift.admin2@example.com",
+        role: "admin",
+        person_id: secondAdminPersonId,
+        locale: "en",
+      })
+      .execute();
+
+    const admin2KcAccountId = (
+      await db
+        .insertInto("external_account")
+        .values({
+          system_id: kcSystemId,
+          external_id: "kc-admin2",
+          login: "drift.admin2",
+          person_id: secondAdminPersonId,
+        })
+        .returning("id")
+        .executeTakeFirstOrThrow()
+    ).id;
+
+    const tokenAccountId = (
+      await db
+        .insertInto("external_account")
+        .values({
+          system_id: glSystemId,
+          external_id: "500",
+          login: "gl-token-svc",
+          person_id: null,
+        })
+        .returning("id")
+        .executeTakeFirstOrThrow()
+    ).id;
+    await db
+      .insertInto("external_object")
+      .values({
+        system_id: glSystemId,
+        kind: "account",
+        external_id: "500",
+        name: "gl-token-svc",
+        attrs: JSON.stringify({
+          login: "gl-token-svc",
+          email: "gl-token-svc@example.com",
+          tokenAccount: true,
+        }),
+        seen_at: clock.now(),
+      })
+      .execute();
+
+    const rootAccountId = (
+      await db
+        .insertInto("external_account")
+        .values({
+          system_id: glSystemId,
+          external_id: "1",
+          login: "root",
+          person_id: null,
+        })
+        .returning("id")
+        .executeTakeFirstOrThrow()
+    ).id;
+
+    const admin2Drift = await db
+      .insertInto("drift_event")
+      .values({
+        run_id: kcRunId,
+        entitlement_id: kcEntId,
+        kind: "extra",
+        external_account_id: admin2KcAccountId,
+        details: "{}",
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+
+    const tokenDrift = await db
+      .insertInto("drift_event")
+      .values({
+        run_id: glRunId,
+        entitlement_id: glEntId,
+        kind: "extra",
+        external_account_id: tokenAccountId,
+        details: "{}",
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+
+    const rootDrift = await db
+      .insertInto("drift_event")
+      .values({
+        run_id: glRunId,
+        entitlement_id: glEntId,
+        kind: "extra",
+        external_account_id: rootAccountId,
+        details: "{}",
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+
+    const unlinkedAdminAccountId = (
+      await db
+        .insertInto("external_account")
+        .values({
+          system_id: glSystemId,
+          external_id: "505",
+          login: "unlinked.admin2",
+          person_id: null,
+        })
+        .returning("id")
+        .executeTakeFirstOrThrow()
+    ).id;
+    await db
+      .insertInto("external_object")
+      .values({
+        system_id: glSystemId,
+        kind: "account",
+        external_id: "505",
+        name: "unlinked.admin2",
+        attrs: JSON.stringify({ email: "DRIFT.ADMIN2@EXAMPLE.COM" }),
+        seen_at: clock.now(),
+      })
+      .execute();
+    const unlinkedAdminDrift = await db
+      .insertInto("drift_event")
+      .values({
+        run_id: glRunId,
+        entitlement_id: glEntId,
+        kind: "extra",
+        external_account_id: unlinkedAdminAccountId,
+        details: "{}",
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+
+    for (const driftId of [admin2Drift.id, tokenDrift.id, rootDrift.id, unlinkedAdminDrift.id]) {
+      await expect(
+        enforceDrift(tdb.appDb, adminActor(), Number(driftId), {
+          config,
+          outbox: failOutbox,
+          clock,
+        }),
+      ).rejects.toMatchObject({
+        code: "conflict",
+        details: { reason: "protected_account" },
+      });
+    }
+
+    // Admin with an expired ban remains active and protected.
+    await db
+      .updateTable("auth_user")
+      .set({ banned: true, ban_expires: new Date(clock.now().getTime() - 1000) })
+      .where("id", "=", "core-drift-admin2")
+      .execute();
+    await expect(
+      enforceDrift(tdb.appDb, adminActor(), Number(admin2Drift.id), {
+        config,
+        outbox: failOutbox,
+        clock,
+      }),
+    ).rejects.toMatchObject({
+      code: "conflict",
+      details: { reason: "protected_account" },
+    });
+
+    // Offboarded / banned admin (role still "admin") is no longer protected.
+    await db
+      .updateTable("person")
+      .set({ status: "disabled", disabled_at: clock.now() })
+      .where("id", "=", secondAdminPersonId)
+      .execute();
+    await db
+      .updateTable("auth_user")
+      .set({ banned: true, ban_expires: null })
+      .where("id", "=", "core-drift-admin2")
+      .execute();
+
+    const enqueuedIds: string[] = [];
+    const okOutbox: OutboxService = {
+      enqueue: async (_trx, input) => {
+        if (input.operation === "resolve_drift") {
+          enqueuedIds.push(String(input.driftEventId));
+        }
+        return {
+          id: "999",
+          operation: "resolve_drift",
+          grantId: null,
+          personId: null,
+          systemId: null,
+          entitlementId: null,
+          notificationId: null,
+          driftEventId: input.operation === "resolve_drift" ? String(input.driftEventId) : "0",
+          payload: {},
+          idempotencyKey: "k-999",
+          status: "queued",
+          attempts: 0,
+          lastError: null,
+          result: null,
+          requestedBy:
+            input.requestedBy !== undefined && input.requestedBy !== null
+              ? String(input.requestedBy)
+              : null,
+          createdAt: clock.now(),
+          finishedAt: null,
+        };
+      },
+    };
+    await expect(
+      enforceDrift(tdb.appDb, adminActor(), Number(admin2Drift.id), {
+        config,
+        outbox: okOutbox,
+        clock,
+      }),
+    ).resolves.toEqual({ taskId: 999 });
+    expect(enqueuedIds).toEqual([admin2Drift.id]);
+  });
+});

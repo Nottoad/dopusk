@@ -1,0 +1,153 @@
+export const settings = {
+  // Admin settings & system detail (36_settings)
+  "settings.title": "Settings",
+  "settings.lead":
+    "Rules for the whole installation. Changes take effect once saved and are recorded in the audit log.",
+  "settings.leadUnsaved": "Rules for the whole installation. Unsaved changes: {count}.",
+  "settings.changedBy": "Changed: {person}, {date}",
+  "settings.historyLink": "Change history",
+
+  "settings.section.signIn": "Sign-in",
+  "settings.registration.mode.label": "Who can sign in for the first time",
+  "settings.registration.mode.desc":
+    "An admin adds the person: onboarding or import. Default: invite only.",
+  "settings.registration.mode.closed": "Invite only",
+  "settings.registration.mode.domain": "Invited people and email domains",
+  "settings.registration.mode.open": "Everyone the sign-in service lets in",
+  "settings.registration.domains.label": "Email domains",
+  "settings.registration.domains.desc":
+    "A verified email from the list gets a dopusk account without access. A subdomain is listed on its own.",
+  "settings.registration.domains.none": "none",
+  "settings.registration.domains.inactive":
+    "Not in effect: the mode “{mode}” is selected. The list is kept.",
+  "settings.registration.domains.addLabel": "New domain",
+  "settings.registration.domains.placeholder": "example.com",
+  "settings.registration.domains.add": "Add",
+  "settings.registration.domains.remove": "Remove domain {domain}",
+  "settings.registration.footnote":
+    "Applies to the first sign-in only. People who already signed in keep signing in; to stop someone, use offboarding or “Block sign-in”. The first admin from configuration signs in in any mode while there is no admin.",
+  "settings.error.domainRequired": "Add at least one domain or choose another mode",
+  "settings.error.domainInvalid": "Enter a domain like example.com: no @, spaces or *",
+  "settings.error.domainDuplicate": "This domain is already in the list",
+  "settings.error.domainTooMany": "No more than 50 domains",
+
+  "settings.section.visibility": "Visibility",
+  "settings.accessVisibility.label": "Visibility of other people’s access",
+  "settings.accessVisibility.desc":
+    "Active access on a person’s page and holders in the catalog. Default: all employees.",
+  "settings.requestVisibility.label": "Request visibility",
+  "settings.requestVisibility.desc":
+    "Progress, justification, decisions and history on a person’s page. Default: all employees.",
+  "settings.scope.all": "All employees",
+  "settings.scope.ownersAdmins": "Owners and admins",
+  "settings.scope.admins": "Admins only",
+  "settings.scope.participants": "Request participants and admins",
+  "settings.visibility.preview":
+    "On another person’s page an employee sees: access — {access}, requests — {requests}. They cannot decide on other people’s requests.",
+  "settings.visibility.yes": "yes",
+  "settings.visibility.no": "no",
+
+  "settings.section.approval": "Approval and justification",
+  "settings.approvals.standardCount.label": "Approvals for standard access",
+  "settings.approvals.standardCount.desc": "You can set a different number for a single access.",
+  "settings.approvals.standardCount.value": "1 approval",
+  "settings.approvals.privilegedCount.label": "Approvals for privileged access",
+  "settings.approvals.privilegedCount.desc":
+    "The two approvals must come from different people. Default: 1.",
+  "settings.approvals.one": "1",
+  "settings.approvals.two": "2 different people",
+  "settings.approvals.standardMode.label": "Who approves standard access",
+  "settings.approvals.standardMode.desc":
+    "Privileged access is always approved by an admin. Default: owner or admin.",
+  "settings.approvals.mode.ownerOrAdmin": "Owner or admin",
+  "settings.approvals.mode.ownerOnly": "Owner only",
+  "settings.approvals.mode.ownerThenAdmin": "Owner, then admin",
+  "settings.justification.label": "Required justification",
+  "settings.justification.desc": "The Justification field in a request. Default: always.",
+  "settings.justification.always": "Always",
+  "settings.justification.privileged": "Privileged only",
+
+  "settings.section.terms": "Durations by class",
+  "settings.terms.colClass": "Class",
+  "settings.terms.colDefault": "Default duration",
+  "settings.terms.colMax": "Maximum",
+  "settings.terms.colReminders": "Remind before",
+  "settings.terms.daysSuffix": "days",
+  "settings.terms.perpetualDefault": "No expiry by default",
+  "settings.terms.defaultDays": "Default duration, days",
+  "settings.terms.maxDays": "Maximum, days",
+  "settings.terms.reminders": "Remind before, days",
+  "settings.terms.remindersHint": "Comma-separated numbers. Default: 14, 7, 1.",
+  "settings.terms.defaultHint": "Default: {value}",
+  "settings.terms.note":
+    "You can set a different duration for a single access. Reminders and extension apply only to access with an expiry date.",
+  "settings.error.positiveInt": "Enter a whole number greater than 0",
+  "settings.error.nonNegativeInt": "Enter a whole number 0 or greater",
+  "settings.error.defaultExceedsMax": "Default duration must not exceed maximum",
+  "settings.error.remindersInvalid": "Enter at least one positive number separated by commas",
+  "settings.extensionWindow.label": "Extension window",
+  "settings.extensionWindow.desc":
+    "How many days before the expiry an access can be extended. Default: 14 days.",
+  "settings.extensionWindow.hint": "Can be extended {days} before it expires",
+  "settings.error.windowRange": "Enter a whole number from 1 to 365",
+
+  "settings.section.language": "Language",
+  "settings.language.label": "Default language",
+  "settings.language.desc":
+    "Interface language of a new user when the browser sends no supported language, and the language of channel notifications. Default: Russian.",
+  "settings.language.ru": "Russian",
+  "settings.language.en": "English",
+
+  "settings.section.requests": "Requests and auto-cancel",
+  "settings.requestForOthers.label": "Who can request for someone else",
+  "settings.requestForOthers.desc": "“For someone else” requests. Default: all employees.",
+  "settings.autoCancel.label": "Auto-cancel undecided requests",
+  "settings.autoCancel.desc": "0 — off. Default: 14 days.",
+  "settings.autoCancel.off": "off",
+  "settings.autoCancel.afterDays": "after {days} with no decision",
+
+  "settings.currentValue": "Not saved. Current value: {value}",
+  "settings.serverValue": "On server: {value}",
+  "settings.unsavedCount": "Unsaved changes: {count}",
+  "settings.saveChangesTitle": "Save changes ({count})?",
+  "settings.saveChangesBody": "The rules change for all employees as soon as you save.",
+  "settings.saveChangesConfirm": "Save changes",
+  "settings.diff.colRule": "Rule",
+  "settings.diff.colWas": "Was",
+  "settings.diff.colWillBe": "Will be",
+  "settings.warn.accessVisibilityTightened":
+    "Employees will no longer see other people’s active access and holders.",
+  "settings.warn.requestVisibilityTightened":
+    "Employees will no longer see other people’s requests, progress, justification and history.",
+  "settings.warn.twoApprovalsEnabled":
+    "New privileged items will wait for a second decision. Requests already sent follow the old rule.",
+  "settings.warn.registrationDomainsAdded":
+    "Anyone with a verified email {domains} gets a dopusk account without access on the first sign-in.",
+  "settings.warn.registrationOpen":
+    "Any user of the sign-in service gets a dopusk account without access, even with an unverified email.",
+  "settings.warn.registrationTightened":
+    "New people without an invitation or from removed domains cannot sign in. People who already signed in keep signing in.",
+  "settings.toastSaved": "Settings saved · changes: {count}",
+  "settings.conflictBanner":
+    "{person} changed the settings at {time}. Your changes are not saved and remain in the fields.",
+  "settings.conflictBannerGeneric":
+    "Another admin changed the settings. Your changes are not saved and remain in the fields.",
+  "settings.conflictReloadPrompt": "Reload the settings first",
+  "settings.reload": "Reload",
+  "settings.leaveTitle": "Leave without saving?",
+  "settings.leaveBody": "Unsaved changes: {count}. If you leave, they will be lost.",
+  "settings.leaveConfirm": "Leave without saving",
+
+  "settings.config.title": "From configuration",
+  "settings.config.systems": "Systems and mode ceilings",
+  "settings.config.noSystems": "No systems configured",
+  "settings.config.override": "Reconciliation override",
+  "settings.config.overrideNone": "not set",
+  "settings.config.overrideObserve": "all systems are in observe mode",
+  "settings.config.overrideOff": "reconciliation is off",
+  "settings.config.channels": "Notification channels",
+  "settings.config.noChannels": "not configured",
+  "settings.config.footerNote":
+    "Read-only — changed in installation configuration; applies on restart.",
+  "settings.config.systemCeiling": "ceiling: {mode}",
+} as const;

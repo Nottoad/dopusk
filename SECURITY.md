@@ -1,0 +1,54 @@
+# Security Policy
+
+## Supported versions
+
+dopusk is in early development and has not published a stable release yet. Security fixes are applied to the `main` branch (and, once releases begin, to the latest release series).
+
+| Version | Supported |
+|---|---|
+| `main` | Yes |
+| Older commits / snapshots | No |
+
+## Reporting a vulnerability
+
+**Please do not report security vulnerabilities through public GitHub issues, pull requests or discussions.**
+
+Report vulnerabilities privately through GitHub private vulnerability reporting:
+
+- Open a private advisory directly at <https://github.com/Nottoad/dopusk/security/advisories/new>, or
+- Go to the repository's **Security** tab → **Advisories** → **Report a vulnerability**.
+
+This is the only channel for security reports; no email address is used.
+
+## What to include
+
+To help reproduce and assess the report quickly, please include as much of the following as possible:
+
+- Affected component or area (`api`, `worker`, `web`, `cli`, connector, Helm chart, Docker Compose or CI/container build)
+- Commit SHA or deployment configuration involved
+- Clear steps to reproduce or a minimal proof of concept
+- Expected behavior vs. observed behavior and potential security impact (for example privilege escalation, broken approval/revocation invariant, secret exposure or tenant/account boundary bypass)
+- Any suggested remediation, if known
+
+## Response expectations
+
+This project is maintained by a single maintainer, so response times are best-effort:
+
+- **Acknowledgement:** within 3 business days (72 hours)
+- **Initial triage and severity assessment:** within 7 days
+- **Fix and disclosure:** coordinated through the GitHub security advisory; public disclosure happens only after a fix is available or a mutually agreed timeline is reached
+
+## Scope
+
+### In scope
+
+- The `dopusk` application code (`apps/*`, `packages/*`)
+- Authentication, authorization, approval and grant/revocation invariants
+- Secrets handling and boundary between `api`, `worker` and the database
+- Deployment artifacts in `deploy/` (Helm chart, Docker Compose manifests) and `Dockerfile`
+
+### Out of scope
+
+- Vulnerabilities purely within upstream third-party dependencies (Keycloak, PostgreSQL, GitLab, Node/Bun) unless `dopusk` introduces an insecure configuration or exposure
+- Denial-of-service or social engineering against GitHub infrastructure or maintainers
+- Issues that require physical access or already-compromised cluster/host administrator privileges without crossing a `dopusk` security boundary

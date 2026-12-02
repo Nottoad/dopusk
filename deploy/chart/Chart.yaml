@@ -1,0 +1,25 @@
+apiVersion: v2
+name: dopusk
+description: Self-hosted access rights lifecycle management service
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+kubeVersion: ">=1.23.0-0"
+home: https://dopusk.dev
+sources:
+  - https://github.com/Nottoad/dopusk
+keywords:
+  - access-management
+  - access-lifecycle
+  - offboarding
+  - keycloak
+  - gitlab
+maintainers:
+  - name: Nottoad
+    url: https://dopusk.dev
+annotations:
+  artifacthub.io/license: Apache-2.0
+  artifacthub.io/category: security
+  artifacthub.io/links: |
+    - name: Installation guide
+      url: https://github.com/Nottoad/dopusk/blob/main/docs/INSTALL.md

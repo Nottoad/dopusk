@@ -1,0 +1,90 @@
+{{- $fullName := include "dopusk.fullname" . -}}
+{{- $migrateConfigMap := printf "%s-migrate" $fullName -}}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $fullName }}-migrate
+  labels:
+    {{- include "dopusk.componentLabels" (dict "root" . "component" "migrate") | nindent 4 }}
+  annotations:
+    "helm.sh/hook": pre-install,pre-upgrade
+    "helm.sh/hook-weight": "0"
+    "helm.sh/hook-delete-policy": before-hook-creation
+spec:
+  backoffLimit: {{ .Values.migrate.backoffLimit }}
+  {{- if hasKey .Values.migrate "ttlSecondsAfterFinished" }}
+  ttlSecondsAfterFinished: {{ .Values.migrate.ttlSecondsAfterFinished }}
+  {{- end }}
+  template:
+    metadata:
+      labels:
+        {{- include "dopusk.componentSelectorLabels" (dict "root" . "component" "migrate") | nindent 8 }}
+      {{- with .Values.migrate.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      restartPolicy: OnFailure
+      serviceAccountName: {{ include "dopusk.migrateServiceAccountName" . }}
+      automountServiceAccountToken: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- include "dopusk.podSecurityContext" . | nindent 8 }}
+      containers:
+        - name: migrate
+          image: {{ include "dopusk.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            - migrate
+          securityContext:
+            {{- include "dopusk.containerSecurityContext" . | nindent 12 }}
+          env:
+            {{- include "dopusk.commonEnv" (dict "root" . "configMapName" $migrateConfigMap "includeBootstrapAdmin" true "includeReconcileCeiling" false) | nindent 12 }}
+            - name: {{ .Values.db.urlEnv }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secrets.migrate.existingSecret }}
+                  key: {{ .Values.secrets.migrate.databaseUrlKey }}
+            {{- with .Values.migrate.extraEnv }}
+            {{- include "dopusk.extraEnv" . | nindent 12 }}
+            {{- end }}
+          {{- with .Values.migrate.extraEnvFrom }}
+          envFrom:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          resources:
+            {{- toYaml .Values.migrate.resources | nindent 12 }}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/dopusk/config.yaml
+              subPath: config.yaml
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+            {{- with .Values.migrate.extraVolumeMounts }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+      volumes:
+        - name: config
+          configMap:
+            name: {{ $migrateConfigMap }}
+        - name: tmp
+          emptyDir: {}
+        {{- with .Values.migrate.extraVolumes }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- with .Values.migrate.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.migrate.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.migrate.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

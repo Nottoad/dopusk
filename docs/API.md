@@ -1,0 +1,155 @@
+# dopusk — API routes
+
+Canonical route table for the MVP. The contract in `packages/contract` (zod DTOs, route constants, `createApp`) and the route-access tests verify endpoints and permissions against this table. A new route or caller change updates this table in the same PR.
+
+Machine-readable OpenAPI reference: [`packages/contract/openapi.json`](../packages/contract/openapi.json).
+
+## General rules
+
+- Prefix `/api`; paths outside `/api` serve the web panel (SPA) falling back to `index.html`.
+- Errors use `{ code, message, details? }`, codes: `unauthenticated`, `forbidden`, `not_found`, `conflict`, `validation`, `not_implemented`, `internal`. Item- and field-level errors go in `details` with a path.
+- Cross-origin requests: at the very start of request handling, before body parsing and session lookup, `api` checks `Sec-Fetch-Site` and `Origin` to decide whether to let the request proceed. The panel's origin is the origin of `app.baseUrl` (scheme, host, and non-default port); comparison is an exact string match. Refusal is `403` `forbidden` with reason `cross_origin_request`, identical at steps 1, 5, and 7; `api` never emits `Access-Control-Allow-*` headers. Refusal happens before session check, and passing this check does not replace sign-in: any request to `/api/*`, except `/api/auth/*`, without a session receives `unauthenticated`. Details: `ARCHITECTURE.md`, section 1, cross-origin request guard. Steps run in order; the first matching step decides:
+  1. `OPTIONS` with `Origin` on any path, including `/api/auth/*` and panel pages, for any `Origin` value including the panel's own origin — refuse.
+  2. Path outside `/api` or under `/api/auth/*` (handled by better-auth's own checks), any method — steps 3–8 do not run.
+  3. `GET`, `HEAD`, and `OPTIONS` without `Origin` — allow.
+  4. Any other method with `Sec-Fetch-Site` equal to `same-origin` or `none` — allow; `Origin` is not read, so `same-origin` with a foreign `Origin` passes.
+  5. Any other method with any other `Sec-Fetch-Site` value, including empty — refuse.
+  6. Any other method without `Sec-Fetch-Site` and with `Origin` equal to the panel origin — allow.
+  7. Any other method without `Sec-Fetch-Site` and with another `Origin`, including `null` — refuse.
+  8. Any other method without either header — allow: such a request does not indicate which page sent it. This covers `curl` and scripts, though a cross-origin browser request that omits both headers also passes this step; the check targets browsers that send at least one of the two headers.
+- Lists: `?limit=&cursor=`, response `{ items, nextCursor }`; filters are query parameters, using one shared schema across all lists. Element order is fixed per route; there is no sort parameter. Short unpaginated lists — `/api/systems`, `/api/admin/systems`, user sessions — return `{ items }` without `nextCursor`.
+- Dates are ISO 8601 with timezone; the panel formats dates and numbers using `Intl` for the UI language. IDs are integers (`person`, `entitlement`, etc.), except the auth user ID which is a string.
+- "Task + poll": response `202 { taskId }`, result via `GET /api/tasks/:id`.
+- Any response reading a snapshot of external objects always includes `snapshotAt`; when no snapshot exists yet, `snapshotAt: null` and `snapshotMissing: true`, rather than an empty list.
+- System-generated reasons are returned as codes rather than prose: item cancellation, grant revocation, provisioning failure, sign-in refusal, and action denial. Text for a code comes from the panel i18n catalog and notification templates; RU and EN codes and texts are listed in `WRITING.md`, section 4. Errors with code `forbidden`, `conflict`, or `unauthenticated` always carry the reason code in `details.reason`, with no exceptions: a refusal without a reason code is a bug, and any new code is added to `WRITING.md`, section 4.6, in the same PR; the code list is published in [`openapi.json`](../packages/contract/openapi.json) as the `ErrorEnvelope.details.reason` enum, and extra fields in `details` are allowed; `message` is for logs and developers and is never shown by the panel. User-entered text (justification, comment) is returned verbatim.
+- DTO fields listed here are an overview; exact screen layout and states are covered by `docs/UI.md`, section 6.
+
+Caller: **all** — any signed-in user; **visibility** — per the "other people's access visibility" setting (`all` / `owners_admins` / `admins`); **request visibility** — per setting: `all` (default) / `participants` (participants and admin), where **participant** is the author, beneficiary, or an approver of a request item (viewing does not grant action rights); **owner** — resource owner for their own resources; **admin** — `admin` role; **holder**, **author** — for their own record. **not self** — the action is forbidden when the target person of the drift, account, or request is the caller themselves.
+
+## Sign-in, profile, service
+
+| Method | Path | Caller | DTO |
+|---|---|---|---|
+| GET | `/healthz`, `/readyz` | public | `200` / `503` |
+| * | `/api/auth/*` | public | better-auth routes: OIDC sign-in, callback, sign-out, session; admin plugin routes other than list endpoints are closed |
+| GET | `/api/me` | all | `{ person, role, locale: ru|en, owns: entitlementId[], adminCount? }` (`adminCount` for admin only); `locale` is the UI language from the profile (on first sign-in from `Accept-Language`, or `defaultLanguage` if unsupported) |
+| PATCH | `/api/me` | all | `{ locale: ru|en }` → profile; header language switcher |
+| GET | `/api/tasks/:id` | requester, admin | `{ id, operation, status, attempts, result?, error?, createdAt, finishedAt? }` |
+
+## Catalog
+
+| Method | Path | Caller | DTO |
+|---|---|---|---|
+| GET | `/api/catalog` | all | `?q=&system=&for=<personId>` → requestable entitlements; `mine`, `pendingItemId`, and `pendingRequestId` markers reflect the `for` recipient (defaults to caller); for another recipient each marker follows its own visibility setting: `mine` only when access visibility permits, `pendingItemId` and `pendingRequestId` (the request ID for `/requests/<id>`) only when the caller may read that request under request visibility (participants and admins, or everyone under `all`); otherwise omitted: `{ id, system, code, name, description, owners[] (system and own), term: { perpetual, defaultDays?, maxDays? }, approvalClass, approvalsRequired, holdersCount?, mine?: { grantId, expiresAt? }, pendingItemId?, pendingRequestId? }` |
+| GET | `/api/catalog/:id` | all | entitlement card: properties, owners, `holdersCount`; for admin and owner — also configured and effective reconcile mode and apply state |
+| GET | `/api/entitlements/:id/holders` | visibility | `{ items: { person, grantId, origin, status, validFrom, expiresAt? }[], nextCursor }` — active grants; `forbidden` if the visibility setting disallows viewing |
+| GET | `/api/admin/catalog` | admin, owner | `?q=&system=&draft=&requestable=&noOwners=&notApplied=&retired=` → all entitlements (owner sees only their own); `requestable=false` — entitlements closed to requests, including non-drafts (`draft` — only closed with reconciliation off): + `externalObject`, `termPolicy`, `isRequestable`, `draft`, `reconcileMode`, `effectiveMode`, `ceiling` (effective system ceiling), `applyState`, `lastApplyError?`, `revision`, `retired`, `retiredAt?` (from `entitlement.retired_at`) |
+| GET | `/api/admin/entitlements/:id` | admin, owner | full record with `externalRef`, `revision`, `applyState`, `lastApplyError?`, `activeGrantsCount?`, `pendingItemsCount?` |
+| POST | `/api/admin/entitlements` | admin | `{ system, code, name, description?, externalRef, approvalClass, termPolicy: class|fixed|perpetual, defaultTermDays?, maxTermDays?, approvalsRequired?: 1|2, isRequestable, reconcileMode }` → record; `externalRef` is validated by the system connector schema (`object` is the canonical identifier; for Keycloak `clientRoles` is a `client -> roles[]` map, and forbidden roles are rejected); unknown system, type without a connector schema, invalid `externalRef`, `fixed` policy without term values, or duplicate `code` returns `validation` with field path; duplicate external object in the same system returns `conflict`; creation enqueues an `apply_entitlement` task |
+| PATCH | `/api/admin/entitlements/:id` | admin | partial record + `revision`; removing roles from a group that has members requires `confirm: true`, otherwise `conflict` with `details.affected` |
+| POST | `/api/admin/entitlements/:id/retire`, `/restore` | admin | `{ revision }` → record; `retire` sets `retired_at` and cancels pending items for the entitlement including extensions (`cancelledItems` in response); reason is fixed code `retired` with no comment; requesters receive a notification; already-approved items still provision and active grants remain; `restore` clears `retired_at` without restoring cancelled items |
+| DELETE | `/api/admin/entitlements/:id` | admin | only an entitlement with no grants, requests, drift, or running `apply_entitlement` tasks, otherwise `conflict`; pending and completed tasks for the entitlement are deleted with it in one transaction |
+| POST | `/api/admin/entitlements/:id/apply` | admin | retry apply → `202 { taskId }` |
+| PUT | `/api/admin/entitlements/:id/owners` | admin | `{ personIds[] }` → entitlement-specific owners (in addition to system owners) |
+| PUT | `/api/admin/systems/:code/owners` | admin | `{ personIds[] }` → system owners, inherited by the system's entitlements |
+| GET | `/api/systems` | all | `{ items: { code, name, mark, iconAt? }[] }` — `mark` is the glyph variant index (0–11), `iconAt` is the timestamp of the last successful favicon fetch; a failed fetch keeps the previous favicon (when absent, no favicon has been fetched yet and the panel draws the mark) |
+| GET | `/api/systems/:code/icon` | all | system favicon from DB (`target_system.icon`): PNG or ICO body, stored `Content-Type`, `X-Content-Type-Options: nosniff`, `Cache-Control: private, max-age=86400`, `ETag` from `icon_at` (`If-None-Match` → `304`); `not_found` when absent. `api` never calls the external system: `worker` discovers the favicon from `<link rel="icon">` on the system's home page or falls back to `/favicon.ico` |
+
+## Requests and approvals
+
+| Method | Path | Caller | DTO |
+|---|---|---|---|
+| POST | `/api/requests` | all; for others per setting | `{ beneficiaryId?, justification?, items: { entitlementId, requestedUntil? | perpetual }[] }`; one beneficiary per request, defaulting to caller; when request visibility is `participants`, only an admin may submit for someone else — others receive `forbidden` with `request_for_others_closed` before beneficiary lock or item validation; justification is required per setting; items the beneficiary already holds or has pending return `conflict`; for the beneficiary themselves, an admin, and everyone when both access visibility and request visibility are `all`, `details.reason` is the code of the first conflicting item, each item's code is in `details.issues[].message` (`open_grant_exists`, `already_requested`), and references are in `details.items`; for everyone else any such conflict — one or multiple items, visible or not — returns the same response: `conflict` with code `request_unavailable` and no `issues`, items, or IDs; there is no server-side draft (the browser holds the cart) |
+| GET | `/api/requests` | all (mine); others per request visibility | `?scope=mine|all&person=&entitlement=&status=&kind=&q=` → `{ id, kind, hasExtensions, author, beneficiary, itemsCount, grantedCount, status, createdAt, closedAt? }`; under `participants`, `scope=all`, foreign `person=`, and `entitlement=` are admin-only |
+| GET | `/api/requests/:id` | request visibility (participant and admin always) | request, items with status, step decisions (who, when, comment), item `timeline`, and current step with approvers; a `cancelled` step carries `reason` (from `request_item.cancel_reason`) and `comment?`, and a `failed` step carries `reason` (failure code) |
+| POST | `/api/requests/:id/cancel` | author | `{ comment? }`; before the first decision → request |
+| POST | `/api/request-items/:id/cancel` | author (before decision on item) | `{ comment? }` → item `cancelled` (reason code `author_cancelled`); the beneficiary cannot cancel on the author's behalf and gives up granted access via `POST /api/grants/:id/revoke` |
+| GET | `/api/approvals` | owner, admin | pending items the caller is allowed to decide at the current step (`step`, `stepsTotal`), grouped by request; for admin — `noApprover[]` block |
+| GET | `/api/approvals/decided` | owner, admin | decided by me: `{ item, decision, comment, decidedAt }` |
+| POST | `/api/request-items/:id/decision` | current step approver (not author, not beneficiary, not prior step) | `{ decision: approved|rejected, comment? }` (`comment` required on rejection) → item, `step` |
+
+## Grants
+
+| Method | Path | Caller | DTO |
+|---|---|---|---|
+| GET | `/api/grants/mine` | all | `?history=` → `{ items: { id, entitlement, system, status, validFrom, expiresAt? (omitted when perpetual), approvedBy[], origin, revokeReason?: expired|manual|given_up|offboarding, revokedAt?, pendingExtensionItemId?, pendingExtensionRequestId?, canExtend }[], nextCursor, serverTime? }` |
+| POST | `/api/grants/:id/revoke` | admin, owner, holder | `{ comment?, giveUp? }` → grant `revoking`; reason is `given_up` only when the grant holder calls with `giveUp: true` ("Give up access" in "My access"; comment optional); otherwise `manual` with required comment — including when an admin or owner revokes their own grant. A holder without those roles may revoke only with `giveUp: true`; `giveUp` from a non-holder returns `validation` |
+| POST | `/api/grants/:id/extend` | holder of term grant | `{ requestedUntil, justification? }` → request |
+| POST | `/api/grants/:id/retry` | admin | grant `failed` or `revoking` → new `sync_grant`, `202 { taskId }` |
+| POST | `/api/grants/:id/close` | admin | grant `failed` → `revoking` and revoke, `202 { taskId }` |
+
+## People, onboarding, offboarding
+
+| Method | Path | Caller | DTO |
+|---|---|---|---|
+| GET | `/api/people` | all | `?q=&status=&kind=&email=` → `{ id, login, fullName, kind, status, title?, team? }`; admin also receives `email` |
+| PATCH | `/api/admin/people/:id` | admin | `{ title?, team?, fullName? }` → person |
+| GET | `/api/people/:id` | all (grants/history per visibility settings; self and admin always) | person card: profile, owned resources; active grants with expiry; history (requests, grants, revocations — who, when, approved by; under `participants`, a caller sees only requests where they are a participant plus related grants and revocations, or `historyVisible: false` if none); admin also sees auth user, target system accounts, and offboarding progress |
+| POST | `/api/onboarding` | admin | `{ login, fullName, email, kind: employee|guest, justification, items[] (≥ 1) }` → request |
+| GET | `/api/onboarding/check` | admin | `?login=&email=` → `{ takenInDopusk, takenInSnapshot, snapshotAt, snapshotMissing }` |
+| POST | `/api/onboarding/:requestId/retry-account` | admin | retry `ensure_account` → `202 { taskId }` |
+| POST | `/api/people/:id/resend-invite` | admin | → `202 { taskId }` |
+| POST | `/api/people/:id/offboard` | admin (not self, not last admin) | `{ justification }` → `offboarding` request |
+| POST | `/api/people/:id/offboard/retry` | admin | retry failed `disable_account` and revocations → `202 { tasks: taskId[] }` |
+
+## Users and roles
+
+| Method | Path | Caller | DTO |
+|---|---|---|---|
+| GET | `/api/admin/users` | admin | `?q=&role=` → `{ id, name, email, person?, role, banned, banReason?, lastSignInAt? }` |
+| GET | `/api/admin/users/:id/sessions` | admin | `{ items: { id, createdAt, expiresAt, ipAddress?, userAgent? }[] }` |
+| POST | `/api/admin/users/:id/grant-admin` | admin (not self) | → user |
+| POST | `/api/admin/users/:id/revoke-admin` | admin (not self, not last admin) | → user |
+| POST | `/api/admin/users/:id/ban`, `/unban` | admin (not self, not last admin) | "Block / Unblock sign-in" — dopusk's own routes, not the auth plugin's: `{ reason }` → user |
+| POST | `/api/admin/users/:id/sessions/revoke` | admin | end all sessions → `{ revoked }` |
+
+## Systems and snapshot
+
+| Method | Path | Caller | DTO |
+|---|---|---|---|
+| GET | `/api/admin/systems` | admin | systems from configuration without secrets: `{ items: { code, name, type, connection, reconcileCeiling, effectiveCeiling, snapshotAt, snapshotMissing, lastCheck?, mark, iconAt?, owners?[] }[] }` |
+| POST | `/api/admin/systems/:code/refresh` | admin | → `202 { taskId }` |
+| POST | `/api/admin/systems/:code/check` | admin | → `202 { taskId }` |
+| GET | `/api/admin/systems/:code/objects` | admin | `?kind=group|role|account&q=` → `{ items, nextCursor, snapshotAt, snapshotMissing }`: snapshot objects, roles include `forbidden` |
+
+## Import
+
+| Method | Path | Caller | DTO |
+|---|---|---|---|
+| GET | `/api/admin/catalog/import/preview` | admin | `?system=` → `{ system, snapshotAt, snapshotMissing, groups }`, each group is `{ path, name, state: new|exists|excluded, skipReason? (forbidden_role — apply will skip the group), roles[], members }` |
+| POST | `/api/admin/catalog/import/apply` | admin | `{ system, paths[] }` → `{ created, skipped, disappeared }` |
+| GET | `/api/admin/catalog/import/members/preview` | admin | `?entitlement=` (repeatable) → `{ snapshotAt, snapshotMissing, grants, orphans[], termRange }` |
+| POST | `/api/admin/catalog/import/members/apply` | admin | `{ entitlementIds[] }` → report `{ created, skipped, byEntitlement, orphans, emptyEntitlements }` (JSON; `?format=csv`) |
+
+## Reconciliation
+
+| Method | Path | Caller | DTO |
+|---|---|---|---|
+| GET | `/api/drift` | admin | `?system=&entitlement=&kind=&open=` → `{ id, kind: extra|missing, entitlement, effectiveMode, account?, person?, grantId?, level?: { actual, expected }, lastError?, runId, detectedAt, resolvedAt?, resolution?, isOwnAccount }`; `level` indicates "different level" (GitLab) on `missing`; `lastError` is the failure reason code (`account_missing`, `group_missing`, etc., `WRITING.md`, 4.4) after final retry exhaustion; the panel displays "Not granted: …" |
+| GET | `/api/reconcile/runs` | admin | `?system=` → runs with counters and error |
+| GET | `/api/reconcile/summary` | admin | `{ systems: { system, ceiling, lastRun?, snapshotAt, snapshotMissing, openDriftCount }[], globalCeiling? }`: latest run and snapshot per system, open drift count, `ceiling` is the system's effective ceiling; `globalCeiling?: observe|off` is the reconciliation override when set |
+| POST | `/api/drift/:id/accept` | admin (not self) | `extra` only: creates an `import` grant for the account's person → `{ drift, grantId }`, drift marked `accepted`; `missing` returns `conflict` (missing access cannot be accepted) |
+| POST | `/api/drift/:id/enforce` | admin (not self) | manual enforcement, works even in `observe`: `extra` removes access; `missing` triggers "Grant again" / "Retry" (`sync_grant`) → `202 { taskId }` |
+| POST | `/api/external-accounts/:id/link` | admin (not self, matching email) | `{ personId }` → account |
+
+## Settings
+
+| Method | Path | Caller | DTO |
+|---|---|---|---|
+| GET | `/api/settings/effective` | all | values needed by forms: `{ requestForOthers: boolean, justificationRequired: { standard, privileged }, terms: { standard, privileged }: { perpetualDefault, defaultDays?, maxDays? }, accessVisibility, requestVisibility }`; `requestForOthers` reflects the "who can request for others" setting only: when `requestVisibility = participants`, the form hides "for someone else" from non-admins and the server enforces the denial regardless |
+| GET | `/api/admin/settings` | admin | `{ settings: { accessVisibility, requestVisibility: all|participants, approvals, justification, terms, requestForOthers, autoCancelDays, registration: { mode: closed|domain|open, allowedDomains: string[] }, extensionWindowDays: 1..365, defaultLanguage: ru|en }, revision, config: { systems[], notifyChannels[], reconcileCeiling?: observe|off }, updatedAt?, updatedBy? }` — `config` is read-only; each system has its own `reconcileCeiling`, and `config.reconcileCeiling` is the global override (`DOPUSK_RECONCILE_CEILING`) when set |
+| PUT | `/api/admin/settings` | admin | partial `settings` + `revision` (`terms.*.maxDays: null` clears the maximum; `registration: { mode?, allowedDomains? }` replaces the domain list in full and lowercases domains; `extensionWindowDays`, `defaultLanguage`) → `{ settings, revision, updatedAt?, updatedBy? }`; errors return `validation` with field path (`settings.registration.allowedDomains`, `settings.registration.allowedDomains.<i>`: `domain` mode with no domains, domain with `@`, `*`, space, without a dot, duplicate, or more than 50); stale `revision` returns `conflict`; changes write one `settings.changed` audit event with `before`/`after` and notify admins |
+| GET | `/api/admin/setup` | admin | `{ completedAt?, completedBy?: { id, login, fullName }, openSteps: 0..3, systems: { total, ready }, catalog: { entitlements, notRequestable, withoutOwners, bySystem: { system, entitlements }[] }, admins }` — initial setup state; reads the database only and never calls external systems. The "Systems" step is ready when at least one system is configured and every system has a successful last connection check and snapshot (`ready` is the count of such systems); "Import" is ready when at least one non-retired entitlement exists in the catalog; "People and owners" is ready when at least two active admins exist and every non-retired entitlement has an owner (own or inherited from system). `openSteps` is the count of unready steps among these three (0–3); the "Sign-in and language" step has no state. Retired entitlements are excluded from counts; `notRequestable` counts entitlements with `isRequestable: false`; `bySystem` is keyed by system code for systems that have entitlements. Absent `completedAt` means setup is incomplete |
+| POST | `/api/admin/setup/complete` | admin | empty body → `{ completedAt, completedBy }`: writes the `setup` key in `setting` and one `setup.completed` audit event (`details.openSteps`) in a single transaction; the key is excluded from `GET`/`PUT /api/admin/settings` and does not change their `revision`, `updatedAt`, or `updatedBy`, and emits no `settings.changed` notification; repeated calls return the saved state without writing; the flag cannot be unset |
+
+## Audit and metrics
+
+| Method | Path | Caller | DTO |
+|---|---|---|---|
+| GET | `/api/audit` | admin | `?from=&to=&actor=&actorKind=&action=&objectType=&objectId=&correlationId=` → events in reverse chronological order |
+| GET | `/api/metrics/report` | admin | `?from=&to=&format=json|csv&baseline.<metric>=` → before/after metrics report (JSON with `baseline?` or CSV `metric,before,after`; defaults to the last 30 days) |
+
+Report metrics for `/api/metrics/report` (names in CSV and `baseline.<metric>` keys):
+`requestToGrantDuration.medianMs`, `requestToGrantDuration.p90Ms`, `requestToGrantDuration.maxMs`, `approvalToGrantDuration.medianMs`, `approvalToGrantDuration.p90Ms`, `approvalToGrantDuration.maxMs`, `activeGrants.total`, `activeGrants.withExpiry`, `activeGrants.perpetual`, `approverCoverage.requestTotal`, `approverCoverage.requestWithApprover`, `approverCoverage.importedTotal`, `revocationDuration.expiryMedianMs`, `revocationDuration.offboardingMedianMs`, `driftByWeek.<YYYY-MM-DD>.extra`, `driftByWeek.<YYYY-MM-DD>.missing`, `catalogChangesCount`, `importCounts.orphans`, `importCounts.extra`, `manualStepsPerRequest`.
+
+Prometheus metrics are exposed at `/metrics` on a separate port of `api` and `worker` and are not part of the HTTP API contract.

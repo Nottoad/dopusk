@@ -1,0 +1,1709 @@
+import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import { loadConfig } from "@dopusk/config";
+import type { ConnectorSchemaMap } from "@dopusk/connector-kit";
+import { FAKE_CONNECTOR_SCHEMA, FakeConnector } from "@dopusk/connector-kit/testing";
+import {
+  createApiBoss,
+  type DopuskDatabase,
+  grantAppRolePrivileges,
+  migratePgBoss,
+} from "@dopusk/db";
+import { createTestDatabase, ManualClock, type TestDatabase } from "@dopusk/testing";
+import { sql } from "kysely";
+import type { PgBoss } from "pg-boss";
+import {
+  type Actor,
+  AUDIT_ACTION,
+  AUDIT_OBJECT_TYPE,
+  createOutbox,
+  DISABLE_ACCOUNT_PRIORITY,
+  decideRequestItem,
+  executeSyncGrant,
+  failSyncGrant,
+  listAdminCatalog,
+  loadOffboardingProgress,
+  type OutboxService,
+  type OutboxTaskFor,
+  offboardPerson,
+  recalculateOffboardingStatus,
+  retryGrant,
+  retryOffboarding,
+} from "../../src/index";
+import { grantLocksHeldBy, openNamedDb, waitForLockWait } from "../locks";
+
+describe("offboarding core service", () => {
+  let tdb: TestDatabase;
+  let db: DopuskDatabase;
+  let boss: PgBoss;
+  let outbox: OutboxService;
+  const clock = new ManualClock("2026-10-10T10:00:00.000Z");
+
+  let adminPersonId: string;
+  let secondAdminPersonId: string;
+  let adminActor: Actor;
+  let regularActor: Actor;
+
+  let kcSystemId: string;
+  let glSystemId: string;
+  let passiveSystemId: string;
+  let kcEntId: string;
+  let glEntId: string;
+  let passiveEntId: string;
+
+  const connectorSchemas: ConnectorSchemaMap = {
+    keycloak: {
+      ...FAKE_CONNECTOR_SCHEMA,
+      type: "keycloak",
+      capabilities: ["ensureAccount", "disableAccount"],
+    },
+    gitlab: {
+      ...FAKE_CONNECTOR_SCHEMA,
+      type: "gitlab",
+      capabilities: ["ensureAccount", "disableAccount"],
+    },
+    passive: {
+      ...FAKE_CONNECTOR_SCHEMA,
+      type: "passive",
+      capabilities: [],
+    },
+  };
+
+  const minimalConfig = loadConfig(
+    {
+      DOPUSK_ENV: "test",
+      DOPUSK_APP_BASE_URL: "https://dopusk.example.com",
+      DOPUSK_AUTH_ISSUER: "https://idp.example.com/realms/main",
+      DOPUSK_AUTH_CLIENT_ID: "dopusk-web",
+      DOPUSK_AUTH_IDENTITY_SYSTEM: "keycloak",
+      DOPUSK_DATABASE_URL: "postgres://user:pass@127.0.0.1:5432/dopusk",
+      DOPUSK_AUTH_SECRET: "core-offboard-session-secret-32b",
+      DOPUSK_OIDC_CLIENT_SECRET: "core-offboard-oidc-secret-value",
+    },
+    {
+      profile: "api",
+      yaml: `
+env: test
+app:
+  baseUrl: https://dopusk.example.com
+auth:
+  issuer: https://idp.example.com/realms/main
+  clientId: dopusk-web
+  identitySystem: keycloak
+systems:
+  - code: keycloak
+    name: Keycloak
+    type: keycloak
+    connection:
+      baseUrl: https://idp.example.com
+      realm: main
+    secrets:
+      clientSecret: KC_CORE_OFF_SECRET
+    reconcileCeiling: observe
+  - code: gitlab
+    name: GitLab
+    type: gitlab
+    connection:
+      baseUrl: https://git.example.com
+    secrets:
+      tokenEnv: GL_CORE_OFF_TOKEN
+    reconcileCeiling: observe
+  - code: passive
+    name: Passive Tool
+    type: keycloak
+    connection:
+      baseUrl: https://passive.example.com
+      realm: main
+    secrets:
+      clientSecret: PASSIVE_CORE_OFF_SECRET
+    reconcileCeiling: observe
+`,
+    },
+  );
+
+  async function createPersonWithUser(input: {
+    login: string;
+    fullName: string;
+    email: string;
+    role?: "admin" | "user";
+    status?: "active" | "pending";
+    withSession?: boolean;
+  }): Promise<{ personId: string; userId: string }> {
+    const person = await db
+      .insertInto("person")
+      .values({
+        login: input.login,
+        full_name: input.fullName,
+        email: input.email,
+        kind: "employee",
+        status: input.status ?? "active",
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+
+    const userId = `u-${input.login}`;
+    await db
+      .insertInto("auth_user")
+      .values({
+        id: userId,
+        name: input.fullName,
+        email: input.email,
+        email_verified: true,
+        role: input.role ?? "user",
+        banned: false,
+        person_id: person.id,
+        locale: "en",
+      })
+      .execute();
+
+    if (input.withSession) {
+      await db
+        .insertInto("auth_session")
+        .values({
+          id: `s-${input.login}`,
+          user_id: userId,
+          token: `tok-${input.login}`,
+          expires_at: new Date(clock.now().getTime() + 3_600_000),
+        })
+        .execute();
+    }
+
+    return { personId: person.id, userId };
+  }
+
+  beforeAll(async () => {
+    tdb = await createTestDatabase();
+    db = tdb.appDb;
+    await migratePgBoss(tdb.url);
+    await grantAppRolePrivileges(tdb.ownerDb);
+    boss = createApiBoss(tdb.url);
+    await boss.start();
+    outbox = createOutbox({ boss });
+
+    const admin = await createPersonWithUser({
+      login: "offboard.admin1",
+      fullName: "Admin One",
+      email: "admin1@example.com",
+      role: "admin",
+    });
+    const admin2 = await createPersonWithUser({
+      login: "offboard.admin2",
+      fullName: "Admin Two",
+      email: "admin2@example.com",
+      role: "admin",
+    });
+    const regular = await createPersonWithUser({
+      login: "offboard.regular",
+      fullName: "Regular User",
+      email: "regular@example.com",
+      role: "user",
+    });
+
+    adminPersonId = admin.personId;
+    secondAdminPersonId = admin2.personId;
+    adminActor = {
+      kind: "user",
+      userId: admin.userId,
+      personId: Number(adminPersonId),
+      login: "offboard.admin1",
+      role: "admin",
+      locale: "en",
+    };
+    regularActor = {
+      kind: "user",
+      userId: regular.userId,
+      personId: Number(regular.personId),
+      login: "offboard.regular",
+      role: "user",
+      locale: "en",
+    };
+
+    const kcSys = await db
+      .insertInto("target_system")
+      .values({ code: "keycloak", name: "Keycloak", connector_type: "keycloak", mark: 0 })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    const glSys = await db
+      .insertInto("target_system")
+      .values({ code: "gitlab", name: "GitLab", connector_type: "gitlab", mark: 1 })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    const passiveSys = await db
+      .insertInto("target_system")
+      .values({ code: "passive", name: "Passive Tool", connector_type: "passive", mark: 2 })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+
+    kcSystemId = kcSys.id;
+    glSystemId = glSys.id;
+    passiveSystemId = passiveSys.id;
+
+    kcEntId = (
+      await db
+        .insertInto("entitlement")
+        .values({
+          system_id: kcSystemId,
+          code: "kc-dev",
+          name: "KC Developers",
+          external_ref: { object: "/devs" },
+          approval_class: "standard",
+          term_policy: "perpetual",
+          reconcile_mode: "observe",
+        })
+        .returning("id")
+        .executeTakeFirstOrThrow()
+    ).id;
+    glEntId = (
+      await db
+        .insertInto("entitlement")
+        .values({
+          system_id: glSystemId,
+          code: "gl-core",
+          name: "GL Core",
+          external_ref: { object: "group:core", accessLevel: "developer" },
+          approval_class: "standard",
+          term_policy: "perpetual",
+          reconcile_mode: "observe",
+        })
+        .returning("id")
+        .executeTakeFirstOrThrow()
+    ).id;
+    passiveEntId = (
+      await db
+        .insertInto("entitlement")
+        .values({
+          system_id: passiveSystemId,
+          code: "passive-read",
+          name: "Passive Read",
+          external_ref: { object: "readers" },
+          approval_class: "standard",
+          term_policy: "perpetual",
+          reconcile_mode: "observe",
+        })
+        .returning("id")
+        .executeTakeFirstOrThrow()
+    ).id;
+  }, 60_000);
+
+  afterAll(async () => {
+    await boss.stop().catch(() => {});
+    await tdb.stop();
+  });
+
+  it("enforces admin role, non-empty justification, not-self, and not-last-admin", async () => {
+    await expect(
+      offboardPerson(
+        db,
+        regularActor,
+        Number(secondAdminPersonId),
+        { justification: "Leaving" },
+        { clock, outbox, connectorSchemas },
+      ),
+    ).rejects.toMatchObject({ code: "forbidden" });
+
+    await expect(
+      offboardPerson(
+        db,
+        adminActor,
+        Number(secondAdminPersonId),
+        { justification: "   " },
+        { clock, outbox, connectorSchemas },
+      ),
+    ).rejects.toMatchObject({ code: "validation" });
+
+    await expect(
+      offboardPerson(
+        db,
+        adminActor,
+        Number(adminPersonId),
+        { justification: "Self offboard" },
+        { clock, outbox, connectorSchemas },
+      ),
+    ).rejects.toMatchObject({ code: "forbidden", details: { reason: "own_account" } });
+
+    // Ban admin1 temporarily so admin2 is the last active admin -> cannot offboard admin2.
+    await db
+      .updateTable("auth_user")
+      .set({ banned: true, ban_reason: "Temp" })
+      .where("person_id", "=", adminPersonId)
+      .execute();
+
+    try {
+      await expect(
+        offboardPerson(
+          db,
+          adminActor,
+          Number(secondAdminPersonId),
+          { justification: "Last admin" },
+          { clock, outbox, connectorSchemas },
+        ),
+      ).rejects.toMatchObject({ code: "conflict", details: { reason: "last_admin" } });
+    } finally {
+      await db
+        .updateTable("auth_user")
+        .set({ banned: false, ban_reason: null })
+        .where("person_id", "=", adminPersonId)
+        .execute();
+    }
+  });
+
+  it("offboards a person atomically: disables person, bans user & deletes sessions, cancels pending items, moves grants to revoking, prioritizes disable_account, removes ownerships, and blocks repeat calls", async () => {
+    const target = await createPersonWithUser({
+      login: "leaver.one",
+      fullName: "Leaver One",
+      email: "leaver.one@example.com",
+      withSession: true,
+    });
+
+    await db
+      .insertInto("external_account")
+      .values([
+        {
+          system_id: kcSystemId,
+          external_id: "kc-leaver-1",
+          login: "leaver.one",
+          person_id: target.personId,
+        },
+        {
+          system_id: glSystemId,
+          external_id: "gl-leaver-1",
+          login: "leaver.one",
+          person_id: target.personId,
+        },
+        {
+          system_id: passiveSystemId,
+          external_id: "p-leaver-1",
+          login: "leaver.one",
+          person_id: target.personId,
+        },
+      ])
+      .execute();
+
+    // Give target person direct and system ownership so their removal leaves passiveEntId ownerless.
+    await db
+      .insertInto("entitlement_owner")
+      .values({ entitlement_id: passiveEntId, person_id: target.personId })
+      .execute();
+    await db
+      .insertInto("system_owner")
+      .values({ system_id: kcSystemId, person_id: target.personId })
+      .execute();
+    // Keep another owner on kcEntId so only passiveEntId becomes ownerless.
+    await db
+      .insertInto("entitlement_owner")
+      .values({ entitlement_id: kcEntId, person_id: secondAdminPersonId })
+      .execute();
+
+    // Create one pending access request and two grants (active + pending).
+    const pendingReq = await db
+      .insertInto("request")
+      .values({
+        kind: "access",
+        author_id: target.personId,
+        beneficiary_id: target.personId,
+        justification: "Pending request",
+        status: "pending",
+        created_at: clock.now(),
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+
+    const pendingItem = await db
+      .insertInto("request_item")
+      .values({
+        request_id: pendingReq.id,
+        entitlement_id: passiveEntId,
+        kind: "grant",
+        status: "pending",
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+
+    const activeGrant = await db
+      .insertInto("access_grant")
+      .values({
+        person_id: target.personId,
+        entitlement_id: kcEntId,
+        origin: "import",
+        status: "active",
+        valid_from: clock.now(),
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+
+    const pendingGrant = await db
+      .insertInto("access_grant")
+      .values({
+        person_id: target.personId,
+        entitlement_id: glEntId,
+        origin: "import",
+        status: "pending",
+        valid_from: clock.now(),
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+
+    const result = await offboardPerson(
+      db,
+      adminActor,
+      Number(target.personId),
+      { justification: "Resigned" },
+      { clock, outbox, connectorSchemas },
+    );
+
+    expect(result.kind).toBe("offboarding");
+    expect(result.status).toBe("in_progress");
+    expect(result.beneficiary.id).toBe(Number(target.personId));
+    expect(result.items).toEqual([]);
+
+    const updatedPerson = await db
+      .selectFrom("person")
+      .select(["status", "disabled_at"])
+      .where("id", "=", target.personId)
+      .executeTakeFirstOrThrow();
+    expect(updatedPerson.status).toBe("disabled");
+    expect(updatedPerson.disabled_at?.toISOString()).toBe(clock.now().toISOString());
+
+    const authUser = await db
+      .selectFrom("auth_user")
+      .select(["banned", "ban_reason"])
+      .where("id", "=", target.userId)
+      .executeTakeFirstOrThrow();
+    expect(authUser.banned).toBe(true);
+    expect(authUser.ban_reason).toBe("Offboarded");
+
+    const sessions = await db
+      .selectFrom("auth_session")
+      .select("id")
+      .where("user_id", "=", target.userId)
+      .execute();
+    expect(sessions).toHaveLength(0);
+
+    const cancelledItem = await db
+      .selectFrom("request_item")
+      .select(["status", "cancel_reason"])
+      .where("id", "=", pendingItem.id)
+      .executeTakeFirstOrThrow();
+    expect(cancelledItem).toEqual({ status: "cancelled", cancel_reason: "offboarding" });
+
+    const updatedPendingReq = await db
+      .selectFrom("request")
+      .select(["status", "closed_at"])
+      .where("id", "=", pendingReq.id)
+      .executeTakeFirstOrThrow();
+    expect(updatedPendingReq.status).toBe("cancelled");
+    expect(updatedPendingReq.closed_at).not.toBeNull();
+
+    const grants = await db
+      .selectFrom("access_grant")
+      .select(["id", "status", "revoke_reason"])
+      .where("person_id", "=", target.personId)
+      .orderBy("id", "asc")
+      .execute();
+    expect(grants).toEqual([
+      { id: activeGrant.id, status: "revoking", revoke_reason: "offboarding" },
+      { id: pendingGrant.id, status: "revoking", revoke_reason: "offboarding" },
+    ]);
+
+    // disable_account enqueued only for keycloak and gitlab (not passive), with highest priority.
+    const disableTasks = await db
+      .selectFrom("outbox_task")
+      .select(["id", "system_id", "status"])
+      .where("operation", "=", "disable_account")
+      .where("person_id", "=", target.personId)
+      .execute();
+    expect(disableTasks.map((t) => t.system_id).sort()).toEqual([kcSystemId, glSystemId].sort());
+
+    const pgbossPriorities = await sql<{ priority: number; data: unknown }>`
+      SELECT priority, data FROM pgboss.job WHERE name = 'disable_account'
+    `.execute(tdb.ownerDb);
+    const matchedBossJobs = pgbossPriorities.rows.filter((j) => {
+      const data = j.data as { taskId?: string } | null;
+      return disableTasks.some((t) => t.id === data?.taskId);
+    });
+    expect(matchedBossJobs).toHaveLength(2);
+    expect(matchedBossJobs.every((j) => j.priority === DISABLE_ACCOUNT_PRIORITY)).toBe(true);
+
+    // Ownership removed and passive entitlement flagged in noOwners catalog filter.
+    const noOwnersCatalog = await listAdminCatalog(
+      db,
+      adminActor,
+      { noOwners: true },
+      { config: minimalConfig },
+    );
+    expect(noOwnersCatalog.items.some((e) => e.id === Number(passiveEntId))).toBe(true);
+    expect(noOwnersCatalog.items.some((e) => e.id === Number(kcEntId))).toBe(false);
+
+    // Audit event written.
+    const auditEvent = await db
+      .selectFrom("audit_event")
+      .selectAll()
+      .where("action", "=", AUDIT_ACTION.PERSON_OFFBOARDED)
+      .where("object_type", "=", AUDIT_OBJECT_TYPE.PERSON)
+      .where("object_id", "=", target.personId)
+      .executeTakeFirst();
+    expect(auditEvent).toBeDefined();
+
+    // Progress shows 2 accounts queued + 2 grants revoking.
+    const progress = await loadOffboardingProgress(db, target.personId);
+    expect(progress?.status).toBe("in_progress");
+    expect(progress?.accounts).toHaveLength(2);
+    expect(progress?.grants).toHaveLength(2);
+
+    // Re-calling for an already offboarded person creates no new jobs.
+    const taskCountBefore = await db
+      .selectFrom("outbox_task")
+      .select((eb) => eb.fn.count<string>("id").as("cnt"))
+      .executeTakeFirstOrThrow();
+
+    await expect(
+      offboardPerson(
+        db,
+        adminActor,
+        Number(target.personId),
+        { justification: "Again" },
+        { clock, outbox, connectorSchemas },
+      ),
+    ).rejects.toMatchObject({ code: "conflict", details: { reason: "person_disabled" } });
+
+    const taskCountAfter = await db
+      .selectFrom("outbox_task")
+      .select((eb) => eb.fn.count<string>("id").as("cnt"))
+      .executeTakeFirstOrThrow();
+    expect(taskCountAfter.cnt).toBe(taskCountBefore.cnt);
+  });
+
+  it("handles a pending person with zero accounts and zero grants by completing immediately", async () => {
+    const pending = await createPersonWithUser({
+      login: "pending.hire",
+      fullName: "Pending Hire",
+      email: "pending.hire@example.com",
+      status: "pending",
+    });
+
+    const notified: string[] = [];
+    const detail = await offboardPerson(
+      db,
+      adminActor,
+      Number(pending.personId),
+      { justification: "Offer rescinded" },
+      {
+        clock,
+        outbox,
+        connectorSchemas,
+        notify: async (_trx, event) => {
+          notified.push(event.dedupeKey);
+        },
+      },
+    );
+
+    expect(detail.status).toBe("completed");
+    expect(detail.closedAt).toBe(clock.now().toISOString());
+    expect(notified).toHaveLength(1);
+
+    const progress = await loadOffboardingProgress(db, pending.personId);
+    expect(progress).toMatchObject({
+      requestId: detail.id,
+      status: "completed",
+      accounts: [],
+      grants: [],
+    });
+  });
+
+  it("never leaves an active or pending grant when approval and offboarding race concurrently", async () => {
+    for (let round = 0; round < 2; round += 1) {
+      const target = await createPersonWithUser({
+        login: `race.user.${round}`,
+        fullName: `Race User ${round}`,
+        email: `race.${round}@example.com`,
+      });
+
+      const req = await db
+        .insertInto("request")
+        .values({
+          kind: "access",
+          author_id: target.personId,
+          beneficiary_id: target.personId,
+          justification: "Race test",
+          status: "pending",
+          created_at: clock.now(),
+        })
+        .returning("id")
+        .executeTakeFirstOrThrow();
+
+      const item = await db
+        .insertInto("request_item")
+        .values({
+          request_id: req.id,
+          entitlement_id: kcEntId,
+          kind: "grant",
+          status: "pending",
+        })
+        .returning("id")
+        .executeTakeFirstOrThrow();
+
+      const approvalPromise = decideRequestItem(
+        db,
+        adminActor,
+        Number(item.id),
+        { decision: "approved" },
+        {
+          clock,
+          outbox,
+          notify: async () => {},
+        },
+      );
+      const offboardPromise = offboardPerson(
+        db,
+        adminActor,
+        Number(target.personId),
+        { justification: "Immediate offboard" },
+        { clock, outbox, connectorSchemas },
+      );
+
+      const [approvalRes, offboardRes] = await Promise.allSettled([
+        approvalPromise,
+        offboardPromise,
+      ]);
+      if (offboardRes.status === "rejected") {
+        throw offboardRes.reason;
+      }
+
+      // Regardless of transaction order, NO grant may remain pending or active.
+      const unrevokedGrants = await db
+        .selectFrom("access_grant")
+        .select(["id", "status", "revoke_reason"])
+        .where("person_id", "=", target.personId)
+        .where("status", "in", ["pending", "active"])
+        .execute();
+      expect(unrevokedGrants).toHaveLength(0);
+
+      if (approvalRes.status === "fulfilled") {
+        const revokingGrants = await db
+          .selectFrom("access_grant")
+          .select(["id", "status", "revoke_reason"])
+          .where("person_id", "=", target.personId)
+          .execute();
+        expect(revokingGrants).toHaveLength(1);
+        expect(revokingGrants[0]?.status).toBe("revoking");
+        expect(revokingGrants[0]?.revoke_reason).toBe("offboarding");
+      } else {
+        const itemRow = await db
+          .selectFrom("request_item")
+          .select(["status", "cancel_reason"])
+          .where("id", "=", item.id)
+          .executeTakeFirstOrThrow();
+        expect(itemRow).toEqual({ status: "cancelled", cancel_reason: "offboarding" });
+      }
+    }
+  });
+
+  it("recalculates offboarding request status from in_progress to failed and completed", async () => {
+    const target = await createPersonWithUser({
+      login: "recalc.user",
+      fullName: "Recalc User",
+      email: "recalc@example.com",
+    });
+
+    await db
+      .insertInto("external_account")
+      .values({
+        system_id: kcSystemId,
+        external_id: "kc-recalc",
+        login: "recalc.user",
+        person_id: target.personId,
+      })
+      .execute();
+
+    const grant = await db
+      .insertInto("access_grant")
+      .values({
+        person_id: target.personId,
+        entitlement_id: kcEntId,
+        origin: "import",
+        status: "active",
+        valid_from: clock.now(),
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+
+    const req = await offboardPerson(
+      db,
+      adminActor,
+      Number(target.personId),
+      { justification: "Recalc check" },
+      { clock, outbox, connectorSchemas },
+    );
+
+    expect(req.status).toBe("in_progress");
+
+    // Simulate grant revocation failing while disable_account is still queued -> stays in_progress.
+    await db
+      .updateTable("outbox_task")
+      .set({
+        status: "failed",
+        last_error: "Down",
+        result: { kind: "retryable", code: "system_unavailable" },
+        finished_at: clock.now(),
+      })
+      .where("operation", "=", "sync_grant")
+      .where("grant_id", "=", grant.id)
+      .execute();
+
+    const whileQueued = await db
+      .transaction()
+      .execute((trx) => recalculateOffboardingStatus(trx, target.personId, clock.now()));
+    expect(whileQueued).toBe("in_progress");
+
+    // Disable account completes -> now only failed sync_grant remains -> request becomes failed.
+    await db
+      .updateTable("outbox_task")
+      .set({ status: "done", finished_at: clock.now() })
+      .where("operation", "=", "disable_account")
+      .where("person_id", "=", target.personId)
+      .execute();
+    await db
+      .updateTable("external_account")
+      .set({ disabled_at: clock.now() })
+      .where("person_id", "=", target.personId)
+      .execute();
+
+    const notifications: string[] = [];
+    const whenFailed = await db.transaction().execute((trx) =>
+      recalculateOffboardingStatus(trx, target.personId, clock.now(), {
+        notify: async (_t, event) => {
+          notifications.push(event.dedupeKey);
+        },
+      }),
+    );
+    expect(whenFailed).toBe("failed");
+    expect(notifications).toHaveLength(1);
+
+    // Grant finally revoked -> request transitions to completed.
+    await db
+      .updateTable("access_grant")
+      .set({ status: "revoked", revoked_at: clock.now() })
+      .where("id", "=", grant.id)
+      .execute();
+
+    const durations: number[] = [];
+    const whenCompleted = await db.transaction().execute((trx) =>
+      recalculateOffboardingStatus(trx, target.personId, new Date(clock.now().getTime() + 5000), {
+        notify: async (_t, event) => {
+          notifications.push(event.dedupeKey);
+        },
+        onOffboardingDuration: (s) => durations.push(s),
+      }),
+    );
+    expect(whenCompleted).toBe("completed");
+    expect(notifications).toHaveLength(2);
+    expect(durations).toEqual([5]);
+
+    const completedAt = new Date(clock.now().getTime() + 5000);
+    const later = new Date(clock.now().getTime() + 600_000);
+    const afterLaterRecalc = await db.transaction().execute((trx) =>
+      recalculateOffboardingStatus(trx, target.personId, later, {
+        notify: async (_t, event) => {
+          notifications.push(event.dedupeKey);
+        },
+      }),
+    );
+    expect(afterLaterRecalc).toBe("completed");
+    expect(notifications).toHaveLength(2);
+
+    const requestAfter = await db
+      .selectFrom("request")
+      .select(["status", "closed_at"])
+      .where("id", "=", String(req.id))
+      .executeTakeFirstOrThrow();
+    expect(requestAfter.status).toBe("completed");
+    expect(requestAfter.closed_at?.toISOString()).toBe(completedAt.toISOString());
+  });
+
+  it("completes offboarding without deadlock when sync_grant is in flight inside connector.grant", async () => {
+    for (const releaseDelayMs of [200, 1600]) {
+      const target = await createPersonWithUser({
+        login: `inflight.${releaseDelayMs}`,
+        fullName: `Inflight User ${releaseDelayMs}`,
+        email: `inflight.${releaseDelayMs}@example.com`,
+      });
+
+      await db
+        .insertInto("external_account")
+        .values({
+          system_id: kcSystemId,
+          external_id: `kc-inflight-${releaseDelayMs}`,
+          login: `inflight.${releaseDelayMs}`,
+          person_id: target.personId,
+        })
+        .execute();
+
+      const req = await db
+        .insertInto("request")
+        .values({
+          kind: "access",
+          author_id: target.personId,
+          beneficiary_id: target.personId,
+          justification: "Inflight grant race",
+          status: "pending",
+          created_at: clock.now(),
+        })
+        .returning("id")
+        .executeTakeFirstOrThrow();
+
+      const item = await db
+        .insertInto("request_item")
+        .values({
+          request_id: req.id,
+          entitlement_id: kcEntId,
+          kind: "grant",
+          status: "pending",
+        })
+        .returning("id")
+        .executeTakeFirstOrThrow();
+
+      await decideRequestItem(
+        db,
+        adminActor,
+        Number(item.id),
+        { decision: "approved" },
+        { clock, outbox, notify: async () => {} },
+      );
+
+      const grantRow = await db
+        .selectFrom("access_grant")
+        .select(["id"])
+        .where("request_item_id", "=", item.id)
+        .executeTakeFirstOrThrow();
+      const taskRow = await db
+        .selectFrom("outbox_task")
+        .selectAll()
+        .where("operation", "=", "sync_grant")
+        .where("grant_id", "=", grantRow.id)
+        .orderBy("id", "desc")
+        .executeTakeFirstOrThrow();
+
+      let signalGrantEntered!: () => void;
+      const grantEntered = new Promise<void>((resolve) => {
+        signalGrantEntered = resolve;
+      });
+      let releaseGrantGate!: () => void;
+      const grantGate = new Promise<void>((resolve) => {
+        releaseGrantGate = resolve;
+      });
+
+      class GatedConnector extends FakeConnector {
+        override async grant(
+          account: Parameters<FakeConnector["grant"]>[0],
+          ref: Parameters<FakeConnector["grant"]>[1],
+          options?: Parameters<FakeConnector["grant"]>[2],
+        ) {
+          signalGrantEntered();
+          await grantGate;
+          return super.grant(account, ref, options);
+        }
+      }
+
+      const connector = new GatedConnector({
+        accounts: [
+          { externalId: `kc-inflight-${releaseDelayMs}`, login: `inflight.${releaseDelayMs}` },
+        ],
+        groups: { "/devs": "KC Developers" },
+      });
+
+      const syncTask: OutboxTaskFor<"sync_grant"> = {
+        id: taskRow.id,
+        operation: "sync_grant",
+        grantId: grantRow.id,
+        personId: taskRow.person_id,
+        systemId: taskRow.system_id,
+        entitlementId: taskRow.entitlement_id,
+        notificationId: taskRow.notification_id,
+        driftEventId: taskRow.drift_event_id,
+        payload: taskRow.payload,
+        idempotencyKey: taskRow.idempotency_key,
+        status: "queued",
+        attempts: 1,
+        lastError: taskRow.last_error,
+        result: taskRow.result,
+        requestedBy: taskRow.requested_by,
+        createdAt: taskRow.created_at,
+        finishedAt: taskRow.finished_at,
+      };
+
+      const syncPromise = executeSyncGrant(
+        {
+          db,
+          clock,
+          signal: new AbortController().signal,
+          attempt: 1,
+          retryCount: 0,
+          retryLimit: 1,
+        },
+        syncTask,
+        {
+          resolveConnector: () => connector,
+          outbox,
+          notify: async () => {},
+        },
+      );
+
+      await grantEntered;
+
+      const timer = setTimeout(() => releaseGrantGate(), releaseDelayMs);
+      const offboardDetail = await offboardPerson(
+        db,
+        adminActor,
+        Number(target.personId),
+        { justification: `Offboard while sync_grant in flight (${releaseDelayMs}ms)` },
+        { clock, outbox, connectorSchemas },
+      ).finally(() => clearTimeout(timer));
+
+      expect(offboardDetail.status).toBe("in_progress");
+
+      const syncResult = await syncPromise;
+      expect(["active", "revoked"]).toContain(syncResult.status);
+
+      const grantAfter = await db
+        .selectFrom("access_grant")
+        .select(["status", "revoke_reason"])
+        .where("id", "=", grantRow.id)
+        .executeTakeFirstOrThrow();
+      expect(grantAfter.status).toBe("revoking");
+      expect(grantAfter.revoke_reason).toBe("offboarding");
+
+      const queuedRevokeTasks = await db
+        .selectFrom("outbox_task")
+        .select(["id", "status"])
+        .where("operation", "=", "sync_grant")
+        .where("grant_id", "=", grantRow.id)
+        .where("status", "=", "queued")
+        .execute();
+      expect(queuedRevokeTasks.length).toBeGreaterThanOrEqual(1);
+    }
+  });
+
+  it("completes offboarding and a sync_grant without an account when offboarding holds the person first", async () => {
+    const target = await createPersonWithUser({
+      login: "cycle.target",
+      fullName: "Cycle Target",
+      email: "cycle.target@example.com",
+    });
+    const { grantId, syncTask } = await db.transaction().execute(async (trx) => {
+      const req = await trx
+        .insertInto("request")
+        .values({
+          kind: "access",
+          author_id: adminPersonId,
+          beneficiary_id: target.personId,
+          justification: "Lock cycle",
+          status: "in_progress",
+          created_at: clock.now(),
+        })
+        .returning("id")
+        .executeTakeFirstOrThrow();
+      const item = await trx
+        .insertInto("request_item")
+        .values({ request_id: req.id, entitlement_id: kcEntId, kind: "grant", status: "approved" })
+        .returning("id")
+        .executeTakeFirstOrThrow();
+      const grant = await trx
+        .insertInto("access_grant")
+        .values({
+          person_id: target.personId,
+          entitlement_id: kcEntId,
+          request_item_id: item.id,
+          origin: "request",
+          status: "pending",
+          valid_from: clock.now(),
+        })
+        .returning("id")
+        .executeTakeFirstOrThrow();
+      const task = await outbox.enqueue(trx, {
+        operation: "sync_grant",
+        grantId: grant.id,
+        grantStatus: "pending",
+        expiresAt: null,
+        requestedBy: Number(adminPersonId),
+      });
+      return { grantId: grant.id, syncTask: task as OutboxTaskFor<"sync_grant"> };
+    });
+
+    const blockerDb = openNamedDb(tdb.appUrl, "cycle-blocker");
+    const offboardDb = openNamedDb(tdb.appUrl, "cycle-offboard");
+    // Turns a lock cycle into a failed sync_grant instead of a hung test.
+    const syncDb = openNamedDb(tdb.appUrl, "cycle-sync", { lockTimeoutMs: 3_000 });
+
+    // Offboarding locks the person, then the auth users, then the grants: holding the target's auth
+    // user parks offboarding between the person and the grant.
+    let releaseBlocker: () => void = () => {};
+    const blockerGate = new Promise<void>((resolve) => {
+      releaseBlocker = resolve;
+    });
+    let blockerHolds: () => void = () => {};
+    const blockerReady = new Promise<void>((resolve) => {
+      blockerHolds = resolve;
+    });
+    const blocker = blockerDb.transaction().execute(async (trx) => {
+      await trx
+        .selectFrom("auth_user")
+        .select("id")
+        .where("id", "=", target.userId)
+        .forUpdate()
+        .executeTakeFirstOrThrow();
+      blockerHolds();
+      await blockerGate;
+    });
+
+    let offboarding: Promise<unknown> | undefined;
+    let sync: Promise<unknown> | undefined;
+    try {
+      await Promise.race([blockerReady, blocker]);
+
+      let offboardSettled = false;
+      offboarding = Promise.allSettled([
+        offboardPerson(
+          offboardDb,
+          adminActor,
+          Number(target.personId),
+          { justification: "Offboard during sync_grant" },
+          { clock, outbox, connectorSchemas },
+        ),
+      ]).then(([outcome]) => outcome);
+      void offboarding.then(() => {
+        offboardSettled = true;
+      });
+      await waitForLockWait({
+        observer: tdb.ownerDb,
+        waiter: "cycle-offboard",
+        blocker: "cycle-blocker",
+        settled: () => offboardSettled,
+      });
+
+      let syncSettled = false;
+      sync = Promise.allSettled([
+        executeSyncGrant(
+          {
+            db: syncDb,
+            clock,
+            signal: new AbortController().signal,
+            attempt: 1,
+            retryCount: 0,
+            retryLimit: 3,
+          },
+          syncTask,
+          {
+            resolveConnector: () => new FakeConnector({ groups: { "/devs": "KC Developers" } }),
+            supportsAccountCreation: () => true,
+            outbox,
+            notify: async () => {},
+          },
+        ),
+      ]).then(([outcome]) => outcome);
+      void sync.then(() => {
+        syncSettled = true;
+      });
+      // Offboarding waits for the grant next, so sync_grant may wait on the person row it holds
+      // only after letting the grant go.
+      const syncWait = await waitForLockWait({
+        observer: tdb.ownerDb,
+        waiter: "cycle-sync",
+        blocker: "cycle-offboard",
+        settled: () => syncSettled,
+      });
+      if (syncWait === "waited") {
+        expect(await grantLocksHeldBy(tdb.ownerDb, "cycle-sync")).toEqual([]);
+      }
+      releaseBlocker();
+
+      const [syncOutcome, offboardOutcome] = await Promise.all([sync, offboarding]);
+      expect(syncOutcome).toMatchObject({
+        status: "rejected",
+        reason: { kind: "retryable", code: "account_missing" },
+      });
+      expect(offboardOutcome).toMatchObject({
+        status: "fulfilled",
+        value: { status: "in_progress" },
+      });
+
+      const person = await db
+        .selectFrom("person")
+        .select("status")
+        .where("id", "=", target.personId)
+        .executeTakeFirstOrThrow();
+      expect(person.status).toBe("disabled");
+      const grant = await db
+        .selectFrom("access_grant")
+        .select(["status", "revoke_reason"])
+        .where("id", "=", grantId)
+        .executeTakeFirstOrThrow();
+      expect(grant).toEqual({ status: "revoking", revoke_reason: "offboarding" });
+      const revokeTasks = await db
+        .selectFrom("outbox_task")
+        .select("status")
+        .where("operation", "=", "sync_grant")
+        .where("grant_id", "=", grantId)
+        .where("idempotency_key", "like", "sync_grant:%:revoking:%")
+        .execute();
+      expect(revokeTasks).toEqual([{ status: "queued" }]);
+      const ensureTasks = await db
+        .selectFrom("outbox_task")
+        .select("status")
+        .where("operation", "=", "ensure_account")
+        .where("person_id", "=", target.personId)
+        .execute();
+      expect(ensureTasks).toEqual([]);
+    } finally {
+      releaseBlocker();
+      await blocker.catch(() => {});
+      await Promise.all([sync, offboarding]);
+      await Promise.all([blockerDb.destroy(), offboardDb.destroy(), syncDb.destroy()]);
+    }
+  }, 20_000);
+
+  it("retries without deadlock when retryOffboarding races with sync_grant failure hook", async () => {
+    const target = await createPersonWithUser({
+      login: "retry.deadlock",
+      fullName: "Retry Deadlock",
+      email: "retry.deadlock@example.com",
+    });
+
+    const grant = await db
+      .insertInto("access_grant")
+      .values({
+        person_id: target.personId,
+        entitlement_id: kcEntId,
+        origin: "import",
+        status: "active",
+        valid_from: clock.now(),
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+
+    await offboardPerson(
+      db,
+      adminActor,
+      Number(target.personId),
+      { justification: "Initial offboard" },
+      { clock, outbox, connectorSchemas },
+    );
+
+    const syncTaskRow = await db
+      .selectFrom("outbox_task")
+      .selectAll()
+      .where("operation", "=", "sync_grant")
+      .where("grant_id", "=", grant.id)
+      .orderBy("id", "desc")
+      .executeTakeFirstOrThrow();
+
+    await db
+      .updateTable("outbox_task")
+      .set({
+        status: "failed",
+        last_error: "Simulated failure",
+        result: { kind: "retryable", code: "system_unavailable" },
+        finished_at: clock.now(),
+      })
+      .where("id", "=", syncTaskRow.id)
+      .execute();
+
+    const syncTask: OutboxTaskFor<"sync_grant"> = {
+      id: syncTaskRow.id,
+      operation: "sync_grant",
+      grantId: grant.id,
+      personId: syncTaskRow.person_id,
+      systemId: syncTaskRow.system_id,
+      entitlementId: syncTaskRow.entitlement_id,
+      notificationId: syncTaskRow.notification_id,
+      driftEventId: syncTaskRow.drift_event_id,
+      payload: syncTaskRow.payload,
+      idempotencyKey: syncTaskRow.idempotency_key,
+      status: "failed",
+      attempts: 1,
+      lastError: "Simulated failure",
+      result: { kind: "retryable", code: "system_unavailable" },
+      requestedBy: syncTaskRow.requested_by,
+      createdAt: syncTaskRow.created_at,
+      finishedAt: clock.now(),
+    };
+
+    let signalGrantLocked!: () => void;
+    const grantLocked = new Promise<void>((resolve) => {
+      signalGrantLocked = resolve;
+    });
+    let releaseFailureHook!: () => void;
+    const failureHookGate = new Promise<void>((resolve) => {
+      releaseFailureHook = resolve;
+    });
+
+    const failureHookPromise = db.transaction().execute(async (trx) => {
+      await failSyncGrant(
+        trx,
+        syncTask,
+        { kind: "retryable", code: "system_unavailable", message: "Simulated failure" },
+        { notify: async () => {} },
+        { clock },
+      );
+      signalGrantLocked();
+      await failureHookGate;
+      await recalculateOffboardingStatus(trx, target.personId, clock.now());
+    });
+
+    await grantLocked;
+    const timer = setTimeout(() => releaseFailureHook(), 150);
+    const retryPromise = retryOffboarding(db, adminActor, Number(target.personId), {
+      clock,
+      outbox,
+      connectorSchemas,
+    }).finally(() => clearTimeout(timer));
+
+    const [failureRes, retryRes] = await Promise.all([failureHookPromise, retryPromise]);
+    expect(failureRes).toBeUndefined();
+    expect(retryRes.tasks).toHaveLength(1);
+  });
+
+  it("includes pre-existing revoking grants from other reasons in offboarding progress", async () => {
+    const target = await createPersonWithUser({
+      login: "pre.revoking",
+      fullName: "Pre Revoking",
+      email: "pre.revoking@example.com",
+    });
+
+    const manualRevokingGrant = await db
+      .insertInto("access_grant")
+      .values({
+        person_id: target.personId,
+        entitlement_id: kcEntId,
+        origin: "import",
+        status: "revoking",
+        revoke_reason: "manual",
+        valid_from: clock.now(),
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+
+    const detail = await offboardPerson(
+      db,
+      adminActor,
+      Number(target.personId),
+      { justification: "Leaving while manual revoke in flight" },
+      { clock, outbox, connectorSchemas },
+    );
+    expect(detail.status).toBe("in_progress");
+
+    const progress = await loadOffboardingProgress(db, target.personId);
+    expect(progress?.status).toBe("in_progress");
+    expect(progress?.grants).toHaveLength(1);
+    expect(progress?.grants[0]).toMatchObject({
+      grantId: Number(manualRevokingGrant.id),
+      status: "revoking",
+    });
+  });
+
+  it("records unconfiguredAccountSystemCodes in audit when an external account lacks a connector schema", async () => {
+    const target = await createPersonWithUser({
+      login: "unconfigured.sys",
+      fullName: "Unconfigured System User",
+      email: "unconfigured.sys@example.com",
+    });
+
+    const customSys = await db
+      .insertInto("target_system")
+      .values({
+        code: "unconfigured-sys",
+        name: "Unconfigured",
+        connector_type: "keycloak",
+        mark: 3,
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+
+    await db
+      .insertInto("external_account")
+      .values({
+        system_id: customSys.id,
+        external_id: "ext-unconf-1",
+        login: "unconfigured.sys",
+        person_id: target.personId,
+      })
+      .execute();
+
+    await offboardPerson(
+      db,
+      adminActor,
+      Number(target.personId),
+      { justification: "Missing schema test" },
+      { clock, outbox, connectorSchemas },
+    );
+
+    const disableTasks = await db
+      .selectFrom("outbox_task")
+      .select("id")
+      .where("operation", "=", "disable_account")
+      .where("person_id", "=", target.personId)
+      .execute();
+    expect(disableTasks).toHaveLength(0);
+
+    const auditEvent = await db
+      .selectFrom("audit_event")
+      .select("details")
+      .where("action", "=", AUDIT_ACTION.PERSON_OFFBOARDED)
+      .where("object_type", "=", AUDIT_OBJECT_TYPE.PERSON)
+      .where("object_id", "=", target.personId)
+      .executeTakeFirstOrThrow();
+    expect(auditEvent.details).toMatchObject({
+      unconfiguredAccountSystemCodes: ["unconfigured-sys"],
+    });
+  });
+
+  it("closes the access request whose grant was still pending when the person is offboarded", async () => {
+    const target = await createPersonWithUser({
+      login: "pending.grant.offboard",
+      fullName: "Pending Grant Offboard",
+      email: "pending.grant.offboard@example.com",
+    });
+    const request = await db
+      .insertInto("request")
+      .values({
+        kind: "access",
+        author_id: target.personId,
+        beneficiary_id: target.personId,
+        justification: "Need access",
+        status: "in_progress",
+        created_at: clock.now(),
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    const item = await db
+      .insertInto("request_item")
+      .values({
+        request_id: request.id,
+        entitlement_id: kcEntId,
+        kind: "grant",
+        status: "approved",
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    const grant = await db
+      .insertInto("access_grant")
+      .values({
+        person_id: target.personId,
+        entitlement_id: kcEntId,
+        request_item_id: item.id,
+        origin: "request",
+        status: "pending",
+        valid_from: clock.now(),
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+
+    await offboardPerson(
+      db,
+      adminActor,
+      Number(target.personId),
+      { justification: "Leaving before the grant arrived" },
+      { clock, outbox, connectorSchemas },
+    );
+
+    const grantRow = await db
+      .selectFrom("access_grant")
+      .select(["status", "revoke_reason"])
+      .where("id", "=", grant.id)
+      .executeTakeFirstOrThrow();
+    expect(grantRow).toEqual({ status: "revoking", revoke_reason: "offboarding" });
+    const itemRow = await db
+      .selectFrom("request_item")
+      .select(["status", "cancel_reason"])
+      .where("id", "=", item.id)
+      .executeTakeFirstOrThrow();
+    expect(itemRow).toEqual({ status: "cancelled", cancel_reason: "offboarding" });
+    const requestRow = await db
+      .selectFrom("request")
+      .select(["status", "closed_at"])
+      .where("id", "=", request.id)
+      .executeTakeFirstOrThrow();
+    expect(requestRow.status).toBe("cancelled");
+    expect(requestRow.closed_at).not.toBeNull();
+    const cancelAudit = await db
+      .selectFrom("audit_event")
+      .select("details")
+      .where("action", "=", AUDIT_ACTION.REQUEST_ITEM_CANCELLED)
+      .where("object_type", "=", AUDIT_OBJECT_TYPE.REQUEST_ITEM)
+      .where("object_id", "=", item.id)
+      .executeTakeFirstOrThrow();
+    expect(cancelAudit.details).toMatchObject({ reason: "offboarding", grantId: Number(grant.id) });
+  });
+
+  it("revokes a failed grant on offboarding, so a later admin retry cannot grant it again", async () => {
+    const target = await createPersonWithUser({
+      login: "failed.grant.offboard",
+      fullName: "Failed Grant Offboard",
+      email: "failed.grant.offboard@example.com",
+    });
+    await db
+      .insertInto("external_account")
+      .values({
+        system_id: kcSystemId,
+        external_id: "ext-failed-grant",
+        login: "failed.grant.offboard",
+        person_id: target.personId,
+      })
+      .execute();
+    const request = await db
+      .insertInto("request")
+      .values({
+        kind: "access",
+        author_id: target.personId,
+        beneficiary_id: target.personId,
+        justification: "Need access",
+        status: "failed",
+        created_at: clock.now(),
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    const item = await db
+      .insertInto("request_item")
+      .values({ request_id: request.id, entitlement_id: kcEntId, kind: "grant", status: "failed" })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    const grant = await db
+      .insertInto("access_grant")
+      .values({
+        person_id: target.personId,
+        entitlement_id: kcEntId,
+        request_item_id: item.id,
+        origin: "request",
+        status: "failed",
+        valid_from: clock.now(),
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+
+    await offboardPerson(
+      db,
+      adminActor,
+      Number(target.personId),
+      { justification: "Leaving with a failed grant" },
+      { clock, outbox, connectorSchemas },
+    );
+    await retryGrant(db, adminActor, Number(grant.id), { clock, outbox });
+
+    let grantCalls = 0;
+    class CountingConnector extends FakeConnector {
+      override async grant(...args: Parameters<FakeConnector["grant"]>) {
+        grantCalls += 1;
+        return super.grant(...args);
+      }
+    }
+    const connector = new CountingConnector({
+      accounts: [{ externalId: "ext-failed-grant", login: "failed.grant.offboard" }],
+      groups: { "/devs": "KC Developers" },
+    });
+    const tasks = await db
+      .selectFrom("outbox_task")
+      .select("id")
+      .where("operation", "=", "sync_grant")
+      .where("grant_id", "=", grant.id)
+      .orderBy("id", "asc")
+      .execute();
+    for (const task of tasks) {
+      await executeSyncGrant(
+        {
+          db,
+          clock,
+          signal: new AbortController().signal,
+          attempt: 1,
+          retryCount: 0,
+          retryLimit: 3,
+        },
+        { id: task.id, operation: "sync_grant", grantId: grant.id } as OutboxTaskFor<"sync_grant">,
+        { resolveConnector: () => connector, outbox, notify: async () => {} },
+      );
+    }
+
+    expect(grantCalls).toBe(0);
+    const grantRow = await db
+      .selectFrom("access_grant")
+      .select(["status", "revoke_reason"])
+      .where("id", "=", grant.id)
+      .executeTakeFirstOrThrow();
+    expect(grantRow).toEqual({ status: "revoked", revoke_reason: "offboarding" });
+    const itemRow = await db
+      .selectFrom("request_item")
+      .select(["status", "cancel_reason"])
+      .where("id", "=", item.id)
+      .executeTakeFirstOrThrow();
+    expect(itemRow).toEqual({ status: "cancelled", cancel_reason: "offboarding" });
+    const requestRow = await db
+      .selectFrom("request")
+      .select("status")
+      .where("id", "=", request.id)
+      .executeTakeFirstOrThrow();
+    expect(requestRow.status).toBe("cancelled");
+  });
+
+  it("revokes only the newest failed grant of an access on offboarding, and an older one is never granted by a retry", async () => {
+    const target = await createPersonWithUser({
+      login: "failed.twice.offboard",
+      fullName: "Failed Twice Offboard",
+      email: "failed.twice.offboard@example.com",
+    });
+    await db
+      .insertInto("external_account")
+      .values({
+        system_id: kcSystemId,
+        external_id: "ext-failed-twice",
+        login: "failed.twice.offboard",
+        person_id: target.personId,
+      })
+      .execute();
+
+    async function insertFailedGrant() {
+      const request = await db
+        .insertInto("request")
+        .values({
+          kind: "access",
+          author_id: target.personId,
+          beneficiary_id: target.personId,
+          justification: "Need access",
+          status: "failed",
+          created_at: clock.now(),
+        })
+        .returning("id")
+        .executeTakeFirstOrThrow();
+      const item = await db
+        .insertInto("request_item")
+        .values({
+          request_id: request.id,
+          entitlement_id: kcEntId,
+          kind: "grant",
+          status: "failed",
+        })
+        .returning("id")
+        .executeTakeFirstOrThrow();
+      const grant = await db
+        .insertInto("access_grant")
+        .values({
+          person_id: target.personId,
+          entitlement_id: kcEntId,
+          request_item_id: item.id,
+          origin: "request",
+          status: "failed",
+          valid_from: clock.now(),
+        })
+        .returning("id")
+        .executeTakeFirstOrThrow();
+      return { requestId: request.id, itemId: item.id, grantId: grant.id };
+    }
+    const grantRow = (id: string) =>
+      db
+        .selectFrom("access_grant")
+        .select(["status", "revoke_reason"])
+        .where("id", "=", id)
+        .executeTakeFirstOrThrow();
+    const itemRow = (id: string) =>
+      db
+        .selectFrom("request_item")
+        .select(["status", "cancel_reason"])
+        .where("id", "=", id)
+        .executeTakeFirstOrThrow();
+    const requestStatus = async (id: string) =>
+      (
+        await db
+          .selectFrom("request")
+          .select("status")
+          .where("id", "=", id)
+          .executeTakeFirstOrThrow()
+      ).status;
+
+    const older = await insertFailedGrant();
+    const newer = await insertFailedGrant();
+
+    await offboardPerson(
+      db,
+      adminActor,
+      Number(target.personId),
+      { justification: "Leaving with two failed grants" },
+      { clock, outbox, connectorSchemas },
+    );
+
+    expect(await grantRow(newer.grantId)).toEqual({
+      status: "revoking",
+      revoke_reason: "offboarding",
+    });
+    expect(await itemRow(newer.itemId)).toEqual({
+      status: "cancelled",
+      cancel_reason: "offboarding",
+    });
+    expect(await grantRow(older.grantId)).toEqual({ status: "failed", revoke_reason: null });
+    expect(await itemRow(older.itemId)).toEqual({ status: "failed", cancel_reason: null });
+    expect(await requestStatus(older.requestId)).toBe("failed");
+
+    await expect(
+      retryGrant(db, adminActor, Number(older.grantId), { clock, outbox }),
+    ).rejects.toMatchObject({ code: "conflict", details: { reason: "open_grant_exists" } });
+
+    let grantCalls = 0;
+    class CountingConnector extends FakeConnector {
+      override async grant(...args: Parameters<FakeConnector["grant"]>) {
+        grantCalls += 1;
+        return super.grant(...args);
+      }
+    }
+    const connector = new CountingConnector({
+      accounts: [{ externalId: "ext-failed-twice", login: "failed.twice.offboard" }],
+      groups: { "/devs": "KC Developers" },
+    });
+    async function drainSyncGrant(grantId: string) {
+      let lastTaskId = "0";
+      for (let round = 0; round < 5; round += 1) {
+        const tasks = await db
+          .selectFrom("outbox_task")
+          .select("id")
+          .where("operation", "=", "sync_grant")
+          .where("grant_id", "=", grantId)
+          .where("id", ">", lastTaskId)
+          .orderBy("id", "asc")
+          .execute();
+        if (tasks.length === 0) {
+          return;
+        }
+        for (const task of tasks) {
+          await executeSyncGrant(
+            {
+              db,
+              clock,
+              signal: new AbortController().signal,
+              attempt: 1,
+              retryCount: 0,
+              retryLimit: 3,
+            },
+            { id: task.id, operation: "sync_grant", grantId } as OutboxTaskFor<"sync_grant">,
+            { resolveConnector: () => connector, outbox, notify: async () => {} },
+          );
+          lastTaskId = task.id;
+        }
+      }
+      throw new Error(`sync_grant jobs of grant ${grantId} kept coming`);
+    }
+
+    await drainSyncGrant(newer.grantId);
+    expect(await grantRow(newer.grantId)).toEqual({
+      status: "revoked",
+      revoke_reason: "offboarding",
+    });
+
+    await retryGrant(db, adminActor, Number(older.grantId), { clock, outbox });
+    await drainSyncGrant(older.grantId);
+
+    expect(grantCalls).toBe(0);
+    expect(await grantRow(older.grantId)).toEqual({
+      status: "revoked",
+      revoke_reason: "offboarding",
+    });
+    expect(await itemRow(older.itemId)).toEqual({
+      status: "cancelled",
+      cancel_reason: "offboarding",
+    });
+    expect(await requestStatus(older.requestId)).toBe("cancelled");
+  });
+});

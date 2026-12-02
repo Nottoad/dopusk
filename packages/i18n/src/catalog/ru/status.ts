@@ -1,0 +1,18 @@
+export const status = {
+  // Статусы
+  "status.pending": "ждёт согласования",
+  "status.approved": "согласовано",
+  "status.rejected": "отклонено",
+  "status.granting": "выдаётся",
+  "status.closing": "закрывается",
+  "status.granted": "выдано",
+  "status.revoking": "отзывается",
+  "status.revoked": "отозван",
+  "status.cancelled": "отменено",
+  "status.active": "действует",
+  "status.notGranted": "не\u00a0выдано",
+  "status.extensionPending": "продление на\u00a0рассмотрении",
+  "status.awaitsYourDecision": "ждёт Вашего решения",
+  "status.sent": "Подана",
+  "status.approvalStep": "Согласование {step}\u00a0из\u00a0{total}",
+} as const;

@@ -1,0 +1,127 @@
+import { z } from "zod";
+import {
+  connectorErrorReasonSchema,
+  createListQuerySchema,
+  createListResponseSchema,
+  driftKindSchema,
+  driftResolutionSchema,
+  isoDatetimeSchema,
+  optionalQueryBoolean,
+  optionalQueryPositiveId,
+  optionalQueryString,
+  paramIdSchema,
+  personSummarySchema,
+  positiveIdSchema,
+  reconcileCeilingOverrideSchema,
+  reconcileModeSchema,
+  reconcileRunStatusSchema,
+  systemSummaryRefSchema,
+} from "../common";
+
+export const driftListQuerySchema = createListQuerySchema({
+  filters: {
+    system: optionalQueryString,
+    entitlement: optionalQueryPositiveId,
+    kind: driftKindSchema.optional(),
+    open: optionalQueryBoolean,
+  },
+});
+export type DriftListQuery = z.infer<typeof driftListQuerySchema>;
+
+export const driftItemSchema = z.object({
+  id: positiveIdSchema,
+  kind: driftKindSchema,
+  entitlement: z.object({
+    id: positiveIdSchema,
+    code: z.string().min(1),
+    name: z.string().min(1),
+    system: systemSummaryRefSchema,
+  }),
+  effectiveMode: reconcileModeSchema,
+  account: z
+    .object({
+      id: positiveIdSchema,
+      externalId: z.string().min(1),
+      login: z.string().optional(),
+      email: z.string().optional(),
+      personId: positiveIdSchema.optional(),
+    })
+    .optional(),
+  person: personSummarySchema.optional(),
+  grantId: positiveIdSchema.optional(),
+  level: z
+    .object({
+      actual: z.string(),
+      expected: z.string(),
+    })
+    .optional(),
+  lastError: connectorErrorReasonSchema.optional(),
+  runId: positiveIdSchema,
+  detectedAt: isoDatetimeSchema,
+  resolvedAt: isoDatetimeSchema.optional(),
+  resolution: driftResolutionSchema.optional(),
+  isOwnAccount: z.boolean(),
+});
+export type DriftItem = z.infer<typeof driftItemSchema>;
+
+export const driftListResponseSchema = createListResponseSchema(driftItemSchema);
+export type DriftListResponse = z.infer<typeof driftListResponseSchema>;
+
+export const reconcileRunsQuerySchema = createListQuerySchema({
+  filters: {
+    system: optionalQueryString,
+  },
+});
+export type ReconcileRunsQuery = z.infer<typeof reconcileRunsQuerySchema>;
+
+export const reconcileRunSchema = z.object({
+  id: positiveIdSchema,
+  system: systemSummaryRefSchema,
+  startedAt: isoDatetimeSchema,
+  finishedAt: isoDatetimeSchema.optional(),
+  status: reconcileRunStatusSchema,
+  ceiling: reconcileModeSchema,
+  entitlementsChecked: z.number().int().nonnegative(),
+  extraFound: z.number().int().nonnegative(),
+  missingFound: z.number().int().nonnegative(),
+  enforced: z.number().int().nonnegative(),
+  error: z.string().optional(),
+});
+export type ReconcileRun = z.infer<typeof reconcileRunSchema>;
+
+export const reconcileRunsResponseSchema = createListResponseSchema(reconcileRunSchema);
+export type ReconcileRunsResponse = z.infer<typeof reconcileRunsResponseSchema>;
+
+export const reconcileSummaryResponseSchema = z.object({
+  systems: z.array(
+    z.object({
+      system: systemSummaryRefSchema,
+      ceiling: reconcileModeSchema,
+      lastRun: reconcileRunSchema.optional(),
+      snapshotAt: isoDatetimeSchema.nullable(),
+      snapshotMissing: z.boolean(),
+      openDriftCount: z.number().int().nonnegative(),
+    }),
+  ),
+  globalCeiling: reconcileCeilingOverrideSchema.optional(),
+});
+export type ReconcileSummaryResponse = z.infer<typeof reconcileSummaryResponseSchema>;
+
+export const driftIdParamsSchema = z.object({
+  id: paramIdSchema,
+});
+
+export const driftAcceptResponseSchema = z.object({
+  drift: driftItemSchema,
+  grantId: positiveIdSchema,
+});
+export type DriftAcceptResponse = z.infer<typeof driftAcceptResponseSchema>;
+
+export const externalAccountIdParamsSchema = z.object({
+  id: paramIdSchema,
+});
+
+export const linkExternalAccountBodySchema = z.object({
+  personId: positiveIdSchema,
+});
+export type LinkExternalAccountBody = z.infer<typeof linkExternalAccountBodySchema>;

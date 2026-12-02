@@ -1,0 +1,262 @@
+{
+  "realm": "dopusk-test",
+  "enabled": true,
+  "displayName": "dopusk Test Realm",
+  "adminPermissionsEnabled": true,
+  "registrationAllowed": false,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "editUsernameAllowed": false,
+  "resetPasswordAllowed": true,
+  "verifyEmail": false,
+  "smtpServer": {
+    "host": "mailpit",
+    "port": "1025",
+    "from": "noreply@example.com",
+    "fromDisplayName": "dopusk",
+    "ssl": "false",
+    "starttls": "false",
+    "auth": "false"
+  },
+  "roles": {
+    "realm": [
+      {
+        "name": "app-viewer",
+        "description": "Read-only access to sample applications"
+      },
+      {
+        "name": "app-editor",
+        "description": "Editor access to sample applications"
+      },
+      {
+        "name": "realm-admin-custom",
+        "description": "Privileged custom realm role (forbidden for connector)"
+      },
+      {
+        "name": "composite-forbidden",
+        "description": "Composite realm role directly including a forbidden role",
+        "composite": true,
+        "composites": {
+          "realm": ["realm-admin-custom"]
+        }
+      },
+      {
+        "name": "composite-forbidden-nested",
+        "description": "Nested composite realm role including a forbidden composite role",
+        "composite": true,
+        "composites": {
+          "realm": ["composite-forbidden"]
+        }
+      },
+      {
+        "name": "composite-benign",
+        "description": "Composite realm role including only non-privileged roles",
+        "composite": true,
+        "composites": {
+          "realm": ["app-viewer"],
+          "client": {
+            "sample-app": ["sample-reader"]
+          }
+        }
+      }
+    ],
+    "client": {
+      "sample-app": [
+        {
+          "name": "sample-reader",
+          "description": "Reader role in sample-app"
+        },
+        {
+          "name": "sample-writer",
+          "description": "Writer role in sample-app"
+        },
+        {
+          "name": "sample-composite-forbidden",
+          "description": "Composite client role including a forbidden realm role",
+          "composite": true,
+          "composites": {
+            "realm": ["realm-admin-custom"]
+          }
+        }
+      ]
+    }
+  },
+  "clients": [
+    {
+      "clientId": "dopusk-web",
+      "name": "dopusk Web Sign-In",
+      "enabled": true,
+      "publicClient": false,
+      "secret": "test-dopusk-web-secret",
+      "protocol": "openid-connect",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "fullScopeAllowed": false,
+      "redirectUris": [
+        "http://localhost:3000/*",
+        "http://127.0.0.1:3000/*",
+        "http://localhost:*",
+        "http://127.0.0.1:*"
+      ],
+      "webOrigins": ["http://localhost:3000", "http://127.0.0.1:3000", "*"]
+    },
+    {
+      "clientId": "dopusk-connector",
+      "name": "dopusk Connector Service Client",
+      "enabled": true,
+      "publicClient": false,
+      "secret": "test-dopusk-connector-secret",
+      "protocol": "openid-connect",
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "fullScopeAllowed": false,
+      "defaultClientScopes": [
+        "kc-admin-api",
+        "web-origins",
+        "acr",
+        "roles",
+        "profile",
+        "basic",
+        "email"
+      ]
+    },
+    {
+      "clientId": "sample-app",
+      "name": "Sample Application",
+      "enabled": true,
+      "publicClient": false,
+      "secret": "test-sample-app-secret",
+      "protocol": "openid-connect",
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "fullScopeAllowed": false
+    }
+  ],
+  "groups": [
+    {
+      "name": "dev-team",
+      "realmRoles": ["app-viewer"],
+      "subGroups": [
+        {
+          "name": "backend",
+          "realmRoles": ["app-editor"]
+        }
+      ]
+    },
+    {
+      "name": "ops-team",
+      "realmRoles": ["app-viewer"]
+    },
+    {
+      "name": "qa-team",
+      "clientRoles": {
+        "sample-app": ["sample-reader"]
+      }
+    }
+  ],
+  "users": [
+    {
+      "username": "dopusk-admin",
+      "email": "admin@example.com",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Alex",
+      "lastName": "Admin",
+      "attributes": {
+        "department": ["Platform"],
+        "jobTitle": ["Administrator"]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "test-user-password",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "break-glass",
+      "email": "break-glass@example.org",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Emergency",
+      "lastName": "Account",
+      "attributes": {
+        "department": ["Security"],
+        "jobTitle": ["Break-Glass Admin"]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "test-user-password",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "alice",
+      "email": "alice@example.com",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Alice",
+      "lastName": "Example",
+      "groups": ["/dev-team"],
+      "attributes": {
+        "department": ["Engineering"],
+        "jobTitle": ["Software Engineer"]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "test-user-password",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "bob",
+      "email": "bob@example.com",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Bob",
+      "lastName": "Example",
+      "groups": ["/ops-team"],
+      "attributes": {
+        "department": ["Operations"],
+        "jobTitle": ["Site Reliability Engineer"]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "test-user-password",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "carol",
+      "email": "carol@example.com",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Carol",
+      "lastName": "Example",
+      "groups": ["/qa-team"],
+      "attributes": {
+        "department": ["QA"],
+        "jobTitle": ["QA Engineer"]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "test-user-password",
+          "temporary": false
+        }
+      ]
+    }
+  ]
+}

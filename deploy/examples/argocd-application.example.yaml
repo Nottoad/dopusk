@@ -1,0 +1,38 @@
+# Argo CD Application for dopusk: the chart from GHCR and the values from the repository of the installation.
+# The three Secrets the chart reads must exist before the first sync: deploy/examples/externalsecret.example.yaml, order in docs/INSTALL.md.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: dopusk
+  namespace: argocd
+spec:
+  project: default
+  sources:
+    # The chart is published to GHCR as OCI on every release tag.
+    # In Argo CD the repository of an OCI Helm chart is written without the oci:// prefix, unlike the helm CLI.
+    - repoURL: ghcr.io/nottoad/charts
+      chart: dopusk
+      # Chart version. The image tag follows it unless image.tag is set in the values.
+      targetRevision: "0.1.0"
+      helm:
+        valueFiles:
+          - $values/dopusk/values.yaml
+    # Repository of the installation that keeps the values; its address, branch and path are the installation's.
+    - repoURL: https://git.example.com/example/gitops.git
+      targetRevision: main
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: dopusk
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 1m
+        factor: 2
+        maxDuration: 5m

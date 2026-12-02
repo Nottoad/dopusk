@@ -1,0 +1,385 @@
+import { afterEach, describe, expect, it } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { checkLayers } from "./check-layers";
+
+const tempDirs: string[] = [];
+
+function makeTempTree(files: Record<string, string>): string {
+  const dir = mkdtempSync(join(tmpdir(), "dopusk-layers-test-"));
+  tempDirs.push(dir);
+  for (const [relPath, content] of Object.entries(files)) {
+    const full = join(dir, relPath);
+    mkdirSync(dirname(full), { recursive: true });
+    writeFileSync(full, content, "utf8");
+  }
+  return dir;
+}
+
+function pkgJson(
+  name: string,
+  opts: {
+    deps?: Record<string, string>;
+    devDeps?: Record<string, string>;
+    exports?: Record<string, string>;
+  } = {},
+): string {
+  return JSON.stringify(
+    {
+      name,
+      version: "0.0.0",
+      private: true,
+      license: "Apache-2.0",
+      type: "module",
+      exports: opts.exports ?? { ".": "./src/index.ts" },
+      ...(opts.deps ? { dependencies: opts.deps } : {}),
+      ...(opts.devDeps ? { devDependencies: opts.devDeps } : {}),
+    },
+    null,
+    2,
+  );
+}
+
+function baseCleanFiles(): Record<string, string> {
+  return {
+    "packages/config/package.json": pkgJson("@dopusk/config"),
+    "packages/config/src/index.ts":
+      "export function readEnv() { return process.env.PORT ?? Bun.env.PORT; }\n",
+    "packages/contract/package.json": pkgJson("@dopusk/contract", {
+      deps: { elysia: "catalog:" },
+    }),
+    "packages/contract/src/index.ts": 'import { Elysia } from "elysia";\nexport { Elysia };\n',
+    "packages/db/package.json": pkgJson("@dopusk/db", {
+      deps: { "@dopusk/config": "workspace:*" },
+      devDeps: { "@dopusk/testing": "workspace:*" },
+    }),
+    "packages/db/src/index.ts": 'export * from "@dopusk/config";\n',
+    "packages/db/test/db.test.ts":
+      'import { startPostgres } from "@dopusk/testing";\nvoid startPostgres;\n',
+    "packages/core/package.json": pkgJson("@dopusk/core", {
+      deps: { "@dopusk/db": "workspace:*" },
+    }),
+    "packages/core/src/index.ts":
+      'import type { ReadStream } from "node:fs";\nimport "@dopusk/connector-keycloak/schema";\nexport type { ReadStream };\n',
+    "packages/connector-keycloak/package.json": pkgJson("@dopusk/connector-keycloak", {
+      exports: { ".": "./src/index.ts", "./schema": "./src/schema.ts" },
+    }),
+    "packages/connector-keycloak/src/index.ts": "export {};\n",
+    "packages/connector-keycloak/src/schema.ts": "export const schema = {};\n",
+    "packages/testing/package.json": pkgJson("@dopusk/testing"),
+    "packages/testing/src/index.ts": "export function startPostgres() { return null; }\n",
+    "apps/api/package.json": pkgJson("@dopusk/api", {
+      deps: {
+        "@dopusk/config": "workspace:*",
+        "@dopusk/contract": "workspace:*",
+        "@dopusk/core": "workspace:*",
+        elysia: "catalog:",
+      },
+    }),
+    "apps/api/src/index.ts":
+      'import { Elysia } from "elysia";\nimport "@dopusk/connector-keycloak/schema";\nexport { Elysia };\n',
+    "apps/api/src/main.ts":
+      'import { readEnv } from "@dopusk/config";\nvoid process.env;\nvoid readEnv;\n',
+    "apps/cli/package.json": pkgJson("@dopusk/cli", {
+      deps: { "@dopusk/config": "workspace:*" },
+    }),
+    "apps/cli/src/index.ts": "export {};\n",
+  };
+}
+
+afterEach(() => {
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop();
+    if (dir) {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+});
+
+describe("check-layers", () => {
+  it("passes on a clean workspace tree", () => {
+    const dir = makeTempTree(baseCleanFiles());
+    expect(checkLayers(dir)).toEqual([]);
+  });
+
+  it("fails on a bad upward layer import and app-to-app import", () => {
+    const files = baseCleanFiles();
+    files["packages/db/src/index.ts"] = 'import "@dopusk/core";\n';
+    files["apps/cli/src/index.ts"] = 'import "@dopusk/api";\n';
+    const dir = makeTempTree(files);
+
+    const errors = checkLayers(dir);
+    expect(errors.some((e) => e.includes("disallowed layer import @dopusk/db"))).toBe(true);
+    expect(errors.some((e) => e.includes("apps may not import apps"))).toBe(true);
+  });
+
+  it("fails on dependency cycles and reports the cycle path", () => {
+    const files = baseCleanFiles();
+    files["packages/db/src/index.ts"] = 'import "@dopusk/core";\n';
+    files["packages/core/src/index.ts"] = 'import "@dopusk/db";\n';
+    const dir = makeTempTree(files);
+
+    const errors = checkLayers(dir);
+    expect(
+      errors.some((e) =>
+        e.includes("dependency cycle detected: @dopusk/core -> @dopusk/db -> @dopusk/core"),
+      ),
+    ).toBe(true);
+  });
+
+  it("fails on deep imports past package exports and non-schema connector imports", () => {
+    const files = baseCleanFiles();
+    files["packages/core/src/index.ts"] =
+      'import "@dopusk/db/src/index";\nimport "@dopusk/connector-keycloak";\n';
+    files["apps/api/src/index.ts"] = 'import "@dopusk/connector-keycloak";\n';
+    const dir = makeTempTree(files);
+
+    const errors = checkLayers(dir);
+    expect(errors.some((e) => e.includes('deep import "@dopusk/db/src/index"'))).toBe(true);
+    expect(
+      errors.some((e) =>
+        e.includes("@dopusk/core may import only @dopusk/connector-keycloak/schema"),
+      ),
+    ).toBe(true);
+    expect(
+      errors.some((e) =>
+        e.includes("@dopusk/api may import only @dopusk/connector-keycloak/schema"),
+      ),
+    ).toBe(true);
+  });
+
+  it("fails on cross-package relative imports", () => {
+    const files = baseCleanFiles();
+    files["packages/core/src/index.ts"] = 'import "../../db/src/index";\n';
+    const dir = makeTempTree(files);
+
+    const errors = checkLayers(dir);
+    expect(errors.some((e) => e.includes("crosses package boundary"))).toBe(true);
+  });
+
+  it("fails on process.env or Bun.env outside packages/config and apps/*/src/main.ts", () => {
+    const files = baseCleanFiles();
+    files["packages/core/src/index.ts"] = "export const val = process.env.SECRET;\n";
+    files["apps/api/src/index.ts"] = "export const bunVal = Bun.env.SECRET;\n";
+    const dir = makeTempTree(files);
+
+    const errors = checkLayers(dir);
+    expect(
+      errors.some((e) => e.includes("packages/core/src/index.ts: process.env and Bun.env")),
+    ).toBe(true);
+    expect(errors.some((e) => e.includes("apps/api/src/index.ts: process.env and Bun.env"))).toBe(
+      true,
+    );
+  });
+
+  it("fails on Bun.*, runtime node:*, fetch, or elysia in core and elysia outside contract/api", () => {
+    const files = baseCleanFiles();
+    files["packages/core/src/index.ts"] = [
+      'import { readFileSync } from "node:fs";',
+      'import { Elysia } from "elysia";',
+      "const ver = Bun.version;",
+      'const res = fetch("https://example.com");',
+      "export { readFileSync, Elysia, ver, res };",
+    ].join("\n");
+    files["apps/cli/src/index.ts"] = 'import { Elysia } from "elysia";\nexport { Elysia };\n';
+    const dir = makeTempTree(files);
+
+    const errors = checkLayers(dir);
+    expect(errors.some((e) => e.includes("Bun.* is forbidden in @dopusk/core"))).toBe(true);
+    expect(
+      errors.some((e) => e.includes('runtime import "node:fs" is forbidden in @dopusk/core')),
+    ).toBe(true);
+    expect(errors.some((e) => e.includes("fetch is forbidden in @dopusk/core"))).toBe(true);
+    expect(errors.some((e) => e.includes("apps/cli/src/index.ts") && e.includes("elysia"))).toBe(
+      true,
+    );
+  });
+
+  it("fails when @dopusk/testing is imported from src or when tests live inside src", () => {
+    const files = baseCleanFiles();
+    files["packages/db/src/index.ts"] =
+      'import { startPostgres } from "@dopusk/testing";\nvoid startPostgres;\n';
+    files["packages/db/src/bad.test.ts"] = "export {};\n";
+    const dir = makeTempTree(files);
+
+    const errors = checkLayers(dir);
+    expect(
+      errors.some((e) =>
+        e.includes("@dopusk/testing may only be imported from test files outside src/"),
+      ),
+    ).toBe(true);
+    expect(errors.some((e) => e.includes("test files must live outside src/"))).toBe(true);
+  });
+
+  it("fails on Date.now(), zero-argument new Date(), bare new Date, or Date() in core, api, and worker", () => {
+    const files = baseCleanFiles();
+    files["packages/core/src/index.ts"] = "export const t = Date.now();\n";
+    files["apps/api/src/index.ts"] = "export const d = new Date();\n";
+    files["apps/worker/package.json"] = pkgJson("@dopusk/worker", {
+      deps: { "@dopusk/core": "workspace:*" },
+    });
+    files["apps/worker/src/index.ts"] = "export const w = new Date();\n";
+    files["packages/core/src/bare.ts"] = "export const b = (new Date).getTime();\n";
+    files["apps/api/src/call.ts"] = "export const s = Date();\n";
+    const dir = makeTempTree(files);
+
+    const errors = checkLayers(dir);
+    expect(
+      errors.some((e) => e.includes("packages/core/src/index.ts: direct system time read")),
+    ).toBe(true);
+    expect(errors.some((e) => e.includes("apps/api/src/index.ts: direct system time read"))).toBe(
+      true,
+    );
+    expect(
+      errors.some((e) => e.includes("apps/worker/src/index.ts: direct system time read")),
+    ).toBe(true);
+    expect(
+      errors.some((e) => e.includes("packages/core/src/bare.ts: direct system time read")),
+    ).toBe(true);
+    expect(errors.some((e) => e.includes("apps/api/src/call.ts: direct system time read"))).toBe(
+      true,
+    );
+  });
+
+  it("allows new Date(arg), Date type references, and method calls like obj.Date() in core, api, and worker", () => {
+    const files = baseCleanFiles();
+    files["packages/core/src/index.ts"] = [
+      "export type Stamp = Date;",
+      "export const parsed = new Date(1700000000000);",
+      "export const custom = ({ Date: () => 1 }).Date();",
+      "export const utc = Date.UTC(2026, 0, 1);",
+    ].join("\n");
+    const dir = makeTempTree(files);
+
+    expect(checkLayers(dir)).toEqual([]);
+  });
+
+  it("fails on outbound network clients or fetch in apps/api/src while allowing fetch in apps/api/test", () => {
+    const files = baseCleanFiles();
+    files["apps/api/package.json"] = pkgJson("@dopusk/api", {
+      deps: {
+        "@dopusk/config": "workspace:*",
+        "@dopusk/contract": "workspace:*",
+        "@dopusk/core": "workspace:*",
+        axios: "catalog:",
+        elysia: "catalog:",
+      },
+    });
+    files["apps/api/src/index.ts"] = [
+      'import { request } from "node:http";',
+      'import { fetch as undiciFetch } from "undici";',
+      'export const r = fetch("https://example.com");',
+      "export { request, undiciFetch };",
+    ].join("\n");
+    files["apps/api/test/api.test.ts"] =
+      'export async function probe() { return fetch("http://127.0.0.1:3000/healthz"); }\n';
+    const dir = makeTempTree(files);
+
+    const errors = checkLayers(dir);
+    expect(
+      errors.some((e) => e.includes('network client "axios" is forbidden in @dopusk/api')),
+    ).toBe(true);
+    expect(errors.some((e) => e.includes('network module "node:http" is forbidden'))).toBe(true);
+    expect(errors.some((e) => e.includes('network module "undici" is forbidden'))).toBe(true);
+    expect(
+      errors.some((e) => e.includes("outbound network call is forbidden in @dopusk/api")),
+    ).toBe(true);
+    expect(errors.some((e) => e.includes("apps/api/test/api.test.ts"))).toBe(false);
+  });
+
+  it("allows ./testing in test files and apps/web/src/mocks/** while rejecting other non-test imports and wrong targets", () => {
+    const files = baseCleanFiles();
+    files["packages/contract/package.json"] = pkgJson("@dopusk/contract", {
+      exports: { ".": "./src/index.ts", "./testing": "./testing/index.ts" },
+      deps: { elysia: "catalog:" },
+    });
+    files["packages/contract/testing/index.ts"] = "export const mocks = [];\n";
+    files["packages/core/src/index.ts"] = 'import "@dopusk/contract/testing";\n';
+    files["packages/core/helpers.ts"] = 'import "@dopusk/contract/testing";\n';
+    files["packages/db/test/db.test.ts"] = 'import "@dopusk/contract/testing";\n';
+    files["apps/web/package.json"] = pkgJson("@dopusk/web", {
+      deps: { "@dopusk/contract": "workspace:*" },
+    });
+    files["apps/web/src/mocks/browser.ts"] = 'import "@dopusk/contract/testing";\n';
+    files["apps/web/src/page.ts"] = 'import "@dopusk/contract/testing";\n';
+    const dir = makeTempTree(files);
+
+    const errors = checkLayers(dir);
+    expect(
+      errors.some(
+        (e) =>
+          e.includes("packages/core/src/index.ts") &&
+          e.includes("@dopusk/contract/testing may only be imported from test files"),
+      ),
+    ).toBe(true);
+    expect(
+      errors.some(
+        (e) =>
+          e.includes("packages/core/helpers.ts") &&
+          e.includes("@dopusk/contract/testing may only be imported from test files"),
+      ),
+    ).toBe(true);
+    expect(
+      errors.some(
+        (e) =>
+          e.includes("apps/web/src/page.ts") &&
+          e.includes("@dopusk/contract/testing may only be imported from test files"),
+      ),
+    ).toBe(true);
+    expect(errors.some((e) => e.includes("packages/db/test/db.test.ts"))).toBe(false);
+    expect(errors.some((e) => e.includes("apps/web/src/mocks/browser.ts"))).toBe(false);
+
+    const badTargetFiles = baseCleanFiles();
+    badTargetFiles["packages/contract/package.json"] = pkgJson("@dopusk/contract", {
+      exports: { ".": "./src/index.ts", "./testing": "./testing/fake.ts" },
+      deps: { elysia: "catalog:" },
+    });
+    const badDir = makeTempTree(badTargetFiles);
+    expect(
+      checkLayers(badDir).some((e) =>
+        e.includes('export "./testing" must point to "./testing/index.ts"'),
+      ),
+    ).toBe(true);
+  });
+
+  it("allows @dopusk/connector-*/testing imports from apps/api tests while keeping src forbidden", () => {
+    const cleanFiles = baseCleanFiles();
+    cleanFiles["packages/connector-keycloak/package.json"] = pkgJson("@dopusk/connector-keycloak", {
+      exports: {
+        ".": "./src/index.ts",
+        "./schema": "./src/schema.ts",
+        "./testing": "./testing/index.ts",
+      },
+    });
+    cleanFiles["packages/connector-keycloak/testing/index.ts"] = "export const fixture = {};\n";
+    cleanFiles["apps/api/package.json"] = pkgJson("@dopusk/api", {
+      deps: {
+        "@dopusk/config": "workspace:*",
+        "@dopusk/contract": "workspace:*",
+        "@dopusk/core": "workspace:*",
+        elysia: "catalog:",
+      },
+      devDeps: {
+        "@dopusk/connector-keycloak": "workspace:*",
+      },
+    });
+    cleanFiles["apps/api/test/auth.test.ts"] =
+      'import { fixture } from "@dopusk/connector-keycloak/testing";\nvoid fixture;\n';
+    expect(checkLayers(makeTempTree(cleanFiles))).toEqual([]);
+
+    const badFiles = {
+      ...cleanFiles,
+      "apps/api/src/index.ts":
+        'import { Elysia } from "elysia";\nimport { fixture } from "@dopusk/connector-keycloak/testing";\nexport { Elysia, fixture };\n',
+    };
+    const errors = checkLayers(makeTempTree(badFiles));
+    expect(
+      errors.some(
+        (e) =>
+          e.includes("apps/api/src/index.ts") &&
+          e.includes("@dopusk/connector-keycloak/testing may only be imported from test files"),
+      ),
+    ).toBe(true);
+  });
+});

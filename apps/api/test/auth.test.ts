@@ -1,0 +1,1137 @@
+import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import { type AppConfig, loadConfig } from "@dopusk/config";
+import { type KeycloakFixture, startKeycloakFixture } from "@dopusk/connector-keycloak/testing";
+import { errorEnvelopeSchema, meResponseSchema } from "@dopusk/contract";
+import { requireAdmin, requireOwnerOf } from "@dopusk/core";
+import { type DopuskDatabase, syncTargetSystems } from "@dopusk/db";
+import { createTestDatabase, ManualClock, type TestDatabase } from "@dopusk/testing";
+import { assertUserActor, createApiAuth, createApp, createAuthSessionResolver } from "../src/index";
+import { createTestBoss, prepareTestQueue } from "./boss";
+import { blockOutboundNetwork } from "./offline";
+
+blockOutboundNetwork();
+
+const EXPECTED_DISABLED_ADMIN_PATHS = [
+  "/admin/create-user",
+  "/admin/update-user",
+  "/admin/remove-user",
+  "/admin/set-user-password",
+  "/admin/set-role",
+  "/admin/ban-user",
+  "/admin/unban-user",
+  "/admin/impersonate-user",
+  "/admin/stop-impersonating",
+  "/admin/revoke-user-session",
+  "/admin/revoke-user-sessions",
+] as const;
+
+class CookieJar {
+  private readonly cookies = new Map<string, string>();
+
+  updateFromResponse(response: Response): void {
+    for (const raw of response.headers.getSetCookie()) {
+      const pair = raw.split(";")[0] ?? "";
+      const eqIdx = pair.indexOf("=");
+      if (eqIdx === -1) continue;
+      const name = pair.slice(0, eqIdx).trim();
+      const value = pair.slice(eqIdx + 1).trim();
+      if (value === "") {
+        this.cookies.delete(name);
+      } else {
+        this.cookies.set(name, value);
+      }
+    }
+  }
+
+  header(): string {
+    return Array.from(this.cookies.entries())
+      .map(([k, v]) => `${k}=${v}`)
+      .join("; ");
+  }
+
+  has(name: string): boolean {
+    return this.cookies.has(name);
+  }
+}
+
+function extractFormAction(html: string): string {
+  const match = /<form[^>]*id="kc-form-login"[^>]*action="([^"]+)"/.exec(html);
+  if (!match?.[1]) {
+    throw new Error(`Could not find Keycloak login form in HTML: ${html.slice(0, 400)}`);
+  }
+  return match[1].replaceAll("&amp;", "&");
+}
+
+interface OidcSignInResult {
+  callbackStatus: number;
+  redirectLocation: string | null;
+  cookieHeader: string;
+  hasSessionCookie: boolean;
+}
+
+async function signInViaKeycloak(opts: {
+  appBaseUrl: string;
+  username: string;
+  password: string;
+  acceptLanguage?: string;
+}): Promise<OidcSignInResult> {
+  const appJar = new CookieJar();
+  const kcJar = new CookieJar();
+
+  const initRes = await fetch(`${opts.appBaseUrl}/api/auth/sign-in/social`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      origin: opts.appBaseUrl,
+    },
+    body: JSON.stringify({
+      provider: "keycloak",
+      callbackURL: "/",
+    }),
+    redirect: "manual",
+  });
+  appJar.updateFromResponse(initRes);
+  if (!initRes.ok) {
+    throw new Error(`sign-in/social failed: ${initRes.status} ${await initRes.text()}`);
+  }
+  const initJson = (await initRes.json()) as { url?: string };
+  if (!initJson.url) {
+    throw new Error("sign-in/social did not return authorize URL");
+  }
+
+  const authPageRes = await fetch(initJson.url, { redirect: "manual" });
+  kcJar.updateFromResponse(authPageRes);
+  const authHtml = await authPageRes.text();
+  const actionUrl = extractFormAction(authHtml);
+
+  const formBody = new URLSearchParams({
+    username: opts.username,
+    password: opts.password,
+  });
+
+  const kcLoginRes = await fetch(actionUrl, {
+    method: "POST",
+    headers: {
+      "content-type": "application/x-www-form-urlencoded",
+      cookie: kcJar.header(),
+    },
+    body: formBody.toString(),
+    redirect: "manual",
+  });
+  kcJar.updateFromResponse(kcLoginRes);
+
+  const callbackUrl = kcLoginRes.headers.get("location");
+  if (!callbackUrl) {
+    throw new Error(
+      `Keycloak login did not redirect (${kcLoginRes.status}): ${await kcLoginRes.text()}`,
+    );
+  }
+
+  const callbackHeaders: Record<string, string> = {
+    cookie: appJar.header(),
+  };
+  if (opts.acceptLanguage) {
+    callbackHeaders["accept-language"] = opts.acceptLanguage;
+  }
+
+  const callbackRes = await fetch(callbackUrl, {
+    method: "GET",
+    headers: callbackHeaders,
+    redirect: "manual",
+  });
+  appJar.updateFromResponse(callbackRes);
+
+  return {
+    callbackStatus: callbackRes.status,
+    redirectLocation: callbackRes.headers.get("location"),
+    cookieHeader: appJar.header(),
+    hasSessionCookie: appJar.has("better-auth.session_token"),
+  };
+}
+
+function allocateEphemeralPort(): number {
+  const server = Bun.serve({ port: 0, fetch: () => new Response("ok") });
+  const port = server.port;
+  server.stop(true);
+  if (port === undefined) {
+    throw new Error("Failed to allocate ephemeral port");
+  }
+  return port;
+}
+
+function requireValue<T>(value: T | null | undefined, label: string): T {
+  if (value === null || value === undefined) {
+    throw new Error(`Expected ${label} to be present`);
+  }
+  return value;
+}
+
+const TEST_USER_PASSWORD = "test-user-password";
+const TEST_SESSION_SECRET = "test-session-secret-32-bytes-minimum";
+
+async function createKeycloakUser(
+  kc: KeycloakFixture,
+  user: {
+    username: string;
+    email: string;
+    emailVerified: boolean;
+    firstName: string;
+    lastName: string;
+  },
+): Promise<string> {
+  await kc.adminApi.expectOk("/users", {
+    method: "POST",
+    body: JSON.stringify({
+      username: user.username,
+      email: user.email,
+      emailVerified: user.emailVerified,
+      enabled: true,
+      firstName: user.firstName,
+      lastName: user.lastName,
+      credentials: [
+        {
+          type: "password",
+          value: TEST_USER_PASSWORD,
+          temporary: false,
+        },
+      ],
+    }),
+  });
+  const matches = await kc.adminApi.expectOk<Array<{ id: string }>>(
+    `/users?username=${encodeURIComponent(user.username)}&exact=true`,
+  );
+  return requireValue(matches[0], `Created Keycloak user ${user.username}`).id;
+}
+
+describe("OIDC sign-in, matching, registration modes, and route guards", () => {
+  let testDb: TestDatabase;
+  let kc: KeycloakFixture;
+  let ownerDb: DopuskDatabase;
+  let appDb: DopuskDatabase;
+  let appUrlString: string;
+  let keycloakSystemId: string;
+  const clock = new ManualClock("2026-06-01T10:00:00.000Z");
+
+  const extraUsers: Record<string, string> = {};
+
+  async function setRegistration(
+    mode: "domain" | "closed" | "open",
+    allowedDomains: string[] = [],
+  ) {
+    const value = JSON.stringify({ mode, allowedDomains });
+    await ownerDb
+      .insertInto("setting")
+      .values({ key: "registration", value, revision: 1, updated_at: clock.now() })
+      .onConflict((oc) => oc.column("key").doUpdateSet({ value }))
+      .execute();
+  }
+
+  function buildConfig(opts: { baseUrl: string }): AppConfig {
+    const env: Record<string, string> = {
+      DOPUSK_ENV: "test",
+      DOPUSK_APP_BASE_URL: opts.baseUrl,
+      DOPUSK_AUTH_ISSUER: `${kc.baseUrl}/realms/${kc.realm}`,
+      DOPUSK_AUTH_CLIENT_ID: kc.signInClient.clientId,
+      DOPUSK_AUTH_IDENTITY_SYSTEM: "keycloak",
+      DOPUSK_DATABASE_URL: appUrlString,
+      DOPUSK_AUTH_SECRET: TEST_SESSION_SECRET,
+      DOPUSK_OIDC_CLIENT_SECRET: kc.signInClient.clientSecret,
+    };
+
+    return loadConfig(env, {
+      profile: "api",
+      yaml: ["systems:", "  - code: keycloak", "    name: Keycloak", "    type: keycloak"].join(
+        "\n",
+      ),
+    });
+  }
+
+  async function startTestServer(opts: {
+    registration: "domain" | "closed" | "open";
+    allowedDomains?: string[];
+  }) {
+    await setRegistration(opts.registration, opts.allowedDomains);
+    const port = allocateEphemeralPort();
+    const baseUrl = `http://127.0.0.1:${port}`;
+    const config = buildConfig({ baseUrl });
+    const capturedLogs: string[] = [];
+    const logger = {
+      error: (message: string, details?: unknown) => {
+        capturedLogs.push(
+          `${message} ${typeof details === "string" ? details : JSON.stringify(details ?? "")}`,
+        );
+      },
+    };
+    const auth = createApiAuth({ config, db: appDb, clock, logger });
+    const resolveActor = createAuthSessionResolver(auth, appDb, clock);
+    const app = createApp({
+      boss: createTestBoss(testDb),
+      config,
+      db: appDb,
+      clock,
+      auth,
+      resolveActor,
+      port,
+      hostname: "127.0.0.1",
+      logger,
+      mountApi: (api) =>
+        api
+          .get("/test/admin-only", async ({ request }) => {
+            const actor = requireAdmin(await resolveActor(request));
+            return { ok: true, userId: actor.userId };
+          })
+          .get("/test/owner-only/:entitlementId", async ({ request, params }) => {
+            const actor = assertUserActor(await resolveActor(request));
+            await requireOwnerOf(appDb, actor, Number(params.entitlementId));
+            return { ok: true, personId: actor.personId };
+          }),
+    });
+
+    await app.start();
+    return {
+      auth,
+      baseUrl,
+      config,
+      capturedLogs,
+      stop: () => app.stop(),
+    };
+  }
+
+  beforeAll(async () => {
+    [testDb, kc] = await Promise.all([createTestDatabase(), startKeycloakFixture()]);
+
+    ownerDb = testDb.ownerDb;
+    appDb = testDb.appDb;
+    appUrlString = testDb.appUrl;
+    await prepareTestQueue(testDb);
+
+    const bootstrapConfig = buildConfig({ baseUrl: "http://127.0.0.1:3000" });
+    await syncTargetSystems(ownerDb, bootstrapConfig.systems);
+    const sysRow = await ownerDb
+      .selectFrom("target_system")
+      .select(["id"])
+      .where("code", "=", "keycloak")
+      .executeTakeFirstOrThrow();
+    keycloakSystemId = sysRow.id;
+
+    extraUsers.outsider = await createKeycloakUser(kc, {
+      username: "outsider",
+      email: "outsider@example.org",
+      emailVerified: true,
+      firstName: "Outsider",
+      lastName: "Org",
+    });
+    extraUsers.unverified = await createKeycloakUser(kc, {
+      username: "unverified",
+      email: "unverified@example.com",
+      emailVerified: false,
+      firstName: "Unverified",
+      lastName: "User",
+    });
+    for (const username of [
+      "settingsadmin",
+      "settingsexisting",
+      "settingsnewcomer",
+      "settingslocale",
+    ]) {
+      extraUsers[username] = await createKeycloakUser(kc, {
+        username,
+        email: `${username}@example.com`,
+        emailVerified: true,
+        firstName: "Settings",
+        lastName: username,
+      });
+    }
+    extraUsers.preext = await createKeycloakUser(kc, {
+      username: "preext",
+      email: "preext@example.com",
+      emailVerified: true,
+      firstName: "Pre",
+      lastName: "External",
+    });
+    extraUsers.step3only = await createKeycloakUser(kc, {
+      username: "step3only",
+      email: "step3only@example.com",
+      emailVerified: true,
+      firstName: "Step3",
+      lastName: "Only",
+    });
+    extraUsers.step3dup = await createKeycloakUser(kc, {
+      username: "step3dup",
+      email: "step3dup@example.com",
+      emailVerified: true,
+      firstName: "Step3",
+      lastName: "Dup",
+    });
+    extraUsers.openuser = await createKeycloakUser(kc, {
+      username: "openuser",
+      email: "openuser@example.org",
+      emailVerified: true,
+      firstName: "Open",
+      lastName: "User",
+    });
+    extraUsers.disabledpre = await createKeycloakUser(kc, {
+      username: "disabledpre",
+      email: "disabledpre@example.com",
+      emailVerified: true,
+      firstName: "Disabled",
+      lastName: "Person",
+    });
+    extraUsers.roleadmin = await createKeycloakUser(kc, {
+      username: "roleadmin",
+      email: "roleadmin@example.com",
+      emailVerified: true,
+      firstName: "Role",
+      lastName: "Admin",
+    });
+    extraUsers.roledisabled = await createKeycloakUser(kc, {
+      username: "roledisabled",
+      email: "roledisabled@example.com",
+      emailVerified: true,
+      firstName: "Role",
+      lastName: "Disabled",
+    });
+  }, 150_000);
+
+  afterAll(async () => {
+    await Promise.all([kc?.stop().catch(() => {}), testDb?.stop().catch(() => {})]);
+  }, 60_000);
+
+  it("handles initial & repeat OIDC sign-in, Accept-Language, PATCH /api/me, ownership, and clears IdP tokens", async () => {
+    const srv = await startTestServer({
+      registration: "domain",
+      allowedDomains: ["example.com"],
+    });
+
+    try {
+      const firstSignIn = await signInViaKeycloak({
+        appBaseUrl: srv.baseUrl,
+        username: "alice",
+        password: TEST_USER_PASSWORD,
+        acceptLanguage: "en-US,en;q=0.9,ru;q=0.8",
+      });
+      expect(firstSignIn.callbackStatus).toBe(302);
+      expect(firstSignIn.redirectLocation).toBe("/");
+      expect(firstSignIn.hasSessionCookie).toBe(true);
+
+      const aliceUser = await appDb
+        .selectFrom("auth_user")
+        .selectAll()
+        .where("email", "=", "alice@example.com")
+        .executeTakeFirstOrThrow();
+      expect(aliceUser.locale).toBe("en");
+      expect(aliceUser.role).toBe("user");
+      const alicePersonId = requireValue(aliceUser.person_id, "alice.person_id");
+
+      const aliceAccount = await appDb
+        .selectFrom("auth_account")
+        .selectAll()
+        .where("user_id", "=", aliceUser.id)
+        .executeTakeFirstOrThrow();
+      expect(aliceAccount.access_token).toBeNull();
+      expect(aliceAccount.refresh_token).toBeNull();
+      expect(aliceAccount.id_token).toBeNull();
+      expect(aliceAccount.password).toBeNull();
+
+      const aliceExt = await appDb
+        .selectFrom("external_account")
+        .selectAll()
+        .where("system_id", "=", keycloakSystemId)
+        .where("external_id", "=", aliceAccount.account_id)
+        .executeTakeFirstOrThrow();
+      expect(aliceExt.person_id).toBe(alicePersonId);
+
+      // Seed direct entitlement ownership and inherited system ownership for alice
+      const directEnt = await ownerDb
+        .insertInto("entitlement")
+        .values({
+          system_id: keycloakSystemId,
+          code: "alice-direct",
+          name: "Alice Direct",
+          external_ref: JSON.stringify({ object: "/alice-direct" }),
+        })
+        .returning(["id"])
+        .executeTakeFirstOrThrow();
+      await ownerDb
+        .insertInto("entitlement_owner")
+        .values({ entitlement_id: directEnt.id, person_id: alicePersonId })
+        .execute();
+
+      const otherEnt = await ownerDb
+        .insertInto("entitlement")
+        .values({
+          system_id: keycloakSystemId,
+          code: "other-ent",
+          name: "Other Ent",
+          external_ref: JSON.stringify({ object: "/other-ent" }),
+        })
+        .returning(["id"])
+        .executeTakeFirstOrThrow();
+
+      const meRes = await fetch(`${srv.baseUrl}/api/me`, {
+        headers: { cookie: firstSignIn.cookieHeader },
+      });
+      expect(meRes.status).toBe(200);
+      const meJson = meResponseSchema.parse(await meRes.json());
+      expect(meJson.role).toBe("user");
+      expect(meJson.locale).toBe("en");
+      expect(meJson.adminCount).toBeUndefined();
+      expect(meJson.owns).toEqual([Number(directEnt.id)]);
+
+      // requireOwnerOf allows direct owner, denies non-owner until system_owner is added
+      const directOwnerRes = await fetch(`${srv.baseUrl}/api/test/owner-only/${directEnt.id}`, {
+        headers: { cookie: firstSignIn.cookieHeader },
+      });
+      expect(directOwnerRes.status).toBe(200);
+
+      const nonOwnerRes = await fetch(`${srv.baseUrl}/api/test/owner-only/${otherEnt.id}`, {
+        headers: { cookie: firstSignIn.cookieHeader },
+      });
+      expect(nonOwnerRes.status).toBe(403);
+      expect(errorEnvelopeSchema.parse(await nonOwnerRes.json()).code).toBe("forbidden");
+
+      await ownerDb
+        .insertInto("system_owner")
+        .values({ system_id: keycloakSystemId, person_id: alicePersonId })
+        .execute();
+
+      const inheritedOwnerRes = await fetch(`${srv.baseUrl}/api/test/owner-only/${otherEnt.id}`, {
+        headers: { cookie: firstSignIn.cookieHeader },
+      });
+      expect(inheritedOwnerRes.status).toBe(200);
+
+      // PATCH /api/me changes locale, invalid value returns 422 validation
+      const badLocaleRes = await fetch(`${srv.baseUrl}/api/me`, {
+        method: "PATCH",
+        headers: {
+          "content-type": "application/json",
+          cookie: firstSignIn.cookieHeader,
+        },
+        body: JSON.stringify({ locale: "de" }),
+      });
+      expect(badLocaleRes.status).toBe(422);
+      expect(errorEnvelopeSchema.parse(await badLocaleRes.json()).code).toBe("validation");
+
+      const patchLocaleRes = await fetch(`${srv.baseUrl}/api/me`, {
+        method: "PATCH",
+        headers: {
+          "content-type": "application/json",
+          cookie: firstSignIn.cookieHeader,
+        },
+        body: JSON.stringify({ locale: "ru" }),
+      });
+      expect(patchLocaleRes.status).toBe(200);
+      const patchedMe = meResponseSchema.parse(await patchLocaleRes.json());
+      expect(patchedMe.locale).toBe("ru");
+      expect(patchedMe.owns).toEqual([Number(directEnt.id), Number(otherEnt.id)]);
+
+      // Repeat sign-in (Step 1) does not duplicate user/person, leaves locale='ru', keeps tokens NULL
+      const repeatSignIn = await signInViaKeycloak({
+        appBaseUrl: srv.baseUrl,
+        username: "alice",
+        password: TEST_USER_PASSWORD,
+        acceptLanguage: "en-US,en;q=0.9",
+      });
+      expect(repeatSignIn.callbackStatus).toBe(302);
+      expect(repeatSignIn.redirectLocation).toBe("/");
+
+      const aliceUsers = await appDb
+        .selectFrom("auth_user")
+        .selectAll()
+        .where("email", "=", "alice@example.com")
+        .execute();
+      expect(aliceUsers).toHaveLength(1);
+      expect(aliceUsers[0]?.locale).toBe("ru");
+
+      const aliceAccountAfter = await appDb
+        .selectFrom("auth_account")
+        .selectAll()
+        .where("user_id", "=", aliceUser.id)
+        .executeTakeFirstOrThrow();
+      expect(aliceAccountAfter.access_token).toBeNull();
+      expect(aliceAccountAfter.refresh_token).toBeNull();
+      expect(aliceAccountAfter.id_token).toBeNull();
+      expect(aliceAccountAfter.password).toBeNull();
+
+      // Unsupported Accept-Language falls back to the default language setting ('ru')
+      const bobSignIn = await signInViaKeycloak({
+        appBaseUrl: srv.baseUrl,
+        username: "bob",
+        password: TEST_USER_PASSWORD,
+        acceptLanguage: "fr-FR,fr;q=0.9",
+      });
+      expect(bobSignIn.callbackStatus).toBe(302);
+      const bobUser = await appDb
+        .selectFrom("auth_user")
+        .selectAll()
+        .where("email", "=", "bob@example.com")
+        .executeTakeFirstOrThrow();
+      expect(bobUser.locale).toBe("ru");
+
+      // Secrets must never appear in logs
+      const allLogs = srv.capturedLogs.join("\n");
+      expect(allLogs).not.toContain(kc.signInClient.clientSecret);
+      expect(allLogs).not.toContain(TEST_SESSION_SECRET);
+    } finally {
+      await srv.stop();
+    }
+  }, 60_000);
+
+  it("matches by external_account (Step 2) and verified person.email (Step 3), blocks Step 3 if person already has auth_user, and disables implicit email linking", async () => {
+    const srv = await startTestServer({ registration: "closed" });
+
+    try {
+      // Step 2: pre-created person + external_account with sub in identitySystem (even with different email)
+      const preextPerson = await ownerDb
+        .insertInto("person")
+        .values({
+          login: "preext_local",
+          full_name: "Pre External",
+          email: "different-local@example.com",
+          kind: "employee",
+          status: "active",
+        })
+        .returning(["id"])
+        .executeTakeFirstOrThrow();
+
+      const preextSub = requireValue(extraUsers.preext, "extraUsers.preext");
+      await ownerDb
+        .insertInto("external_account")
+        .values({
+          system_id: keycloakSystemId,
+          external_id: preextSub,
+          login: "preext",
+          person_id: preextPerson.id,
+          created_by_dopusk: true,
+        })
+        .execute();
+
+      const preextSignIn = await signInViaKeycloak({
+        appBaseUrl: srv.baseUrl,
+        username: "preext",
+        password: TEST_USER_PASSWORD,
+      });
+      expect(preextSignIn.callbackStatus).toBe(302);
+      expect(preextSignIn.redirectLocation).toBe("/");
+      expect(preextSignIn.hasSessionCookie).toBe(true);
+
+      const preextAuth = await appDb
+        .selectFrom("auth_user")
+        .selectAll()
+        .where("person_id", "=", preextPerson.id)
+        .executeTakeFirstOrThrow();
+      expect(preextAuth.email).toBe("preext@example.com");
+
+      // Step 3: pre-created person with verified email and no external_account or auth_user
+      const step3Person = await ownerDb
+        .insertInto("person")
+        .values({
+          login: "step3_person",
+          full_name: "Step3 Person",
+          email: "STEP3ONLY@EXAMPLE.COM",
+          kind: "employee",
+          status: "active",
+        })
+        .returning(["id"])
+        .executeTakeFirstOrThrow();
+
+      const step3SignIn = await signInViaKeycloak({
+        appBaseUrl: srv.baseUrl,
+        username: "step3only",
+        password: TEST_USER_PASSWORD,
+      });
+      expect(step3SignIn.callbackStatus).toBe(302);
+      expect(step3SignIn.redirectLocation).toBe("/");
+      expect(step3SignIn.hasSessionCookie).toBe(true);
+
+      const step3Auth = await appDb
+        .selectFrom("auth_user")
+        .selectAll()
+        .where("person_id", "=", step3Person.id)
+        .executeTakeFirstOrThrow();
+      expect(step3Auth.email).toBe("step3only@example.com");
+
+      const step3Sub = requireValue(extraUsers.step3only, "extraUsers.step3only");
+      const step3Ext = await appDb
+        .selectFrom("external_account")
+        .selectAll()
+        .where("system_id", "=", keycloakSystemId)
+        .where("external_id", "=", step3Sub)
+        .executeTakeFirstOrThrow();
+      expect(step3Ext.person_id).toBe(step3Person.id);
+
+      // Step 3 must NOT trigger for a person who already has an auth_user
+      await ownerDb
+        .updateTable("person")
+        .set({ email: "step3dup@example.com" })
+        .where("id", "=", step3Person.id)
+        .execute();
+
+      const secondSubSamePerson = await signInViaKeycloak({
+        appBaseUrl: srv.baseUrl,
+        username: "step3dup",
+        password: TEST_USER_PASSWORD,
+      });
+      expect(secondSubSamePerson.callbackStatus).toBe(302);
+      expect(secondSubSamePerson.redirectLocation).toContain("error=registration_closed");
+      expect(secondSubSamePerson.hasSessionCookie).toBe(false);
+
+      // Disabled implicit account linking: existing auth_user email with a different sub is rejected
+      const aliceAccount = await appDb
+        .selectFrom("auth_user")
+        .innerJoin("auth_account", "auth_account.user_id", "auth_user.id")
+        .select(["auth_account.account_id"])
+        .where("auth_user.email", "=", "alice@example.com")
+        .executeTakeFirstOrThrow();
+
+      await ownerDb
+        .updateTable("auth_account")
+        .set({ account_id: "different-sub-not-alice" })
+        .where("provider_id", "=", "keycloak")
+        .where("account_id", "=", aliceAccount.account_id)
+        .execute();
+
+      const unlinkedRes = await signInViaKeycloak({
+        appBaseUrl: srv.baseUrl,
+        username: "alice",
+        password: TEST_USER_PASSWORD,
+      });
+      expect(unlinkedRes.callbackStatus).toBe(302);
+      expect(unlinkedRes.redirectLocation).toContain("error=account_not_linked");
+      expect(unlinkedRes.hasSessionCookie).toBe(false);
+    } finally {
+      await srv.stop();
+    }
+  }, 60_000);
+
+  it("enforces closed, domain, and open registration modes including unverified email rules", async () => {
+    const preUnverified = await ownerDb
+      .insertInto("person")
+      .values({
+        login: "unverified_pre",
+        full_name: "Unverified Pre",
+        email: "unverified@example.com",
+        kind: "employee",
+        status: "active",
+      })
+      .returning(["id"])
+      .executeTakeFirstOrThrow();
+
+    // closed mode
+    const closedSrv = await startTestServer({ registration: "closed" });
+    try {
+      const closedOutsider = await signInViaKeycloak({
+        appBaseUrl: closedSrv.baseUrl,
+        username: "outsider",
+        password: TEST_USER_PASSWORD,
+      });
+      expect(closedOutsider.callbackStatus).toBe(302);
+      expect(closedOutsider.redirectLocation).toContain("error=registration_closed");
+      expect(closedOutsider.hasSessionCookie).toBe(false);
+
+      const closedUnverified = await signInViaKeycloak({
+        appBaseUrl: closedSrv.baseUrl,
+        username: "unverified",
+        password: TEST_USER_PASSWORD,
+      });
+      expect(closedUnverified.callbackStatus).toBe(302);
+      expect(closedUnverified.redirectLocation).toContain("error=registration_closed");
+      expect(closedUnverified.hasSessionCookie).toBe(false);
+    } finally {
+      await closedSrv.stop();
+    }
+
+    // domain mode
+    const domainSrv = await startTestServer({
+      registration: "domain",
+      allowedDomains: ["example.com"],
+    });
+    try {
+      const disallowedDomain = await signInViaKeycloak({
+        appBaseUrl: domainSrv.baseUrl,
+        username: "outsider",
+        password: TEST_USER_PASSWORD,
+      });
+      expect(disallowedDomain.callbackStatus).toBe(302);
+      expect(disallowedDomain.redirectLocation).toContain("error=domain_not_allowed");
+      expect(disallowedDomain.hasSessionCookie).toBe(false);
+
+      const unverifiedDomain = await signInViaKeycloak({
+        appBaseUrl: domainSrv.baseUrl,
+        username: "unverified",
+        password: TEST_USER_PASSWORD,
+      });
+      expect(unverifiedDomain.callbackStatus).toBe(302);
+      expect(unverifiedDomain.redirectLocation).toContain("error=domain_not_allowed");
+      expect(unverifiedDomain.hasSessionCookie).toBe(false);
+
+      const allowedDomain = await signInViaKeycloak({
+        appBaseUrl: domainSrv.baseUrl,
+        username: "carol",
+        password: TEST_USER_PASSWORD,
+      });
+      expect(allowedDomain.callbackStatus).toBe(302);
+      expect(allowedDomain.redirectLocation).toBe("/");
+      expect(allowedDomain.hasSessionCookie).toBe(true);
+
+      const carolUser = await appDb
+        .selectFrom("auth_user")
+        .select(["id", "person_id"])
+        .where("email", "=", "carol@example.com")
+        .executeTakeFirstOrThrow();
+      const carolPersonId = requireValue(carolUser.person_id, "carol.person_id");
+      const carolGrants = await appDb
+        .selectFrom("access_grant")
+        .select(["id"])
+        .where("person_id", "=", carolPersonId)
+        .execute();
+      expect(carolGrants).toHaveLength(0);
+    } finally {
+      await domainSrv.stop();
+    }
+
+    // open mode
+    const openSrv = await startTestServer({ registration: "open" });
+    try {
+      const openAllowed = await signInViaKeycloak({
+        appBaseUrl: openSrv.baseUrl,
+        username: "openuser",
+        password: TEST_USER_PASSWORD,
+      });
+      expect(openAllowed.callbackStatus).toBe(302);
+      expect(openAllowed.redirectLocation).toBe("/");
+      expect(openAllowed.hasSessionCookie).toBe(true);
+
+      const openUnverified = await signInViaKeycloak({
+        appBaseUrl: openSrv.baseUrl,
+        username: "unverified",
+        password: TEST_USER_PASSWORD,
+      });
+      expect(openUnverified.callbackStatus).toBe(302);
+      expect(openUnverified.redirectLocation).toBe("/");
+      expect(openUnverified.hasSessionCookie).toBe(true);
+
+      const unverifiedUser = await appDb
+        .selectFrom("auth_user")
+        .select(["person_id"])
+        .where("email", "=", "unverified@example.com")
+        .executeTakeFirstOrThrow();
+      expect(unverifiedUser.person_id).toBeTruthy();
+      expect(unverifiedUser.person_id).not.toBe(preUnverified.id);
+    } finally {
+      await openSrv.stop();
+    }
+  }, 60_000);
+
+  it("applies registration and default language changes from PUT /api/admin/settings on the next sign-in without a restart", async () => {
+    const srv = await startTestServer({ registration: "domain", allowedDomains: ["example.com"] });
+    try {
+      const signIn = (username: string) =>
+        signInViaKeycloak({ appBaseUrl: srv.baseUrl, username, password: TEST_USER_PASSWORD });
+
+      const admin = await signIn("settingsadmin");
+      const existing = await signIn("settingsexisting");
+      expect(admin.hasSessionCookie).toBe(true);
+      expect(existing.hasSessionCookie).toBe(true);
+      await ownerDb
+        .updateTable("auth_user")
+        .set({ role: "admin" })
+        .where("email", "=", "settingsadmin@example.com")
+        .execute();
+
+      const putSettings = async (settings: {
+        registration?: { mode?: string; allowedDomains?: string[] };
+        defaultLanguage?: string;
+      }) => {
+        const current = (await (
+          await fetch(`${srv.baseUrl}/api/admin/settings`, {
+            headers: { cookie: admin.cookieHeader },
+          })
+        ).json()) as { revision: number };
+        const res = await fetch(`${srv.baseUrl}/api/admin/settings`, {
+          method: "PUT",
+          headers: {
+            cookie: admin.cookieHeader,
+            "content-type": "application/json",
+            origin: srv.baseUrl,
+          },
+          body: JSON.stringify({ settings, revision: current.revision }),
+        });
+        expect(res.status).toBe(200);
+      };
+
+      await putSettings({ registration: { mode: "closed" } });
+      const rejected = await signIn("settingsnewcomer");
+      expect(rejected.redirectLocation).toContain("error=registration_closed");
+      expect(rejected.hasSessionCookie).toBe(false);
+
+      // A person who already signed in keeps signing in after the mode became closed.
+      const returning = await signIn("settingsexisting");
+      expect(returning.redirectLocation).toBe("/");
+      expect(returning.hasSessionCookie).toBe(true);
+
+      await putSettings({ registration: { mode: "domain" } });
+      const admitted = await signIn("settingsnewcomer");
+      expect(admitted.redirectLocation).toBe("/");
+      expect(admitted.hasSessionCookie).toBe(true);
+
+      // A new person without a supported Accept-Language gets the default language of the setting.
+      const localeOf = async (email: string) =>
+        (
+          await appDb
+            .selectFrom("auth_user")
+            .select("locale")
+            .where("email", "=", email)
+            .executeTakeFirstOrThrow()
+        ).locale;
+      expect(await localeOf("settingsnewcomer@example.com")).toBe("ru");
+      await putSettings({ defaultLanguage: "en" });
+      expect((await signIn("settingslocale")).hasSessionCookie).toBe(true);
+      expect(await localeOf("settingslocale@example.com")).toBe("en");
+    } finally {
+      await ownerDb
+        .updateTable("auth_user")
+        .set({ role: "user" })
+        .where("email", "=", "settingsadmin@example.com")
+        .execute();
+      await srv.stop();
+    }
+  }, 90_000);
+
+  it("checks roles live per request, blocks banned/disabled users, enforces unauthenticated guard, and disables mutating admin routes", async () => {
+    const seedSrv = await startTestServer({
+      registration: "domain",
+      allowedDomains: ["example.com"],
+    });
+    try {
+      const seedAdmin = await signInViaKeycloak({
+        appBaseUrl: seedSrv.baseUrl,
+        username: "roleadmin",
+        password: TEST_USER_PASSWORD,
+      });
+      expect(seedAdmin.hasSessionCookie).toBe(true);
+
+      const seedDisabled = await signInViaKeycloak({
+        appBaseUrl: seedSrv.baseUrl,
+        username: "roledisabled",
+        password: TEST_USER_PASSWORD,
+      });
+      expect(seedDisabled.hasSessionCookie).toBe(true);
+    } finally {
+      await seedSrv.stop();
+    }
+
+    const srv = await startTestServer({ registration: "closed" });
+
+    try {
+      // Unauthenticated requests to /api/* (except /api/auth/*) return 401 unauthenticated
+      expect((await fetch(`${srv.baseUrl}/healthz`)).status).toBe(200);
+      for (const path of ["/api/me", "/api/catalog", "/api/admin/users"]) {
+        const res = await fetch(`${srv.baseUrl}${path}`);
+        expect(res.status).toBe(401);
+        expect(errorEnvelopeSchema.parse(await res.json()).code).toBe("unauthenticated");
+      }
+
+      const adminCandidateSignIn = await signInViaKeycloak({
+        appBaseUrl: srv.baseUrl,
+        username: "roleadmin",
+        password: TEST_USER_PASSWORD,
+      });
+      expect(adminCandidateSignIn.hasSessionCookie).toBe(true);
+
+      const disableCandidateSignIn = await signInViaKeycloak({
+        appBaseUrl: srv.baseUrl,
+        username: "roledisabled",
+        password: TEST_USER_PASSWORD,
+      });
+      expect(disableCandidateSignIn.hasSessionCookie).toBe(true);
+
+      // Promote roleadmin to admin and verify immediate effect without re-login
+      const adminCandidateUser = await appDb
+        .selectFrom("auth_user")
+        .select(["id"])
+        .where("email", "=", "roleadmin@example.com")
+        .executeTakeFirstOrThrow();
+      await ownerDb
+        .updateTable("auth_user")
+        .set({ role: "admin" })
+        .where("id", "=", adminCandidateUser.id)
+        .execute();
+
+      const adminCheck1 = await fetch(`${srv.baseUrl}/api/test/admin-only`, {
+        headers: { cookie: adminCandidateSignIn.cookieHeader },
+      });
+      expect(adminCheck1.status).toBe(200);
+
+      const meAsAdmin = meResponseSchema.parse(
+        await (
+          await fetch(`${srv.baseUrl}/api/me`, {
+            headers: { cookie: adminCandidateSignIn.cookieHeader },
+          })
+        ).json(),
+      );
+      expect(meAsAdmin.role).toBe("admin");
+      expect(meAsAdmin.adminCount).toBe(1);
+
+      // Mutating admin plugin paths return 404; email/password sign-in/up are disabled (400)
+      for (const disabledPath of EXPECTED_DISABLED_ADMIN_PATHS) {
+        const res = await fetch(`${srv.baseUrl}/api/auth${disabledPath}`, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            cookie: adminCandidateSignIn.cookieHeader,
+            origin: srv.baseUrl,
+          },
+          body: JSON.stringify({ userId: adminCandidateUser.id, role: "user" }),
+        });
+        expect(res.status).toBe(404);
+      }
+
+      for (const emailPath of ["/sign-up/email", "/sign-in/email"]) {
+        const res = await fetch(`${srv.baseUrl}/api/auth${emailPath}`, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            origin: srv.baseUrl,
+          },
+          body: JSON.stringify({ email: "x@example.com", password: "not-a-real-password" }),
+        });
+        expect(res.status).toBe(400);
+      }
+
+      // Remove roleadmin's admin role; next request on the SAME session immediately loses admin access
+      await ownerDb
+        .updateTable("auth_user")
+        .set({ role: "user" })
+        .where("id", "=", adminCandidateUser.id)
+        .execute();
+
+      const adminCheck2 = await fetch(`${srv.baseUrl}/api/test/admin-only`, {
+        headers: { cookie: adminCandidateSignIn.cookieHeader },
+      });
+      expect(adminCheck2.status).toBe(403);
+      expect(errorEnvelopeSchema.parse(await adminCheck2.json()).code).toBe("forbidden");
+
+      const meAfterDemotion = meResponseSchema.parse(
+        await (
+          await fetch(`${srv.baseUrl}/api/me`, {
+            headers: { cookie: adminCandidateSignIn.cookieHeader },
+          })
+        ).json(),
+      );
+      expect(meAfterDemotion.role).toBe("user");
+      expect(meAfterDemotion.adminCount).toBeUndefined();
+
+      // Ban roleadmin: active session is rejected and new sign-in is rejected with sign_in_blocked
+      await ownerDb
+        .updateTable("auth_user")
+        .set({ banned: true, ban_reason: "policy" })
+        .where("id", "=", adminCandidateUser.id)
+        .execute();
+
+      const bannedMe = await fetch(`${srv.baseUrl}/api/me`, {
+        headers: { cookie: adminCandidateSignIn.cookieHeader },
+      });
+      expect(bannedMe.status).toBe(401);
+      const bannedEnvelope = errorEnvelopeSchema.parse(await bannedMe.json());
+      expect(bannedEnvelope.code).toBe("unauthenticated");
+      expect(bannedEnvelope.details).toEqual({ reason: "sign_in_blocked" });
+
+      const bannedSignIn = await signInViaKeycloak({
+        appBaseUrl: srv.baseUrl,
+        username: "roleadmin",
+        password: TEST_USER_PASSWORD,
+      });
+      expect(bannedSignIn.callbackStatus).toBe(302);
+      expect(bannedSignIn.redirectLocation).toContain("error=sign_in_blocked");
+      expect(bannedSignIn.hasSessionCookie).toBe(false);
+
+      // Disable roledisabled's person: active session is rejected and new sign-in is rejected with person_disabled
+      const disabledCandidateUser = await appDb
+        .selectFrom("auth_user")
+        .select(["person_id"])
+        .where("email", "=", "roledisabled@example.com")
+        .executeTakeFirstOrThrow();
+      const disabledCandidatePersonId = requireValue(
+        disabledCandidateUser.person_id,
+        "roledisabled.person_id",
+      );
+      await ownerDb
+        .updateTable("person")
+        .set({ status: "disabled", disabled_at: clock.now() })
+        .where("id", "=", disabledCandidatePersonId)
+        .execute();
+
+      const disabledMe = await fetch(`${srv.baseUrl}/api/me`, {
+        headers: { cookie: disableCandidateSignIn.cookieHeader },
+      });
+      expect(disabledMe.status).toBe(401);
+      const disabledEnvelope = errorEnvelopeSchema.parse(await disabledMe.json());
+      expect(disabledEnvelope.code).toBe("unauthenticated");
+      expect(disabledEnvelope.details).toEqual({ reason: "person_disabled" });
+
+      const disabledSignIn = await signInViaKeycloak({
+        appBaseUrl: srv.baseUrl,
+        username: "roledisabled",
+        password: TEST_USER_PASSWORD,
+      });
+      expect(disabledSignIn.callbackStatus).toBe(302);
+      expect(disabledSignIn.redirectLocation).toContain("error=person_disabled");
+      expect(disabledSignIn.hasSessionCookie).toBe(false);
+
+      // Pre-created disabled person cannot sign in for the first time either
+      await ownerDb
+        .insertInto("person")
+        .values({
+          login: "disabled_pre",
+          full_name: "Disabled Pre",
+          email: "disabledpre@example.com",
+          kind: "employee",
+          status: "disabled",
+          disabled_at: clock.now(),
+        })
+        .execute();
+
+      const preDisabledSignIn = await signInViaKeycloak({
+        appBaseUrl: srv.baseUrl,
+        username: "disabledpre",
+        password: TEST_USER_PASSWORD,
+      });
+      expect(preDisabledSignIn.callbackStatus).toBe(302);
+      expect(preDisabledSignIn.redirectLocation).toContain("error=person_disabled");
+      expect(preDisabledSignIn.hasSessionCookie).toBe(false);
+      const preDisabledUser = await appDb
+        .selectFrom("auth_user")
+        .select(["id"])
+        .where("email", "=", "disabledpre@example.com")
+        .executeTakeFirst();
+      expect(preDisabledUser).toBeUndefined();
+    } finally {
+      await srv.stop();
+    }
+  }, 60_000);
+
+  it("redacts OIDC clientSecret and sessionSecret from auth logger output", async () => {
+    const srv = await startTestServer({ registration: "closed" });
+    try {
+      const ctx = await srv.auth.$context;
+      ctx.logger.error(
+        `OIDC token failure clientSecret=${kc.signInClient.clientSecret}`,
+        {
+          clientSecret: kc.signInClient.clientSecret,
+          sessionSecret: TEST_SESSION_SECRET,
+        },
+        new Error(`session=${TEST_SESSION_SECRET}`),
+      );
+      ctx.logger.warn(`OIDC warning ${kc.signInClient.clientSecret}`);
+
+      expect(srv.capturedLogs.length).toBeGreaterThanOrEqual(2);
+      const allLogs = srv.capturedLogs.join("\n");
+      expect(allLogs).toContain("***");
+      expect(allLogs).not.toContain(kc.signInClient.clientSecret);
+      expect(allLogs).not.toContain(TEST_SESSION_SECRET);
+    } finally {
+      await srv.stop();
+    }
+  }, 60_000);
+});

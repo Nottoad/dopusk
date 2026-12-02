@@ -1,0 +1,10 @@
+export const auth = {
+  "auth.tagline": "Доступы, которые запрашивают, согласуют, выдают и\u00a0отзывают вовремя.",
+  "auth.signInSso": "Войти через SSO",
+  "auth.sessionExpiredTitle": "Сессия истекла",
+  "auth.sessionExpiredBody":
+    "Войдите снова\u00a0— вернём на\u00a0эту страницу. Всё, что Вы ввели, сохранено в\u00a0этом браузере.",
+  "auth.deniedTitle": "Вход запрещён",
+  "auth.errorTitle": "Не\u00a0удалось войти",
+  "auth.errorBody": "Сервис входа не\u00a0ответил. Повторите попытку.",
+} as const;

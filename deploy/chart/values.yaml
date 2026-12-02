@@ -1,0 +1,267 @@
+nameOverride: ""
+fullnameOverride: ""
+
+image:
+  repository: ghcr.io/nottoad/dopusk
+  tag: ""
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+app:
+  baseUrl: "https://dopusk.example.com"
+
+bootstrapAdmin: ""
+reconcileCeiling: ""
+
+db:
+  urlEnv: "DOPUSK_DATABASE_URL"
+  maxConnections: 10
+
+auth:
+  issuer: "https://idp.example.com/realms/main"
+  clientId: "dopusk-web"
+  clientSecretEnv: "DOPUSK_OIDC_CLIENT_SECRET"
+  sessionSecretEnv: "DOPUSK_AUTH_SECRET"
+  identitySystem: "keycloak"
+  sessionLifetime: "12h"
+
+systems: []
+
+lifecycle:
+  expiryEvery: "5m"
+
+snapshot:
+  interval: "15m"
+
+outbox:
+  retryLimit: 10
+  retryDelay: "30s"
+  retryDelayMax: "10m"
+
+observability:
+  otlpEndpoint: ""
+  metricsPort: 9464
+
+notify:
+  channels: []
+  routes: {}
+  # Participant emails: off by default; nothing SMTP-related is rendered while disabled.
+  email:
+    enabled: false
+    # Sender, with an optional display name: "dopusk <noreply@example.com>". Required when enabled.
+    from: ""
+    smtp:
+      # Relay host and port. Required when enabled.
+      host: ""
+      port: 587
+      # starttls, tls or none.
+      security: starttls
+      # Empty means no authentication. With a user, enable secrets.worker.smtp for the password.
+      user: ""
+
+secrets:
+  create: false
+  api:
+    existingSecret: "dopusk-api-secrets"
+    databaseUrlKey: "DOPUSK_DATABASE_URL"
+    sessionSecretKey: "DOPUSK_AUTH_SECRET"
+    oidcClientSecretKey: "DOPUSK_OIDC_CLIENT_SECRET"
+    stringData: {}
+  worker:
+    existingSecret: "dopusk-worker-secrets"
+    databaseUrlKey: "DOPUSK_DATABASE_URL"
+    connectorKeys: {}
+    # SMTP password for notify.email.smtp.user, passed to worker only. Used while notify.email.enabled is true.
+    smtp:
+      enabled: false
+      # Empty reads the key from secrets.worker.existingSecret.
+      existingSecret: ""
+      key: "DOPUSK_SMTP_PASSWORD"
+      envName: "DOPUSK_SMTP_PASSWORD"
+    stringData: {}
+  migrate:
+    existingSecret: "dopusk-migrate-secrets"
+    databaseUrlKey: "DOPUSK_DATABASE_URL"
+    stringData: {}
+
+api:
+  replicas: 2
+  port: 3000
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+  livenessProbe:
+    initialDelaySeconds: 10
+    periodSeconds: 15
+    timeoutSeconds: 5
+    failureThreshold: 3
+  readinessProbe:
+    initialDelaySeconds: 5
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 3
+  extraEnv: []
+  extraEnvFrom: []
+  extraVolumes: []
+  extraVolumeMounts: []
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+worker:
+  replicas: 1
+  port: 3001
+  probePath: "/healthz"
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+  livenessProbe:
+    initialDelaySeconds: 10
+    periodSeconds: 15
+    timeoutSeconds: 5
+    failureThreshold: 3
+  readinessProbe:
+    initialDelaySeconds: 5
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 3
+  extraEnv: []
+  extraEnvFrom: []
+  extraVolumes: []
+  extraVolumeMounts: []
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+migrate:
+  backoffLimit: 3
+  ttlSecondsAfterFinished: 86400
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+  extraEnv: []
+  extraEnvFrom: []
+  extraVolumes: []
+  extraVolumeMounts: []
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+service:
+  type: ClusterIP
+  port: 80
+  annotations: {}
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  hosts: []
+  tls: []
+
+httpRoute:
+  enabled: false
+  annotations: {}
+  parentRefs: []
+  hostnames: []
+  pathPrefix: "/"
+
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
+  maxUnavailable: null
+
+networkPolicy:
+  enabled: true
+  dns:
+    enabled: true
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: kube-system
+    podSelector:
+      matchLabels:
+        k8s-app: kube-dns
+  # The four targets below (api.database, api.idp, worker.database, migrate.database) need a peer:
+  # podSelector, namespaceSelector or ipBlock. Without one the render fails, because a rule with only
+  # a port would allow any address. See deploy/examples/values.example.yaml.
+  api:
+    ingress:
+      from: []
+    database:
+      ports:
+        - 5432
+      namespaceSelector: {}
+      podSelector: {}
+      ipBlock: {}
+    idp:
+      ports:
+        - 443
+      namespaceSelector: {}
+      podSelector: {}
+      ipBlock: {}
+  worker:
+    database:
+      ports:
+        - 5432
+      namespaceSelector: {}
+      podSelector: {}
+      ipBlock: {}
+    # Keycloak, GitLab and the messenger over HTTPS. Add one more entry for the SMTP relay of notify.email, for example:
+    #   - ports:
+    #       - 587
+    #     ipBlock:
+    #       cidr: 203.0.113.25/32
+    egress:
+      - ports:
+          - 443
+        namespaceSelector: {}
+        podSelector: {}
+        ipBlock: {}
+  migrate:
+    database:
+      ports:
+        - 5432
+      namespaceSelector: {}
+      podSelector: {}
+      ipBlock: {}
+
+metrics:
+  annotations:
+    enabled: true
+  serviceMonitor:
+    enabled: false
+    interval: "30s"
+    scrapeTimeout: "10s"
+    labels: {}
+    namespace: ""
+  prometheusRule:
+    enabled: false
+    labels: {}
+    namespace: ""
+  dashboard:
+    enabled: false
+    labels:
+      grafana_dashboard: "1"
+    annotations: {}
+    namespace: ""

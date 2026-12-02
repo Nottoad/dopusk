@@ -1,0 +1,615 @@
+import type { Locale, MeResponse, PersonKind, PersonStatus } from "@dopusk/contract";
+import type { DopuskDatabase } from "@dopusk/db";
+import { sql } from "kysely";
+import type { Actor, UserRole } from "./actor";
+import type { Clock } from "./clock";
+import { AppError } from "./errors";
+import { readRegistrationSetting, type SettingReadLogger } from "./settings/read-key";
+
+export type SignInRejectionCode =
+  | "person_disabled"
+  | "sign_in_blocked"
+  | "registration_closed"
+  | "domain_not_allowed"
+  | "account_not_linked";
+
+export type SignInMatchStep =
+  | "auth_account"
+  | "external_account"
+  | "person_email"
+  | "registration_domain"
+  | "registration_open";
+
+export interface EvaluateOidcSignInParams {
+  action: "sign-in" | "create-user" | "link-account";
+  userId?: string;
+  sub?: string | null;
+  email?: string | null;
+  emailVerified: boolean;
+  identitySystem: string;
+  clock: Clock;
+  logger?: SettingReadLogger;
+}
+
+export type OidcSignInDecision =
+  | {
+      allowed: true;
+      matchedStep: SignInMatchStep;
+      personId?: string;
+    }
+  | {
+      allowed: false;
+      reason: SignInRejectionCode;
+    };
+
+export interface ResolvePersonParams {
+  sub?: string | null;
+  email: string;
+  emailVerified: boolean;
+  name?: string | null;
+  preferredUsername?: string | null;
+  identitySystem: string;
+  matchedPersonId?: string;
+}
+
+export interface EnsureIdentityAccountParams {
+  identitySystem: string;
+  sub: string;
+  personId: string;
+  login?: string | null;
+}
+
+export type UserActor = Extract<Actor, { kind: "user" }>;
+
+export function pickLocaleFromAcceptLanguage(
+  header: string | null | undefined,
+  fallback: Locale,
+): Locale {
+  if (!header || header.trim() === "") {
+    return fallback;
+  }
+
+  const parsed = header
+    .split(",")
+    .map((entry, index) => {
+      const [rawTag = "", ...params] = entry.trim().split(";");
+      const primary = rawTag.trim().toLowerCase().split("-")[0] ?? "";
+      const qParam = params.find((p) => p.trim().toLowerCase().startsWith("q="));
+      let q = 1;
+      if (qParam) {
+        const parsedQ = Number(qParam.trim().slice(2));
+        q = Number.isFinite(parsedQ) && parsedQ >= 0 && parsedQ <= 1 ? parsedQ : 0;
+      }
+      return { primary, q, index };
+    })
+    .sort((a, b) => b.q - a.q || a.index - b.index);
+
+  for (const item of parsed) {
+    if (item.q <= 0) continue;
+    if (item.primary === "ru" || item.primary === "en") {
+      return item.primary;
+    }
+  }
+
+  return fallback;
+}
+
+export function isUserBanned(
+  banned: boolean,
+  banExpires: Date | string | null | undefined,
+  now: Date,
+): boolean {
+  if (!banned) return false;
+  if (banExpires === null || banExpires === undefined) return true;
+  const expiresAt = banExpires instanceof Date ? banExpires : new Date(banExpires);
+  if (Number.isNaN(expiresAt.getTime())) return true;
+  return expiresAt.getTime() > now.getTime();
+}
+
+async function findPersonByIdentityExternalAccount(
+  db: DopuskDatabase,
+  identitySystem: string,
+  sub: string,
+) {
+  return db
+    .selectFrom("external_account")
+    .innerJoin("target_system", "target_system.id", "external_account.system_id")
+    .leftJoin("person", "person.id", "external_account.person_id")
+    .leftJoin("auth_user", "auth_user.person_id", "external_account.person_id")
+    .select([
+      "external_account.person_id as person_id",
+      "person.status as person_status",
+      "auth_user.id as auth_user_id",
+    ])
+    .where("target_system.code", "=", identitySystem)
+    .where("external_account.external_id", "=", sub)
+    .where("external_account.person_id", "is not", null)
+    .where((eb) =>
+      eb.or([
+        eb("external_account.created_by_dopusk", "=", true),
+        eb.and([
+          eb("person.email", "is", null),
+          eb.exists(
+            eb
+              .selectFrom("access_grant")
+              .innerJoin("entitlement", "entitlement.id", "access_grant.entitlement_id")
+              .select("access_grant.id")
+              .whereRef("access_grant.person_id", "=", "external_account.person_id")
+              .whereRef("entitlement.system_id", "=", "external_account.system_id")
+              .where("access_grant.origin", "=", "import"),
+          ),
+        ]),
+        eb.exists(
+          eb
+            .selectFrom("external_object")
+            .select("external_object.id")
+            .whereRef("external_object.system_id", "=", "external_account.system_id")
+            .where("external_object.kind", "=", "account")
+            .where("external_object.parent_external_id", "=", "")
+            .whereRef("external_object.external_id", "=", "external_account.external_id")
+            .where(
+              sql<boolean>`${sql.ref("external_object.attrs")} @> '{"emailVerified": true}'::jsonb`,
+            ),
+        ),
+      ]),
+    )
+    .executeTakeFirst();
+}
+
+async function findPersonByVerifiedEmail(db: DopuskDatabase, normalizedEmail: string) {
+  return db
+    .selectFrom("person")
+    .leftJoin("auth_user", "auth_user.person_id", "person.id")
+    .select(["person.id", "person.status", "auth_user.id as auth_user_id"])
+    .where(sql`lower(${sql.ref("person.email")})`, "=", normalizedEmail)
+    .where("person.kind", "in", ["employee", "guest"])
+    .executeTakeFirst();
+}
+
+export async function evaluateOidcSignIn(
+  db: DopuskDatabase,
+  params: EvaluateOidcSignInParams,
+): Promise<OidcSignInDecision> {
+  if (params.action === "link-account") {
+    return { allowed: false, reason: "account_not_linked" };
+  }
+
+  if (params.action === "sign-in") {
+    if (!params.userId) {
+      return { allowed: false, reason: "sign_in_blocked" };
+    }
+    const row = await db
+      .selectFrom("auth_user")
+      .leftJoin("person", "person.id", "auth_user.person_id")
+      .select([
+        "auth_user.banned",
+        "auth_user.ban_expires",
+        "auth_user.person_id",
+        "person.status as person_status",
+      ])
+      .where("auth_user.id", "=", params.userId)
+      .executeTakeFirst();
+
+    if (!row || isUserBanned(row.banned, row.ban_expires, params.clock.now())) {
+      return { allowed: false, reason: "sign_in_blocked" };
+    }
+    if (row.person_status === "disabled") {
+      return { allowed: false, reason: "person_disabled" };
+    }
+    return {
+      allowed: true,
+      matchedStep: "auth_account",
+      personId: row.person_id ?? undefined,
+    };
+  }
+
+  // Step 2: external_account in auth.identitySystem with that sub
+  const sub = params.sub?.trim() || null;
+  if (sub) {
+    const extMatch = await findPersonByIdentityExternalAccount(db, params.identitySystem, sub);
+    if (extMatch?.person_id) {
+      if (extMatch.person_status === "disabled") {
+        return { allowed: false, reason: "person_disabled" };
+      }
+      if (extMatch.auth_user_id) {
+        return { allowed: false, reason: "account_not_linked" };
+      }
+      return {
+        allowed: true,
+        matchedStep: "external_account",
+        personId: extMatch.person_id,
+      };
+    }
+  }
+
+  // Step 3: verified email matching person.email — only if that person has no auth_user yet
+  const normalizedEmail = params.email?.trim().toLowerCase() || null;
+  if (params.emailVerified && normalizedEmail) {
+    const personMatch = await findPersonByVerifiedEmail(db, normalizedEmail);
+    if (personMatch) {
+      if (!personMatch.auth_user_id) {
+        if (personMatch.status === "disabled") {
+          return { allowed: false, reason: "person_disabled" };
+        }
+        return {
+          allowed: true,
+          matchedStep: "person_email",
+          personId: personMatch.id,
+        };
+      }
+      const { mode } = await readRegistrationSetting(db, params.logger);
+      if (mode === "closed") {
+        return { allowed: false, reason: "registration_closed" };
+      }
+      // Person already has an auth_user and person_email_uq prevents creating a duplicate person
+      return { allowed: false, reason: "account_not_linked" };
+    }
+  }
+
+  // Step 4: registration mode
+  if (!normalizedEmail) {
+    return { allowed: false, reason: "registration_closed" };
+  }
+  const registration = await readRegistrationSetting(db, params.logger);
+  if (registration.mode === "closed") {
+    return { allowed: false, reason: "registration_closed" };
+  }
+  if (registration.mode === "domain") {
+    const parts = normalizedEmail.split("@");
+    const domain = parts.length === 2 ? (parts[1] ?? "") : "";
+    if (!params.emailVerified || !registration.allowedDomains.includes(domain)) {
+      return { allowed: false, reason: "domain_not_allowed" };
+    }
+    return { allowed: true, matchedStep: "registration_domain" };
+  }
+
+  return { allowed: true, matchedStep: "registration_open" };
+}
+
+function sanitizeLoginSeed(raw: string | null | undefined, email: string): string {
+  const candidate = raw?.trim() || email.split("@")[0] || "user";
+  const cleaned = candidate.replace(/[^a-zA-Z0-9._-]/g, "");
+  return cleaned.length > 0 ? cleaned : "user";
+}
+
+async function allocatePersonLogin(db: DopuskDatabase, seed: string): Promise<string> {
+  const existing = await db
+    .selectFrom("person")
+    .select(["id"])
+    .where("login", "=", seed)
+    .executeTakeFirst();
+  if (!existing) {
+    return seed;
+  }
+  return `${seed}_${crypto.randomUUID().slice(0, 6)}`;
+}
+
+export async function resolvePersonForNewAuthUser(
+  db: DopuskDatabase,
+  params: ResolvePersonParams,
+): Promise<string> {
+  if (params.matchedPersonId) {
+    return params.matchedPersonId;
+  }
+
+  const normalizedEmail = params.email.trim().toLowerCase();
+  const sub = params.sub?.trim() || null;
+  if (sub) {
+    const extMatch = await findPersonByIdentityExternalAccount(db, params.identitySystem, sub);
+    if (extMatch?.person_id && !extMatch.auth_user_id) {
+      return extMatch.person_id;
+    }
+  }
+
+  if (params.emailVerified) {
+    const personMatch = await findPersonByVerifiedEmail(db, normalizedEmail);
+    if (personMatch && !personMatch.auth_user_id) {
+      return personMatch.id;
+    }
+  }
+
+  const loginSeed = sanitizeLoginSeed(params.preferredUsername, normalizedEmail);
+  const login = await allocatePersonLogin(db, loginSeed);
+  const fullName = params.name?.trim() || loginSeed;
+
+  const created = await db
+    .insertInto("person")
+    .values({
+      login,
+      full_name: fullName,
+      email: params.emailVerified ? normalizedEmail : null,
+      kind: "employee",
+      status: "active",
+    })
+    .returning(["id"])
+    .executeTakeFirstOrThrow();
+
+  return created.id;
+}
+
+export async function checkSessionAllowed(
+  db: DopuskDatabase,
+  userId: string,
+  clock: Clock,
+): Promise<
+  | { ok: true; personId: string | null }
+  | { ok: false; reason: "sign_in_blocked" | "person_disabled" }
+> {
+  const row = await db
+    .selectFrom("auth_user")
+    .leftJoin("person", "person.id", "auth_user.person_id")
+    .select([
+      "auth_user.banned",
+      "auth_user.ban_expires",
+      "auth_user.person_id",
+      "person.status as person_status",
+    ])
+    .where("auth_user.id", "=", userId)
+    .executeTakeFirst();
+
+  if (!row || isUserBanned(row.banned, row.ban_expires, clock.now())) {
+    return { ok: false, reason: "sign_in_blocked" };
+  }
+  if (row.person_status === "disabled") {
+    return { ok: false, reason: "person_disabled" };
+  }
+  return { ok: true, personId: row.person_id };
+}
+
+export async function ensureIdentityExternalAccount(
+  db: DopuskDatabase,
+  params: EnsureIdentityAccountParams,
+): Promise<void> {
+  const system = await db
+    .selectFrom("target_system")
+    .select(["id"])
+    .where("code", "=", params.identitySystem)
+    .executeTakeFirst();
+  if (!system) {
+    return;
+  }
+
+  const existingBySub = await db
+    .selectFrom("external_account")
+    .select(["id", "person_id", "login"])
+    .where("system_id", "=", system.id)
+    .where("external_id", "=", params.sub)
+    .executeTakeFirst();
+
+  const existingForPerson = await db
+    .selectFrom("external_account")
+    .select(["id"])
+    .where("system_id", "=", system.id)
+    .where("person_id", "=", params.personId)
+    .executeTakeFirst();
+
+  if (existingBySub) {
+    if (existingBySub.person_id === null && !existingForPerson) {
+      await db
+        .updateTable("external_account")
+        .set({
+          person_id: params.personId,
+          ...(existingBySub.login === null && params.login ? { login: params.login } : {}),
+        })
+        .where("id", "=", existingBySub.id)
+        .where("person_id", "is", null)
+        .execute();
+    }
+    return;
+  }
+
+  if (existingForPerson) {
+    return;
+  }
+
+  await db
+    .insertInto("external_account")
+    .values({
+      system_id: system.id,
+      external_id: params.sub,
+      login: params.login ?? null,
+      person_id: params.personId,
+      created_by_dopusk: false,
+    })
+    .onConflict((oc) => oc.doNothing())
+    .execute();
+}
+
+export async function getActorForSession(
+  db: DopuskDatabase,
+  userId: string,
+  clock: Clock,
+): Promise<UserActor | null> {
+  const row = await db
+    .selectFrom("auth_user")
+    .innerJoin("person", "person.id", "auth_user.person_id")
+    .select([
+      "auth_user.id as user_id",
+      "auth_user.role as role",
+      "auth_user.banned as banned",
+      "auth_user.ban_expires as ban_expires",
+      "auth_user.locale as locale",
+      "person.id as person_id",
+      "person.login as login",
+      "person.status as person_status",
+    ])
+    .where("auth_user.id", "=", userId)
+    .executeTakeFirst();
+
+  if (!row) {
+    return null;
+  }
+  if (isUserBanned(row.banned, row.ban_expires, clock.now())) {
+    throw new AppError("unauthenticated", "Sign-in is blocked", { reason: "sign_in_blocked" });
+  }
+  if (row.person_status === "disabled") {
+    throw new AppError("unauthenticated", "Account is disabled", { reason: "person_disabled" });
+  }
+
+  const role: UserRole = row.role === "admin" ? "admin" : "user";
+  const locale: Locale = row.locale === "en" ? "en" : "ru";
+
+  return {
+    kind: "user",
+    userId: row.user_id,
+    personId: Number(row.person_id),
+    login: row.login,
+    role,
+    locale,
+  };
+}
+
+export function requireAuth(actor: Actor | null): Actor {
+  if (!actor) {
+    throw new AppError("unauthenticated", "Authentication required");
+  }
+  return actor;
+}
+
+export function requireAdmin(actor: Actor | null): UserActor {
+  const authed = requireAuth(actor);
+  if (authed.kind !== "user" || authed.role !== "admin") {
+    throw new AppError("forbidden", "Admin role required", { reason: "admin_required" });
+  }
+  return authed;
+}
+
+export async function isOwnerOfEntitlement(
+  db: DopuskDatabase,
+  personId: number,
+  entitlementId: number,
+): Promise<boolean> {
+  const pid = String(personId);
+  const eid = String(entitlementId);
+
+  const direct = await db
+    .selectFrom("entitlement_owner")
+    .select(["entitlement_id"])
+    .where("entitlement_id", "=", eid)
+    .where("person_id", "=", pid)
+    .executeTakeFirst();
+  if (direct) {
+    return true;
+  }
+
+  const inherited = await db
+    .selectFrom("entitlement")
+    .innerJoin("system_owner", "system_owner.system_id", "entitlement.system_id")
+    .select(["entitlement.id"])
+    .where("entitlement.id", "=", eid)
+    .where("system_owner.person_id", "=", pid)
+    .executeTakeFirst();
+  return Boolean(inherited);
+}
+
+export async function requireOwnerOf(
+  db: DopuskDatabase,
+  actor: Actor | null,
+  entitlementId: number,
+): Promise<UserActor> {
+  const authed = requireAuth(actor);
+  if (authed.kind !== "user") {
+    throw new AppError("forbidden", "Entitlement owner access required", {
+      reason: "owner_required",
+    });
+  }
+  const isOwner = await isOwnerOfEntitlement(db, authed.personId, entitlementId);
+  if (!isOwner) {
+    throw new AppError("forbidden", "Entitlement owner access required", {
+      reason: "owner_required",
+    });
+  }
+  return authed;
+}
+
+export async function getMe(db: DopuskDatabase, actor: UserActor): Promise<MeResponse> {
+  const userRow = await db
+    .selectFrom("auth_user")
+    .innerJoin("person", "person.id", "auth_user.person_id")
+    .select([
+      "auth_user.role as role",
+      "auth_user.locale as locale",
+      "person.id as person_id",
+      "person.login as login",
+      "person.full_name as full_name",
+      "person.kind as kind",
+      "person.status as status",
+      "person.title as title",
+      "person.team as team",
+    ])
+    .where("auth_user.id", "=", actor.userId)
+    .executeTakeFirst();
+
+  if (!userRow) {
+    throw new AppError("unauthenticated", "Authentication required");
+  }
+
+  const personId = String(userRow.person_id);
+  const ownedRows = await db
+    .selectFrom("entitlement")
+    .leftJoin("entitlement_owner", (join) =>
+      join
+        .onRef("entitlement_owner.entitlement_id", "=", "entitlement.id")
+        .on("entitlement_owner.person_id", "=", personId),
+    )
+    .leftJoin("system_owner", (join) =>
+      join
+        .onRef("system_owner.system_id", "=", "entitlement.system_id")
+        .on("system_owner.person_id", "=", personId),
+    )
+    .select(["entitlement.id as id"])
+    .distinct()
+    .where((eb) =>
+      eb.or([
+        eb("entitlement_owner.person_id", "is not", null),
+        eb("system_owner.person_id", "is not", null),
+      ]),
+    )
+    .orderBy("entitlement.id", "asc")
+    .execute();
+
+  const role: UserRole = userRow.role === "admin" ? "admin" : "user";
+  let adminCount: number | undefined;
+  if (role === "admin") {
+    const countRow = await db
+      .selectFrom("auth_user")
+      .select((eb) => eb.fn.count<string>("id").as("count"))
+      .where("role", "=", "admin")
+      .executeTakeFirst();
+    adminCount = Number(countRow?.count ?? 0);
+  }
+
+  return {
+    person: {
+      id: Number(userRow.person_id),
+      login: userRow.login,
+      fullName: userRow.full_name,
+      kind: userRow.kind as PersonKind,
+      status: userRow.status as PersonStatus,
+      ...(userRow.title !== null ? { title: userRow.title } : {}),
+      ...(userRow.team !== null ? { team: userRow.team } : {}),
+    },
+    role,
+    locale: userRow.locale === "en" ? "en" : "ru",
+    owns: ownedRows.map((row) => Number(row.id)),
+    ...(adminCount !== undefined ? { adminCount } : {}),
+  };
+}
+
+export async function updateMyLocale(
+  db: DopuskDatabase,
+  actor: UserActor,
+  locale: Locale,
+  clock: Clock,
+): Promise<MeResponse> {
+  await db
+    .updateTable("auth_user")
+    .set({
+      locale,
+      updated_at: clock.now(),
+    })
+    .where("id", "=", actor.userId)
+    .execute();
+
+  return getMe(db, actor);
+}

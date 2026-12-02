@@ -1,0 +1,62 @@
+env: stand
+
+app:
+  baseUrl: http://localhost:3000
+
+db:
+  urlEnv: DOPUSK_DATABASE_URL
+  maxConnections: 10
+
+auth:
+  issuer: http://localhost:8080/realms/dopusk-test
+  clientId: dopusk-web
+  clientSecretEnv: DOPUSK_OIDC_CLIENT_SECRET
+  sessionSecretEnv: DOPUSK_AUTH_SECRET
+  identitySystem: keycloak
+  sessionLifetime: 12h
+
+systems:
+  - code: keycloak
+    name: Keycloak
+    type: keycloak
+    connection:
+      baseUrl: http://keycloak:8080
+      realm: dopusk-test
+      clientId: dopusk-connector
+      # Mirrors the FGAP of the realm fixture: realm-admin-custom and the composites containing it.
+      forbiddenRoles:
+        realm:
+          - realm-admin-custom
+          - composite-forbidden
+          - composite-forbidden-nested
+        clients:
+          sample-app:
+            - sample-composite-forbidden
+    secrets:
+      clientSecretEnv: DOPUSK_KEYCLOAK_CLIENT_SECRET
+    mark: 0
+    reconcileCeiling: observe
+
+lifecycle:
+  expiryEvery: 1m
+
+snapshot:
+  interval: 15m
+
+outbox:
+  retryLimit: 10
+  retryDelay: 30s
+  retryDelayMax: 10m
+
+# Participant emails go to Mailpit: plain SMTP, no authentication.
+notify:
+  email:
+    enabled: true
+    from: noreply@example.com
+    smtp:
+      host: mailpit
+      port: 1025
+      security: none
+
+bootstrapAdmin: admin@example.com
+clockFile: /var/lib/dopusk/clock/offset

@@ -1,0 +1,23 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+rule_files:
+  - /etc/prometheus/dopusk.rules.yaml
+
+scrape_configs:
+  - job_name: dopusk-api
+    metrics_path: /metrics
+    static_configs:
+      - targets:
+          - api:9464
+        labels:
+          component: api
+
+  - job_name: dopusk-worker
+    metrics_path: /metrics
+    static_configs:
+      - targets:
+          - worker:9464
+        labels:
+          component: worker

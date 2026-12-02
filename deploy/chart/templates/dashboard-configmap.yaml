@@ -1,0 +1,22 @@
+{{- if .Values.metrics.dashboard.enabled -}}
+{{- $fullName := include "dopusk.fullname" . -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $fullName }}-dashboard
+  {{- if .Values.metrics.dashboard.namespace }}
+  namespace: {{ .Values.metrics.dashboard.namespace }}
+  {{- end }}
+  labels:
+    {{- include "dopusk.labels" . | nindent 4 }}
+    {{- with .Values.metrics.dashboard.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+  {{- with .Values.metrics.dashboard.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+data:
+  dopusk.json: |
+    {{- .Files.Get "files/dopusk.json" | trim | nindent 4 }}
+{{- end }}

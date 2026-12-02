@@ -1,0 +1,35 @@
+{
+  "name": "@dopusk/api",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@dopusk/config": "workspace:*",
+    "@dopusk/connector-gitlab": "workspace:*",
+    "@dopusk/connector-keycloak": "workspace:*",
+    "@dopusk/connector-kit": "workspace:*",
+    "@dopusk/contract": "workspace:*",
+    "@dopusk/core": "workspace:*",
+    "@dopusk/db": "workspace:*",
+    "@dopusk/notify": "workspace:*",
+    "@dopusk/observability": "workspace:*",
+    "@elysiajs/static": "catalog:",
+    "better-auth": "catalog:",
+    "elysia": "catalog:",
+    "kysely": "catalog:",
+    "pg-boss": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@dopusk/testing": "workspace:*",
+    "@types/bun": "catalog:",
+    "typescript": "catalog:"
+  }
+}

@@ -1,0 +1,119 @@
+import type { RejectionReason } from "@dopusk/contract";
+import { getReasonText } from "@dopusk/i18n";
+import { Button, Panel } from "@dopusk/ui";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useRouter } from "@tanstack/react-router";
+import { useState } from "react";
+import {
+  clearSessionExpired,
+  consumeSessionExpired,
+  sanitizeReturnTo,
+} from "../../lib/authRedirect";
+import { ApiError } from "../../lib/errors";
+import { useI18n } from "../../lib/i18n";
+import { meKeys, signInWithSsoMutationOptions } from "../../services/me";
+
+export type SignInDeniedReason = Extract<
+  RejectionReason,
+  | "person_disabled"
+  | "sign_in_blocked"
+  | "registration_closed"
+  | "domain_not_allowed"
+  | "account_not_linked"
+>;
+
+const SIGN_IN_DENIED_REASONS = new Set<string>([
+  "person_disabled",
+  "sign_in_blocked",
+  "registration_closed",
+  "domain_not_allowed",
+  "account_not_linked",
+]);
+
+export function isSignInDeniedReason(value: string | undefined): value is SignInDeniedReason {
+  return typeof value === "string" && SIGN_IN_DENIED_REASONS.has(value);
+}
+
+export interface LoginViewProps {
+  productName: string;
+  returnTo?: string;
+  reason?: string;
+  expired?: boolean;
+}
+
+export function LoginView({ productName, returnTo, reason, expired = false }: LoginViewProps) {
+  const { t, locale } = useI18n();
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const signInMutation = useMutation(signInWithSsoMutationOptions());
+
+  const [sessionExpired] = useState<boolean>(() => expired || consumeSessionExpired());
+  const [runtimeDeniedReason, setRuntimeDeniedReason] = useState<SignInDeniedReason | undefined>();
+
+  const safeReturnTo = sanitizeReturnTo(returnTo);
+  const deniedReason = runtimeDeniedReason ?? (isSignInDeniedReason(reason) ? reason : undefined);
+  const hasSignInError = signInMutation.isError && !deniedReason;
+
+  const handleSignIn = () => {
+    setRuntimeDeniedReason(undefined);
+    signInMutation.mutate(safeReturnTo, {
+      onSuccess: (result) => {
+        clearSessionExpired();
+        if (result.redirectUrl) {
+          window.location.assign(result.redirectUrl);
+          return;
+        }
+        void queryClient.invalidateQueries({ queryKey: meKeys.all });
+        void router.navigate({ href: safeReturnTo });
+      },
+      onError: (err) => {
+        if (err instanceof ApiError && isSignInDeniedReason(err.reason)) {
+          setRuntimeDeniedReason(err.reason);
+        }
+      },
+    });
+  };
+
+  return (
+    <div className="auth-shell">
+      <div className="auth-box">
+        <Panel>
+          <div className="auth-body">
+            <h1 className="h1">{productName}</h1>
+
+            {deniedReason ? (
+              <div className="col" style={{ gap: 4 }}>
+                <p className="h2">{t("auth.deniedTitle")}</p>
+                <p className="hint err-tx">{getReasonText(locale, "auth", deniedReason)}</p>
+              </div>
+            ) : sessionExpired ? (
+              <div className="col" style={{ gap: 4 }}>
+                <p className="h2">{t("auth.sessionExpiredTitle")}</p>
+                <p className="mu">{t("auth.sessionExpiredBody")}</p>
+              </div>
+            ) : (
+              <p className="lead mu">{t("auth.tagline")}</p>
+            )}
+
+            {hasSignInError ? (
+              <div className="col" style={{ gap: 4 }}>
+                <p className="b">{t("auth.errorTitle")}</p>
+                <p className="hint err-tx">{t("auth.errorBody")}</p>
+              </div>
+            ) : null}
+
+            <Button
+              variant="primary"
+              size="md"
+              busy={signInMutation.isPending}
+              busyLabel={t("common.sending")}
+              onClick={handleSignIn}
+            >
+              {hasSignInError ? t("common.retry") : t("auth.signInSso")}
+            </Button>
+          </div>
+        </Panel>
+      </div>
+    </div>
+  );
+}

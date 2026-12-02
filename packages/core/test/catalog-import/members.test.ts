@@ -1,0 +1,897 @@
+import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import { type AppConfig, loadConfig } from "@dopusk/config";
+import type { ExternalMember, ExternalObject } from "@dopusk/connector-kit";
+import type { ImportMemberOrphan } from "@dopusk/contract";
+import { type DopuskDatabase, type Json, syncTargetSystems } from "@dopusk/db";
+import { createTestDatabase, ManualClock, type TestDatabase } from "@dopusk/testing";
+import {
+  type Actor,
+  applyMemberImport,
+  applySystemSnapshot,
+  previewMemberImport,
+  updateAdminSettings,
+} from "../../src/index";
+import { openNamedDb, waitForLockWait } from "../locks";
+
+const ADMIN: Actor = {
+  kind: "user",
+  userId: "members-admin",
+  personId: 1,
+  login: "members.admin",
+  role: "admin",
+  locale: "en",
+};
+
+const USER: Actor = { ...ADMIN, userId: "members-user", personId: 2, role: "user" };
+
+const clock = new ManualClock("2026-10-01T10:00:00.000Z");
+
+const TEST_YAML = `
+app:
+  baseUrl: https://dopusk.example.com
+auth:
+  issuer: https://idp.example.com/realms/main
+  clientId: dopusk-web
+  identitySystem: keycloak
+systems:
+  - code: keycloak
+    name: Keycloak
+    type: keycloak
+    connection:
+      baseUrl: https://idp.example.com
+      realm: main
+      import:
+        excludeAccounts:
+          - svc-connector
+        serviceAccounts:
+          - svc-bot
+        externalAccounts:
+          - partner.user
+  - code: gitlab
+    name: GitLab
+    type: gitlab
+    connection:
+      baseUrl: https://git.example.com
+`;
+
+interface SeedAccount {
+  id: string;
+  login: string;
+  email?: string;
+  emailVerified?: boolean;
+  enabled?: boolean;
+  level?: string;
+}
+
+const ACCOUNTS: SeedAccount[] = [
+  { id: "u-a", login: "alice", email: "alice@example.com" },
+  { id: "u-b", login: "bob", email: "bob@example.com" },
+  { id: "u-c", login: "carol.admin", email: "carol@example.com" },
+  { id: "u-d", login: "svc-bot", email: "svc.bot@example.com" },
+  { id: "u-e", login: "partner.user", email: "partner.user@example.com" },
+  { id: "u-f", login: "svc-connector", email: "svc.connector@example.com" },
+  { id: "u-g", login: "gina", email: "gina@example.com" },
+  { id: "u-h", login: "hank", email: "hank@example.com" },
+  { id: "u-i", login: "ivan", email: "ivan@example.com", enabled: false },
+  { id: "u-j", login: "jack" },
+  { id: "u-k", login: "kim.second", email: "kim@example.com" },
+];
+
+const ORPHANS: ImportMemberOrphan[] = [
+  { entitlementId: 0, externalId: "u-i", login: "ivan", reason: "disabled" },
+  { entitlementId: 0, externalId: "u-j", login: "jack", reason: "no_email" },
+];
+
+const GROUP = "/import/people";
+
+describe("core member import: people resolution", () => {
+  let tdb: TestDatabase;
+  let db: DopuskDatabase;
+  let config: AppConfig;
+  let keycloakSystemId: string;
+  let peopleId: number;
+  let emptyId: number;
+  let gitlabId: number;
+  let bobId: string;
+  let carolId: string;
+  let options: { config: AppConfig; clock: ManualClock };
+
+  const insertPerson = (login: string, email: string | null, kind = "employee") =>
+    db
+      .insertInto("person")
+      .values({ login, full_name: login, email, kind, status: "active" })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+
+  beforeAll(async () => {
+    tdb = await createTestDatabase();
+    db = tdb.appDb;
+    config = loadConfig(
+      {
+        DOPUSK_ENV: "test",
+        DOPUSK_APP_BASE_URL: "https://dopusk.example.com",
+        DOPUSK_AUTH_ISSUER: "https://idp.example.com/realms/main",
+        DOPUSK_AUTH_CLIENT_ID: "dopusk-web",
+        DOPUSK_AUTH_IDENTITY_SYSTEM: "keycloak",
+        DOPUSK_DATABASE_URL: tdb.appUrl,
+        DOPUSK_AUTH_SECRET: "members-import-session-secret-32-bytes",
+        DOPUSK_OIDC_CLIENT_SECRET: "members-import-oidc-secret-value",
+      },
+      { profile: "api", yaml: TEST_YAML },
+    );
+    options = { config, clock };
+    await syncTargetSystems(db, config.systems);
+    keycloakSystemId = (
+      await db
+        .selectFrom("target_system")
+        .select("id")
+        .where("code", "=", "keycloak")
+        .executeTakeFirstOrThrow()
+    ).id;
+    const gitlabSystemId = (
+      await db
+        .selectFrom("target_system")
+        .select("id")
+        .where("code", "=", "gitlab")
+        .executeTakeFirstOrThrow()
+    ).id;
+
+    // Existing people: the snapshot links accounts by a unique email, never by login.
+    carolId = (await insertPerson("carol", "carol@example.com")).id;
+    await db
+      .insertInto("external_account")
+      .values({
+        system_id: keycloakSystemId,
+        external_id: "u-c2",
+        login: "carol",
+        person_id: carolId,
+      })
+      .execute();
+    await insertPerson("gina", "gina.other@example.com");
+    await insertPerson("kim", "kim@example.com");
+    await insertPerson("kim.admin", "kim@example.com", "legacy");
+
+    const insertAccess = async (systemId: string, code: string, object: string) =>
+      Number(
+        (
+          await db
+            .insertInto("entitlement")
+            .values({
+              system_id: systemId,
+              code,
+              name: code,
+              external_ref: JSON.stringify({ object }),
+              reconcile_mode: "off",
+            })
+            .returning("id")
+            .executeTakeFirstOrThrow()
+        ).id,
+      );
+    peopleId = await insertAccess(keycloakSystemId, "import-people", GROUP);
+    emptyId = await insertAccess(keycloakSystemId, "import-empty", "/import/empty");
+    gitlabId = await insertAccess(gitlabSystemId, "gitlab-project", "project:demo");
+
+    const objects: ExternalObject[] = [
+      { kind: "group", externalId: GROUP, name: "Imported People", attrs: {} },
+      ...ACCOUNTS.map((account) => ({
+        kind: "account" as const,
+        externalId: account.id,
+        name: account.login,
+        attrs: {
+          login: account.login,
+          enabled: account.enabled ?? true,
+          emailVerified: account.emailVerified ?? true,
+          ...(account.email !== undefined ? { email: account.email } : {}),
+          ...(account.id === "u-a"
+            ? { firstName: "Alice", lastName: "Example", title: "Engineer", team: "Platform" }
+            : {}),
+        },
+      })),
+    ];
+    const members: ExternalMember[] = ACCOUNTS.map((account) => ({
+      account: { externalId: account.id, login: account.login },
+      attrs: {},
+    }));
+    await applySystemSnapshot(db, {
+      systemId: keycloakSystemId,
+      systemCode: "keycloak",
+      identitySystemCode: "keycloak",
+      objects,
+      membersByGroup: new Map([[GROUP, members]]),
+      clock,
+    });
+
+    // Appeared after the snapshot: the import links the account by its unique email.
+    bobId = (await insertPerson("bob", "bob@example.com")).id;
+    // An account of the snapshot without its `external_account` row gets one on import.
+    await db.deleteFrom("external_account").where("external_id", "=", "u-h").execute();
+  }, 120_000);
+
+  afterAll(async () => {
+    await tdb?.stop();
+  }, 60_000);
+
+  const preview = (ids: number[], actor: Actor | null = ADMIN) =>
+    previewMemberImport(db, actor, ids, options);
+  const apply = (ids: number[], actor: Actor | null = ADMIN) =>
+    applyMemberImport(db, actor, ids, options);
+
+  async function countRows(table: "person" | "access_grant" | "audit_event"): Promise<number> {
+    const row = await db
+      .selectFrom(table)
+      .select((eb) => eb.fn.countAll<string>().as("n"))
+      .executeTakeFirstOrThrow();
+    return Number(row.n);
+  }
+
+  async function snapshotCounts() {
+    const linked = await db
+      .selectFrom("external_account")
+      .select((eb) => eb.fn.countAll<string>().as("n"))
+      .where("person_id", "is not", null)
+      .executeTakeFirstOrThrow();
+    const [people, grants, auditEvents] = await Promise.all([
+      countRows("person"),
+      countRows("access_grant"),
+      countRows("audit_event"),
+    ]);
+    return { people, grants, linkedAccounts: Number(linked.n), auditEvents };
+  }
+
+  function detailsOf(event: { details: Json }): Record<string, unknown> {
+    if (
+      typeof event.details !== "object" ||
+      event.details === null ||
+      Array.isArray(event.details)
+    ) {
+      throw new Error("expected audit details object");
+    }
+    return event.details;
+  }
+
+  it("requires an admin and access items of one existing system", async () => {
+    await expect(preview([peopleId], null)).rejects.toMatchObject({ code: "unauthenticated" });
+    await expect(apply([peopleId], null)).rejects.toMatchObject({ code: "unauthenticated" });
+    await expect(preview([peopleId], USER)).rejects.toMatchObject({ code: "forbidden" });
+    await expect(apply([peopleId], USER)).rejects.toMatchObject({ code: "forbidden" });
+    await expect(preview([peopleId, 999_999])).rejects.toMatchObject({ code: "not_found" });
+    await expect(apply([999_999])).rejects.toMatchObject({ code: "not_found" });
+    await expect(preview([peopleId, gitlabId])).rejects.toMatchObject({ code: "validation" });
+    await expect(apply([gitlabId, peopleId])).rejects.toMatchObject({ code: "validation" });
+  });
+
+  it("previews grants to create, their terms and orphans without writing", async () => {
+    const before = await snapshotCounts();
+    const grants = [
+      { entitlementId: peopleId, entitlementName: "import-people", count: 8, perpetual: true },
+      { entitlementId: emptyId, entitlementName: "import-empty", count: 0, perpetual: true },
+    ];
+    const orphans = ORPHANS.map((orphan) => ({ ...orphan, entitlementId: peopleId }));
+    // Repeated access items are imported once.
+    expect(await preview([peopleId, emptyId, peopleId])).toEqual({
+      snapshotAt: "2026-10-01T10:00:00.000Z",
+      snapshotMissing: false,
+      grants,
+      orphans,
+      termRange: { perpetualCount: 2 },
+    });
+    expect(await snapshotCounts()).toEqual(before);
+  });
+
+  it("creates people with the configured kinds, links accounts and skips orphans and excluded accounts", async () => {
+    const report = await apply([peopleId, emptyId]);
+    expect(report).toEqual({
+      created: 8,
+      skipped: 1,
+      byEntitlement: [
+        { entitlementId: peopleId, created: 8, skipped: 1 },
+        { entitlementId: emptyId, created: 0, skipped: 0 },
+      ],
+      orphans: ORPHANS.map((orphan) => ({ ...orphan, entitlementId: peopleId })),
+      emptyEntitlements: [emptyId],
+    });
+
+    const people = await db
+      .selectFrom("person")
+      .select(["id", "login", "full_name", "email", "kind", "title", "team", "status"])
+      .execute();
+    const byLogin = new Map(people.map((person) => [person.login, person]));
+    expect([...byLogin.keys()].sort()).toEqual([
+      "alice",
+      "bob",
+      "carol",
+      "carol.admin",
+      "gina",
+      "gina-2",
+      "hank",
+      "kim",
+      "kim.admin",
+      "kim.second",
+      "partner.user",
+      "svc-bot",
+    ]);
+    expect(byLogin.get("alice")).toMatchObject({
+      full_name: "Alice Example",
+      email: "alice@example.com",
+      kind: "employee",
+      title: "Engineer",
+      team: "Platform",
+      status: "active",
+    });
+    // A second account of a person who already has one in the system.
+    expect(byLogin.get("carol.admin")).toMatchObject({
+      kind: "legacy",
+      email: "carol@example.com",
+    });
+    // An email owned by two people is ambiguous: a new legacy person, never a wrong link.
+    expect(byLogin.get("kim.second")).toMatchObject({ kind: "legacy", email: "kim@example.com" });
+    expect(byLogin.get("svc-bot")).toMatchObject({ kind: "service" });
+    expect(byLogin.get("partner.user")).toMatchObject({ kind: "guest" });
+    // The login is taken by another person.
+    expect(byLogin.get("gina-2")).toMatchObject({ kind: "employee", email: "gina@example.com" });
+    expect(byLogin.get("hank")).toMatchObject({ kind: "employee" });
+    expect(byLogin.get("bob")?.id).toBe(bobId);
+    expect(byLogin.get("carol")?.id).toBe(carolId);
+
+    const accounts = await db
+      .selectFrom("external_account")
+      .select(["external_id", "person_id", "created_by_dopusk"])
+      .where("system_id", "=", keycloakSystemId)
+      .execute();
+    const loginOf = (personId: string | null) =>
+      people.find((person) => person.id === personId)?.login ?? "-";
+    expect(
+      accounts.map((account) => `${account.external_id}=${loginOf(account.person_id)}`).sort(),
+    ).toEqual([
+      "u-a=alice",
+      "u-b=bob",
+      "u-c2=carol",
+      "u-c=carol.admin",
+      "u-d=svc-bot",
+      "u-e=partner.user",
+      "u-f=-",
+      "u-g=gina-2",
+      "u-h=hank",
+      "u-i=-",
+      "u-j=-",
+      "u-k=kim.second",
+    ]);
+    expect(accounts.every((account) => account.created_by_dopusk === false)).toBe(true);
+
+    const grants = await db
+      .selectFrom("access_grant")
+      .selectAll()
+      .where("entitlement_id", "=", String(peopleId))
+      .execute();
+    expect(grants).toHaveLength(8);
+    for (const grant of grants) {
+      expect(grant).toMatchObject({
+        origin: "import",
+        status: "active",
+        request_item_id: null,
+        expires_at: null,
+        valid_from: clock.now(),
+        revoke_reason: null,
+      });
+    }
+
+    const accesses = await db
+      .selectFrom("entitlement")
+      .select(["id", "reconcile_mode", "revision"])
+      .where("system_id", "=", keycloakSystemId)
+      .orderBy("id", "asc")
+      .execute();
+    expect(accesses).toEqual([
+      { id: String(peopleId), reconcile_mode: "observe", revision: 2 },
+      { id: String(emptyId), reconcile_mode: "observe", revision: 2 },
+    ]);
+
+    const events = await db
+      .selectFrom("audit_event")
+      .select(["action", "object_type", "object_id", "correlation_id", "details"])
+      .orderBy("id", "asc")
+      .execute();
+    expect(events).toHaveLength(11);
+    expect(new Set(events.map((event) => event.correlation_id)).size).toBe(1);
+    expect(events.every((event) => event.action === "import.applied")).toBe(true);
+    expect(events.at(-1)?.object_type).toBe("target_system");
+    expect(events.at(-1)?.details).toEqual({
+      created: 8,
+      skipped: 1,
+      orphans: 2,
+      emptyEntitlements: 1,
+      entitlements: 2,
+    });
+    const grantEvents = events.filter((event) => event.object_type === "access_grant");
+    expect(grantEvents.map((event) => detailsOf(event).personLogin)).toEqual([
+      "alice",
+      "bob",
+      "carol.admin",
+      "svc-bot",
+      "partner.user",
+      "gina-2",
+      "hank",
+      "kim.second",
+    ]);
+    expect(grantEvents.map((event) => detailsOf(event).personCreated)).toEqual([
+      true,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+    ]);
+    expect(grantEvents[0]?.details).toMatchObject({
+      system: "keycloak",
+      entitlementId: peopleId,
+      code: "import-people",
+      externalId: "u-a",
+      expiresAt: null,
+    });
+    const accessEvents = events.filter((event) => event.object_type === "entitlement");
+    expect(accessEvents.map((event) => event.object_id)).toEqual([
+      String(peopleId),
+      String(emptyId),
+    ]);
+    expect(accessEvents[0]?.details).toEqual({
+      system: "keycloak",
+      code: "import-people",
+      created: 8,
+      skipped: 1,
+      orphans: 2,
+      empty: false,
+      reconcileMode: { before: "off", after: "observe" },
+      revision: 2,
+    });
+    expect(accessEvents[1]?.details).toMatchObject({ empty: true, created: 0 });
+  });
+
+  it("re-imports without duplicates, new people or mode changes", async () => {
+    const before = await snapshotCounts();
+    const report = await apply([peopleId, emptyId]);
+    expect(report).toEqual({
+      created: 0,
+      skipped: 9,
+      byEntitlement: [
+        { entitlementId: peopleId, created: 0, skipped: 9 },
+        { entitlementId: emptyId, created: 0, skipped: 0 },
+      ],
+      orphans: ORPHANS.map((orphan) => ({ ...orphan, entitlementId: peopleId })),
+      emptyEntitlements: [emptyId],
+    });
+    expect(await snapshotCounts()).toEqual({ ...before, auditEvents: before.auditEvents + 3 });
+    const accesses = await db
+      .selectFrom("entitlement")
+      .select(["reconcile_mode", "revision"])
+      .where("system_id", "=", keycloakSystemId)
+      .execute();
+    expect(accesses).toEqual([
+      { reconcile_mode: "observe", revision: 2 },
+      { reconcile_mode: "observe", revision: 2 },
+    ]);
+  });
+
+  it("omits defaultDays from preview grants and termRange when perpetualDefault is restored to true", async () => {
+    const first = await updateAdminSettings(
+      db,
+      ADMIN,
+      {
+        settings: {
+          terms: { standard: { perpetualDefault: false, defaultDays: 90, maxDays: 180 } },
+        },
+        revision: 1,
+      },
+      { clock },
+    );
+    await updateAdminSettings(
+      db,
+      ADMIN,
+      { settings: { terms: { standard: { perpetualDefault: true } } }, revision: first.revision },
+      { clock },
+    );
+
+    expect(await preview([peopleId])).toEqual({
+      snapshotAt: "2026-10-01T10:00:00.000Z",
+      snapshotMissing: false,
+      grants: [
+        {
+          entitlementId: peopleId,
+          entitlementName: "import-people",
+          count: 0,
+          perpetual: true,
+        },
+      ],
+      orphans: ORPHANS.map((orphan) => ({ ...orphan, entitlementId: peopleId })),
+      termRange: { perpetualCount: 1 },
+    });
+  });
+
+  async function gitlabSystemId(): Promise<string> {
+    return (
+      await db
+        .selectFrom("target_system")
+        .select("id")
+        .where("code", "=", "gitlab")
+        .executeTakeFirstOrThrow()
+    ).id;
+  }
+
+  async function applyGitlabSnapshot(groups: Record<string, SeedAccount[]>): Promise<void> {
+    const accounts = Object.values(groups).flat();
+    await applySystemSnapshot(db, {
+      systemId: await gitlabSystemId(),
+      systemCode: "gitlab",
+      identitySystemCode: "keycloak",
+      objects: [
+        ...Object.keys(groups).map((object) => ({
+          kind: "group" as const,
+          externalId: object,
+          name: object,
+          attrs: {},
+        })),
+        ...accounts.map((account) => ({
+          kind: "account" as const,
+          externalId: account.id,
+          name: account.login,
+          attrs: {
+            login: account.login,
+            enabled: account.enabled ?? true,
+            ...(account.email !== undefined ? { email: account.email } : {}),
+          },
+        })),
+      ],
+      membersByGroup: new Map(
+        Object.entries(groups).map(([object, members]) => [
+          object,
+          members.map((account) => ({
+            account: { externalId: account.id, login: account.login },
+            attrs: account.level !== undefined ? { accessLevel: account.level } : {},
+          })),
+        ]),
+      ),
+      clock,
+    });
+  }
+
+  async function linkGitlabAccount(externalId: string, login: string, personId: string) {
+    await db
+      .insertInto("external_account")
+      .values({
+        system_id: await gitlabSystemId(),
+        external_id: externalId,
+        login,
+        person_id: personId,
+      })
+      .execute();
+  }
+
+  const disable = (personId: string) =>
+    db
+      .updateTable("person")
+      .set({ status: "disabled", disabled_at: clock.now() })
+      .where("id", "=", personId)
+      .execute();
+
+  const grantsOf = (personId: string) =>
+    db.selectFrom("access_grant").select("status").where("person_id", "=", personId).execute();
+
+  it("skips members matched to a disabled person, by a linked account or by email", async () => {
+    const linkedId = (await insertPerson("dis.linked", "dis.linked@example.com")).id;
+    await linkGitlabAccount("g-linked", "dis.linked", linkedId);
+    await disable(linkedId);
+    await applyGitlabSnapshot({
+      "project:demo": [
+        { id: "g-linked", login: "dis.linked", email: "dis.linked@example.com" },
+        { id: "g-email", login: "dis.email", email: "dis.email@example.com" },
+        { id: "g-active", login: "still.active", email: "still.active@example.com" },
+      ],
+    });
+    // Appeared after the snapshot, so only the import can match them by email.
+    const emailId = (await insertPerson("dis.email", "dis.email@example.com")).id;
+    await disable(emailId);
+    const activeId = (await insertPerson("still.active", "still.active@example.com")).id;
+
+    const previewed = await preview([gitlabId]);
+    expect(previewed.grants).toEqual([
+      expect.objectContaining({ entitlementId: gitlabId, count: 1 }),
+    ]);
+
+    const report = await apply([gitlabId]);
+    expect(report).toMatchObject({
+      created: 1,
+      skipped: 2,
+      byEntitlement: [{ entitlementId: gitlabId, created: 1, skipped: 2 }],
+    });
+    expect(await grantsOf(linkedId)).toEqual([]);
+    expect(await grantsOf(emailId)).toEqual([]);
+    expect(await grantsOf(activeId)).toEqual([{ status: "active" }]);
+    const emailAccount = await db
+      .selectFrom("external_account")
+      .select("person_id")
+      .where("external_id", "=", "g-email")
+      .executeTakeFirstOrThrow();
+    expect(emailAccount.person_id).toBeNull();
+  });
+
+  it("skips a linked member whose offboarding commits while the import waits for the person", async () => {
+    const raceId = (await insertPerson("race.member", "race.member@example.com")).id;
+    await linkGitlabAccount("g-race", "race.member", raceId);
+    const raceAccessId = Number(
+      (
+        await db
+          .insertInto("entitlement")
+          .values({
+            system_id: await gitlabSystemId(),
+            code: "gitlab-race",
+            name: "gitlab-race",
+            external_ref: JSON.stringify({ object: "project:race" }),
+            reconcile_mode: "off",
+          })
+          .returning("id")
+          .executeTakeFirstOrThrow()
+      ).id,
+    );
+    await applyGitlabSnapshot({
+      "project:race": [{ id: "g-race", login: "race.member", email: "race.member@example.com" }],
+    });
+
+    const offboardDb = openNamedDb(tdb.appUrl, "members-offboard");
+    const importDb = openNamedDb(tdb.appUrl, "members-import");
+    let releaseOffboarding: () => void = () => {};
+    const offboardingGate = new Promise<void>((resolve) => {
+      releaseOffboarding = resolve;
+    });
+    let offboardingHolds: () => void = () => {};
+    const offboardingReady = new Promise<void>((resolve) => {
+      offboardingHolds = resolve;
+    });
+    // Offboarding locks the person and disables it before it locks the person's grants.
+    const offboarding = offboardDb.transaction().execute(async (trx) => {
+      await trx
+        .selectFrom("person")
+        .select("id")
+        .where("id", "=", raceId)
+        .forNoKeyUpdate()
+        .executeTakeFirstOrThrow();
+      await trx
+        .updateTable("person")
+        .set({ status: "disabled", disabled_at: clock.now() })
+        .where("id", "=", raceId)
+        .execute();
+      offboardingHolds();
+      await offboardingGate;
+    });
+
+    try {
+      await offboardingReady;
+      let importSettled = false;
+      const imported = applyMemberImport(importDb, ADMIN, [raceAccessId], options).finally(() => {
+        importSettled = true;
+      });
+      const wait = await waitForLockWait({
+        observer: tdb.ownerDb,
+        waiter: "members-import",
+        blocker: "members-offboard",
+        settled: () => importSettled,
+      });
+      releaseOffboarding();
+      await offboarding;
+      const report = await imported;
+
+      expect(await grantsOf(raceId)).toEqual([]);
+      expect(report).toMatchObject({ created: 0, skipped: 1 });
+      expect(wait).toBe("waited");
+    } finally {
+      releaseOffboarding();
+      await offboarding.catch(() => {});
+      await offboardDb.destroy();
+      await importDb.destroy();
+    }
+  });
+
+  it("skips GitLab members whose access level differs from the item level in preview and apply", async () => {
+    const devAccessId = Number(
+      (
+        await db
+          .insertInto("entitlement")
+          .values({
+            system_id: await gitlabSystemId(),
+            code: "gitlab-eng-core-dev",
+            name: "gitlab-eng-core-dev",
+            external_ref: JSON.stringify({ object: "group:eng/core", accessLevel: "developer" }),
+            reconcile_mode: "off",
+          })
+          .returning("id")
+          .executeTakeFirstOrThrow()
+      ).id,
+    );
+
+    await applyGitlabSnapshot({
+      "group:eng/core": [
+        { id: "gl-dev", login: "gl.dev", email: "gl.dev@example.com", level: "developer" },
+        { id: "gl-owner", login: "gl.owner", email: "gl.owner@example.com", level: "owner" },
+        { id: "gl-guest", login: "gl.guest", email: "gl.guest@example.com", level: "guest" },
+        {
+          id: "gl-disabled",
+          login: "gl.disabled",
+          email: "gl.disabled@example.com",
+          enabled: false,
+          level: "developer",
+        },
+      ],
+    });
+
+    const expectedOrphans: ImportMemberOrphan[] = [
+      {
+        entitlementId: devAccessId,
+        externalId: "gl-disabled",
+        login: "gl.disabled",
+        reason: "disabled",
+      },
+      {
+        entitlementId: devAccessId,
+        externalId: "gl-guest",
+        login: "gl.guest",
+        reason: "different_level",
+      },
+      {
+        entitlementId: devAccessId,
+        externalId: "gl-owner",
+        login: "gl.owner",
+        reason: "different_level",
+      },
+    ];
+
+    expect(await preview([devAccessId])).toEqual({
+      snapshotAt: "2026-10-01T10:00:00.000Z",
+      snapshotMissing: false,
+      grants: [
+        {
+          entitlementId: devAccessId,
+          entitlementName: "gitlab-eng-core-dev",
+          count: 1,
+          perpetual: true,
+        },
+      ],
+      orphans: expectedOrphans,
+      termRange: { perpetualCount: 1 },
+    });
+
+    const report = await apply([devAccessId]);
+    expect(report).toEqual({
+      created: 1,
+      skipped: 0,
+      byEntitlement: [{ entitlementId: devAccessId, created: 1, skipped: 0 }],
+      orphans: expectedOrphans,
+      emptyEntitlements: [],
+    });
+
+    const grants = await db
+      .selectFrom("access_grant")
+      .innerJoin("person", "person.id", "access_grant.person_id")
+      .select(["person.login", "access_grant.status", "access_grant.origin"])
+      .where("access_grant.entitlement_id", "=", String(devAccessId))
+      .execute();
+    expect(grants).toEqual([{ login: "gl.dev", status: "active", origin: "import" }]);
+
+    const skippedPeople = await db
+      .selectFrom("person")
+      .select("login")
+      .where("email", "in", ["gl.owner@example.com", "gl.guest@example.com"])
+      .execute();
+    expect(skippedPeople).toEqual([]);
+
+    expect(await apply([devAccessId])).toEqual({
+      created: 0,
+      skipped: 1,
+      byEntitlement: [{ entitlementId: devAccessId, created: 0, skipped: 1 }],
+      orphans: expectedOrphans,
+      emptyEntitlements: [],
+    });
+  });
+
+  it("does not link an unverified sign-in account to an existing person by email on import", async () => {
+    const victimFalse = await insertPerson("victim.false", "victim.false@example.com");
+    const victimOmitted = await insertPerson("victim.omitted", "victim.omitted@example.com");
+    const unverifiedGroup = "/import/unverified";
+    const accessId = Number(
+      (
+        await db
+          .insertInto("entitlement")
+          .values({
+            system_id: keycloakSystemId,
+            code: "import-unverified-check",
+            name: "import-unverified-check",
+            external_ref: JSON.stringify({ object: unverifiedGroup }),
+            reconcile_mode: "off",
+          })
+          .returning("id")
+          .executeTakeFirstOrThrow()
+      ).id,
+    );
+
+    const unverifiedAccounts = [
+      {
+        id: "u-unv-false",
+        login: "unv.false",
+        email: "victim.false@example.com",
+        emailVerified: false,
+      },
+      {
+        id: "u-unv-omitted",
+        login: "unv.omitted",
+        email: "victim.omitted@example.com",
+      },
+    ];
+    await applySystemSnapshot(db, {
+      systemId: keycloakSystemId,
+      systemCode: "keycloak",
+      identitySystemCode: "keycloak",
+      objects: [
+        { kind: "group", externalId: unverifiedGroup, name: "Unverified", attrs: {} },
+        ...unverifiedAccounts.map((account) => ({
+          kind: "account" as const,
+          externalId: account.id,
+          name: account.login,
+          attrs: {
+            login: account.login,
+            enabled: true,
+            email: account.email,
+            ...(account.emailVerified !== undefined
+              ? { emailVerified: account.emailVerified }
+              : {}),
+          },
+        })),
+      ],
+      membersByGroup: new Map([
+        [
+          unverifiedGroup,
+          unverifiedAccounts.map((account) => ({
+            account: { externalId: account.id, login: account.login },
+            attrs: {},
+          })),
+        ],
+      ]),
+      clock,
+    });
+
+    const previewed = await preview([accessId]);
+    expect(previewed.grants).toEqual([
+      expect.objectContaining({ entitlementId: accessId, count: 2 }),
+    ]);
+
+    const report = await apply([accessId]);
+    expect(report).toMatchObject({ created: 2, skipped: 0 });
+
+    expect(await grantsOf(victimFalse.id)).toEqual([]);
+    expect(await grantsOf(victimOmitted.id)).toEqual([]);
+
+    const linkedAccounts = await db
+      .selectFrom("external_account")
+      .select(["external_id", "person_id"])
+      .where("system_id", "=", keycloakSystemId)
+      .where("external_id", "in", ["u-unv-false", "u-unv-omitted"])
+      .execute();
+    expect(linkedAccounts).toHaveLength(2);
+    for (const row of linkedAccounts) {
+      expect(row.person_id).not.toBeNull();
+      expect(row.person_id).not.toBe(victimFalse.id);
+      expect(row.person_id).not.toBe(victimOmitted.id);
+    }
+    const createdPersonIds = linkedAccounts
+      .map((row) => row.person_id)
+      .filter((id): id is string => id !== null);
+    expect(createdPersonIds).toHaveLength(2);
+    const createdPeople = await db
+      .selectFrom("person")
+      .select(["id", "email"])
+      .where("id", "in", createdPersonIds)
+      .execute();
+    expect(createdPeople).toHaveLength(2);
+    for (const person of createdPeople) {
+      expect(person.email).toBeNull();
+    }
+  });
+});

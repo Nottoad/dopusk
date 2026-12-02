@@ -1,0 +1,236 @@
+import { z } from "zod";
+import {
+  applyStateSchema,
+  approvalClassSchema,
+  connectorErrorReasonSchema,
+  createListQuerySchema,
+  createListResponseSchema,
+  externalRefSchema,
+  grantOriginSchema,
+  grantStatusSchema,
+  isoDatetimeSchema,
+  listQuerySchema,
+  optionalQueryBoolean,
+  optionalQueryPositiveId,
+  optionalQueryString,
+  ownerPersonSchema,
+  paramCodeSchema,
+  paramIdSchema,
+  personSummarySchema,
+  positiveIdSchema,
+  reconcileModeSchema,
+  systemSummaryRefSchema,
+  termPolicySchema,
+} from "../common";
+
+export const catalogTermSchema = z.object({
+  perpetual: z.boolean(),
+  defaultDays: z.number().int().positive().optional(),
+  maxDays: z.number().int().positive().optional(),
+});
+export type CatalogTerm = z.infer<typeof catalogTermSchema>;
+
+export const catalogListQuerySchema = createListQuerySchema({
+  filters: {
+    q: optionalQueryString,
+    system: optionalQueryString,
+    for: optionalQueryPositiveId,
+  },
+});
+export type CatalogListQuery = z.infer<typeof catalogListQuerySchema>;
+
+export const catalogItemSchema = z.object({
+  id: positiveIdSchema,
+  system: systemSummaryRefSchema,
+  code: z.string().min(1),
+  name: z.string().min(1),
+  description: z.string().optional(),
+  owners: z.array(ownerPersonSchema),
+  term: catalogTermSchema,
+  approvalClass: approvalClassSchema,
+  approvalsRequired: z.union([z.literal(1), z.literal(2)]),
+  holdersCount: z.number().int().nonnegative().optional(),
+  mine: z
+    .object({
+      grantId: positiveIdSchema,
+      expiresAt: isoDatetimeSchema.optional(),
+    })
+    .optional(),
+  pendingItemId: positiveIdSchema.optional(),
+  pendingRequestId: positiveIdSchema.optional(),
+});
+export type CatalogItem = z.infer<typeof catalogItemSchema>;
+
+export const catalogListResponseSchema = createListResponseSchema(catalogItemSchema);
+export type CatalogListResponse = z.infer<typeof catalogListResponseSchema>;
+
+export const catalogGetParamsSchema = z.object({
+  id: paramIdSchema,
+});
+
+export const catalogDetailSchema = catalogItemSchema.extend({
+  isRequestable: z.boolean(),
+  holdersCount: z.number().int().nonnegative(),
+  holdersVisible: z.boolean(),
+  reconcileMode: reconcileModeSchema.optional(),
+  effectiveMode: reconcileModeSchema.optional(),
+  ceiling: reconcileModeSchema.optional(),
+  applyState: applyStateSchema.optional(),
+  lastApplyError: connectorErrorReasonSchema.optional(),
+  retired: z.boolean().optional(),
+  retiredAt: isoDatetimeSchema.optional(),
+  revision: z.number().int().positive().optional(),
+  draft: z.boolean().optional(),
+});
+export type CatalogDetail = z.infer<typeof catalogDetailSchema>;
+
+export const entitlementHoldersParamsSchema = z.object({
+  id: paramIdSchema,
+});
+
+export const entitlementHoldersQuerySchema = listQuerySchema;
+
+export const entitlementHolderSchema = z.object({
+  person: personSummarySchema,
+  grantId: positiveIdSchema,
+  origin: grantOriginSchema,
+  validFrom: isoDatetimeSchema,
+  expiresAt: isoDatetimeSchema.optional(),
+  status: grantStatusSchema,
+});
+export type EntitlementHolder = z.infer<typeof entitlementHolderSchema>;
+
+export const entitlementHoldersResponseSchema = createListResponseSchema(entitlementHolderSchema);
+export type EntitlementHoldersResponse = z.infer<typeof entitlementHoldersResponseSchema>;
+
+export const adminCatalogListQuerySchema = createListQuerySchema({
+  filters: {
+    q: optionalQueryString,
+    system: optionalQueryString,
+    draft: optionalQueryBoolean,
+    requestable: optionalQueryBoolean,
+    noOwners: optionalQueryBoolean,
+    notApplied: optionalQueryBoolean,
+    retired: optionalQueryBoolean,
+  },
+});
+export type AdminCatalogListQuery = z.infer<typeof adminCatalogListQuerySchema>;
+
+export const adminCatalogItemSchema = z.object({
+  id: positiveIdSchema,
+  system: systemSummaryRefSchema,
+  code: z.string().min(1),
+  name: z.string().min(1),
+  description: z.string().optional(),
+  externalObject: z.string().min(1),
+  owners: z.array(ownerPersonSchema),
+  term: catalogTermSchema,
+  termPolicy: termPolicySchema,
+  approvalClass: approvalClassSchema,
+  approvalsRequired: z.union([z.literal(1), z.literal(2)]),
+  isRequestable: z.boolean(),
+  draft: z.boolean(),
+  reconcileMode: reconcileModeSchema,
+  effectiveMode: reconcileModeSchema,
+  ceiling: reconcileModeSchema,
+  applyState: applyStateSchema,
+  lastApplyError: connectorErrorReasonSchema.optional(),
+  revision: z.number().int().positive(),
+  retired: z.boolean(),
+  retiredAt: isoDatetimeSchema.optional(),
+});
+export type AdminCatalogItem = z.infer<typeof adminCatalogItemSchema>;
+
+export const adminCatalogListResponseSchema = createListResponseSchema(adminCatalogItemSchema);
+export type AdminCatalogListResponse = z.infer<typeof adminCatalogListResponseSchema>;
+
+export const adminEntitlementParamsSchema = z.object({
+  id: paramIdSchema,
+});
+
+export const adminEntitlementDetailSchema = adminCatalogItemSchema.extend({
+  externalRef: externalRefSchema,
+  defaultTermDays: z.number().int().positive().optional(),
+  maxTermDays: z.number().int().positive().optional(),
+  configuredApprovalsRequired: z.union([z.literal(1), z.literal(2)]).optional(),
+  activeGrantsCount: z.number().int().nonnegative().optional(),
+  pendingItemsCount: z.number().int().nonnegative().optional(),
+});
+export type AdminEntitlementDetail = z.infer<typeof adminEntitlementDetailSchema>;
+
+export const createEntitlementBodySchema = z.object({
+  system: z.string().min(1),
+  code: z.string().min(1),
+  name: z.string().min(1),
+  description: z.string().optional(),
+  externalRef: externalRefSchema,
+  approvalClass: approvalClassSchema,
+  termPolicy: termPolicySchema,
+  defaultTermDays: z.number().int().positive().optional(),
+  maxTermDays: z.number().int().positive().optional(),
+  approvalsRequired: z.union([z.literal(1), z.literal(2)]).optional(),
+  isRequestable: z.boolean(),
+  reconcileMode: reconcileModeSchema,
+});
+export type CreateEntitlementBody = z.infer<typeof createEntitlementBodySchema>;
+
+export const updateEntitlementBodySchema = z.object({
+  name: z.string().min(1).optional(),
+  description: z.string().nullable().optional(),
+  externalRef: externalRefSchema.optional(),
+  approvalClass: approvalClassSchema.optional(),
+  termPolicy: termPolicySchema.optional(),
+  defaultTermDays: z.number().int().positive().nullable().optional(),
+  maxTermDays: z.number().int().positive().nullable().optional(),
+  approvalsRequired: z
+    .union([z.literal(1), z.literal(2)])
+    .nullable()
+    .optional(),
+  isRequestable: z.boolean().optional(),
+  reconcileMode: reconcileModeSchema.optional(),
+  revision: z.number().int().positive(),
+  confirm: z.boolean().optional(),
+});
+export type UpdateEntitlementBody = z.infer<typeof updateEntitlementBodySchema>;
+
+export const revisionBodySchema = z.object({
+  revision: z.number().int().positive(),
+});
+export type RevisionBody = z.infer<typeof revisionBodySchema>;
+
+export const retireEntitlementResponseSchema = adminEntitlementDetailSchema.extend({
+  cancelledItems: z.number().int().nonnegative(),
+});
+export type RetireEntitlementResponse = z.infer<typeof retireEntitlementResponseSchema>;
+
+export const deleteEntitlementResponseSchema = z.object({
+  deleted: z.literal(true),
+  id: positiveIdSchema,
+});
+export type DeleteEntitlementResponse = z.infer<typeof deleteEntitlementResponseSchema>;
+
+export const setOwnersBodySchema = z.object({
+  personIds: z.array(positiveIdSchema),
+});
+export type SetOwnersBody = z.infer<typeof setOwnersBodySchema>;
+
+export const entitlementOwnersResponseSchema = z.object({
+  entitlementId: positiveIdSchema,
+  owners: z.array(ownerPersonSchema),
+});
+export type EntitlementOwnersResponse = z.infer<typeof entitlementOwnersResponseSchema>;
+
+export const systemCodeParamsSchema = z.object({
+  code: paramCodeSchema,
+});
+
+export const systemOwnersResponseSchema = z.object({
+  systemCode: z.string().min(1),
+  owners: z.array(ownerPersonSchema),
+});
+export type SystemOwnersResponse = z.infer<typeof systemOwnersResponseSchema>;
+
+export const systemsListResponseSchema = z.object({
+  items: z.array(systemSummaryRefSchema),
+});
+export type SystemsListResponse = z.infer<typeof systemsListResponseSchema>;

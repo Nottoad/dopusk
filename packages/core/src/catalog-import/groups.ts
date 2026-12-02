@@ -1,0 +1,387 @@
+import type { AppConfig } from "@dopusk/config";
+import type { ConnectorSchemaMap } from "@dopusk/connector-kit";
+import type {
+  ExternalRef,
+  ImportGroupPreviewItem,
+  ImportGroupsApplyBody,
+  ImportGroupsApplyResponse,
+  ImportGroupsPreviewResponse,
+} from "@dopusk/contract";
+import type { DB, DopuskDatabase, Json } from "@dopusk/db";
+import { sql, type Transaction } from "kysely";
+import type { Actor } from "../actor";
+import {
+  AUDIT_ACTION,
+  AUDIT_OBJECT_TYPE,
+  type AuditedTransactionOptions,
+  type AuditReceipt,
+  auditedTransaction,
+} from "../audit";
+import { requireAdmin, type UserActor } from "../auth";
+import {
+  forbiddenSnapshotRoleIssues,
+  loadForbiddenSnapshotRoles,
+  validateExternalRef,
+} from "../catalog";
+import type { Clock } from "../clock";
+import { AppError } from "../errors";
+import { getSystemSnapshotMeta } from "../snapshot";
+
+type ImportDb = DopuskDatabase | Transaction<DB>;
+
+export interface CatalogImportOptions {
+  config: AppConfig;
+  schemas: ConnectorSchemaMap;
+  clock?: Clock;
+  correlationId?: string;
+  secretValues?: readonly string[];
+}
+
+interface SystemRow {
+  id: string;
+  code: string;
+  connector_type: string;
+}
+
+interface ClientRoleRef {
+  client: string;
+  role: string;
+}
+
+interface GroupRoles {
+  realmRoles: string[];
+  clientRoles: ClientRoleRef[];
+}
+
+interface SnapshotGroup {
+  name: string;
+  roles: GroupRoles;
+}
+
+// The snapshot stores the Keycloak group shape; other connectors have no group roles to import.
+const IMPORTABLE_CONNECTOR_TYPE = "keycloak";
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function asStringArray(value: unknown): string[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  const items: unknown[] = value;
+  return items.filter((item): item is string => typeof item === "string");
+}
+
+function auditOptions(admin: UserActor, options: CatalogImportOptions): AuditedTransactionOptions {
+  return {
+    actor: admin,
+    clock: options.clock,
+    correlationId: options.correlationId,
+    secretValues: options.secretValues,
+  };
+}
+
+async function loadSystem(db: ImportDb, code: string, lock = false): Promise<SystemRow> {
+  let query = db
+    .selectFrom("target_system")
+    .select(["id", "code", "connector_type"])
+    .where("code", "=", code);
+  if (lock) {
+    query = query.forUpdate();
+  }
+  const system = await query.executeTakeFirst();
+  if (!system) {
+    throw new AppError("not_found", `System "${code}" not found`);
+  }
+  return system;
+}
+
+function assertImportSupported(system: SystemRow, options: CatalogImportOptions): void {
+  if (
+    system.connector_type !== IMPORTABLE_CONNECTOR_TYPE ||
+    !Object.hasOwn(options.schemas, system.code)
+  ) {
+    throw new AppError("validation", `System "${system.code}" does not support group import`, {
+      issues: [{ path: "system", message: "Group import is supported for Keycloak only" }],
+    });
+  }
+}
+
+function readRoles(attrs: Json): GroupRoles {
+  const record = isPlainRecord(attrs) ? attrs : {};
+  const clientRoles: ClientRoleRef[] = [];
+  const rawClientRoles: unknown = record.clientRoles;
+  if (Array.isArray(rawClientRoles)) {
+    const entries: unknown[] = rawClientRoles;
+    for (const entry of entries) {
+      if (
+        isPlainRecord(entry) &&
+        typeof entry.client === "string" &&
+        typeof entry.role === "string"
+      ) {
+        clientRoles.push({ client: entry.client, role: entry.role });
+      }
+    }
+  }
+  return { realmRoles: asStringArray(record.realmRoles), clientRoles };
+}
+
+function displayRoles(roles: GroupRoles): string[] {
+  return [...roles.realmRoles, ...roles.clientRoles.map((ref) => `${ref.client}:${ref.role}`)];
+}
+
+function toExternalRef(path: string, roles: GroupRoles): ExternalRef {
+  const clientRoles: Record<string, string[]> = {};
+  for (const ref of roles.clientRoles) {
+    const list = clientRoles[ref.client] ?? [];
+    list.push(ref.role);
+    clientRoles[ref.client] = list;
+  }
+  return {
+    object: path,
+    ...(roles.realmRoles.length > 0 ? { realmRoles: roles.realmRoles } : {}),
+    ...(roles.clientRoles.length > 0 ? { clientRoles } : {}),
+  };
+}
+
+// Undefined when the connector schema or the snapshot marks a role forbidden; for a snapshot
+// group that is only a forbidden role, which is never dropped silently: ensureEntitlement
+// removes every role missing from external_ref.
+function importableExternalRef(
+  options: CatalogImportOptions,
+  systemCode: string,
+  path: string,
+  roles: GroupRoles,
+  forbiddenInSnapshot: ReadonlySet<string>,
+): Json | undefined {
+  try {
+    const validated = validateExternalRef(options.schemas, systemCode, toExternalRef(path, roles));
+    return forbiddenSnapshotRoleIssues(validated, forbiddenInSnapshot).length > 0
+      ? undefined
+      : validated;
+  } catch (error) {
+    if (error instanceof AppError && error.code === "validation") {
+      return undefined;
+    }
+    throw error;
+  }
+}
+
+function excludedGroups(systemCode: string, config: AppConfig): ReadonlySet<string> {
+  const connection = config.systems.find((entry) => entry.code === systemCode)?.connection;
+  const raw: unknown = connection?.import;
+  if (!isPlainRecord(raw) || !Array.isArray(raw.excludeGroups)) {
+    return new Set();
+  }
+  return new Set(
+    asStringArray(raw.excludeGroups)
+      .map((path) => path.trim())
+      .filter((path) => path.length > 0),
+  );
+}
+
+async function loadSnapshotGroups(
+  db: ImportDb,
+  systemId: string,
+): Promise<Map<string, SnapshotGroup>> {
+  const rows = await db
+    .selectFrom("external_object")
+    .select(["external_id", "name", "attrs"])
+    .where("system_id", "=", systemId)
+    .where("kind", "=", "group")
+    .orderBy("external_id", "asc")
+    .execute();
+  const groups = new Map<string, SnapshotGroup>();
+  for (const row of rows) {
+    groups.set(row.external_id, {
+      name: row.name ?? row.external_id,
+      roles: readRoles(row.attrs),
+    });
+  }
+  return groups;
+}
+
+async function loadMemberCounts(db: ImportDb, systemId: string): Promise<Map<string, number>> {
+  const rows = await db
+    .selectFrom("external_object")
+    .select((eb) => ["parent_external_id", eb.fn.countAll<string>().as("cnt")])
+    .where("system_id", "=", systemId)
+    .where("kind", "=", "membership")
+    .groupBy("parent_external_id")
+    .execute();
+  return new Map(rows.map((row) => [row.parent_external_id, Number(row.cnt)]));
+}
+
+async function loadExistingObjects(db: ImportDb, systemId: string): Promise<Set<string>> {
+  const rows = await db
+    .selectFrom("entitlement")
+    .select(sql<string>`external_ref ->> 'object'`.as("object"))
+    .where("system_id", "=", systemId)
+    .execute();
+  return new Set(rows.map((row) => row.object));
+}
+
+async function loadTakenCodes(db: ImportDb, systemId: string): Promise<Set<string>> {
+  const rows = await db
+    .selectFrom("entitlement")
+    .select("code")
+    .where("system_id", "=", systemId)
+    .execute();
+  return new Set(rows.map((row) => row.code));
+}
+
+function groupCode(path: string): string {
+  const slug = path
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, "-")
+    .replace(/^-+|-+$/g, "");
+  return slug.length > 0 ? slug : "group";
+}
+
+function uniqueCode(taken: ReadonlySet<string>, base: string): string {
+  let code = base;
+  for (let suffix = 2; taken.has(code); suffix += 1) {
+    code = `${base}-${suffix}`;
+  }
+  return code;
+}
+
+export async function previewGroupImport(
+  db: DopuskDatabase,
+  actor: Actor | null,
+  systemCode: string,
+  options: CatalogImportOptions,
+): Promise<ImportGroupsPreviewResponse> {
+  requireAdmin(actor);
+  const system = await loadSystem(db, systemCode);
+  assertImportSupported(system, options);
+
+  const meta = await getSystemSnapshotMeta(db, system.id);
+  if (meta.snapshotMissing || meta.snapshotAt === null) {
+    return { system: system.code, snapshotAt: null, snapshotMissing: true, groups: [] };
+  }
+
+  const [groups, memberCounts, existing, forbiddenInSnapshot] = await Promise.all([
+    loadSnapshotGroups(db, system.id),
+    loadMemberCounts(db, system.id),
+    loadExistingObjects(db, system.id),
+    loadForbiddenSnapshotRoles(db, system.id),
+  ]);
+  const excluded = excludedGroups(system.code, options.config);
+
+  const items: ImportGroupPreviewItem[] = [];
+  for (const [path, group] of groups) {
+    const state = excluded.has(path) ? "excluded" : existing.has(path) ? "exists" : "new";
+    const skipReason: ImportGroupPreviewItem["skipReason"] =
+      state === "new" &&
+      importableExternalRef(options, system.code, path, group.roles, forbiddenInSnapshot) ===
+        undefined
+        ? "forbidden_role"
+        : undefined;
+    items.push({
+      path,
+      name: group.name,
+      state,
+      ...(skipReason !== undefined ? { skipReason } : {}),
+      roles: displayRoles(group.roles),
+      members: memberCounts.get(path) ?? 0,
+    });
+  }
+
+  return {
+    system: system.code,
+    snapshotAt: meta.snapshotAt.toISOString(),
+    snapshotMissing: false,
+    groups: items,
+  };
+}
+
+export async function applyGroupImport(
+  db: DopuskDatabase,
+  actor: Actor | null,
+  input: ImportGroupsApplyBody,
+  options: CatalogImportOptions,
+): Promise<ImportGroupsApplyResponse> {
+  const admin = requireAdmin(actor);
+  return auditedTransaction(db, auditOptions(admin, options), async ({ trx, audit: record }) => {
+    const system = await loadSystem(trx, input.system, true);
+    assertImportSupported(system, options);
+
+    const groups = await loadSnapshotGroups(trx, system.id);
+    const [existing, takenCodes, forbiddenInSnapshot] = await Promise.all([
+      loadExistingObjects(trx, system.id),
+      loadTakenCodes(trx, system.id),
+      loadForbiddenSnapshotRoles(trx, system.id),
+    ]);
+    const excluded = excludedGroups(system.code, options.config);
+
+    const report: ImportGroupsApplyResponse = { created: 0, skipped: 0, disappeared: [] };
+    const receipts: AuditReceipt[] = [];
+
+    for (const path of input.paths) {
+      const group = groups.get(path);
+      if (!group) {
+        report.disappeared.push(path);
+        continue;
+      }
+      const externalRef = excluded.has(path)
+        ? undefined
+        : importableExternalRef(options, system.code, path, group.roles, forbiddenInSnapshot);
+      if (existing.has(path) || externalRef === undefined) {
+        report.skipped += 1;
+        continue;
+      }
+
+      const code = uniqueCode(takenCodes, groupCode(path));
+      const inserted = await trx
+        .insertInto("entitlement")
+        .values({
+          system_id: system.id,
+          code,
+          name: group.name,
+          description: null,
+          external_ref: externalRef,
+          approval_class: "standard",
+          term_policy: "class",
+          default_term_days: null,
+          max_term_days: null,
+          approvals_required: null,
+          is_requestable: false,
+          reconcile_mode: "off",
+        })
+        .returningAll()
+        .executeTakeFirstOrThrow();
+      existing.add(path);
+      takenCodes.add(code);
+      report.created += 1;
+      receipts.push(
+        await record({
+          action: AUDIT_ACTION.IMPORT_APPLIED,
+          objectType: AUDIT_OBJECT_TYPE.ENTITLEMENT,
+          objectId: Number(inserted.id),
+          details: {
+            system: system.code,
+            path,
+            name: inserted.name,
+            code: inserted.code,
+            roles: displayRoles(group.roles),
+          },
+        }),
+      );
+    }
+
+    const summary = await record({
+      action: AUDIT_ACTION.IMPORT_APPLIED,
+      objectType: AUDIT_OBJECT_TYPE.TARGET_SYSTEM,
+      objectId: Number(system.id),
+      details: {
+        created: report.created,
+        skipped: report.skipped,
+        disappeared: report.disappeared,
+      },
+    });
+    const audits: [AuditReceipt, ...AuditReceipt[]] = [summary, ...receipts];
+    return { result: report, audits };
+  });
+}

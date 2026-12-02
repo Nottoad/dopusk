@@ -1,0 +1,79 @@
+name: Helm Chart
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+env:
+  REGISTRY: ghcr.io
+  CHART_REGISTRY: oci://ghcr.io/nottoad/charts
+
+jobs:
+  publish:
+    name: Validate and publish Helm chart
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Helm and kubeconform
+        shell: bash
+        run: |
+          set -euo pipefail
+          HELM_VERSION="v4.3.1"
+          KUBECONFORM_VERSION="v0.8.0"
+          KUBECONFORM_SHA256="9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883"
+          BIN_DIR="${RUNNER_TEMP}/bin"
+
+          tmpdir=$(mktemp -d)
+          trap 'rm -rf "$tmpdir"' EXIT
+
+          curl -fsSL "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz" -o "${tmpdir}/helm.tgz"
+          curl -fsSL "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz.sha256sum" -o "${tmpdir}/helm.sha256"
+          (cd "$tmpdir" && echo "$(awk '{print $1}' helm.sha256)  helm.tgz" | sha256sum -c -)
+          tar -xzf "${tmpdir}/helm.tgz" -C "$tmpdir"
+          install -m 0755 -D "${tmpdir}/linux-amd64/helm" "${BIN_DIR}/helm"
+
+          curl -fsSL "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz" -o "${tmpdir}/kubeconform.tgz"
+          echo "${KUBECONFORM_SHA256}  ${tmpdir}/kubeconform.tgz" | sha256sum -c -
+          tar -xzf "${tmpdir}/kubeconform.tgz" -C "$tmpdir"
+          install -m 0755 -D "${tmpdir}/kubeconform" "${BIN_DIR}/kubeconform"
+          echo "$BIN_DIR" >> "$GITHUB_PATH"
+
+      - name: Lint and validate chart
+        shell: bash
+        run: |
+          set -euo pipefail
+          helm lint deploy/chart --set networkPolicy.enabled=false
+          helm lint deploy/chart -f deploy/chart/values.example.yaml
+
+          SCHEMA_LOCATIONS=(
+            -schema-location default
+            -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'
+          )
+          helm template dopusk deploy/chart --set networkPolicy.enabled=false | kubeconform -strict -summary "${SCHEMA_LOCATIONS[@]}" -
+          helm template dopusk deploy/chart -f deploy/chart/values.example.yaml | kubeconform -strict -summary "${SCHEMA_LOCATIONS[@]}" -
+          helm lint deploy/chart -f deploy/examples/values.example.yaml
+          helm template dopusk deploy/chart -f deploy/examples/values.example.yaml | kubeconform -strict -summary "${SCHEMA_LOCATIONS[@]}" -
+          kubeconform -strict -summary "${SCHEMA_LOCATIONS[@]}" deploy/examples/argocd-application.example.yaml deploy/examples/externalsecret.example.yaml
+
+      - name: Package and push chart to GHCR
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME#v}"
+          echo "$GITHUB_TOKEN" | helm registry login "${{ env.REGISTRY }}" -u "${{ github.actor }}" --password-stdin
+          tmpdir=$(mktemp -d)
+          trap 'rm -rf "$tmpdir"' EXIT
+          helm package deploy/chart --version "$VERSION" --app-version "$VERSION" --destination "$tmpdir"
+          helm push "${tmpdir}/dopusk-${VERSION}.tgz" "${{ env.CHART_REGISTRY }}"

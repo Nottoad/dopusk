@@ -1,0 +1,359 @@
+import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import { type AppConfig, loadConfig } from "@dopusk/config";
+import { errorEnvelopeSchema, taskAcceptedSchema, taskResponseSchema } from "@dopusk/contract";
+import { type Actor, AUDIT_ACTION, AUDIT_OBJECT_TYPE } from "@dopusk/core";
+import {
+  createApiBoss,
+  type DopuskDatabase,
+  grantAppRolePrivileges,
+  migratePgBoss,
+  syncTargetSystems,
+} from "@dopusk/db";
+import { createTestDatabase, ManualClock, type TestDatabase } from "@dopusk/testing";
+import type { PgBoss } from "pg-boss";
+import { type ApiApp, createApp } from "../src/index";
+import { blockOutboundNetwork } from "./offline";
+
+blockOutboundNetwork();
+
+const TEST_ENV: Record<string, string> = {
+  DOPUSK_ENV: "test",
+  DOPUSK_APP_BASE_URL: "https://dopusk.example.com",
+  DOPUSK_AUTH_ISSUER: "https://idp.example.com/realms/main",
+  DOPUSK_AUTH_CLIENT_ID: "dopusk-web",
+  DOPUSK_AUTH_IDENTITY_SYSTEM: "keycloak",
+  DOPUSK_DATABASE_URL: "postgres://user:pass@127.0.0.1:5432/dopusk",
+  DOPUSK_AUTH_SECRET: "api-grants-session-secret-32-bytes",
+  DOPUSK_OIDC_CLIENT_SECRET: "api-grants-oidc-secret-value",
+};
+
+const TEST_YAML = `
+env: test
+app:
+  baseUrl: https://dopusk.example.com
+auth:
+  issuer: https://idp.example.com/realms/main
+  clientId: dopusk-web
+  identitySystem: keycloak
+systems:
+  - code: keycloak
+    name: Keycloak
+    type: keycloak
+    connection:
+      baseUrl: https://idp.example.com
+      realm: main
+    secrets:
+      clientSecret: KC_GRANT_TEST_SECRET
+    reconcileCeiling: enforce
+notify:
+  channels:
+    - name: test-log
+      adapter: log
+  routes:
+    "*": test-log
+`;
+
+function makeTestConfig(): AppConfig {
+  return loadConfig(TEST_ENV, { profile: "api", yaml: TEST_YAML });
+}
+
+describe("Grants HTTP API (/api/grants/:id/retry, /api/grants/:id/close)", () => {
+  let testDb: TestDatabase;
+  let db: DopuskDatabase;
+  let boss: PgBoss;
+  let app: ApiApp;
+  const clock = new ManualClock("2026-08-15T12:00:00.000Z");
+
+  let adminId: string;
+  let ownerId: string;
+  let userId: string;
+  let systemId: string;
+  let entitlementId: string;
+  let currentActor: Actor | null = null;
+
+  const actors: Record<"admin" | "owner" | "user", Actor> = {} as Record<
+    "admin" | "owner" | "user",
+    Actor
+  >;
+
+  beforeAll(async () => {
+    testDb = await createTestDatabase();
+    db = testDb.appDb;
+    await migratePgBoss(testDb.url);
+    await grantAppRolePrivileges(testDb.ownerDb);
+
+    const config = makeTestConfig();
+    await syncTargetSystems(db, config.systems);
+    systemId = (
+      await db
+        .selectFrom("target_system")
+        .select("id")
+        .where("code", "=", "keycloak")
+        .executeTakeFirstOrThrow()
+    ).id;
+
+    const insertPerson = async (login: string, fullName: string) =>
+      (
+        await db
+          .insertInto("person")
+          .values({
+            login,
+            full_name: fullName,
+            email: `${login}@example.com`,
+            kind: "employee",
+            status: "active",
+          })
+          .returning("id")
+          .executeTakeFirstOrThrow()
+      ).id;
+
+    adminId = await insertPerson("api.grants.admin", "Grants Admin");
+    ownerId = await insertPerson("api.grants.owner", "Grants Owner");
+    userId = await insertPerson("api.grants.user", "Grants User");
+
+    actors.admin = {
+      kind: "user",
+      userId: "api-grants-admin",
+      personId: Number(adminId),
+      login: "api.grants.admin",
+      role: "admin",
+      locale: "en",
+    };
+    actors.owner = {
+      kind: "user",
+      userId: "api-grants-owner",
+      personId: Number(ownerId),
+      login: "api.grants.owner",
+      role: "user",
+      locale: "en",
+    };
+    actors.user = {
+      kind: "user",
+      userId: "api-grants-user",
+      personId: Number(userId),
+      login: "api.grants.user",
+      role: "user",
+      locale: "en",
+    };
+
+    const ent = await db
+      .insertInto("entitlement")
+      .values({
+        system_id: systemId,
+        code: "grants-api-ent",
+        name: "Grants API Access",
+        external_ref: JSON.stringify({ object: "/grants-api" }),
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    entitlementId = ent.id;
+
+    await db
+      .insertInto("entitlement_owner")
+      .values({ entitlement_id: entitlementId, person_id: ownerId })
+      .execute();
+
+    boss = createApiBoss(testDb.appUrl);
+    boss.on("error", () => {});
+    app = createApp({
+      config,
+      db,
+      clock,
+      boss,
+      resolveActor: async () => currentActor,
+    });
+  }, 60_000);
+
+  afterAll(async () => {
+    await app?.stop().catch(() => {});
+    await boss?.stop().catch(() => {});
+    await testDb?.stop();
+  });
+
+  async function seedFailedRequestGrant() {
+    return db.transaction().execute(async (trx) => {
+      const req = await trx
+        .insertInto("request")
+        .values({
+          kind: "access",
+          author_id: userId,
+          beneficiary_id: userId,
+          justification: "Need grant",
+          status: "failed",
+        })
+        .returning("id")
+        .executeTakeFirstOrThrow();
+      const item = await trx
+        .insertInto("request_item")
+        .values({
+          request_id: req.id,
+          entitlement_id: entitlementId,
+          kind: "grant",
+          status: "failed",
+        })
+        .returning("id")
+        .executeTakeFirstOrThrow();
+      const grant = await trx
+        .insertInto("access_grant")
+        .values({
+          person_id: userId,
+          entitlement_id: entitlementId,
+          request_item_id: item.id,
+          origin: "request",
+          status: "failed",
+          valid_from: clock.now(),
+        })
+        .returning("id")
+        .executeTakeFirstOrThrow();
+      return { reqId: req.id, itemId: item.id, grantId: grant.id };
+    });
+  }
+
+  it("enforces admin-only access and validates status transitions on retry and close", async () => {
+    const { reqId, itemId, grantId } = await seedFailedRequestGrant();
+
+    currentActor = null;
+    const unauthRes = await app.handle(
+      new Request(`http://localhost/api/grants/${grantId}/retry`, { method: "POST" }),
+    );
+    expect(unauthRes.status).toBe(401);
+
+    for (const nonAdmin of [actors.user, actors.owner]) {
+      currentActor = nonAdmin;
+      const retryForbidden = await app.handle(
+        new Request(`http://localhost/api/grants/${grantId}/retry`, { method: "POST" }),
+      );
+      expect(retryForbidden.status).toBe(403);
+      expect(errorEnvelopeSchema.parse(await retryForbidden.json()).code).toBe("forbidden");
+
+      const closeForbidden = await app.handle(
+        new Request(`http://localhost/api/grants/${grantId}/close`, { method: "POST" }),
+      );
+      expect(closeForbidden.status).toBe(403);
+      expect(errorEnvelopeSchema.parse(await closeForbidden.json()).code).toBe("forbidden");
+    }
+
+    currentActor = actors.admin;
+    const missingRes = await app.handle(
+      new Request("http://localhost/api/grants/999999/retry", { method: "POST" }),
+    );
+    expect(missingRes.status).toBe(404);
+
+    // Retry failed grant -> 202 { taskId }, grant pending, item approved, request in_progress.
+    const retryRes = await app.handle(
+      new Request(`http://localhost/api/grants/${grantId}/retry`, { method: "POST" }),
+    );
+    expect(retryRes.status).toBe(202);
+    const retryBody = taskAcceptedSchema.parse(await retryRes.json());
+
+    const taskRow = await db
+      .selectFrom("outbox_task")
+      .select(["id", "operation", "grant_id", "status", "requested_by"])
+      .where("id", "=", String(retryBody.taskId))
+      .executeTakeFirstOrThrow();
+    expect(taskRow).toMatchObject({
+      operation: "sync_grant",
+      grant_id: grantId,
+      status: "queued",
+      requested_by: adminId,
+    });
+
+    // Polling schema matches TaskResponse.
+    const pollRes = await app.handle(new Request(`http://localhost/api/tasks/${retryBody.taskId}`));
+    if (pollRes.status === 200) {
+      expect(taskResponseSchema.parse(await pollRes.json()).operation).toBe("sync_grant");
+    }
+
+    const grantAfterRetry = await db
+      .selectFrom("access_grant")
+      .select("status")
+      .where("id", "=", grantId)
+      .executeTakeFirstOrThrow();
+    expect(grantAfterRetry.status).toBe("pending");
+
+    const itemAfterRetry = await db
+      .selectFrom("request_item")
+      .select("status")
+      .where("id", "=", itemId)
+      .executeTakeFirstOrThrow();
+    expect(itemAfterRetry.status).toBe("approved");
+
+    const reqAfterRetry = await db
+      .selectFrom("request")
+      .select("status")
+      .where("id", "=", reqId)
+      .executeTakeFirstOrThrow();
+    expect(reqAfterRetry.status).toBe("in_progress");
+
+    const retryAudit = await db
+      .selectFrom("audit_event")
+      .select(["action", "actor_id", "details"])
+      .where("object_type", "=", AUDIT_OBJECT_TYPE.ACCESS_GRANT)
+      .where("object_id", "=", grantId)
+      .where("action", "=", AUDIT_ACTION.GRANT_RETRIED)
+      .execute();
+    expect(retryAudit).toHaveLength(1);
+    expect(retryAudit[0]?.actor_id).toBe(adminId);
+
+    // Cannot retry or close a pending grant.
+    const pendingRetry = await app.handle(
+      new Request(`http://localhost/api/grants/${grantId}/retry`, { method: "POST" }),
+    );
+    expect(pendingRetry.status).toBe(409);
+
+    const pendingClose = await app.handle(
+      new Request(`http://localhost/api/grants/${grantId}/close`, { method: "POST" }),
+    );
+    expect(pendingClose.status).toBe(409);
+
+    // Move back to failed -> close -> 202 { taskId }, revoking with manual reason.
+    await db
+      .updateTable("access_grant")
+      .set({ status: "failed" })
+      .where("id", "=", grantId)
+      .execute();
+
+    const closeRes = await app.handle(
+      new Request(`http://localhost/api/grants/${grantId}/close`, { method: "POST" }),
+    );
+    expect(closeRes.status).toBe(202);
+    const closeBody = taskAcceptedSchema.parse(await closeRes.json());
+
+    const grantAfterClose = await db
+      .selectFrom("access_grant")
+      .select(["status", "revoke_reason"])
+      .where("id", "=", grantId)
+      .executeTakeFirstOrThrow();
+    expect(grantAfterClose.status).toBe("revoking");
+    expect(grantAfterClose.revoke_reason).toBe("manual");
+
+    const closeTask = await db
+      .selectFrom("outbox_task")
+      .select(["operation", "grant_id", "idempotency_key", "status"])
+      .where("id", "=", String(closeBody.taskId))
+      .executeTakeFirstOrThrow();
+    expect(closeTask).toMatchObject({
+      operation: "sync_grant",
+      grant_id: grantId,
+      idempotency_key: `sync_grant:${grantId}:revoking:perpetual`,
+      status: "queued",
+    });
+
+    const closeAudit = await db
+      .selectFrom("audit_event")
+      .select(["action", "actor_id", "details"])
+      .where("object_type", "=", AUDIT_OBJECT_TYPE.ACCESS_GRANT)
+      .where("object_id", "=", grantId)
+      .where("action", "=", AUDIT_ACTION.GRANT_CLOSED)
+      .execute();
+    expect(closeAudit).toHaveLength(1);
+    expect(closeAudit[0]?.actor_id).toBe(adminId);
+
+    // Retry on a revoking grant is allowed and deduplicates while queued.
+    const revokingRetry = await app.handle(
+      new Request(`http://localhost/api/grants/${grantId}/retry`, { method: "POST" }),
+    );
+    expect(revokingRetry.status).toBe(202);
+    expect(taskAcceptedSchema.parse(await revokingRetry.json()).taskId).toBe(closeBody.taskId);
+  }, 30_000);
+});

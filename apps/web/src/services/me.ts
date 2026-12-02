@@ -1,0 +1,79 @@
+import type { UpdateMeBody } from "@dopusk/contract";
+import { mutationOptions, queryOptions } from "@tanstack/react-query";
+import { api } from "../lib/api";
+import { parseApiError, unwrapEden } from "../lib/errors";
+
+const OIDC_PROVIDER_ID = "keycloak";
+const SIGN_IN_ERROR_CALLBACK_URL = "/login";
+
+export const meKeys = {
+  all: ["me"] as const,
+};
+
+export function meQueryOptions() {
+  return queryOptions({
+    queryKey: meKeys.all,
+    queryFn: async () => unwrapEden(await api.api.me.get()),
+  });
+}
+
+export function updateLocaleMutationOptions() {
+  return mutationOptions({
+    mutationFn: async (body: UpdateMeBody) => unwrapEden(await api.api.me.patch(body)),
+  });
+}
+
+export interface SignInWithSsoResult {
+  redirectUrl?: string;
+}
+
+export function signInWithSsoMutationOptions() {
+  return mutationOptions({
+    mutationFn: async (callbackURL: string): Promise<SignInWithSsoResult> => {
+      const response = await fetch("/api/auth/sign-in/social", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          provider: OIDC_PROVIDER_ID,
+          callbackURL,
+          errorCallbackURL: SIGN_IN_ERROR_CALLBACK_URL,
+        }),
+      });
+
+      const payload: unknown = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw parseApiError(payload, response.status);
+      }
+
+      if (
+        typeof payload === "object" &&
+        payload !== null &&
+        "url" in payload &&
+        typeof payload.url === "string" &&
+        payload.url.length > 0
+      ) {
+        return { redirectUrl: payload.url };
+      }
+
+      return {};
+    },
+  });
+}
+
+export function signOutMutationOptions() {
+  return mutationOptions({
+    mutationFn: async (): Promise<void> => {
+      const response = await fetch("/api/auth/sign-out", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({}),
+      });
+      if (!response.ok) {
+        const payload: unknown = await response.json().catch(() => null);
+        throw parseApiError(payload, response.status);
+      }
+    },
+  });
+}

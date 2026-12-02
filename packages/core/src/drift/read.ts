@@ -1,0 +1,562 @@
+import { type AppConfig, getEffectiveSystemCeiling, redactSecrets } from "@dopusk/config";
+import {
+  type ConnectorErrorReason,
+  connectorErrorReasonSchema,
+  DEFAULT_LIST_LIMIT,
+  type DriftItem,
+  type DriftListQuery,
+  type DriftListResponse,
+  type DriftResolution,
+  MAX_LIST_LIMIT,
+  type PersonKind,
+  type PersonStatus,
+  type PersonSummary,
+  type ReconcileMode,
+  type ReconcileRun,
+  type ReconcileRunStatus,
+  type ReconcileRunsQuery,
+  type ReconcileRunsResponse,
+  type ReconcileSummaryResponse,
+  type SystemSummaryRef,
+} from "@dopusk/contract";
+import type { DB, DopuskDatabase, Json } from "@dopusk/db";
+import { sql, type Transaction } from "kysely";
+import type { Actor } from "../actor";
+import { requireAdmin } from "../auth";
+import { asReconcileMode, capMode, systemCeiling } from "../catalog/service";
+import { AppError } from "../errors";
+import { parseDriftDetails } from "../reconcile";
+import { getSystemSnapshotMeta } from "../snapshot";
+
+export type DriftDb = DopuskDatabase | Transaction<DB>;
+
+export interface DriftReadOptions {
+  config: AppConfig;
+  secretValues?: readonly string[];
+}
+
+const POSITIVE_INT_RE = /^[1-9]\d*$/;
+const MAX_PG_BIGINT = 9_223_372_036_854_775_807n;
+const CONNECTOR_ERROR_REASON_SET: ReadonlySet<string> = new Set(connectorErrorReasonSchema.options);
+
+interface TimestampCursor {
+  at: string;
+  id: string;
+}
+
+interface DriftRow {
+  id: string;
+  kind: string;
+  run_id: string;
+  grant_id: string | null;
+  detected_at: Date;
+  resolved_at: Date | null;
+  resolution: string | null;
+  details: Json;
+  last_error: string | null;
+  entitlement_id: string;
+  entitlement_code: string;
+  entitlement_name: string;
+  reconcile_mode: string;
+  system_code: string;
+  system_name: string;
+  system_mark: number;
+  system_icon_at: Date | null;
+  extra_account_id: string | null;
+  extra_account_external_id: string | null;
+  extra_account_login: string | null;
+  extra_account_person_id: string | null;
+  grant_account_id: string | null;
+  grant_account_external_id: string | null;
+  grant_account_login: string | null;
+  grant_account_person_id: string | null;
+  person_id: string | null;
+  person_login: string | null;
+  person_full_name: string | null;
+  person_kind: string | null;
+  person_status: string | null;
+  person_title: string | null;
+  person_team: string | null;
+  snapshot_attrs: Json | null;
+}
+
+interface ReconcileRunRow {
+  id: string;
+  system_id: string;
+  started_at: Date;
+  finished_at: Date | null;
+  status: string;
+  ceiling: string;
+  entitlements_checked: number;
+  extra_found: number;
+  missing_found: number;
+  enforced: number;
+  error: string | null;
+  system_code: string;
+  system_name: string;
+  system_mark: number;
+  system_icon_at: Date | null;
+}
+
+function pageLimit(limit: number | undefined): number {
+  return Math.min(Math.max(1, limit ?? DEFAULT_LIST_LIMIT), MAX_LIST_LIMIT);
+}
+
+function assertNoNulByte(value: string, path: string): string {
+  if (value.includes("\0")) {
+    throw new AppError("validation", `Invalid ${path} filter`, {
+      issues: [{ path, message: "Must not contain NUL bytes" }],
+    });
+  }
+  return value;
+}
+
+function toDate(value: Date | string): Date {
+  return value instanceof Date ? value : new Date(value);
+}
+
+function toIsoString(value: Date | string): string {
+  return toDate(value).toISOString();
+}
+
+function invalidCursor(): AppError {
+  return new AppError("validation", "Invalid pagination cursor", {
+    issues: [{ path: "cursor", message: "Invalid pagination cursor" }],
+  });
+}
+
+function encodeTimestampCursor(at: Date | string, id: string): string {
+  return Buffer.from(JSON.stringify({ at: toIsoString(at), id }), "utf8").toString("base64url");
+}
+
+function decodeTimestampCursor(raw: string): TimestampCursor {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(Buffer.from(raw, "base64url").toString("utf8"));
+  } catch {
+    throw invalidCursor();
+  }
+  if (
+    typeof parsed !== "object" ||
+    parsed === null ||
+    !("at" in parsed) ||
+    !("id" in parsed) ||
+    typeof parsed.at !== "string" ||
+    typeof parsed.id !== "string" ||
+    !POSITIVE_INT_RE.test(parsed.id) ||
+    BigInt(parsed.id) > MAX_PG_BIGINT
+  ) {
+    throw invalidCursor();
+  }
+  const timestamp = new Date(parsed.at);
+  if (Number.isNaN(timestamp.getTime())) {
+    throw invalidCursor();
+  }
+  return { at: timestamp.toISOString(), id: parsed.id };
+}
+
+export function extractSnapshotEmail(attrs: Json | null | undefined): string | undefined {
+  if (attrs === null || attrs === undefined || typeof attrs !== "object" || Array.isArray(attrs)) {
+    return undefined;
+  }
+  const raw = (attrs as Record<string, unknown>).email;
+  if (typeof raw !== "string") {
+    return undefined;
+  }
+  const trimmed = raw.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
+export function toSystemRef(row: {
+  system_code: string;
+  system_name: string;
+  system_mark: number;
+  system_icon_at: Date | null;
+}): SystemSummaryRef {
+  return {
+    code: row.system_code,
+    name: row.system_name,
+    mark: row.system_mark,
+    ...(row.system_icon_at !== null ? { iconAt: toIsoString(row.system_icon_at) } : {}),
+  };
+}
+
+function toLastError(value: string | null): ConnectorErrorReason | undefined {
+  if (value === null) {
+    return undefined;
+  }
+  return CONNECTOR_ERROR_REASON_SET.has(value) ? (value as ConnectorErrorReason) : "unknown";
+}
+
+function toPersonSummary(row: DriftRow): PersonSummary | undefined {
+  if (
+    row.person_id === null ||
+    row.person_login === null ||
+    row.person_full_name === null ||
+    row.person_kind === null ||
+    row.person_status === null
+  ) {
+    return undefined;
+  }
+  return {
+    id: Number(row.person_id),
+    login: row.person_login,
+    fullName: row.person_full_name,
+    kind: row.person_kind as PersonKind,
+    status: row.person_status as PersonStatus,
+    ...(row.person_title !== null ? { title: row.person_title } : {}),
+    ...(row.person_team !== null ? { team: row.person_team } : {}),
+  };
+}
+
+function mapDriftRow(row: DriftRow, callerPersonId: number | null, config: AppConfig): DriftItem {
+  const effectiveMode = capMode(
+    asReconcileMode(row.reconcile_mode),
+    systemCeiling(row.system_code, config),
+  );
+  const accountId = row.extra_account_id ?? row.grant_account_id;
+  const accountExternalId = row.extra_account_external_id ?? row.grant_account_external_id;
+  const accountLogin = row.extra_account_login ?? row.grant_account_login;
+  const accountPersonId = row.extra_account_person_id ?? row.grant_account_person_id;
+  const accountEmail = extractSnapshotEmail(row.snapshot_attrs);
+
+  const account =
+    accountId !== null && accountExternalId !== null
+      ? {
+          id: Number(accountId),
+          externalId: accountExternalId,
+          ...(accountLogin !== null ? { login: accountLogin } : {}),
+          ...(accountEmail !== undefined ? { email: accountEmail } : {}),
+          ...(accountPersonId !== null ? { personId: Number(accountPersonId) } : {}),
+        }
+      : undefined;
+
+  const person = toPersonSummary(row);
+  const parsedDetails = parseDriftDetails(row.details);
+  const lastError = toLastError(row.last_error);
+
+  return {
+    id: Number(row.id),
+    kind: row.kind === "missing" ? "missing" : "extra",
+    entitlement: {
+      id: Number(row.entitlement_id),
+      code: row.entitlement_code,
+      name: row.entitlement_name,
+      system: toSystemRef(row),
+    },
+    effectiveMode,
+    ...(account !== undefined ? { account } : {}),
+    ...(person !== undefined ? { person } : {}),
+    ...(row.grant_id !== null ? { grantId: Number(row.grant_id) } : {}),
+    ...(parsedDetails.level !== undefined ? { level: parsedDetails.level } : {}),
+    ...(lastError !== undefined ? { lastError } : {}),
+    runId: Number(row.run_id),
+    detectedAt: toIsoString(row.detected_at),
+    ...(row.resolved_at !== null ? { resolvedAt: toIsoString(row.resolved_at) } : {}),
+    ...(row.resolution !== null ? { resolution: row.resolution as DriftResolution } : {}),
+    isOwnAccount:
+      callerPersonId !== null && row.person_id !== null && Number(row.person_id) === callerPersonId,
+  };
+}
+
+function driftBaseQuery(db: DriftDb) {
+  return db
+    .selectFrom("drift_event")
+    .innerJoin("entitlement", "entitlement.id", "drift_event.entitlement_id")
+    .innerJoin("target_system", "target_system.id", "entitlement.system_id")
+    .leftJoin("access_grant", "access_grant.id", "drift_event.grant_id")
+    .leftJoin(
+      "external_account as extra_account",
+      "extra_account.id",
+      "drift_event.external_account_id",
+    )
+    .leftJoin("external_account as grant_account", (join) =>
+      join
+        .onRef("grant_account.system_id", "=", "entitlement.system_id")
+        .onRef("grant_account.person_id", "=", "access_grant.person_id"),
+    )
+    .leftJoin("person", (join) =>
+      join.on(
+        "person.id",
+        "=",
+        sql<string>`coalesce(${sql.ref("extra_account.person_id")}, ${sql.ref("access_grant.person_id")})`,
+      ),
+    )
+    .leftJoin("external_object", (join) =>
+      join
+        .onRef("external_object.system_id", "=", "entitlement.system_id")
+        .on("external_object.kind", "=", "account")
+        .on("external_object.parent_external_id", "=", "")
+        .on(
+          "external_object.external_id",
+          "=",
+          sql<string>`coalesce(${sql.ref("extra_account.external_id")}, ${sql.ref("grant_account.external_id")})`,
+        ),
+    )
+    .select([
+      "drift_event.id",
+      "drift_event.kind",
+      "drift_event.run_id",
+      "drift_event.grant_id",
+      "drift_event.detected_at",
+      "drift_event.resolved_at",
+      "drift_event.resolution",
+      "drift_event.details",
+      "drift_event.last_error",
+      "entitlement.id as entitlement_id",
+      "entitlement.code as entitlement_code",
+      "entitlement.name as entitlement_name",
+      "entitlement.reconcile_mode",
+      "target_system.code as system_code",
+      "target_system.name as system_name",
+      "target_system.mark as system_mark",
+      "target_system.icon_at as system_icon_at",
+      "extra_account.id as extra_account_id",
+      "extra_account.external_id as extra_account_external_id",
+      "extra_account.login as extra_account_login",
+      "extra_account.person_id as extra_account_person_id",
+      "grant_account.id as grant_account_id",
+      "grant_account.external_id as grant_account_external_id",
+      "grant_account.login as grant_account_login",
+      "grant_account.person_id as grant_account_person_id",
+      "person.id as person_id",
+      "person.login as person_login",
+      "person.full_name as person_full_name",
+      "person.kind as person_kind",
+      "person.status as person_status",
+      "person.title as person_title",
+      "person.team as person_team",
+      "external_object.attrs as snapshot_attrs",
+    ]);
+}
+
+export async function loadDriftItemById(
+  db: DriftDb,
+  driftId: string,
+  callerPersonId: number | null,
+  config: AppConfig,
+): Promise<DriftItem | undefined> {
+  const row = await driftBaseQuery(db).where("drift_event.id", "=", driftId).executeTakeFirst();
+  return row ? mapDriftRow(row, callerPersonId, config) : undefined;
+}
+
+function mapRunRow(row: ReconcileRunRow, secretValues: readonly string[]): ReconcileRun {
+  return {
+    id: Number(row.id),
+    system: toSystemRef(row),
+    startedAt: toIsoString(row.started_at),
+    ...(row.finished_at !== null ? { finishedAt: toIsoString(row.finished_at) } : {}),
+    status: row.status as ReconcileRunStatus,
+    ceiling: asReconcileMode(row.ceiling),
+    entitlementsChecked: row.entitlements_checked,
+    extraFound: row.extra_found,
+    missingFound: row.missing_found,
+    enforced: row.enforced,
+    ...(row.error !== null ? { error: redactSecrets(row.error, secretValues) } : {}),
+  };
+}
+
+export async function listDrift(
+  db: DriftDb,
+  actor: Actor | null,
+  query: DriftListQuery,
+  options: DriftReadOptions,
+): Promise<DriftListResponse> {
+  const admin = requireAdmin(actor);
+  const limit = pageLimit(query.limit);
+  const cursor = query.cursor === undefined ? undefined : decodeTimestampCursor(query.cursor);
+
+  let builder = driftBaseQuery(db);
+  if (query.system !== undefined) {
+    builder = builder.where("target_system.code", "=", assertNoNulByte(query.system, "system"));
+  }
+  if (query.entitlement !== undefined) {
+    builder = builder.where("drift_event.entitlement_id", "=", String(query.entitlement));
+  }
+  if (query.kind !== undefined) {
+    builder = builder.where("drift_event.kind", "=", query.kind);
+  }
+  if (query.open === true) {
+    builder = builder.where("drift_event.resolved_at", "is", null);
+  } else if (query.open === false) {
+    builder = builder.where("drift_event.resolved_at", "is not", null);
+  }
+  if (cursor) {
+    builder = builder.where(
+      sql<boolean>`(${sql.ref("drift_event.detected_at")}, ${sql.ref("drift_event.id")}) < (${cursor.at}::timestamptz, ${cursor.id}::bigint)`,
+    );
+  }
+
+  const rows = await builder
+    .orderBy("drift_event.detected_at", "desc")
+    .orderBy("drift_event.id", "desc")
+    .limit(limit + 1)
+    .execute();
+
+  const hasMore = rows.length > limit;
+  const page = hasMore ? rows.slice(0, limit) : rows;
+  const last = page[page.length - 1];
+
+  return {
+    items: page.map((row) => mapDriftRow(row, admin.personId, options.config)),
+    nextCursor: hasMore && last ? encodeTimestampCursor(last.detected_at, last.id) : null,
+  };
+}
+
+export async function listReconcileRuns(
+  db: DriftDb,
+  actor: Actor | null,
+  query: ReconcileRunsQuery,
+  options: Pick<DriftReadOptions, "secretValues"> = {},
+): Promise<ReconcileRunsResponse> {
+  requireAdmin(actor);
+  const limit = pageLimit(query.limit);
+  const cursor = query.cursor === undefined ? undefined : decodeTimestampCursor(query.cursor);
+  const secretValues = options.secretValues ?? [];
+
+  let builder = db
+    .selectFrom("reconcile_run")
+    .innerJoin("target_system", "target_system.id", "reconcile_run.system_id")
+    .select([
+      "reconcile_run.id",
+      "reconcile_run.system_id",
+      "reconcile_run.started_at",
+      "reconcile_run.finished_at",
+      "reconcile_run.status",
+      "reconcile_run.ceiling",
+      "reconcile_run.entitlements_checked",
+      "reconcile_run.extra_found",
+      "reconcile_run.missing_found",
+      "reconcile_run.enforced",
+      "reconcile_run.error",
+      "target_system.code as system_code",
+      "target_system.name as system_name",
+      "target_system.mark as system_mark",
+      "target_system.icon_at as system_icon_at",
+    ]);
+
+  if (query.system !== undefined) {
+    builder = builder.where("target_system.code", "=", assertNoNulByte(query.system, "system"));
+  }
+  if (cursor) {
+    builder = builder.where(
+      sql<boolean>`(${sql.ref("reconcile_run.started_at")}, ${sql.ref("reconcile_run.id")}) < (${cursor.at}::timestamptz, ${cursor.id}::bigint)`,
+    );
+  }
+
+  const rows = await builder
+    .orderBy("reconcile_run.started_at", "desc")
+    .orderBy("reconcile_run.id", "desc")
+    .limit(limit + 1)
+    .execute();
+
+  const hasMore = rows.length > limit;
+  const page = hasMore ? rows.slice(0, limit) : rows;
+  const last = page[page.length - 1];
+
+  return {
+    items: page.map((row) => mapRunRow(row, secretValues)),
+    nextCursor: hasMore && last ? encodeTimestampCursor(last.started_at, last.id) : null,
+  };
+}
+
+export async function getReconcileSummary(
+  db: DriftDb,
+  actor: Actor | null,
+  options: DriftReadOptions,
+): Promise<ReconcileSummaryResponse> {
+  requireAdmin(actor);
+  const secretValues = options.secretValues ?? [];
+
+  const dbSystems = await db
+    .selectFrom("target_system")
+    .select(["id", "code", "name", "mark", "icon_at"])
+    .execute();
+  const dbByCode = new Map(dbSystems.map((row) => [row.code, row]));
+  const systemIds = dbSystems.map((row) => row.id);
+
+  const lastRunBySystemId = new Map<string, ReconcileRun>();
+  const openCountBySystemId = new Map<string, number>();
+
+  if (systemIds.length > 0) {
+    const [lastRunRows, openCountRows] = await Promise.all([
+      db
+        .selectFrom("reconcile_run")
+        .innerJoin("target_system", "target_system.id", "reconcile_run.system_id")
+        .distinctOn("reconcile_run.system_id")
+        .select([
+          "reconcile_run.id",
+          "reconcile_run.system_id",
+          "reconcile_run.started_at",
+          "reconcile_run.finished_at",
+          "reconcile_run.status",
+          "reconcile_run.ceiling",
+          "reconcile_run.entitlements_checked",
+          "reconcile_run.extra_found",
+          "reconcile_run.missing_found",
+          "reconcile_run.enforced",
+          "reconcile_run.error",
+          "target_system.code as system_code",
+          "target_system.name as system_name",
+          "target_system.mark as system_mark",
+          "target_system.icon_at as system_icon_at",
+        ])
+        .where("reconcile_run.system_id", "in", systemIds)
+        .orderBy("reconcile_run.system_id", "asc")
+        .orderBy("reconcile_run.started_at", "desc")
+        .orderBy("reconcile_run.id", "desc")
+        .execute(),
+      db
+        .selectFrom("drift_event")
+        .innerJoin("entitlement", "entitlement.id", "drift_event.entitlement_id")
+        .select(["entitlement.system_id", (eb) => eb.fn.countAll<string>().as("cnt")])
+        .where("entitlement.system_id", "in", systemIds)
+        .where("drift_event.resolved_at", "is", null)
+        .groupBy("entitlement.system_id")
+        .execute(),
+    ]);
+
+    for (const row of lastRunRows) {
+      lastRunBySystemId.set(row.system_id, mapRunRow(row, secretValues));
+    }
+    for (const row of openCountRows) {
+      openCountBySystemId.set(row.system_id, Number(row.cnt));
+    }
+  }
+
+  const systems: ReconcileSummaryResponse["systems"] = [];
+  for (const system of options.config.systems) {
+    const dbRow = dbByCode.get(system.code);
+    const meta = dbRow
+      ? await getSystemSnapshotMeta(db, dbRow.id)
+      : { snapshotAt: null, snapshotMissing: true };
+    const lastRun = dbRow ? lastRunBySystemId.get(dbRow.id) : undefined;
+    const ceiling: ReconcileMode = getEffectiveSystemCeiling(
+      system.reconcileCeiling,
+      options.config.reconcileCeiling,
+    );
+
+    systems.push({
+      system: {
+        code: system.code,
+        name: system.name,
+        mark: dbRow?.mark ?? system.mark ?? 0,
+        ...(dbRow?.icon_at !== null && dbRow?.icon_at !== undefined
+          ? { iconAt: toIsoString(dbRow.icon_at) }
+          : {}),
+      },
+      ceiling,
+      ...(lastRun !== undefined ? { lastRun } : {}),
+      snapshotAt: meta.snapshotAt ? meta.snapshotAt.toISOString() : null,
+      snapshotMissing: meta.snapshotMissing,
+      openDriftCount: dbRow ? (openCountBySystemId.get(dbRow.id) ?? 0) : 0,
+    });
+  }
+
+  return {
+    systems,
+    ...(options.config.reconcileCeiling !== undefined
+      ? { globalCeiling: options.config.reconcileCeiling }
+      : {}),
+  };
+}

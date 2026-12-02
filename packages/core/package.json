@@ -1,0 +1,27 @@
+{
+  "name": "@dopusk/core",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@dopusk/config": "workspace:*",
+    "@dopusk/connector-kit": "workspace:*",
+    "@dopusk/contract": "workspace:*",
+    "@dopusk/db": "workspace:*",
+    "@dopusk/observability": "workspace:*",
+    "kysely": "catalog:",
+    "pg-boss": "catalog:"
+  },
+  "devDependencies": {
+    "@dopusk/testing": "workspace:*",
+    "@types/bun": "catalog:",
+    "typescript": "catalog:"
+  }
+}

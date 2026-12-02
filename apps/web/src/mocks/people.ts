@@ -1,0 +1,831 @@
+import type { OffboardingProgress, PersonCard, PersonDirectoryItem } from "@dopusk/contract";
+import {
+  createErrorEnvelope,
+  createExternalAccount,
+  createGitLabSystemRef,
+  createOffboardingProgress,
+  createPersonCard,
+  createPersonDirectoryItem,
+  createPersonGrant,
+  createPersonHistoryEntry,
+  createPersonSummary,
+  createRequestDetail,
+  createSecondPersonSummary,
+  createSystemSummaryRef,
+} from "@dopusk/contract/testing";
+import { HttpResponse, http } from "msw";
+import { getMockScenario } from "./controller";
+
+const grafanaSystem = createSystemSummaryRef({
+  code: "grafana",
+  name: "Grafana",
+  mark: 2,
+  iconAt: undefined,
+});
+
+const keycloakSystem = createSystemSummaryRef();
+const gitlabSystem = createGitLabSystemRef();
+
+const PERSON_1 = createPersonDirectoryItem({
+  id: 1,
+  login: "elena.sokolova",
+  fullName: "Elena Sokolova",
+  kind: "employee",
+  status: "active",
+  title: "Staff Engineer",
+  team: "Platform",
+  email: "elena.sokolova@example.com",
+});
+
+const PERSON_2 = createPersonDirectoryItem({
+  id: 2,
+  login: "oleg.kuznetsov",
+  fullName: "Oleg Kuznetsov",
+  kind: "employee",
+  status: "active",
+  title: "Engineering Manager",
+  team: "Platform",
+  email: "oleg.kuznetsov@example.com",
+});
+
+const PERSON_3 = createPersonDirectoryItem({
+  id: 3,
+  login: "alex.contractor",
+  fullName: "Alex Miller",
+  kind: "guest",
+  status: "active",
+  title: "Security Consultant",
+  team: "External",
+  email: "alex.miller@example.com",
+});
+
+const PERSON_4 = createPersonDirectoryItem({
+  id: 4,
+  login: "roman.grigoryev",
+  fullName: "Roman Grigoryev",
+  kind: "employee",
+  status: "pending",
+  title: "Backend Developer",
+  team: "Core",
+  email: "roman.grigoryev@example.com",
+});
+
+const PERSON_5 = createPersonDirectoryItem({
+  id: 5,
+  login: "svc-gitlab-runner",
+  fullName: "GitLab CI Runner",
+  kind: "service",
+  status: "active",
+  team: "Infrastructure",
+  email: "svc-runner@example.com",
+});
+
+const PERSON_6 = createPersonDirectoryItem({
+  id: 6,
+  login: "timur.akhmetov",
+  fullName: "Timur Akhmetov",
+  kind: "employee",
+  status: "disabled",
+  title: "QA Engineer",
+  team: "Quality",
+  email: "timur.akhmetov@example.com",
+});
+
+const PERSON_7 = createPersonDirectoryItem({
+  id: 7,
+  login: "maria.orlova",
+  fullName: "Maria Orlova",
+  kind: "employee",
+  status: "active",
+  title: "SRE Lead",
+  team: "Infrastructure",
+  email: "maria.orlova@example.com",
+});
+
+const PERSON_8 = createPersonDirectoryItem({
+  id: 8,
+  login: "dmitry.volkov",
+  fullName: "Dmitry Volkov",
+  kind: "employee",
+  status: "active",
+  title: "Product Engineer",
+  team: "Core",
+  email: "dmitry.volkov@example.com",
+});
+
+const PERSON_9 = createPersonDirectoryItem({
+  id: 9,
+  login: "svetlana.lebedeva",
+  fullName: "Svetlana Lebedeva",
+  kind: "legacy",
+  status: "active",
+  title: "Data Analyst",
+  team: "Analytics",
+  email: "svetlana.lebedeva@example.com",
+});
+
+export const MOCK_PEOPLE_DIRECTORY: readonly PersonDirectoryItem[] = [
+  PERSON_1,
+  PERSON_2,
+  PERSON_3,
+  PERSON_4,
+  PERSON_5,
+  PERSON_6,
+  PERSON_7,
+  PERSON_8,
+  PERSON_9,
+];
+
+function buildMockPersonCard(item: PersonDirectoryItem): PersonCard {
+  const approver = createPersonSummary({
+    id: PERSON_2.id,
+    login: PERSON_2.login,
+    fullName: PERSON_2.fullName,
+    kind: PERSON_2.kind,
+    status: PERSON_2.status,
+    title: PERSON_2.title,
+    team: PERSON_2.team,
+  });
+
+  if (item.id === 1) {
+    return createPersonCard({
+      person: {
+        ...item,
+        createdAt: "2026-09-15T08:00:00Z",
+      },
+      owns: [
+        {
+          id: 11,
+          code: "gitlab-core",
+          name: "Core Repository",
+          system: gitlabSystem,
+          inherited: false,
+        },
+      ],
+      grants: [
+        createPersonGrant({
+          id: 101,
+          entitlement: {
+            id: 10,
+            code: "grafana-editor",
+            name: "Grafana Editor",
+            system: grafanaSystem,
+          },
+          status: "active",
+          origin: "request",
+          validFrom: "2026-10-01T10:00:00Z",
+          expiresAt: "2026-12-08T00:00:00Z",
+          approvedBy: [approver],
+        }),
+        createPersonGrant({
+          id: 102,
+          entitlement: {
+            id: 12,
+            code: "backend-developers",
+            name: "Backend Developer",
+            system: gitlabSystem,
+          },
+          status: "active",
+          origin: "import",
+          validFrom: "2026-09-15T08:00:00Z",
+          expiresAt: undefined,
+          approvedBy: [],
+        }),
+      ],
+      history: [
+        createPersonHistoryEntry({
+          id: 703,
+          kind: "extension",
+          at: "2026-11-24T11:20:00Z",
+          requestId: 215,
+          requestKind: "access",
+          entitlement: {
+            id: 10,
+            code: "grafana-editor",
+            name: "Grafana Editor",
+            system: grafanaSystem,
+          },
+          actor: item,
+          approvedBy: [approver],
+          status: "provisioned",
+        }),
+        createPersonHistoryEntry({
+          id: 702,
+          kind: "grant",
+          at: "2026-10-01T10:05:00Z",
+          requestId: 214,
+          requestKind: "access",
+          entitlement: {
+            id: 10,
+            code: "grafana-editor",
+            name: "Grafana Editor",
+            system: grafanaSystem,
+          },
+          actor: item,
+          approvedBy: [approver],
+          status: "active",
+        }),
+        createPersonHistoryEntry({
+          id: 701,
+          kind: "request",
+          at: "2026-10-01T09:50:00Z",
+          requestId: 214,
+          requestKind: "access",
+          entitlement: {
+            id: 10,
+            code: "grafana-editor",
+            name: "Grafana Editor",
+            system: grafanaSystem,
+          },
+          actor: item,
+          status: "pending",
+        }),
+      ],
+      authUser: {
+        id: "user-1",
+        role: "admin",
+        banned: false,
+      },
+      accounts: [
+        createExternalAccount({
+          id: 301,
+          system: keycloakSystem,
+          externalId: "kc-elena-sokolova",
+          login: item.login,
+          email: item.email,
+          personId: item.id,
+        }),
+        createExternalAccount({
+          id: 302,
+          system: gitlabSystem,
+          externalId: "gl-101",
+          login: item.login,
+          email: item.email,
+          personId: item.id,
+          createdByDopusk: false,
+        }),
+      ],
+    });
+  }
+
+  if (item.id === 6) {
+    return createPersonCard({
+      person: {
+        ...item,
+        createdAt: "2026-08-10T09:00:00Z",
+        disabledAt: "2026-11-20T15:30:00Z",
+      },
+      owns: [],
+      grants: [],
+      history: [
+        createPersonHistoryEntry({
+          id: 760,
+          kind: "revocation",
+          at: "2026-11-20T15:31:00Z",
+          requestId: 299,
+          requestKind: "offboarding",
+          entitlement: {
+            id: 10,
+            code: "grafana-editor",
+            name: "Grafana Editor",
+            system: grafanaSystem,
+          },
+          actor: createSecondPersonSummary(),
+          revokeReason: "offboarding",
+          status: "revoked",
+        }),
+      ],
+      authUser: {
+        id: "user-6",
+        role: "user",
+        banned: true,
+        banReason: "Offboarded",
+      },
+      accounts: [
+        createExternalAccount({
+          id: 361,
+          system: keycloakSystem,
+          externalId: "kc-timur-akhmetov",
+          login: item.login,
+          email: item.email,
+          personId: item.id,
+          disabledAt: "2026-11-20T15:31:00Z",
+        }),
+      ],
+      offboarding: createOffboardingProgress({
+        requestId: 299,
+        status: "completed",
+        startedAt: "2026-11-20T15:30:00Z",
+        closedAt: "2026-11-20T15:31:00Z",
+        accounts: [
+          {
+            accountId: 361,
+            system: keycloakSystem,
+            login: item.login,
+            status: "done",
+          },
+        ],
+        grants: [
+          {
+            grantId: 199,
+            entitlementName: "Grafana Editor",
+            system: grafanaSystem,
+            status: "revoked",
+          },
+        ],
+      }),
+    });
+  }
+
+  const baseGrants =
+    item.status === "pending"
+      ? []
+      : [
+          createPersonGrant({
+            id: 110 + item.id,
+            entitlement: {
+              id: 11,
+              code: "gitlab-core",
+              name: "Core Repository",
+              system: gitlabSystem,
+            },
+            status: "active",
+            origin: item.kind === "service" ? "bootstrap" : "request",
+            validFrom: "2026-10-15T10:00:00Z",
+            expiresAt: item.kind === "guest" ? "2026-12-10T00:00:00Z" : undefined,
+            approvedBy: item.kind === "service" ? [] : [approver],
+          }),
+          ...(item.id === 2 || item.id === 3
+            ? [
+                createPersonGrant({
+                  id: 120 + item.id,
+                  entitlement: {
+                    id: 10,
+                    code: "grafana-editor",
+                    name: "Grafana Editor",
+                    system: grafanaSystem,
+                  },
+                  status: "active",
+                  origin: "request",
+                  validFrom: "2026-10-20T10:00:00Z",
+                  expiresAt: "2026-12-15T00:00:00Z",
+                  approvedBy: [approver],
+                }),
+              ]
+            : []),
+        ];
+
+  const baseAccounts =
+    item.status === "pending"
+      ? []
+      : [
+          createExternalAccount({
+            id: 310 + item.id,
+            system: keycloakSystem,
+            externalId: `kc-${item.login}`,
+            login: item.login,
+            email: item.email,
+            personId: item.id,
+          }),
+          ...(item.id === 2 || item.id === 3
+            ? [
+                createExternalAccount({
+                  id: 320 + item.id,
+                  system: gitlabSystem,
+                  externalId: `gl-${item.id}`,
+                  login: item.login,
+                  email: item.email,
+                  personId: item.id,
+                  createdByDopusk: false,
+                }),
+              ]
+            : []),
+        ];
+
+  return createPersonCard({
+    person: {
+      ...item,
+      createdAt: "2026-10-02T09:00:00Z",
+    },
+    owns:
+      item.id === 2
+        ? [
+            {
+              id: 10,
+              code: "grafana-editor",
+              name: "Grafana Editor",
+              system: grafanaSystem,
+              inherited: false,
+            },
+            {
+              id: 11,
+              code: "gitlab-core",
+              name: "Core Repository",
+              system: gitlabSystem,
+              inherited: true,
+            },
+          ]
+        : [],
+    grants: baseGrants,
+    history: [
+      createPersonHistoryEntry({
+        id: 720 + item.id,
+        kind: item.status === "pending" ? "request" : "grant",
+        at: "2026-11-18T14:15:00Z",
+        requestId: 210 + item.id,
+        requestKind: item.status === "pending" ? "onboarding" : "access",
+        entitlement: {
+          id: 11,
+          code: "gitlab-core",
+          name: "Core Repository",
+          system: gitlabSystem,
+        },
+        actor: item,
+        approvedBy: item.status === "pending" ? undefined : [approver],
+        status: item.status === "pending" ? "pending" : "active",
+      }),
+    ],
+    authUser:
+      item.kind === "service" || item.status === "pending"
+        ? undefined
+        : {
+            id: `user-${item.id}`,
+            role: item.id === 7 ? "admin" : "user",
+            banned: false,
+          },
+    accounts: baseAccounts,
+  });
+}
+
+const statefulCards = new Map<number, PersonCard>();
+const offboardPollStep = new Map<number, number>();
+const revokingGrantPolls = new Map<number, number>();
+let nextOffboardRequestId = 310;
+let nextHistoryEntryId = 850;
+let nextTaskId = 950;
+
+function getOrCreateCard(id: number): PersonCard | undefined {
+  const existing = statefulCards.get(id);
+  if (existing) return existing;
+  const match = MOCK_PEOPLE_DIRECTORY.find((item) => item.id === id);
+  if (!match) return undefined;
+  const built = buildMockPersonCard(match);
+  statefulCards.set(id, built);
+  return built;
+}
+
+function advanceStatefulCard(id: number, card: PersonCard): PersonCard {
+  let nextCard = card;
+
+  // Advance individual manual revocations
+  let grantUpdated = false;
+  const nextGrants = nextCard.grants.map((grant) => {
+    if (grant.status !== "revoking" || !revokingGrantPolls.has(grant.id)) return grant;
+    const count = (revokingGrantPolls.get(grant.id) ?? 0) + 1;
+    revokingGrantPolls.set(grant.id, count);
+    // First GET after POST keeps "revoking" visible; second poll completes revocation
+    if (count >= 2) {
+      grantUpdated = true;
+      revokingGrantPolls.delete(grant.id);
+      return { ...grant, status: "revoked" as const };
+    }
+    return grant;
+  });
+  if (grantUpdated) {
+    const newlyRevoked = nextGrants.filter(
+      (g, i) => g.status === "revoked" && nextCard.grants[i]?.status === "revoking",
+    );
+    nextCard = {
+      ...nextCard,
+      grants: nextGrants,
+      history: [
+        ...newlyRevoked.map((g) =>
+          createPersonHistoryEntry({
+            id: nextHistoryEntryId++,
+            kind: "revocation",
+            at: new Date().toISOString(),
+            entitlement: g.entitlement,
+            actor: createPersonSummary(),
+            revokeReason: "manual",
+            status: "revoked",
+          }),
+        ),
+        ...nextCard.history,
+      ],
+    };
+  }
+
+  // Advance offboarding progress across polls (first GET after POST/retry keeps queued/revoking visible)
+  if (nextCard.offboarding && nextCard.offboarding.status === "in_progress") {
+    const step = (offboardPollStep.get(id) ?? 0) + 1;
+    offboardPollStep.set(id, step);
+
+    let offboarding: OffboardingProgress = nextCard.offboarding;
+    if (step === 2) {
+      // Accounts finish first (simulate partial failure for person 3 on first pass)
+      const simulateFailure = id === 3;
+      offboarding = {
+        ...offboarding,
+        accounts: offboarding.accounts.map((acc, idx) =>
+          acc.status === "queued"
+            ? simulateFailure && idx === offboarding.accounts.length - 1
+              ? { ...acc, status: "failed", error: "system_unavailable" }
+              : { ...acc, status: "done" }
+            : acc,
+        ),
+      };
+    } else if (step >= 3 && step !== 11) {
+      // Remaining accounts & grants complete
+      const hasFailedAccount = offboarding.accounts.some((acc) => acc.status === "failed");
+      offboarding = {
+        ...offboarding,
+        accounts: offboarding.accounts.map((acc) =>
+          acc.status === "queued" ? { ...acc, status: "done" } : acc,
+        ),
+        grants: offboarding.grants.map((g) =>
+          g.status === "revoking" || g.status === "pending" ? { ...g, status: "revoked" } : g,
+        ),
+        status: hasFailedAccount ? "failed" : "completed",
+        ...(hasFailedAccount ? {} : { closedAt: new Date().toISOString() }),
+      };
+    }
+
+    const doneAccountIds = new Set(
+      offboarding.accounts.filter((a) => a.status === "done").map((a) => a.accountId),
+    );
+    const revokedGrantIds = new Set(
+      offboarding.grants.filter((g) => g.status === "revoked").map((g) => g.grantId),
+    );
+    const nowIso = new Date().toISOString();
+
+    nextCard = {
+      ...nextCard,
+      offboarding,
+      accounts: nextCard.accounts?.map((a) =>
+        doneAccountIds.has(a.id) && !a.disabledAt ? { ...a, disabledAt: nowIso } : a,
+      ),
+      grants: nextCard.grants.map((g) =>
+        revokedGrantIds.has(g.id) ? { ...g, status: "revoked" } : g,
+      ),
+    };
+  }
+
+  statefulCards.set(id, nextCard);
+  return nextCard;
+}
+
+function isMockAdmin(): boolean {
+  try {
+    return window.sessionStorage.getItem("dopusk.mockRole") !== "user";
+  } catch {
+    return true;
+  }
+}
+
+function stripEmail(item: PersonDirectoryItem): PersonDirectoryItem {
+  const { email: _email, ...rest } = item;
+  return rest;
+}
+
+export const devPeopleHandlers = [
+  http.get("*/api/people", ({ request }) => {
+    if (getMockScenario() !== "default") return undefined;
+
+    const admin = isMockAdmin();
+    const search = new URL(request.url).searchParams;
+    const q = search.get("q")?.trim().toLowerCase() ?? "";
+    const status = search.get("status");
+    const kind = search.get("kind");
+
+    const items = MOCK_PEOPLE_DIRECTORY.map((base) => {
+      const card = statefulCards.get(base.id);
+      return card
+        ? {
+            ...base,
+            status: card.person.status,
+          }
+        : base;
+    });
+
+    const filtered = items
+      .filter((item) => {
+        if (status && item.status !== status) return false;
+        if (kind && item.kind !== kind) return false;
+        if (q) {
+          const matchesName = item.fullName.toLowerCase().includes(q);
+          const matchesLogin = item.login.toLowerCase().includes(q);
+          const matchesEmail = admin && (item.email?.toLowerCase().includes(q) ?? false);
+          if (!matchesName && !matchesLogin && !matchesEmail) return false;
+        }
+        return true;
+      })
+      .map((item) => (admin ? item : stripEmail(item)));
+
+    return HttpResponse.json({
+      items: filtered,
+      nextCursor: null,
+    });
+  }),
+
+  http.get("*/api/people/:id", ({ params }) => {
+    if (getMockScenario() !== "default") return undefined;
+
+    const id = Number(params.id);
+    const card = getOrCreateCard(id);
+    if (!card) {
+      return HttpResponse.json(createErrorEnvelope("not_found"), { status: 404 });
+    }
+
+    const updated = advanceStatefulCard(id, card);
+    const admin = isMockAdmin();
+    if (admin) {
+      return HttpResponse.json(updated);
+    }
+
+    const { email: _email, ...personWithoutEmail } = updated.person;
+    return HttpResponse.json({
+      ...updated,
+      person: personWithoutEmail,
+      authUser: undefined,
+      accounts: undefined,
+      offboarding: undefined,
+    });
+  }),
+
+  http.post("*/api/people/:id/offboard", async ({ params, request }) => {
+    if (getMockScenario() !== "default") return undefined;
+    if (!isMockAdmin()) {
+      return HttpResponse.json(
+        createErrorEnvelope("forbidden", { details: { reason: "visibility" } }),
+        {
+          status: 403,
+        },
+      );
+    }
+
+    const id = Number(params.id);
+    if (id === 1) {
+      return HttpResponse.json(
+        createErrorEnvelope("forbidden", { details: { reason: "own_account" } }),
+        {
+          status: 403,
+        },
+      );
+    }
+
+    const card = getOrCreateCard(id);
+    if (!card) {
+      return HttpResponse.json(createErrorEnvelope("not_found"), { status: 404 });
+    }
+
+    const body = (await request.json().catch(() => ({}))) as { justification?: string };
+    const justification = body.justification?.trim() ?? "";
+    if (!justification) {
+      return HttpResponse.json(
+        createErrorEnvelope("validation", {
+          details: { issues: [{ path: "justification", message: "Justification is required" }] },
+        }),
+        { status: 400 },
+      );
+    }
+
+    const nowIso = new Date().toISOString();
+    const requestId = nextOffboardRequestId++;
+    const accounts = (card.accounts ?? []).map((acc) => ({
+      accountId: acc.id,
+      system: acc.system,
+      login: acc.login,
+      status: acc.disabledAt ? ("done" as const) : ("queued" as const),
+    }));
+    const activeOrPendingGrants = card.grants.filter((g) => g.status !== "revoked");
+    const grants = activeOrPendingGrants.map((g) => ({
+      grantId: g.id,
+      entitlementName: g.entitlement.name,
+      system: g.entitlement.system,
+      status: "revoking" as const,
+    }));
+
+    const offboarding: OffboardingProgress = {
+      requestId,
+      status: accounts.length === 0 && grants.length === 0 ? "completed" : "in_progress",
+      startedAt: nowIso,
+      ...(accounts.length === 0 && grants.length === 0 ? { closedAt: nowIso } : {}),
+      accounts,
+      grants,
+    };
+
+    offboardPollStep.set(id, 0);
+    statefulCards.set(id, {
+      ...card,
+      person: {
+        ...card.person,
+        status: "disabled",
+        disabledAt: nowIso,
+      },
+      authUser: card.authUser
+        ? {
+            ...card.authUser,
+            banned: true,
+            banReason: "Offboarded",
+          }
+        : undefined,
+      grants: card.grants.map((g) => (g.status === "revoked" ? g : { ...g, status: "revoking" })),
+      offboarding,
+    });
+
+    return HttpResponse.json(
+      createRequestDetail({
+        id: requestId,
+        kind: "offboarding",
+        beneficiary: card.person,
+        justification,
+        status: offboarding.status,
+        createdAt: nowIso,
+      }),
+      { status: 201 },
+    );
+  }),
+
+  http.post("*/api/people/:id/offboard/retry", ({ params }) => {
+    if (getMockScenario() !== "default") return undefined;
+    if (!isMockAdmin()) {
+      return HttpResponse.json(
+        createErrorEnvelope("forbidden", { details: { reason: "visibility" } }),
+        {
+          status: 403,
+        },
+      );
+    }
+
+    const id = Number(params.id);
+    const card = getOrCreateCard(id);
+    if (!card?.offboarding) {
+      return HttpResponse.json(createErrorEnvelope("not_found"), { status: 404 });
+    }
+
+    const tasks: number[] = [];
+    const nextAccounts = card.offboarding.accounts.map((acc) => {
+      if (acc.status === "failed") {
+        tasks.push(nextTaskId++);
+        return { ...acc, status: "queued" as const, error: undefined };
+      }
+      return acc;
+    });
+    const nextGrants = card.offboarding.grants.map((g) => {
+      if (g.status === "failed") {
+        tasks.push(nextTaskId++);
+        return { ...g, status: "revoking" as const, error: undefined };
+      }
+      return g;
+    });
+
+    // Hold queued state for the immediate GET after retry (step 11), then resolve cleanly on step 12
+    offboardPollStep.set(id, 10);
+    statefulCards.set(id, {
+      ...card,
+      offboarding: {
+        ...card.offboarding,
+        status: "in_progress",
+        accounts: nextAccounts,
+        grants: nextGrants,
+      },
+    });
+
+    return HttpResponse.json({ tasks }, { status: 202 });
+  }),
+
+  http.post("*/api/grants/:id/revoke", async ({ params, request }) => {
+    if (getMockScenario() !== "default") return undefined;
+    const body = (await request.json().catch(() => ({}))) as {
+      giveUp?: boolean;
+      comment?: string;
+    };
+    if (body.giveUp === true) {
+      return undefined;
+    }
+
+    const grantId = Number(params.id);
+    for (const personItem of MOCK_PEOPLE_DIRECTORY) {
+      const card = getOrCreateCard(personItem.id);
+      if (!card) continue;
+      const target = card.grants.find((g) => g.id === grantId);
+      if (!target) continue;
+
+      revokingGrantPolls.set(grantId, 0);
+      statefulCards.set(personItem.id, {
+        ...card,
+        grants: card.grants.map((g) =>
+          g.id === grantId ? { ...g, status: "revoking" as const } : g,
+        ),
+      });
+
+      return HttpResponse.json({
+        id: grantId,
+        status: "revoking" as const,
+        revokeReason: "manual" as const,
+      });
+    }
+
+    return undefined;
+  }),
+];

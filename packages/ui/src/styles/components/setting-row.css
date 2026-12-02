@@ -1,0 +1,24 @@
+@layer components {
+  .setting-stack {
+    gap: calc(var(--spacing) * 2);
+  }
+
+  .setting-stack-tight {
+    gap: var(--spacing);
+  }
+
+  .setting-inline {
+    gap: calc(var(--spacing) * 2);
+  }
+
+  .setting-ctl {
+    flex: none;
+    width: 240px;
+  }
+
+  @container app (max-width: 760px) {
+    .setting-ctl {
+      width: 100%;
+    }
+  }
+}

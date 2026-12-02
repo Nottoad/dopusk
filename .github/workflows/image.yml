@@ -1,0 +1,344 @@
+name: Container Image
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ghcr.io/nottoad/dopusk
+
+jobs:
+  build-and-verify:
+    name: Build, scan, and verify image
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      CONTAINER_SUFFIX: ${{ github.run_id }}-${{ github.job }}
+    services:
+      postgres:
+        image: postgres:18.6@sha256:e3d24f6906d0760bf4da0dae872415391ededefad23fd471c47dc53b0ddf3c42
+        env:
+          POSTGRES_USER: dopusk
+          POSTGRES_PASSWORD: dopusk_ci_password
+          POSTGRES_DB: dopusk
+        ports:
+          - 5432
+        options: >-
+          --health-cmd="pg_isready -U dopusk -d dopusk"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Extract image metadata
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ${{ env.IMAGE_NAME }}
+          tags: |
+            type=raw,value=ci
+
+      - name: Build local image for verification
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64
+          push: false
+          load: true
+          tags: ${{ env.IMAGE_NAME }}:ci
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=amd64
+          cache-to: type=gha,scope=amd64,mode=max
+
+      - name: Scan image vulnerabilities (report)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: image
+          image-ref: ${{ env.IMAGE_NAME }}:ci
+          format: table
+          exit-code: "0"
+          output: trivy-report.txt
+
+      - name: Publish vulnerability scan summary
+        if: always()
+        shell: bash
+        run: |
+          if [ -f trivy-report.txt ]; then
+            {
+              echo "## Container Vulnerability Scan"
+              echo '```'
+              cat trivy-report.txt
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Fail on critical vulnerabilities
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: image
+          image-ref: ${{ env.IMAGE_NAME }}:ci
+          format: table
+          severity: CRITICAL
+          exit-code: "1"
+
+      - name: Verify image layers, non-root, read-only, migrate, api, and worker
+        shell: bash
+        env:
+          DATABASE_URL: postgres://dopusk:dopusk_ci_password@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/dopusk
+        run: |
+          set -euo pipefail
+
+          # Check image history and filesystem for .env or secrets
+          if docker history --no-trunc "${IMAGE_NAME}:ci" | grep -qiE '\.env|DOPUSK_AUTH_SECRET|DOPUSK_OIDC_CLIENT_SECRET|DOPUSK_KEYCLOAK_CLIENT_SECRET|DOPUSK_DATABASE_URL|GITLAB_ADMIN_TOKEN'; then
+            echo "Found forbidden secret or .env reference in image history"
+            exit 1
+          fi
+
+          LEAKED=$(docker run --rm --entrypoint sh "${IMAGE_NAME}:ci" -c 'find /app -path /app/node_modules -prune -o \( -name ".env" -o -name ".env.*" ! -name ".env.example" -o -name "config*.yaml" -o -name "config*.yml" \) -print')
+          if [ -n "$LEAKED" ]; then
+            echo "Found forbidden env or config files in image: $LEAKED"
+            exit 1
+          fi
+
+          # Verify non-root user and read-only rootfs
+          UID_OUT=$(docker run --rm --read-only --entrypoint id "${IMAGE_NAME}:ci" -u)
+          if [ "$UID_OUT" = "0" ]; then
+            echo "Container ran as root (uid=0)"
+            exit 1
+          fi
+
+          # Run migrate against PostgreSQL service container under read-only rootfs
+          docker run --rm --read-only --network host \
+            --name "dopusk-migrate-${CONTAINER_SUFFIX}" \
+            -v "${PWD}/config.example.yaml:/etc/dopusk/config.yaml:ro" \
+            -e DOPUSK_ENV=test \
+            -e DOPUSK_CONFIG=/etc/dopusk/config.yaml \
+            -e DOPUSK_DATABASE_URL="$DATABASE_URL" \
+            "${IMAGE_NAME}:ci" migrate
+
+          # Run api against PostgreSQL service container under read-only rootfs.
+          # On the host network the api and metrics ports are ephemeral, so no fixed port has to be free.
+          CID=$(docker run -d --read-only --network host \
+            --name "dopusk-api-${CONTAINER_SUFFIX}" \
+            -v "${PWD}/config.example.yaml:/etc/dopusk/config.yaml:ro" \
+            -e DOPUSK_ENV=test \
+            -e DOPUSK_CONFIG=/etc/dopusk/config.yaml \
+            -e DOPUSK_DATABASE_URL="$DATABASE_URL" \
+            -e DOPUSK_HOST=127.0.0.1 \
+            -e DOPUSK_PORT=0 \
+            -e DOPUSK_METRICS_PORT=0 \
+            -e DOPUSK_AUTH_SECRET=ci-session-secret-value \
+            -e DOPUSK_OIDC_CLIENT_SECRET=ci-oidc-secret-value \
+            "${IMAGE_NAME}:ci" api)
+
+          WORKER_CID=""
+          cleanup() {
+            docker rm -f "$CID" >/dev/null 2>&1 || true
+            [ -z "$WORKER_CID" ] || docker rm -f "$WORKER_CID" >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+
+          PORT=""
+          for _ in $(seq 1 30); do
+            PORT=$(docker logs "$CID" 2>&1 | grep -oE 'dopusk api listening on http://[^:"]+:[0-9]+' | head -n 1 | grep -oE '[0-9]+$' || true)
+            [ -n "$PORT" ] && break
+            sleep 1
+          done
+
+          if [ -z "$PORT" ]; then
+            docker logs "$CID"
+            echo "Api did not report its listening port"
+            exit 1
+          fi
+
+          STATUS=""
+          for _ in $(seq 1 30); do
+            STATUS=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:${PORT}/readyz" || true)
+            if [ "$STATUS" = "200" ]; then
+              break
+            fi
+            sleep 1
+          done
+
+          if [ "$STATUS" != "200" ]; then
+            docker logs "$CID"
+            echo "Expected /readyz 200, got $STATUS"
+            exit 1
+          fi
+
+          curl -fsS "http://127.0.0.1:${PORT}/healthz"
+          curl -fsS "http://127.0.0.1:${PORT}/" >/dev/null
+
+          # Run worker under read-only rootfs too; its ports are ephemeral for the same reason.
+          WORKER_CID=$(docker run -d --read-only --network host \
+            --name "dopusk-worker-${CONTAINER_SUFFIX}" \
+            -v "${PWD}/config.example.yaml:/etc/dopusk/config.yaml:ro" \
+            -e DOPUSK_ENV=test \
+            -e DOPUSK_CONFIG=/etc/dopusk/config.yaml \
+            -e DOPUSK_DATABASE_URL="$DATABASE_URL" \
+            -e DOPUSK_HOST=127.0.0.1 \
+            -e DOPUSK_WORKER_PORT=0 \
+            -e DOPUSK_METRICS_PORT=0 \
+            -e DOPUSK_KEYCLOAK_CLIENT_SECRET=ci-keycloak-secret-value \
+            -e GITLAB_ADMIN_TOKEN=ci-gitlab-token-value \
+            "${IMAGE_NAME}:ci" worker)
+
+          WORKER_PORT=""
+          for _ in $(seq 1 30); do
+            WORKER_PORT=$(docker logs "$WORKER_CID" 2>&1 | grep -oE 'dopusk worker listening on http://[^:"]+:[0-9]+' | head -n 1 | grep -oE '[0-9]+$' || true)
+            [ -n "$WORKER_PORT" ] && break
+            sleep 1
+          done
+
+          if [ -z "$WORKER_PORT" ]; then
+            docker logs "$WORKER_CID"
+            echo "Worker did not report its listening port"
+            exit 1
+          fi
+
+          WORKER_STATUS=""
+          for _ in $(seq 1 30); do
+            WORKER_STATUS=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:${WORKER_PORT}/healthz" || true)
+            if [ "$WORKER_STATUS" = "200" ]; then
+              break
+            fi
+            sleep 1
+          done
+
+          if [ "$WORKER_STATUS" != "200" ]; then
+            docker logs "$WORKER_CID"
+            echo "Expected worker /healthz 200, got $WORKER_STATUS"
+            exit 1
+          fi
+
+      - name: Remove verification containers
+        if: always()
+        shell: bash
+        run: docker rm -f "dopusk-api-${CONTAINER_SUFFIX}" "dopusk-worker-${CONTAINER_SUFFIX}" "dopusk-migrate-${CONTAINER_SUFFIX}" >/dev/null 2>&1 || true
+
+  build-arm64:
+    name: Build arm64 image (no publish)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          platforms: arm64
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build arm64 image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/arm64
+          push: false
+          load: true
+          tags: ${{ env.IMAGE_NAME }}:ci-arm64
+          cache-from: type=gha,scope=arm64
+          cache-to: type=gha,scope=arm64,mode=max
+
+      - name: Verify arm64 image architecture and user
+        shell: bash
+        run: |
+          set -euo pipefail
+          ARCH=$(docker run --rm --entrypoint uname "${IMAGE_NAME}:ci-arm64" -m)
+          if [ "$ARCH" != "aarch64" ]; then
+            echo "Expected aarch64, got $ARCH"
+            exit 1
+          fi
+          UID_OUT=$(docker run --rm --read-only --entrypoint id "${IMAGE_NAME}:ci-arm64" -u)
+          if [ "$UID_OUT" = "0" ]; then
+            echo "Container ran as root (uid=0)"
+            exit 1
+          fi
+
+  publish:
+    name: Publish image to GHCR
+    needs: [build-and-verify]
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          platforms: arm64
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract image metadata
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ${{ env.IMAGE_NAME }}
+          tags: |
+            type=sha,prefix=sha-
+            type=sha,prefix=,format=long
+            type=ref,event=tag
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      - name: Build and push image
+        id: build-push
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          provenance: false
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: |
+            type=gha,scope=amd64
+            type=gha,scope=arm64
+            type=gha,scope=publish
+          cache-to: type=gha,scope=publish,mode=max
+
+      - name: Attest build provenance
+        # On the free plan GitHub stores attestations for public repositories only.
+        if: ${{ !github.event.repository.private }}
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE_NAME }}
+          subject-digest: ${{ steps.build-push.outputs.digest }}
+          push-to-registry: true

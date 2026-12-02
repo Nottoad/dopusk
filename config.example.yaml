@@ -1,0 +1,102 @@
+app:
+  baseUrl: https://dopusk.example.com
+
+db:
+  urlEnv: DOPUSK_DATABASE_URL
+  maxConnections: 10
+
+auth:
+  issuer: https://idp.example.com/realms/main
+  clientId: dopusk-web
+  clientSecretEnv: DOPUSK_OIDC_CLIENT_SECRET
+  sessionSecretEnv: DOPUSK_AUTH_SECRET
+  identitySystem: keycloak
+  sessionLifetime: 12h
+
+systems:
+  - code: keycloak
+    name: Keycloak
+    type: keycloak
+    connection:
+      baseUrl: https://idp.example.com
+      realm: main
+      clientId: dopusk-service
+      forbiddenRoles:
+        realm:
+          - auditor
+        clients:
+          token-service:
+            - admin
+      import:
+        excludeGroups:
+          - /admins
+        # Accounts are matched by login or external id; excluded ones are never imported.
+        excludeAccounts:
+          - dopusk-service
+        serviceAccounts:
+          - ci-bot
+        legacyAccounts:
+          - migration-bot
+        externalAccounts:
+          - partner.user
+      # Protected accounts are never disabled and are skipped by drift enforcement.
+      protectedAccounts:
+        - break-glass
+        - dopusk-admin
+    secrets:
+      clientSecretEnv: DOPUSK_KEYCLOAK_CLIENT_SECRET
+    secretExpiresAt: "2027-06-01"
+    mark: 0
+    reconcileCeiling: observe
+
+  - code: gitlab
+    name: GitLab
+    type: gitlab
+    connection:
+      baseUrl: https://git.example.com
+      oidcProvider: keycloak
+      scope:
+        groups:
+          - example/tooling
+      # root is protected by default; include bots, service accounts, and the admin-token account itself.
+      protectedAccounts:
+        - dopusk-admin
+        - ci-bot
+    secrets:
+      tokenEnv: GITLAB_ADMIN_TOKEN
+    secretExpiresAt: "2027-06-01"
+    mark: 1
+    reconcileCeiling: observe
+
+lifecycle:
+  expiryEvery: 5m
+
+snapshot:
+  interval: 15m
+
+outbox:
+  retryLimit: 10
+  retryDelay: 30s
+  retryDelayMax: 10m
+
+notify:
+  channels:
+    - name: access-ops
+      adapter: log
+    # - name: pachka-ops
+    #   adapter: pachka
+    #   webhookUrlEnv: DOPUSK_PACHKA_WEBHOOK_URL
+  routes:
+    "*": access-ops
+  # Service emails to request participants, sent by the worker over SMTP in the recipient's language.
+  email:
+    enabled: false
+    from: "dopusk <noreply@example.com>"
+    smtp:
+      host: smtp.example.com
+      port: 587
+      # starttls requires TLS after connecting, tls is implicit TLS, none sends plain text (stand only).
+      security: starttls
+      # With a user, the password is read from the worker environment variable below.
+      user: dopusk
+      passwordEnv: DOPUSK_SMTP_PASSWORD

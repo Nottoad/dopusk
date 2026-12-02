@@ -1,0 +1,423 @@
+import type { AppConfig } from "@dopusk/config";
+import {
+  CONNECTOR_ERROR_REASONS,
+  type Connector,
+  type ConnectorAccount,
+  type ConnectorErrorReason,
+  type ExternalRef,
+  type MutationResult,
+} from "@dopusk/connector-kit";
+import {
+  type Actor,
+  AUDIT_ACTION,
+  AUDIT_OBJECT_TYPE,
+  audit,
+  flushTransactionAuditLogs,
+  isProtectedAccount,
+  normalizeProtectedAccounts,
+  type OutboxFailureInfo,
+  type OutboxRegistry,
+  resolveEffectiveReconcileMode,
+  TaskError,
+  type WorkerLogger,
+} from "@dopusk/core";
+import type { DopuskDatabase, Json } from "@dopusk/db";
+import type { Notifier } from "@dopusk/notify";
+import { toTaskError } from "./common";
+import { loadDefaultProtectedAccounts, protectedAccountsForSystem } from "./reconcile";
+
+type DbTransaction = Parameters<
+  Parameters<ReturnType<DopuskDatabase["transaction"]>["execute"]>[0]
+>[0];
+
+const SYSTEM_ACTOR: Actor = { kind: "system", login: "system" };
+const CONNECTOR_REASON_SET: ReadonlySet<string> = new Set(CONNECTOR_ERROR_REASONS);
+
+export interface ResolveDriftHandlerDeps {
+  config: AppConfig;
+  resolveConnector: (systemCode: string) => Connector;
+  notifier: Notifier;
+  protectedAccounts?: readonly string[];
+  secretValues?: readonly string[];
+  logger?: WorkerLogger;
+  onSecretRejected?: (systemCode: string, error: unknown) => Promise<void>;
+}
+
+function isPlainRecord(value: Json | undefined): value is Record<string, Json | undefined> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function parseExternalRef(raw: Json, entitlementId: string): ExternalRef {
+  if (!isPlainRecord(raw) || typeof raw.object !== "string" || raw.object.trim() === "") {
+    throw new TaskError("permanent", `Entitlement ${entitlementId} has invalid external_ref`, {
+      code: "group_missing",
+    });
+  }
+  return { ...raw, object: raw.object };
+}
+
+function extractSnapshotEmail(attrs: Json | undefined): string | undefined {
+  if (!isPlainRecord(attrs) || typeof attrs.email !== "string") {
+    return undefined;
+  }
+  const trimmed = attrs.email.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
+function isConnectorErrorReason(value: string | undefined): value is ConnectorErrorReason {
+  return value !== undefined && CONNECTOR_REASON_SET.has(value);
+}
+
+function normalizeFailureReason(error: OutboxFailureInfo): ConnectorErrorReason {
+  if (isConnectorErrorReason(error.code)) {
+    return error.code;
+  }
+  return error.kind === "retryable" ? "system_unavailable" : "unknown";
+}
+
+interface TokenAccountConnector {
+  getTokenAccount(): Promise<(ConnectorAccount & { readonly email?: string }) | undefined>;
+}
+
+function hasGetTokenAccount(connector: Connector): connector is Connector & TokenAccountConnector {
+  return (
+    "getTokenAccount" in connector &&
+    typeof (connector as { getTokenAccount?: unknown }).getTokenAccount === "function"
+  );
+}
+
+async function readConnectorTokenIdentifiers(connector: Connector): Promise<readonly string[]> {
+  if (!hasGetTokenAccount(connector)) {
+    return [];
+  }
+  const tokenAccount = await connector.getTokenAccount();
+  if (!tokenAccount) {
+    throw new TaskError("retryable", "Unable to determine connector token account", {
+      code: "system_unavailable",
+    });
+  }
+  return [tokenAccount.externalId, tokenAccount.login, tokenAccount.email].filter(
+    (value): value is string => typeof value === "string" && value.trim().length > 0,
+  );
+}
+
+export function registerResolveDriftHandler(
+  registry: OutboxRegistry,
+  deps: ResolveDriftHandlerDeps,
+): OutboxRegistry {
+  const secretValues = deps.secretValues ?? [];
+  const globalProtected = deps.protectedAccounts ?? [];
+
+  registry.register("resolve_drift", {
+    execute: async (task, ctx) => {
+      const now = ctx.clock.now();
+      let committedTrx: DbTransaction | undefined;
+
+      const outcome = await ctx.db.transaction().execute(async (trx) => {
+        committedTrx = trx;
+        const drift = await trx
+          .selectFrom("drift_event")
+          .selectAll()
+          .where("id", "=", task.driftEventId)
+          .forUpdate()
+          .executeTakeFirst();
+
+        if (!drift) {
+          throw new TaskError("permanent", `Drift event ${task.driftEventId} not found`, {
+            code: "unknown",
+          });
+        }
+        if (drift.resolved_at !== null) {
+          return { status: "already_resolved", result: "noop" as const };
+        }
+        if (drift.kind !== "extra") {
+          throw new TaskError("permanent", `Drift event ${drift.id} is not extra access`, {
+            code: "unknown",
+          });
+        }
+
+        const currentTask = await trx
+          .selectFrom("outbox_task")
+          .select("requested_by")
+          .where("id", "=", task.id)
+          .executeTakeFirst();
+        const requestedBy = currentTask !== undefined ? currentTask.requested_by : task.requestedBy;
+
+        const entitlement = await trx
+          .selectFrom("entitlement")
+          .innerJoin("target_system", "target_system.id", "entitlement.system_id")
+          .select((eb) => [
+            "entitlement.id",
+            "entitlement.system_id",
+            "entitlement.code",
+            "entitlement.name",
+            "entitlement.external_ref",
+            "entitlement.reconcile_mode",
+            eb.ref("target_system.code").as("system_code"),
+            eb.ref("target_system.name").as("system_name"),
+          ])
+          .where("entitlement.id", "=", drift.entitlement_id)
+          .executeTakeFirstOrThrow();
+
+        if (requestedBy === null) {
+          const systemConfig = deps.config.systems.find(
+            (entry) => entry.code === entitlement.system_code,
+          );
+          const systemCeiling = systemConfig?.reconcileCeiling ?? "observe";
+          const effective = resolveEffectiveReconcileMode({
+            entitlementMode: entitlement.reconcile_mode,
+            systemCeiling,
+            globalCeiling: deps.config.reconcileCeiling,
+          });
+          if (effective.mode !== "enforce") {
+            await audit(
+              trx,
+              SYSTEM_ACTOR,
+              {
+                action: AUDIT_ACTION.DRIFT_ENFORCE_SKIPPED,
+                objectType: AUDIT_OBJECT_TYPE.DRIFT_EVENT,
+                objectId: Number(drift.id),
+                details: {
+                  mode: "automatic",
+                  skipReason: effective.reason,
+                  operation: "resolve_drift",
+                  taskId: Number(task.id),
+                  entitlementId: Number(entitlement.id),
+                  entitlementCode: entitlement.code,
+                  entitlementName: entitlement.name,
+                  entitlementMode: entitlement.reconcile_mode,
+                  systemCode: entitlement.system_code,
+                  systemName: entitlement.system_name,
+                  systemCeiling,
+                  effectiveMode: effective.mode,
+                  ...(deps.config.reconcileCeiling !== undefined
+                    ? { globalCeiling: deps.config.reconcileCeiling }
+                    : {}),
+                },
+              },
+              { clock: ctx.clock, secretValues },
+            );
+            return { status: "skipped", result: "noop" as const, reason: effective.reason };
+          }
+        }
+
+        const account =
+          drift.external_account_id !== null
+            ? await trx
+                .selectFrom("external_account")
+                .select(["id", "external_id", "login", "person_id"])
+                .where("id", "=", drift.external_account_id)
+                .forUpdate()
+                .executeTakeFirst()
+            : undefined;
+        if (!account) {
+          throw new TaskError("permanent", `Drift event ${drift.id} has no external account`, {
+            code: "account_missing",
+          });
+        }
+
+        const [snapshotAccount, defaults] = await Promise.all([
+          trx
+            .selectFrom("external_object")
+            .select("attrs")
+            .where("system_id", "=", entitlement.system_id)
+            .where("kind", "=", "account")
+            .where("parent_external_id", "=", "")
+            .where("external_id", "=", account.external_id)
+            .executeTakeFirst(),
+          loadDefaultProtectedAccounts(trx, deps.config, entitlement.system_id, ctx.clock),
+        ]);
+        const configuredProtected = protectedAccountsForSystem(
+          deps.config,
+          entitlement.system_code,
+          globalProtected,
+        );
+        const protectedSet = normalizeProtectedAccounts([
+          ...configuredProtected,
+          ...defaults.identifiers,
+        ]);
+        const snapshotEmail = extractSnapshotEmail(snapshotAccount?.attrs);
+        if (
+          (account.person_id !== null && defaults.adminPersonIds.has(account.person_id)) ||
+          defaults.tokenAccountExternalIds.has(account.external_id) ||
+          isProtectedAccount(account, snapshotEmail, protectedSet)
+        ) {
+          throw new TaskError(
+            "permanent",
+            `Account "${account.login ?? account.external_id}" is protected`,
+            { code: "protected_account" },
+          );
+        }
+
+        let person: { id: string; login: string; full_name: string } | undefined;
+        if (account.person_id !== null) {
+          const [personRow, openGrant] = await Promise.all([
+            trx
+              .selectFrom("person")
+              .select(["id", "login", "full_name"])
+              .where("id", "=", account.person_id)
+              .executeTakeFirst(),
+            trx
+              .selectFrom("access_grant")
+              .select(["id"])
+              .where("person_id", "=", account.person_id)
+              .where("entitlement_id", "=", entitlement.id)
+              .where("status", "in", ["pending", "active", "revoking"])
+              .forUpdate()
+              .executeTakeFirst(),
+          ]);
+          person = personRow;
+
+          if (openGrant) {
+            await trx
+              .updateTable("drift_event")
+              .set({ resolved_at: now, resolution: "disappeared", last_error: null })
+              .where("id", "=", drift.id)
+              .execute();
+
+            await audit(
+              trx,
+              SYSTEM_ACTOR,
+              {
+                action: AUDIT_ACTION.DRIFT_RESOLVED,
+                objectType: AUDIT_OBJECT_TYPE.DRIFT_EVENT,
+                objectId: Number(drift.id),
+                details: {
+                  reason: "disappeared",
+                  grantId: Number(openGrant.id),
+                  entitlementId: Number(entitlement.id),
+                  entitlementCode: entitlement.code,
+                  entitlementName: entitlement.name,
+                  systemCode: entitlement.system_code,
+                  systemName: entitlement.system_name,
+                  accountId: Number(account.id),
+                  externalId: account.external_id,
+                  personId: Number(account.person_id),
+                  ...(person ? { personLogin: person.login, personName: person.full_name } : {}),
+                },
+              },
+              { clock: ctx.clock, secretValues },
+            );
+
+            return { status: "disappeared", result: "noop" as const };
+          }
+        }
+
+        const externalRef = parseExternalRef(entitlement.external_ref, entitlement.id);
+        let connector: Connector;
+        try {
+          connector = deps.resolveConnector(entitlement.system_code);
+        } catch (error) {
+          const msg = error instanceof Error ? error.message : String(error);
+          throw new TaskError("permanent", msg, { code: "unknown", cause: error });
+        }
+
+        const connectorAccount: ConnectorAccount = {
+          externalId: account.external_id,
+          ...(account.login !== null ? { login: account.login } : {}),
+        };
+
+        let mutation: MutationResult;
+        try {
+          const tokenIdentifiers = await readConnectorTokenIdentifiers(connector);
+          if (
+            tokenIdentifiers.length > 0 &&
+            isProtectedAccount(account, snapshotEmail, normalizeProtectedAccounts(tokenIdentifiers))
+          ) {
+            throw new TaskError(
+              "permanent",
+              `Account "${account.login ?? account.external_id}" is protected`,
+              { code: "protected_account" },
+            );
+          }
+          mutation = await connector.revoke(connectorAccount, externalRef);
+        } catch (error) {
+          if (error instanceof TaskError) {
+            throw error;
+          }
+          await deps.onSecretRejected?.(entitlement.system_code, error);
+          toTaskError(error, secretValues);
+        }
+
+        await trx
+          .updateTable("drift_event")
+          .set({ resolved_at: now, resolution: "enforced", last_error: null })
+          .where("id", "=", drift.id)
+          .execute();
+
+        await audit(
+          trx,
+          SYSTEM_ACTOR,
+          {
+            action: AUDIT_ACTION.DRIFT_RESOLVED,
+            objectType: AUDIT_OBJECT_TYPE.DRIFT_EVENT,
+            objectId: Number(drift.id),
+            details: {
+              reason: "reconcile_enforced",
+              result: mutation.result,
+              entitlementId: Number(entitlement.id),
+              entitlementCode: entitlement.code,
+              entitlementName: entitlement.name,
+              systemCode: entitlement.system_code,
+              systemName: entitlement.system_name,
+              accountId: Number(account.id),
+              externalId: account.external_id,
+              ...(account.login !== null ? { accountLogin: account.login } : {}),
+              ...(person
+                ? {
+                    personId: Number(person.id),
+                    personLogin: person.login,
+                    personName: person.full_name,
+                  }
+                : {}),
+              ...(requestedBy !== null ? { requestedBy: Number(requestedBy) } : {}),
+            },
+          },
+          { clock: ctx.clock, secretValues },
+        );
+
+        await deps.notifier.notify(trx, {
+          event: "drift.extra_removed",
+          dedupeKey: `drift.extra_removed:${drift.id}`,
+          payload: {
+            resource: entitlement.name,
+            personName: person?.full_name ?? account.login ?? account.external_id,
+            systemName: entitlement.system_name,
+            resolvedAt: now.toISOString(),
+          },
+        });
+
+        return { status: "enforced", result: mutation.result };
+      });
+
+      if (committedTrx) {
+        flushTransactionAuditLogs(committedTrx, deps.logger);
+      }
+
+      return outcome;
+    },
+    onFailure: async (trx, task, error) => {
+      const newerTask = await trx
+        .selectFrom("outbox_task")
+        .select("id")
+        .where("drift_event_id", "=", task.driftEventId)
+        .where("operation", "=", "resolve_drift")
+        .where("id", ">", task.id)
+        .limit(1)
+        .executeTakeFirst();
+      if (newerTask) {
+        return;
+      }
+
+      const reasonCode = normalizeFailureReason(error);
+      await trx
+        .updateTable("drift_event")
+        .set({ last_error: reasonCode })
+        .where("id", "=", task.driftEventId)
+        .where("resolved_at", "is", null)
+        .execute();
+    },
+  });
+
+  return registry;
+}

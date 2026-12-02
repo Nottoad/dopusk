@@ -1,0 +1,356 @@
+name: dopusk-full
+
+services:
+  postgres:
+    image: postgres:18.6@sha256:e3d24f6906d0760bf4da0dae872415391ededefad23fd471c47dc53b0ddf3c42
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: dopusk
+      POSTGRES_PASSWORD: ${DOPUSK_DB_OWNER_PASSWORD:?}
+      POSTGRES_DB: dopusk
+      DOPUSK_DB_APP_PASSWORD: ${DOPUSK_DB_APP_PASSWORD:?}
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    configs:
+      - source: app-role-init
+        target: /docker-entrypoint-initdb.d/01-app-role.sql
+    # TCP, not the socket: the image serves the socket alone while the init scripts run.
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "dopusk", "-d", "dopusk"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+      start_period: 5s
+
+  mailpit:
+    image: axllent/mailpit:v1.24.1@sha256:4873e5a441ed368f1e98a832f61257a033859f5e829542cd03fb772d2282ea4e
+    restart: unless-stopped
+    ports:
+      # The web UI on the loopback of the host; SMTP stays inside the network.
+      - "127.0.0.1:${DOPUSK_MAILPIT_PORT:-8025}:8025"
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 3s
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.2@sha256:7e66a96e4739239070aeaf72e4c5decf0f7f682cfc725b9f7ea2b336eaba38b3
+    # Development mode: this stack is a demo on one host, not a production identity provider.
+    command: ["start-dev", "--import-realm"]
+    restart: unless-stopped
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN_USER:?}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?}
+      KC_HEALTH_ENABLED: "true"
+      KC_HTTP_ENABLED: "true"
+      # Issuer and sign-in redirects use the browser-facing URL; token, JWKS and admin calls
+      # resolve from the request host, so containers keep reaching http://keycloak:8080.
+      KC_HOSTNAME: http://localhost:${DOPUSK_KEYCLOAK_PORT:-8080}
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+    ports:
+      - "127.0.0.1:${DOPUSK_KEYCLOAK_PORT:-8080}:8080"
+    volumes:
+      - keycloak_data:/opt/keycloak/data
+    configs:
+      # Imported on the first start only; the realm then lives in keycloak_data.
+      - source: keycloak-realm
+        target: /opt/keycloak/data/import/realm.json
+    depends_on:
+      mailpit:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q '200 OK' <&3",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 15s
+
+  migrate:
+    image: ghcr.io/nottoad/dopusk:${DOPUSK_VERSION:?}
+    command: ["migrate"]
+    restart: "no"
+    environment:
+      DOPUSK_CONFIG: /etc/dopusk/config.yaml
+      DOPUSK_DATABASE_URL: postgres://dopusk:${DOPUSK_DB_OWNER_PASSWORD:?}@postgres:5432/dopusk
+      DOPUSK_BOOTSTRAP_ADMIN: ${DOPUSK_BOOTSTRAP_ADMIN:?}
+    configs:
+      - source: dopusk-config
+        target: /etc/dopusk/config.yaml
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  keycloak-setup:
+    image: ghcr.io/nottoad/dopusk:${DOPUSK_VERSION:?}
+    # In the entrypoint, so that `docker compose run --rm keycloak-setup --dry-run` passes the flag.
+    entrypoint: ["dopusk", "keycloak-setup"]
+    restart: "no"
+    environment:
+      DOPUSK_KC_SETUP_BASE_URL: http://keycloak:8080
+      DOPUSK_KC_SETUP_ADMIN_USER: ${KEYCLOAK_ADMIN_USER:?}
+      DOPUSK_KC_SETUP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?}
+      DOPUSK_KC_SETUP_CONFIG: /etc/dopusk/keycloak-setup.yaml
+    configs:
+      - source: keycloak-setup-config
+        target: /etc/dopusk/keycloak-setup.yaml
+    depends_on:
+      keycloak:
+        condition: service_healthy
+
+  api:
+    image: ghcr.io/nottoad/dopusk:${DOPUSK_VERSION:?}
+    command: ["api"]
+    restart: unless-stopped
+    environment:
+      DOPUSK_CONFIG: /etc/dopusk/config.yaml
+      DOPUSK_DATABASE_URL: postgres://dopusk_app:${DOPUSK_DB_APP_PASSWORD:?}@postgres:5432/dopusk
+      DOPUSK_BOOTSTRAP_ADMIN: ${DOPUSK_BOOTSTRAP_ADMIN:?}
+      DOPUSK_AUTH_SECRET: ${DOPUSK_AUTH_SECRET:?}
+      DOPUSK_OIDC_CLIENT_SECRET: ${DOPUSK_OIDC_CLIENT_SECRET:?}
+    configs:
+      - source: dopusk-config
+        target: /etc/dopusk/config.yaml
+    ports:
+      # Plain HTTP on the loopback of the host; this demo does not terminate TLS.
+      - "127.0.0.1:${DOPUSK_HTTP_PORT:-3000}:3000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      keycloak:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "bun",
+          "-e",
+          "const r = await fetch('http://127.0.0.1:3000/readyz'); if (!r.ok) process.exit(1);",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 5s
+
+  worker:
+    image: ghcr.io/nottoad/dopusk:${DOPUSK_VERSION:?}
+    command: ["worker"]
+    restart: unless-stopped
+    environment:
+      DOPUSK_CONFIG: /etc/dopusk/config.yaml
+      DOPUSK_WORKER_PORT: "3001"
+      DOPUSK_DATABASE_URL: postgres://dopusk_app:${DOPUSK_DB_APP_PASSWORD:?}@postgres:5432/dopusk
+      DOPUSK_KEYCLOAK_CLIENT_SECRET: ${DOPUSK_KEYCLOAK_CLIENT_SECRET:?}
+    configs:
+      - source: dopusk-config
+        target: /etc/dopusk/config.yaml
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      # The connector signs in as the service client; keycloak-setup grants it what it may do.
+      keycloak-setup:
+        condition: service_completed_successfully
+      mailpit:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "bun",
+          "-e",
+          "const r = await fetch('http://127.0.0.1:3001/healthz'); if (!r.ok) process.exit(1);",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 5s
+
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${DOPUSK_PROMETHEUS_PORT:-9090}:9090"
+    volumes:
+      - ./prometheus:/etc/prometheus:ro
+      - prometheus_data:/prometheus
+
+  grafana:
+    image: grafana/grafana:13.2.7
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    ports:
+      - "127.0.0.1:${DOPUSK_GRAFANA_PORT:-3001}:3000"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    depends_on:
+      - prometheus
+
+configs:
+  dopusk-config:
+    content: |
+      env: production
+      app:
+        baseUrl: "${DOPUSK_APP_URL:?}"
+      auth:
+        # Discovery is fetched over the compose network; Keycloak answers with the browser-facing issuer.
+        issuer: http://keycloak:8080/realms/${DOPUSK_KEYCLOAK_REALM:?}
+        clientId: "${DOPUSK_OIDC_CLIENT_ID:?}"
+        identitySystem: keycloak
+      systems:
+        - code: keycloak
+          name: Keycloak
+          type: keycloak
+          connection:
+            baseUrl: http://keycloak:8080
+            realm: "${DOPUSK_KEYCLOAK_REALM:?}"
+            clientId: "${DOPUSK_KEYCLOAK_CLIENT_ID:?}"
+            # Mirrors the roles of the imported realm: realm-admin-custom and the composites containing it.
+            forbiddenRoles:
+              realm:
+                - realm-admin-custom
+                - composite-forbidden
+                - composite-forbidden-nested
+              clients:
+                sample-app:
+                  - sample-composite-forbidden
+          secrets:
+            clientSecretEnv: DOPUSK_KEYCLOAK_CLIENT_SECRET
+          mark: 0
+          reconcileCeiling: observe
+      # Participant emails go to Mailpit: plain SMTP, no authentication.
+      notify:
+        email:
+          enabled: true
+          from: noreply@example.com
+          smtp:
+            host: mailpit
+            port: 1025
+            security: none
+  keycloak-setup-config:
+    content: |
+      realm: "${DOPUSK_KEYCLOAK_REALM:?}"
+      serviceClientId: "${DOPUSK_KEYCLOAK_CLIENT_ID:?}"
+      # dopusk-admin becomes the first administrator; break-glass is the emergency account.
+      protectedUsernames: [dopusk-admin, break-glass]
+      forbiddenRealmRoles: [realm-admin-custom]
+  keycloak-realm:
+    # The realm fixture of the local stand (deploy/compose/keycloak/realm-fixture.json) with the
+    # addresses, the IDs and the secrets from .env.
+    content: |
+      {
+        "realm": "${DOPUSK_KEYCLOAK_REALM:?}",
+        "enabled": true,
+        "displayName": "dopusk Demo Realm",
+        "adminPermissionsEnabled": true,
+        "registrationAllowed": false,
+        "loginWithEmailAllowed": true,
+        "duplicateEmailsAllowed": false,
+        "editUsernameAllowed": false,
+        "resetPasswordAllowed": true,
+        "verifyEmail": false,
+        "smtpServer": {
+          "host": "mailpit",
+          "port": "1025",
+          "from": "noreply@example.com",
+          "fromDisplayName": "dopusk",
+          "ssl": "false",
+          "starttls": "false",
+          "auth": "false"
+        },
+        "roles": {
+          "realm": [
+            { "name": "app-viewer", "description": "Read-only access to sample applications" },
+            { "name": "app-editor", "description": "Editor access to sample applications" },
+            { "name": "realm-admin-custom", "description": "Privileged custom realm role (forbidden for the service client)" },
+            { "name": "composite-forbidden", "description": "Composite realm role directly including a forbidden role", "composite": true, "composites": { "realm": ["realm-admin-custom"] } },
+            { "name": "composite-forbidden-nested", "description": "Nested composite realm role including a forbidden composite role", "composite": true, "composites": { "realm": ["composite-forbidden"] } },
+            { "name": "composite-benign", "description": "Composite realm role including only non-privileged roles", "composite": true, "composites": { "realm": ["app-viewer"], "client": { "sample-app": ["sample-reader"] } } }
+          ],
+          "client": {
+            "sample-app": [
+              { "name": "sample-reader", "description": "Reader role in sample-app" },
+              { "name": "sample-writer", "description": "Writer role in sample-app" },
+              { "name": "sample-composite-forbidden", "description": "Composite client role including a forbidden realm role", "composite": true, "composites": { "realm": ["realm-admin-custom"] } }
+            ]
+          }
+        },
+        "clients": [
+          {
+            "clientId": "${DOPUSK_OIDC_CLIENT_ID:?}",
+            "name": "dopusk Web Sign-In",
+            "enabled": true,
+            "publicClient": false,
+            "secret": "${DOPUSK_OIDC_CLIENT_SECRET:?}",
+            "protocol": "openid-connect",
+            "standardFlowEnabled": true,
+            "implicitFlowEnabled": false,
+            "directAccessGrantsEnabled": false,
+            "serviceAccountsEnabled": false,
+            "fullScopeAllowed": false,
+            "redirectUris": ["${DOPUSK_APP_URL:?}/*"],
+            "webOrigins": ["${DOPUSK_APP_URL:?}"]
+          },
+          {
+            "clientId": "${DOPUSK_KEYCLOAK_CLIENT_ID:?}",
+            "name": "dopusk Connector Service Client",
+            "enabled": true,
+            "publicClient": false,
+            "secret": "${DOPUSK_KEYCLOAK_CLIENT_SECRET:?}",
+            "protocol": "openid-connect",
+            "standardFlowEnabled": false,
+            "implicitFlowEnabled": false,
+            "directAccessGrantsEnabled": false,
+            "serviceAccountsEnabled": true,
+            "fullScopeAllowed": false,
+            "defaultClientScopes": ["kc-admin-api", "web-origins", "acr", "roles", "profile", "basic", "email"]
+          },
+          {
+            "clientId": "sample-app",
+            "name": "Sample Application",
+            "enabled": true,
+            "publicClient": false,
+            "protocol": "openid-connect",
+            "standardFlowEnabled": false,
+            "directAccessGrantsEnabled": false,
+            "serviceAccountsEnabled": false,
+            "fullScopeAllowed": false
+          }
+        ],
+        "groups": [
+          { "name": "dev-team", "realmRoles": ["app-viewer"], "subGroups": [{ "name": "backend", "realmRoles": ["app-editor"] }] },
+          { "name": "ops-team", "realmRoles": ["app-viewer"] },
+          { "name": "qa-team", "clientRoles": { "sample-app": ["sample-reader"] } }
+        ],
+        "users": [
+          { "username": "dopusk-admin", "email": "admin@example.com", "emailVerified": true, "enabled": true, "firstName": "Alex", "lastName": "Admin", "attributes": { "department": ["Platform"], "jobTitle": ["Administrator"] }, "credentials": [{ "type": "password", "value": "${DOPUSK_DEMO_USERS_PASSWORD:?}", "temporary": false }] },
+          { "username": "break-glass", "email": "break-glass@example.org", "emailVerified": true, "enabled": true, "firstName": "Emergency", "lastName": "Account", "attributes": { "department": ["Security"], "jobTitle": ["Break-Glass Admin"] }, "credentials": [{ "type": "password", "value": "${DOPUSK_DEMO_USERS_PASSWORD:?}", "temporary": false }] },
+          { "username": "alice", "email": "alice@example.com", "emailVerified": true, "enabled": true, "firstName": "Alice", "lastName": "Example", "groups": ["/dev-team"], "attributes": { "department": ["Engineering"], "jobTitle": ["Software Engineer"] }, "credentials": [{ "type": "password", "value": "${DOPUSK_DEMO_USERS_PASSWORD:?}", "temporary": false }] },
+          { "username": "bob", "email": "bob@example.com", "emailVerified": true, "enabled": true, "firstName": "Bob", "lastName": "Example", "groups": ["/ops-team"], "attributes": { "department": ["Operations"], "jobTitle": ["Site Reliability Engineer"] }, "credentials": [{ "type": "password", "value": "${DOPUSK_DEMO_USERS_PASSWORD:?}", "temporary": false }] },
+          { "username": "carol", "email": "carol@example.com", "emailVerified": true, "enabled": true, "firstName": "Carol", "lastName": "Example", "groups": ["/qa-team"], "attributes": { "department": ["QA"], "jobTitle": ["QA Engineer"] }, "credentials": [{ "type": "password", "value": "${DOPUSK_DEMO_USERS_PASSWORD:?}", "temporary": false }] }
+        ]
+      }
+  app-role-init:
+    # A psql variable is quoted by psql itself; spliced into the SQL, a password with a quote
+    # fails the statement and the server logs it with the password.
+    content: |
+      \getenv app_password DOPUSK_DB_APP_PASSWORD
+      CREATE ROLE dopusk_app LOGIN PASSWORD :'app_password';
+
+volumes:
+  postgres_data:
+  keycloak_data:
+  prometheus_data:
+  grafana_data:

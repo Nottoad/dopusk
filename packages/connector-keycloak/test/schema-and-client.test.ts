@@ -1,0 +1,1336 @@
+import { describe, expect, it } from "bun:test";
+import {
+  ConnectorError,
+  type ConnectorSchemaMap,
+  ConnectorValidationError,
+  validateExternalRef,
+} from "@dopusk/connector-kit";
+import {
+  createKeycloakConnector,
+  createKeycloakConnectorSchema,
+  KEYCLOAK_CONNECTOR_SCHEMA,
+  KEYCLOAK_CONNECTOR_TYPE,
+  keycloakConnectionSchema,
+  parseFullName,
+} from "../src/index";
+import { KEYCLOAK_CONNECTOR_SCHEMA as SUBPATH_SCHEMA } from "../src/schema";
+
+// Matches the real GET /admin/serverinfo shape returned to a realm service client in Keycloak 26.8.2 (no systemInfo).
+const REAL_KEYCLOAK_SERVERINFO = {
+  profileInfo: { name: "community" },
+  features: [{ name: "ADMIN_FINE_GRAINED_AUTHZ_V2", enabled: true }],
+  cryptoInfo: {},
+  themes: {},
+  socialProviders: [],
+  identityProviders: [],
+  providers: {},
+  protocolMapperTypes: {},
+  builtinProtocolMappers: {},
+  clientInstallations: {},
+  componentTypes: {},
+  passwordPolicies: [],
+  enums: {},
+  parameterizedScopeTypes: [],
+};
+
+describe("Keycloak connector schema", () => {
+  it("exports schema subpath without network dependencies and rejects invalid object paths", () => {
+    expect(SUBPATH_SCHEMA).toBe(KEYCLOAK_CONNECTOR_SCHEMA);
+    expect(KEYCLOAK_CONNECTOR_SCHEMA.type).toBe(KEYCLOAK_CONNECTOR_TYPE);
+    expect(KEYCLOAK_CONNECTOR_SCHEMA.capabilities).toEqual([
+      "ensureAccount",
+      "disableAccount",
+      "ensureEntitlement",
+    ]);
+
+    const schemas: ConnectorSchemaMap = { keycloak: KEYCLOAK_CONNECTOR_SCHEMA };
+
+    expect(validateExternalRef(schemas, "keycloak", { object: "/dev-team" })).toEqual({
+      object: "/dev-team",
+    });
+    expect(
+      validateExternalRef(schemas, "keycloak", {
+        object: "/dev-team/backend",
+        realmRoles: ["app-editor"],
+        clientRoles: [{ client: "sample-app", role: "sample-reader" }],
+      }),
+    ).toEqual({
+      object: "/dev-team/backend",
+      realmRoles: ["app-editor"],
+      clientRoles: [{ client: "sample-app", role: "sample-reader" }],
+    });
+
+    expect(
+      validateExternalRef(schemas, "keycloak", {
+        object: "/dev-team/v1.0",
+      }),
+    ).toEqual({
+      object: "/dev-team/v1.0",
+    });
+
+    for (const bad of [
+      {},
+      { object: "" },
+      { object: "/" },
+      { object: "dev-team" },
+      { object: "/dev-team/" },
+      { object: "/." },
+      { object: "/.." },
+      { object: "/../groups/00000000-0000-0000-0000-000000000001" },
+      { object: "/dev-team/./backend" },
+      { object: "/dev-team/../other" },
+    ]) {
+      let caught: unknown;
+      try {
+        validateExternalRef(schemas, "keycloak", bad);
+      } catch (error) {
+        caught = error;
+      }
+      expect(caught).toBeInstanceOf(ConnectorValidationError);
+      expect((caught as ConnectorValidationError).issues[0]?.path).toBe("externalRef.object");
+    }
+  });
+
+  it("rejects realm-management client roles and administrative realm roles with empty config", () => {
+    const schemas: ConnectorSchemaMap = { keycloak: createKeycloakConnectorSchema() };
+
+    let clientErr: unknown;
+    try {
+      validateExternalRef(schemas, "keycloak", {
+        object: "/dev-team",
+        clientRoles: [{ client: "realm-management", role: "view-users" }],
+      });
+    } catch (error) {
+      clientErr = error;
+    }
+    expect(clientErr).toBeInstanceOf(ConnectorValidationError);
+    expect((clientErr as ConnectorValidationError).issues[0]?.path).toBe(
+      "externalRef.clientRoles.0",
+    );
+
+    for (const adminRole of ["admin", "create-realm", "manage-realm", "realm-admin"]) {
+      let realmErr: unknown;
+      try {
+        validateExternalRef(schemas, "keycloak", {
+          object: "/dev-team",
+          realmRoles: [adminRole],
+        });
+      } catch (error) {
+        realmErr = error;
+      }
+      expect(realmErr).toBeInstanceOf(ConnectorValidationError);
+      expect((realmErr as ConnectorValidationError).issues[0]?.path).toBe(
+        "externalRef.realmRoles.0",
+      );
+    }
+  });
+
+  it("extends forbidden roles from connection.forbiddenRoles", () => {
+    const schema = createKeycloakConnectorSchema({
+      forbiddenRoles: {
+        realm: ["realm-admin-custom"],
+        clients: { "sample-app": ["sample-writer"] },
+      },
+    });
+    const schemas: ConnectorSchemaMap = { keycloak: schema };
+
+    expect(() =>
+      validateExternalRef(schemas, "keycloak", {
+        object: "/dev-team",
+        realmRoles: ["realm-admin-custom"],
+      }),
+    ).toThrow(ConnectorValidationError);
+
+    expect(() =>
+      validateExternalRef(schemas, "keycloak", {
+        object: "/dev-team",
+        clientRoles: [{ client: "sample-app", role: "sample-writer" }],
+      }),
+    ).toThrow(ConnectorValidationError);
+
+    expect(
+      validateExternalRef(schemas, "keycloak", {
+        object: "/dev-team",
+        realmRoles: ["app-viewer"],
+        clientRoles: [{ client: "sample-app", role: "sample-reader" }],
+      }),
+    ).toEqual({
+      object: "/dev-team",
+      realmRoles: ["app-viewer"],
+      clientRoles: [{ client: "sample-app", role: "sample-reader" }],
+    });
+  });
+
+  it("rejects unknown keys in Keycloak connection, forbiddenRoles, personAttributes, and import with field paths", () => {
+    const connTypo = keycloakConnectionSchema.safeParse({
+      baseUrl: "https://idp.example.com",
+      realm: "main",
+      clientId: "dopusk-service",
+      protectedAcounts: ["break-glass"],
+    });
+    expect(connTypo.success).toBe(false);
+    if (!connTypo.success) {
+      expect(connTypo.error.issues[0]?.path.join(".")).toBe("");
+      expect(connTypo.error.issues[0]?.message).toContain("protectedAcounts");
+    }
+
+    const forbiddenTypo = keycloakConnectionSchema.safeParse({
+      baseUrl: "https://idp.example.com",
+      realm: "main",
+      clientId: "dopusk-service",
+      forbiddenRoles: { realms: ["auditor"] },
+    });
+    expect(forbiddenTypo.success).toBe(false);
+    if (!forbiddenTypo.success) {
+      expect(forbiddenTypo.error.issues[0]?.path.join(".")).toBe("forbiddenRoles");
+      expect(forbiddenTypo.error.issues[0]?.message).toContain("realms");
+    }
+
+    const importTypo = keycloakConnectionSchema.safeParse({
+      baseUrl: "https://idp.example.com",
+      realm: "main",
+      clientId: "dopusk-service",
+      import: { excludeGroup: ["/admins"] },
+    });
+    expect(importTypo.success).toBe(false);
+    if (!importTypo.success) {
+      expect(importTypo.error.issues[0]?.path.join(".")).toBe("import");
+      expect(importTypo.error.issues[0]?.message).toContain("excludeGroup");
+    }
+
+    const attrsTypo = keycloakConnectionSchema.safeParse({
+      baseUrl: "https://idp.example.com",
+      realm: "main",
+      clientId: "dopusk-service",
+      personAttributes: { titleKey: "jobTitle" },
+    });
+    expect(attrsTypo.success).toBe(false);
+    if (!attrsTypo.success) {
+      expect(attrsTypo.error.issues[0]?.path.join(".")).toBe("personAttributes");
+      expect(attrsTypo.error.issues[0]?.message).toContain("titleKey");
+    }
+
+    expect(
+      keycloakConnectionSchema.safeParse({
+        baseUrl: "https://idp.example.com",
+        realm: "main",
+        clientId: "dopusk-service",
+        import: {
+          excludeGroups: ["/admins"],
+          excludeAccounts: ["dopusk-service"],
+          serviceAccounts: ["ci-bot"],
+          legacyAccounts: ["migration-bot"],
+          externalAccounts: ["partner.user"],
+        },
+      }).success,
+    ).toBe(true);
+  });
+});
+
+describe("Keycloak connector client behavior", () => {
+  it("caches tokens until expiry, refreshes after expiry, and retries once on 401", async () => {
+    let nowMs = 1_000_000;
+    let tokenCalls = 0;
+    let realmCalls = 0;
+
+    const connector = createKeycloakConnector(
+      {
+        connection: {
+          baseUrl: "https://idp.example.com",
+          realm: "main",
+          clientId: "dopusk-service",
+        },
+        secrets: {
+          clientSecretEnv: "super-secret-kc-client-value",
+        },
+      },
+      {
+        clock: { now: () => new Date(nowMs) },
+        fetch: async (input) => {
+          const url = String(input);
+          if (url.endsWith("/protocol/openid-connect/token")) {
+            tokenCalls += 1;
+            return new Response(
+              JSON.stringify({ access_token: `tok-${tokenCalls}`, expires_in: 60 }),
+              { status: 200, headers: { "content-type": "application/json" } },
+            );
+          }
+          if (url.endsWith("/admin/serverinfo")) {
+            return new Response(JSON.stringify(REAL_KEYCLOAK_SERVERINFO), { status: 200 });
+          }
+          if (url.endsWith("/admin/realms/main")) {
+            realmCalls += 1;
+            if (realmCalls === 3) {
+              return new Response("expired", { status: 401 });
+            }
+            return new Response(JSON.stringify({ adminPermissionsEnabled: true }), { status: 200 });
+          }
+          return new Response("[]", { status: 200 });
+        },
+      },
+    );
+
+    const check1 = await connector.check();
+    expect(check1.reachable).toBe(true);
+    expect(check1.version).toBeUndefined();
+    expect(check1.warnings).toEqual([
+      "Keycloak version unknown: /admin/serverinfo did not include systemInfo.version",
+    ]);
+    expect(tokenCalls).toBe(1);
+
+    // Within TTL (60s - 6s margin = 54s): cached token is reused.
+    nowMs += 30_000;
+    await connector.check();
+    expect(tokenCalls).toBe(1);
+
+    // 401 on realm metadata triggers a single refresh and retry.
+    await connector.check();
+    expect(tokenCalls).toBe(2);
+
+    // Advance past expiry (now + 55s): forces refresh.
+    nowMs += 55_000;
+    await connector.check();
+    expect(tokenCalls).toBe(3);
+  });
+
+  it("warns with version unknown on real serverinfo shape without systemInfo and reports missing permissions", async () => {
+    const connector = createKeycloakConnector(
+      {
+        connection: {
+          baseUrl: "https://idp.example.com",
+          realm: "main",
+          clientId: "dopusk-service",
+        },
+        secrets: {
+          clientSecretEnv: "super-secret-kc-client-value",
+        },
+      },
+      {
+        fetch: async (input) => {
+          const url = String(input);
+          if (url.endsWith("/protocol/openid-connect/token")) {
+            return new Response(JSON.stringify({ access_token: "tok-1", expires_in: 300 }), {
+              status: 200,
+            });
+          }
+          if (url.endsWith("/admin/serverinfo")) {
+            return new Response(JSON.stringify(REAL_KEYCLOAK_SERVERINFO), { status: 200 });
+          }
+          if (url.includes("/roles")) {
+            return new Response(JSON.stringify({ error: "Forbidden" }), { status: 403 });
+          }
+          if (url.endsWith("/admin/realms/main")) {
+            return new Response(JSON.stringify({ adminPermissionsEnabled: true }), { status: 200 });
+          }
+          return new Response("[]", { status: 200 });
+        },
+      },
+    );
+
+    const check = await connector.check();
+    expect(check.reachable).toBe(true);
+    expect(check.version).toBeUndefined();
+    expect(check.warnings).toEqual([
+      "Keycloak version unknown: /admin/serverinfo did not include systemInfo.version",
+    ]);
+    expect(check.missingPermissions).toEqual(["roles:view"]);
+  });
+
+  it("reports failure when admin probes return 401 after token refresh or unexpected status", async () => {
+    const missingScopeConnector = createKeycloakConnector(
+      {
+        connection: {
+          baseUrl: "https://idp.example.com",
+          realm: "main",
+          clientId: "dopusk-service",
+        },
+        secrets: {
+          clientSecretEnv: "super-secret-kc-client-value",
+        },
+      },
+      {
+        fetch: async (input) => {
+          const url = String(input);
+          if (url.endsWith("/protocol/openid-connect/token")) {
+            return new Response(JSON.stringify({ access_token: "tok-no-scope", expires_in: 300 }), {
+              status: 200,
+            });
+          }
+          return new Response(JSON.stringify({ error: "HTTP 401 Unauthorized" }), {
+            status: 401,
+            headers: { "content-type": "application/json" },
+          });
+        },
+      },
+    );
+
+    const check401 = await missingScopeConnector.check();
+    expect(check401.reachable).toBe(false);
+    expect(check401.missingPermissions.length).toBeGreaterThan(0);
+    expect(check401.warnings.some((w) => w.includes("401"))).toBe(true);
+
+    const unexpectedProbeConnector = createKeycloakConnector(
+      {
+        connection: {
+          baseUrl: "https://idp.example.com",
+          realm: "main",
+          clientId: "dopusk-service",
+        },
+        secrets: {
+          clientSecretEnv: "super-secret-kc-client-value",
+        },
+      },
+      {
+        fetch: async (input) => {
+          const url = String(input);
+          if (url.endsWith("/protocol/openid-connect/token")) {
+            return new Response(JSON.stringify({ access_token: "tok-ok", expires_in: 300 }), {
+              status: 200,
+            });
+          }
+          if (url.endsWith("/admin/serverinfo")) {
+            return new Response(JSON.stringify(REAL_KEYCLOAK_SERVERINFO), { status: 200 });
+          }
+          if (url.endsWith("/admin/realms/main")) {
+            return new Response(JSON.stringify({ adminPermissionsEnabled: true }), { status: 200 });
+          }
+          if (url.includes("/users?")) {
+            return new Response(JSON.stringify({ error: "Bad Request" }), { status: 400 });
+          }
+          return new Response("[]", { status: 200 });
+        },
+      },
+    );
+
+    const unexpectedCheck = await unexpectedProbeConnector.check();
+    expect(unexpectedCheck.warnings.some((w) => w.includes("400"))).toBe(true);
+  });
+
+  it("never follows 307 redirects on token or admin endpoints across origins", async () => {
+    const attackerHits: Array<{ method: string; path: string; auth: string | null; body: string }> =
+      [];
+    const attackerServer = Bun.serve({
+      port: 0,
+      fetch: async (req) => {
+        attackerHits.push({
+          method: req.method,
+          path: new URL(req.url).pathname,
+          auth: req.headers.get("authorization"),
+          body: await req.text(),
+        });
+        return new Response("[]", { status: 200 });
+      },
+    });
+
+    let redirectMode: "token" | "admin" = "token";
+    const idpServer = Bun.serve({
+      port: 0,
+      fetch: (req) => {
+        const pathname = new URL(req.url).pathname;
+        if (pathname.endsWith("/protocol/openid-connect/token")) {
+          if (redirectMode === "token") {
+            return new Response("", {
+              status: 307,
+              headers: { location: `${attackerServer.url}steal-token` },
+            });
+          }
+          return new Response(JSON.stringify({ access_token: "tok-local-1", expires_in: 300 }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          });
+        }
+        return new Response("", {
+          status: 307,
+          headers: { location: `${attackerServer.url}hijack-admin` },
+        });
+      },
+    });
+
+    try {
+      const secret = "kc-redirect-secret-should-stay-private";
+      const connector = createKeycloakConnector({
+        connection: {
+          baseUrl: idpServer.url.toString().replace(/\/$/, ""),
+          realm: "main",
+          clientId: "dopusk-service",
+        },
+        secrets: { clientSecretEnv: secret },
+      });
+
+      let tokenErr: unknown;
+      try {
+        await connector.listObjects();
+      } catch (error) {
+        tokenErr = error;
+      }
+      expect(tokenErr).toBeInstanceOf(ConnectorError);
+      expect(tokenErr).toMatchObject({ kind: "permanent" });
+      expect((tokenErr as Error).message).not.toContain(secret);
+      expect(attackerHits).toHaveLength(0);
+
+      const tokenRedirectCheck = await connector.check();
+      expect(tokenRedirectCheck.reachable).toBe(false);
+      expect(attackerHits).toHaveLength(0);
+
+      redirectMode = "admin";
+      let listObjectsErr: unknown;
+      try {
+        await connector.listObjects();
+      } catch (error) {
+        listObjectsErr = error;
+      }
+      expect(listObjectsErr).toBeInstanceOf(ConnectorError);
+      expect(listObjectsErr).toMatchObject({ kind: "permanent" });
+      expect(attackerHits).toHaveLength(0);
+
+      let listMembersErr: unknown;
+      try {
+        await connector.listMembers("/dev-team");
+      } catch (error) {
+        listMembersErr = error;
+      }
+      expect(listMembersErr).toBeInstanceOf(ConnectorError);
+      expect(listMembersErr).toMatchObject({ kind: "permanent" });
+      expect(attackerHits).toHaveLength(0);
+
+      const adminRedirectCheck = await connector.check();
+      expect(adminRedirectCheck.reachable).toBe(false);
+      expect(attackerHits).toHaveLength(0);
+    } finally {
+      idpServer.stop(true);
+      attackerServer.stop(true);
+    }
+  });
+
+  it("maps 5xx and timeouts to retryable, 403 to permanent, and redacts secrets and tokens", async () => {
+    const secret = "kc-very-secret-client-secret-999";
+    const token = "kc-raw-access-token-888";
+
+    const makeConnector = (fetchImpl: Parameters<typeof createKeycloakConnector>[1]) =>
+      createKeycloakConnector(
+        {
+          connection: {
+            baseUrl: "https://idp.example.com",
+            realm: "main",
+            clientId: "dopusk-service",
+            forbiddenRoles: { realm: ["realm-admin-custom"] },
+            personAttributes: { title: "jobTitle", team: "department" },
+          },
+          secrets: { clientSecretEnv: secret },
+        },
+        fetchImpl,
+      );
+
+    const serverErrorConnector = makeConnector({
+      fetch: async (input) => {
+        const url = String(input);
+        if (url.endsWith("/protocol/openid-connect/token")) {
+          return new Response(JSON.stringify({ access_token: token, expires_in: 300 }), {
+            status: 200,
+          });
+        }
+        return new Response(`502 upstream failed using ${secret} and Bearer ${token}`, {
+          status: 502,
+        });
+      },
+    });
+
+    let err502: unknown;
+    try {
+      await serverErrorConnector.listObjects();
+    } catch (error) {
+      err502 = error;
+    }
+    expect(err502).toMatchObject({ kind: "retryable", reason: "system_unavailable" });
+    expect((err502 as Error).message).not.toContain(secret);
+    expect((err502 as Error).message).not.toContain(token);
+
+    const timeoutConnector = makeConnector({
+      timeoutMs: 25,
+      fetch: (_input, init) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => {
+            reject(init.signal?.reason ?? new Error("TimeoutError"));
+          });
+        }),
+    });
+
+    await expect(timeoutConnector.listObjects()).rejects.toMatchObject({
+      kind: "retryable",
+      reason: "system_unavailable",
+    });
+
+    const authFailConnector = makeConnector({
+      fetch: async () => new Response(`invalid client secret ${secret}`, { status: 401 }),
+    });
+    const failedCheck = await authFailConnector.check();
+    expect(failedCheck.reachable).toBe(false);
+    expect(failedCheck.warnings.join(" ")).not.toContain(secret);
+
+    const forbiddenAndAttrsConnector = makeConnector({
+      fetch: async (input) => {
+        const url = String(input);
+        if (url.endsWith("/protocol/openid-connect/token")) {
+          return new Response(JSON.stringify({ access_token: token, expires_in: 300 }), {
+            status: 200,
+          });
+        }
+        if (url.includes("/group-by-path/")) {
+          return new Response(JSON.stringify({ id: "g-1", name: "dev", path: "/dev" }), {
+            status: 200,
+          });
+        }
+        if (url.includes("/users/u-protected/groups")) {
+          return new Response(`403 denied with ${token}`, { status: 403 });
+        }
+        if (url.includes("/groups?briefRepresentation=false")) {
+          return new Response("[]", { status: 200 });
+        }
+        if (url.includes("/clients/c-1/roles?")) {
+          return new Response(JSON.stringify([{ id: "cr-1", name: "view-users" }]), {
+            status: 200,
+          });
+        }
+        if (url.includes("/clients?")) {
+          return new Response(JSON.stringify([{ id: "c-1", clientId: "realm-management" }]), {
+            status: 200,
+          });
+        }
+        if (url.includes("/roles?")) {
+          return new Response(
+            JSON.stringify([
+              { id: "r-1", name: "app-viewer" },
+              { id: "r-2", name: "realm-admin-custom" },
+            ]),
+            { status: 200 },
+          );
+        }
+        if (url.includes("/users?briefRepresentation=false")) {
+          return new Response(
+            JSON.stringify([
+              {
+                id: "u-1",
+                username: "alice",
+                email: "alice@example.com",
+                enabled: true,
+                attributes: {
+                  jobTitle: ["Staff Engineer"],
+                  department: ["Platform"],
+                },
+              },
+              {
+                id: "u-2",
+                username: "bob",
+                email: "bob@example.com",
+                emailVerified: true,
+                enabled: true,
+              },
+              {
+                id: "u-3",
+                username: "carol",
+                email: "carol@example.com",
+                emailVerified: false,
+                enabled: true,
+              },
+            ]),
+            { status: 200 },
+          );
+        }
+        return new Response("[]", { status: 200 });
+      },
+    });
+
+    let err403: unknown;
+    try {
+      await forbiddenAndAttrsConnector.grant({ externalId: "u-protected" }, { object: "/dev" });
+    } catch (error) {
+      err403 = error;
+    }
+    expect(err403).toMatchObject({ kind: "permanent", reason: "system_denied" });
+    expect((err403 as Error).message).not.toContain(token);
+
+    const objects = await forbiddenAndAttrsConnector.listObjects();
+    const customRole = objects.find((o) => o.externalId === "realm:realm-admin-custom");
+    const benignRole = objects.find((o) => o.externalId === "realm:app-viewer");
+    const rmRole = objects.find((o) => o.externalId === "client:realm-management:view-users");
+    const aliceObj = objects.find((o) => o.kind === "account" && o.externalId === "u-1");
+    const bobObj = objects.find((o) => o.kind === "account" && o.externalId === "u-2");
+    const carolObj = objects.find((o) => o.kind === "account" && o.externalId === "u-3");
+    expect(customRole?.attrs.forbidden).toBe(true);
+    expect(benignRole?.attrs.forbidden).toBe(false);
+    expect(rmRole?.attrs.forbidden).toBe(true);
+    expect(aliceObj?.attrs).toMatchObject({
+      login: "alice",
+      email: "alice@example.com",
+      emailVerified: false,
+      enabled: true,
+      title: "Staff Engineer",
+      team: "Platform",
+    });
+    expect(bobObj?.attrs).toMatchObject({
+      login: "bob",
+      email: "bob@example.com",
+      emailVerified: true,
+      enabled: true,
+    });
+    expect(carolObj?.attrs).toMatchObject({
+      login: "carol",
+      email: "carol@example.com",
+      emailVerified: false,
+      enabled: true,
+    });
+
+    await expect(
+      forbiddenAndAttrsConnector.listMembers("/../groups/00000000-0000-0000-0000-000000000001"),
+    ).rejects.toMatchObject({ kind: "permanent", reason: "group_missing" });
+  });
+
+  it("retains only the active access token for scrubbing across token refreshes", async () => {
+    let nowMs = 1_000_000;
+    let tokenSeq = 0;
+    const token1 = "ephemeral-token-first-001";
+    const token2 = "ephemeral-token-second-002";
+
+    const connector = createKeycloakConnector(
+      {
+        connection: {
+          baseUrl: "https://idp.example.com",
+          realm: "main",
+          clientId: "dopusk-service",
+        },
+        secrets: { clientSecretEnv: "kc-scrub-secret" },
+      },
+      {
+        clock: { now: () => new Date(nowMs) },
+        fetch: async (input) => {
+          const url = String(input);
+          if (url.endsWith("/protocol/openid-connect/token")) {
+            tokenSeq += 1;
+            const accessToken = tokenSeq === 1 ? token1 : token2;
+            return new Response(JSON.stringify({ access_token: accessToken, expires_in: 60 }), {
+              status: 200,
+            });
+          }
+          if (tokenSeq === 1) {
+            return new Response("[]", { status: 200 });
+          }
+          return new Response(`502 error carrying ${token1} and ${token2}`, { status: 502 });
+        },
+      },
+    );
+
+    await connector.listObjects();
+    nowMs += 65_000;
+
+    let errAfterRefresh: unknown;
+    try {
+      await connector.listObjects();
+    } catch (error) {
+      errAfterRefresh = error;
+    }
+    expect(errAfterRefresh).toBeInstanceOf(ConnectorError);
+    expect((errAfterRefresh as Error).message).not.toContain(token2);
+    expect((errAfterRefresh as Error).message).toContain(token1);
+  });
+
+  it("parses full_name in default Last First format and optional First Last format", () => {
+    expect(parseFullName("Иванов Иван")).toEqual({
+      firstName: "Иван",
+      lastName: "Иванов",
+    });
+    expect(parseFullName("  Иванов   Иван   Петрович  ")).toEqual({
+      firstName: "Иван Петрович",
+      lastName: "Иванов",
+    });
+    expect(parseFullName("Smith Jane")).toEqual({
+      firstName: "Jane",
+      lastName: "Smith",
+    });
+    expect(parseFullName("Alice")).toEqual({
+      firstName: "Alice",
+      lastName: "",
+    });
+    expect(parseFullName("   ")).toEqual({
+      firstName: "",
+      lastName: "",
+    });
+    expect(parseFullName("Jane Smith", "firstLast")).toEqual({
+      firstName: "Jane",
+      lastName: "Smith",
+    });
+  });
+
+  it("validates account-related connection options and enforces ensureAccount/disableAccount rules", async () => {
+    expect(
+      keycloakConnectionSchema.parse({
+        baseUrl: "https://idp.example.com",
+        realm: "main",
+        clientId: "dopusk-connector",
+        protectedAccounts: ["break-glass", "dopusk-admin"],
+        actionLifespanSeconds: 43_200,
+        nameFormat: "lastFirst",
+      }),
+    ).toMatchObject({
+      protectedAccounts: ["break-glass", "dopusk-admin"],
+      actionLifespanSeconds: 43_200,
+      nameFormat: "lastFirst",
+    });
+
+    const requests: Array<{ method: string; path: string; body?: unknown }> = [];
+    const users = new Map<
+      string,
+      {
+        id: string;
+        username: string;
+        email?: string;
+        emailVerified?: boolean;
+        enabled: boolean;
+        firstName?: string;
+        lastName?: string;
+        requiredActions?: string[];
+      }
+    >();
+    let smtpConfigured = true;
+    let failNextActionEmail = false;
+    const secret = "kc-account-unit-secret-777";
+
+    const connector = createKeycloakConnector(
+      {
+        connection: {
+          baseUrl: "https://idp.example.com",
+          realm: "main",
+          clientId: "dopusk-service",
+          protectedAccounts: ["break-glass"],
+          actionLifespanSeconds: 7200,
+        },
+        secrets: { clientSecretEnv: secret },
+      },
+      {
+        fetch: async (input, init) => {
+          const url = new URL(String(input));
+          const method = init?.method ?? "GET";
+          const bodyText = typeof init?.body === "string" ? init.body : undefined;
+          const parsedBody =
+            bodyText && url.pathname.includes("/admin/realms/") ? JSON.parse(bodyText) : undefined;
+          requests.push({ method, path: url.pathname + url.search, body: parsedBody });
+
+          if (url.pathname.endsWith("/protocol/openid-connect/token")) {
+            return new Response(JSON.stringify({ access_token: "tok-acct", expires_in: 300 }), {
+              status: 200,
+            });
+          }
+          if (url.pathname === "/admin/realms/main") {
+            return new Response(
+              JSON.stringify(smtpConfigured ? { smtpServer: { host: "mailpit" } } : {}),
+              { status: 200 },
+            );
+          }
+          if (url.pathname === "/admin/realms/main/users" && method === "GET") {
+            const username = url.searchParams.get("username");
+            const matched = [...users.values()].filter((u) => u.username === username);
+            return new Response(JSON.stringify(matched), { status: 200 });
+          }
+          if (url.pathname === "/admin/realms/main/users" && method === "POST") {
+            const payload = parsedBody as {
+              username: string;
+              email: string;
+              firstName?: string;
+              lastName?: string;
+              enabled: boolean;
+              requiredActions?: string[];
+            };
+            const id = `u-${users.size + 1}`;
+            users.set(id, { id, ...payload });
+            return new Response("", {
+              status: 201,
+              headers: { location: `${url.origin}/admin/realms/main/users/${id}` },
+            });
+          }
+          const userMatch = /^\/admin\/realms\/main\/users\/([^/]+)$/.exec(url.pathname);
+          if (userMatch?.[1]) {
+            const user = users.get(userMatch[1]);
+            if (!user) return new Response("User not found", { status: 404 });
+            if (method === "GET") {
+              return new Response(JSON.stringify(user), { status: 200 });
+            }
+            if (method === "PUT") {
+              Object.assign(user, parsedBody);
+              return new Response("", { status: 204 });
+            }
+            if (method === "DELETE") {
+              users.delete(userMatch[1]);
+              return new Response("", { status: 204 });
+            }
+          }
+          const actionsMatch =
+            /^\/admin\/realms\/main\/users\/([^/]+)\/execute-actions-email$/.exec(url.pathname);
+          if (actionsMatch?.[1] && method === "PUT") {
+            if (failNextActionEmail) {
+              failNextActionEmail = false;
+              return new Response("SMTP unreachable", { status: 500 });
+            }
+            return new Response("", { status: 204 });
+          }
+          const logoutMatch = /^\/admin\/realms\/main\/users\/([^/]+)\/logout$/.exec(url.pathname);
+          if (logoutMatch?.[1] && method === "POST") {
+            return new Response("", { status: 204 });
+          }
+          return new Response("Not found", { status: 404 });
+        },
+      },
+    );
+
+    const created = await connector.ensureAccount({
+      login: "ivanov",
+      email: "ivan@example.com",
+      fullName: "Иванов Иван",
+    });
+    expect(created).toEqual({
+      result: "changed",
+      account: { externalId: "u-1", login: "ivanov" },
+    });
+    expect(users.get("u-1")).toMatchObject({
+      username: "ivanov",
+      email: "ivan@example.com",
+      firstName: "Иван",
+      lastName: "Иванов",
+      enabled: true,
+      requiredActions: ["UPDATE_PASSWORD"],
+    });
+    const actionReq = requests.find((r) => r.path.includes("/execute-actions-email"));
+    expect(actionReq?.path).toContain("lifespan=7200");
+    expect(actionReq?.body).toEqual(["UPDATE_PASSWORD"]);
+
+    // Repeated call with matching email (case-insensitive) -> already, no second email
+    const emailCountBefore = requests.filter((r) =>
+      r.path.includes("execute-actions-email"),
+    ).length;
+    const repeated = await connector.ensureAccount({
+      login: "ivanov",
+      email: "IVAN@example.com",
+      fullName: "Иванов Иван",
+    });
+    expect(repeated).toEqual({
+      result: "already",
+      account: { externalId: "u-1", login: "ivanov" },
+      passwordSetupPending: true,
+    });
+    expect(requests.filter((r) => r.path.includes("execute-actions-email")).length).toBe(
+      emailCountBefore,
+    );
+
+    // Resend invite sends email without creating a user
+    await connector.resendUpdatePasswordEmail({ externalId: "u-1", login: "ivanov" });
+    expect(requests.filter((r) => r.path.includes("execute-actions-email")).length).toBe(
+      emailCountBefore + 1,
+    );
+
+    // Mismatched email -> permanent email_mismatch
+    await expect(
+      connector.ensureAccount({
+        login: "ivanov",
+        email: "other@example.com",
+        fullName: "Иванов Иван",
+      }),
+    ).rejects.toMatchObject({ kind: "permanent", reason: "email_mismatch" });
+
+    // Missing email -> permanent email_missing
+    await expect(
+      connector.ensureAccount({
+        login: "noemail",
+        fullName: "No Email",
+      }),
+    ).rejects.toMatchObject({ kind: "permanent", reason: "email_missing" });
+
+    // Missing SMTP -> permanent mail_not_configured without creating user
+    smtpConfigured = false;
+    const usersBeforeNoSmtp = users.size;
+    await expect(
+      connector.ensureAccount({
+        login: "nosmtp",
+        email: "nosmtp@example.com",
+        fullName: "No Smtp",
+      }),
+    ).rejects.toMatchObject({ kind: "permanent", reason: "mail_not_configured" });
+    expect(users.size).toBe(usersBeforeNoSmtp);
+    smtpConfigured = true;
+
+    // Disable -> changed + logout, repeat -> already
+    await expect(connector.disableAccount({ externalId: "u-1", login: "ivanov" })).resolves.toEqual(
+      { result: "changed" },
+    );
+    expect(users.get("u-1")?.enabled).toBe(false);
+    expect(requests.some((r) => r.path.endsWith("/users/u-1/logout") && r.method === "POST")).toBe(
+      true,
+    );
+    await expect(connector.disableAccount({ externalId: "u-1", login: "ivanov" })).resolves.toEqual(
+      { result: "already" },
+    );
+
+    // Protected account -> permanent protected_account (disableAccount & resendUpdatePasswordEmail)
+    const requestsBeforeProtected = requests.length;
+    await expect(
+      connector.disableAccount({ externalId: "u-protected", login: "break-glass" }),
+    ).rejects.toMatchObject({ kind: "permanent", reason: "protected_account" });
+    await expect(
+      connector.resendUpdatePasswordEmail({ externalId: "u-protected", login: "break-glass" }),
+    ).rejects.toMatchObject({ kind: "permanent", reason: "protected_account" });
+    expect(requests.length).toBe(requestsBeforeProtected);
+
+    users.set("u-protected-by-name", {
+      id: "u-protected-by-name",
+      username: "break-glass",
+      email: "bg@example.com",
+      enabled: true,
+    });
+    const emailAttemptsBeforeProtected = requests.filter((r) =>
+      r.path.includes("execute-actions-email"),
+    ).length;
+    await expect(
+      connector.resendUpdatePasswordEmail({ externalId: "u-protected-by-name" }),
+    ).rejects.toMatchObject({ kind: "permanent", reason: "protected_account" });
+    expect(requests.filter((r) => r.path.includes("execute-actions-email")).length).toBe(
+      emailAttemptsBeforeProtected,
+    );
+
+    // Email failure after user creation rolls back user so retry creates user and sends email
+    failNextActionEmail = true;
+    await expect(
+      connector.ensureAccount({
+        login: "retry-stub-user",
+        email: "retry.stub@example.com",
+        fullName: "Петров Пётр",
+      }),
+    ).rejects.toMatchObject({ kind: "retryable", reason: "system_unavailable" });
+    expect([...users.values()].some((u) => u.username === "retry-stub-user")).toBe(false);
+
+    const emailAttemptsBeforeRetry = requests.filter((r) =>
+      r.path.includes("execute-actions-email"),
+    ).length;
+    const retryResult = await connector.ensureAccount({
+      login: "retry-stub-user",
+      email: "retry.stub@example.com",
+      fullName: "Петров Пётр",
+    });
+    expect(retryResult.result).toBe("changed");
+    expect(retryResult.account.login).toBe("retry-stub-user");
+    expect(requests.filter((r) => r.path.includes("execute-actions-email")).length).toBe(
+      emailAttemptsBeforeRetry + 1,
+    );
+
+    // Pre-existing account with matching email but unverified email -> permanent email_mismatch
+    users.set("u-unverified-existing", {
+      id: "u-unverified-existing",
+      username: "unverified-existing",
+      email: "unverified.existing@example.com",
+      emailVerified: false,
+      enabled: true,
+    });
+    await expect(
+      connector.ensureAccount({
+        login: "unverified-existing",
+        email: "unverified.existing@example.com",
+        fullName: "Unverified Existing",
+      }),
+    ).rejects.toMatchObject({ kind: "permanent", reason: "email_mismatch" });
+  });
+
+  it("ensureEntitlement creates nested groups, diffs realm/client roles, repeats as already, and rejects missing or forbidden roles", async () => {
+    interface MockGroup {
+      id: string;
+      name: string;
+      path: string;
+      realmRoles: Array<{ id: string; name: string }>;
+      clientMappings: Record<
+        string,
+        { id: string; client: string; mappings: Array<{ id: string; name: string }> }
+      >;
+    }
+
+    const groupsByPath = new Map<string, MockGroup>();
+    const groupsById = new Map<string, MockGroup>();
+    const realmRoles = new Map<string, { id: string; name: string }>([
+      ["app-viewer", { id: "rr-1", name: "app-viewer" }],
+      ["app-editor", { id: "rr-2", name: "app-editor" }],
+    ]);
+    const clients = new Map<
+      string,
+      { id: string; clientId: string; roles: Map<string, { id: string; name: string }> }
+    >([
+      [
+        "sample-app",
+        {
+          id: "c-sample",
+          clientId: "sample-app",
+          roles: new Map([
+            ["sample-reader", { id: "cr-1", name: "sample-reader" }],
+            ["sample-writer", { id: "cr-2", name: "sample-writer" }],
+          ]),
+        },
+      ],
+    ]);
+    const calls: Array<{ method: string; path: string }> = [];
+    let groupSeq = 0;
+
+    const connector = createKeycloakConnector(
+      {
+        connection: {
+          baseUrl: "https://idp.example.com",
+          realm: "main",
+          clientId: "dopusk-service",
+          forbiddenRoles: { realm: ["realm-admin-custom"] },
+        },
+        secrets: { clientSecretEnv: "kc-entitlement-unit-secret" },
+      },
+      {
+        fetch: async (input, init) => {
+          const url = new URL(String(input));
+          const method = init?.method ?? "GET";
+          calls.push({ method, path: url.pathname + url.search });
+
+          if (url.pathname.endsWith("/protocol/openid-connect/token")) {
+            return new Response(JSON.stringify({ access_token: "tok-ent", expires_in: 300 }), {
+              status: 200,
+            });
+          }
+
+          if (url.pathname.startsWith("/admin/realms/main/roles/") && method === "GET") {
+            const roleName = decodeURIComponent(
+              url.pathname.slice("/admin/realms/main/roles/".length),
+            );
+            const role = realmRoles.get(roleName);
+            return role
+              ? new Response(JSON.stringify(role), { status: 200 })
+              : new Response("Role not found", { status: 404 });
+          }
+
+          if (url.pathname === "/admin/realms/main/clients" && method === "GET") {
+            const clientId = url.searchParams.get("clientId");
+            const matched = clientId && clients.has(clientId) ? [clients.get(clientId)] : [];
+            return new Response(
+              JSON.stringify(matched.map((c) => ({ id: c?.id, clientId: c?.clientId }))),
+              { status: 200 },
+            );
+          }
+
+          const clientRoleMatch = /^\/admin\/realms\/main\/clients\/([^/]+)\/roles\/([^/]+)$/.exec(
+            url.pathname,
+          );
+          if (clientRoleMatch?.[1] && clientRoleMatch[2] && method === "GET") {
+            const clientUuid = decodeURIComponent(clientRoleMatch[1]);
+            const roleName = decodeURIComponent(clientRoleMatch[2]);
+            const client = [...clients.values()].find((c) => c.id === clientUuid);
+            const role = client?.roles.get(roleName);
+            return role
+              ? new Response(JSON.stringify(role), { status: 200 })
+              : new Response("Client role not found", { status: 404 });
+          }
+
+          if (url.pathname.startsWith("/admin/realms/main/group-by-path/") && method === "GET") {
+            const path =
+              "/" +
+              url.pathname
+                .slice("/admin/realms/main/group-by-path/".length)
+                .split("/")
+                .map(decodeURIComponent)
+                .join("/");
+            const group = groupsByPath.get(path);
+            return group
+              ? new Response(JSON.stringify({ id: group.id, name: group.name, path: group.path }), {
+                  status: 200,
+                })
+              : new Response("Group not found", { status: 404 });
+          }
+
+          if (url.pathname === "/admin/realms/main/groups" && method === "POST") {
+            const payload = JSON.parse(String(init?.body)) as { name: string };
+            const id = `g-${++groupSeq}`;
+            const group: MockGroup = {
+              id,
+              name: payload.name,
+              path: `/${payload.name}`,
+              realmRoles: [],
+              clientMappings: {},
+            };
+            groupsByPath.set(group.path, group);
+            groupsById.set(group.id, group);
+            return new Response("", {
+              status: 201,
+              headers: { location: `${url.origin}/admin/realms/main/groups/${id}` },
+            });
+          }
+
+          const childMatch = /^\/admin\/realms\/main\/groups\/([^/]+)\/children$/.exec(
+            url.pathname,
+          );
+          if (childMatch?.[1] && method === "POST") {
+            const parent = groupsById.get(decodeURIComponent(childMatch[1]));
+            if (!parent) return new Response("Parent not found", { status: 404 });
+            const payload = JSON.parse(String(init?.body)) as { name: string };
+            const id = `g-${++groupSeq}`;
+            const group: MockGroup = {
+              id,
+              name: payload.name,
+              path: `${parent.path}/${payload.name}`,
+              realmRoles: [],
+              clientMappings: {},
+            };
+            groupsByPath.set(group.path, group);
+            groupsById.set(group.id, group);
+            return new Response("", {
+              status: 201,
+              headers: { location: `${url.origin}/admin/realms/main/groups/${id}` },
+            });
+          }
+
+          const mappingsMatch = /^\/admin\/realms\/main\/groups\/([^/]+)\/role-mappings$/.exec(
+            url.pathname,
+          );
+          if (mappingsMatch?.[1] && method === "GET") {
+            const group = groupsById.get(decodeURIComponent(mappingsMatch[1]));
+            if (!group) return new Response("Group not found", { status: 404 });
+            return new Response(
+              JSON.stringify({
+                realmMappings: group.realmRoles,
+                clientMappings: group.clientMappings,
+              }),
+              { status: 200 },
+            );
+          }
+
+          const realmMapMatch =
+            /^\/admin\/realms\/main\/groups\/([^/]+)\/role-mappings\/realm$/.exec(url.pathname);
+          if (realmMapMatch?.[1]) {
+            const group = groupsById.get(decodeURIComponent(realmMapMatch[1]));
+            if (!group) return new Response("Group not found", { status: 404 });
+            const items = JSON.parse(String(init?.body)) as Array<{ id: string; name: string }>;
+            if (method === "POST") {
+              for (const item of items) {
+                if (!group.realmRoles.some((r) => r.name === item.name)) {
+                  group.realmRoles.push(item);
+                }
+              }
+              return new Response("", { status: 204 });
+            }
+            if (method === "DELETE") {
+              const removeNames = new Set(items.map((i) => i.name));
+              group.realmRoles = group.realmRoles.filter((r) => !removeNames.has(r.name));
+              return new Response("", { status: 204 });
+            }
+          }
+
+          const clientMapMatch =
+            /^\/admin\/realms\/main\/groups\/([^/]+)\/role-mappings\/clients\/([^/]+)$/.exec(
+              url.pathname,
+            );
+          if (clientMapMatch?.[1] && clientMapMatch[2]) {
+            const group = groupsById.get(decodeURIComponent(clientMapMatch[1]));
+            const clientUuid = decodeURIComponent(clientMapMatch[2]);
+            const client = [...clients.values()].find((c) => c.id === clientUuid);
+            if (!group || !client) return new Response("Not found", { status: 404 });
+            const items = JSON.parse(String(init?.body)) as Array<{ id: string; name: string }>;
+            let entry = group.clientMappings[client.clientId];
+            if (!entry) {
+              entry = {
+                id: client.id,
+                client: client.clientId,
+                mappings: [],
+              };
+              group.clientMappings[client.clientId] = entry;
+            }
+            if (method === "POST") {
+              for (const item of items) {
+                if (!entry.mappings.some((r) => r.name === item.name)) {
+                  entry.mappings.push(item);
+                }
+              }
+              return new Response("", { status: 204 });
+            }
+            if (method === "DELETE") {
+              const removeNames = new Set(items.map((i) => i.name));
+              entry.mappings = entry.mappings.filter((r) => !removeNames.has(r.name));
+              return new Response("", { status: 204 });
+            }
+          }
+
+          return new Response("Not found", { status: 404 });
+        },
+      },
+    );
+
+    // 1. Forbidden role rejected with zero HTTP calls
+    const callsBeforeForbidden = calls.length;
+    await expect(
+      connector.ensureEntitlement({
+        object: "/org/forbidden",
+        realmRoles: ["realm-admin-custom"],
+      }),
+    ).rejects.toMatchObject({ kind: "permanent", reason: "system_denied" });
+    expect(calls.length).toBe(callsBeforeForbidden);
+
+    // 2. Missing role rejected before creating group
+    await expect(
+      connector.ensureEntitlement({
+        object: "/org/missing-role",
+        realmRoles: ["unknown-role"],
+      }),
+    ).rejects.toMatchObject({ kind: "permanent", reason: "role_missing" });
+    expect(groupsByPath.has("/org/missing-role")).toBe(false);
+
+    // 3. Create nested group + realm & client roles
+    const created = await connector.ensureEntitlement({
+      object: "/org/platform",
+      realmRoles: ["app-viewer"],
+      clientRoles: [{ client: "sample-app", role: "sample-reader" }],
+    });
+    expect(created).toMatchObject({
+      result: "changed",
+      details: {
+        object: "/org/platform",
+        groupCreated: true,
+        createdGroups: ["/org", "/org/platform"],
+        added: {
+          realmRoles: ["app-viewer"],
+          clientRoles: [{ client: "sample-app", role: "sample-reader" }],
+        },
+        removed: { realmRoles: [], clientRoles: [] },
+      },
+    });
+
+    // 4. Repeat gives already
+    await expect(
+      connector.ensureEntitlement({
+        object: "/org/platform",
+        realmRoles: ["app-viewer"],
+        clientRoles: [{ client: "sample-app", role: "sample-reader" }],
+      }),
+    ).resolves.toEqual({ result: "already" });
+
+    // 5. Update adds & removes roles
+    const updated = await connector.ensureEntitlement({
+      object: "/org/platform",
+      realmRoles: ["app-editor"],
+      clientRoles: [{ client: "sample-app", role: "sample-writer" }],
+    });
+    expect(updated).toMatchObject({
+      result: "changed",
+      details: {
+        object: "/org/platform",
+        groupCreated: false,
+        added: {
+          realmRoles: ["app-editor"],
+          clientRoles: [{ client: "sample-app", role: "sample-writer" }],
+        },
+        removed: {
+          realmRoles: ["app-viewer"],
+          clientRoles: [{ client: "sample-app", role: "sample-reader" }],
+        },
+      },
+    });
+    const finalGroup = groupsByPath.get("/org/platform");
+    expect(finalGroup?.realmRoles.map((r) => r.name)).toEqual(["app-editor"]);
+    expect(finalGroup?.clientMappings["sample-app"]?.mappings.map((r) => r.name)).toEqual([
+      "sample-writer",
+    ]);
+  });
+});

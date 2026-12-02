@@ -1,0 +1,63 @@
+import type { TranslationKey } from "./en";
+
+import { app } from "./ru/app";
+import { approvals } from "./ru/approvals";
+import { audit } from "./ru/audit";
+import { auth } from "./ru/auth";
+import { cart } from "./ru/cart";
+import { catalog } from "./ru/catalog";
+import { catalogAdmin } from "./ru/catalogAdmin";
+import { catalogImport } from "./ru/catalogImport";
+import { common } from "./ru/common";
+import { drift } from "./ru/drift";
+import { kit } from "./ru/kit";
+import { myAccess } from "./ru/myAccess";
+import { nav } from "./ru/nav";
+import { notify } from "./ru/notify";
+import { offboarding } from "./ru/offboarding";
+import { onboarding } from "./ru/onboarding";
+import { people } from "./ru/people";
+import { reason } from "./ru/reason";
+import { requestForm } from "./ru/requestForm";
+import { requests } from "./ru/requests";
+import { resourceCard } from "./ru/resourceCard";
+import { settings } from "./ru/settings";
+import { setup } from "./ru/setup";
+import { shell } from "./ru/shell";
+import { state } from "./ru/state";
+import { status } from "./ru/status";
+import { systemDetail } from "./ru/systemDetail";
+import { systems } from "./ru/systems";
+import { users } from "./ru/users";
+
+export const ru = {
+  ...app,
+  ...approvals,
+  ...audit,
+  ...auth,
+  ...cart,
+  ...catalog,
+  ...catalogAdmin,
+  ...catalogImport,
+  ...common,
+  ...drift,
+  ...kit,
+  ...myAccess,
+  ...nav,
+  ...notify,
+  ...offboarding,
+  ...onboarding,
+  ...people,
+  ...reason,
+  ...requestForm,
+  ...requests,
+  ...resourceCard,
+  ...settings,
+  ...setup,
+  ...shell,
+  ...state,
+  ...status,
+  ...systemDetail,
+  ...systems,
+  ...users,
+} as const satisfies Record<TranslationKey, string>;

@@ -1,0 +1,75 @@
+import { z } from "zod";
+import {
+  approvalClassSchema,
+  createListQuerySchema,
+  grantOriginSchema,
+  grantStatusSchema,
+  isoDatetimeSchema,
+  optionalQueryBoolean,
+  paramIdSchema,
+  personSummarySchema,
+  positiveIdSchema,
+  revokeReasonSchema,
+  systemSummaryRefSchema,
+} from "../common";
+import { catalogTermSchema } from "./catalog";
+
+export const grantsMineQuerySchema = createListQuerySchema({
+  filters: {
+    history: optionalQueryBoolean,
+  },
+});
+export type GrantsMineQuery = z.infer<typeof grantsMineQuerySchema>;
+
+export const myGrantSchema = z.object({
+  id: positiveIdSchema,
+  entitlement: z.object({
+    id: positiveIdSchema,
+    code: z.string().min(1),
+    name: z.string().min(1),
+    approvalClass: approvalClassSchema,
+    term: catalogTermSchema,
+  }),
+  system: systemSummaryRefSchema,
+  status: grantStatusSchema,
+  validFrom: isoDatetimeSchema,
+  expiresAt: isoDatetimeSchema.optional(),
+  approvedBy: z.array(personSummarySchema),
+  origin: grantOriginSchema,
+  revokeReason: revokeReasonSchema.optional(),
+  revokedAt: isoDatetimeSchema.optional(),
+  pendingExtensionItemId: positiveIdSchema.optional(),
+  pendingExtensionRequestId: positiveIdSchema.optional(),
+  canExtend: z.boolean(),
+});
+export type MyGrant = z.infer<typeof myGrantSchema>;
+
+export const grantsMineResponseSchema = z.object({
+  items: z.array(myGrantSchema),
+  nextCursor: z.string().nullable(),
+  serverTime: isoDatetimeSchema.optional(),
+});
+export type GrantsMineResponse = z.infer<typeof grantsMineResponseSchema>;
+
+export const grantIdParamsSchema = z.object({
+  id: paramIdSchema,
+});
+
+export const revokeGrantBodySchema = z.object({
+  comment: z.string().optional(),
+  giveUp: z.boolean().optional(),
+});
+export type RevokeGrantBody = z.infer<typeof revokeGrantBodySchema>;
+
+export const revokeGrantResponseSchema = z.object({
+  id: positiveIdSchema,
+  status: grantStatusSchema,
+  revokeReason: revokeReasonSchema,
+});
+export type RevokeGrantResponse = z.infer<typeof revokeGrantResponseSchema>;
+
+export const extendGrantBodySchema = z.object({
+  requestedUntil: isoDatetimeSchema,
+  justification: z.string().optional(),
+});
+export type ExtendGrantBody = z.infer<typeof extendGrantBodySchema>;

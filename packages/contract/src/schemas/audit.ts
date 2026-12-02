@@ -1,0 +1,204 @@
+import { z } from "zod";
+import {
+  actorKindSchema,
+  createListQuerySchema,
+  createListResponseSchema,
+  isoDatetimeSchema,
+  optionalQueryPositiveId,
+  optionalQueryString,
+  positiveIdSchema,
+  queryDateOrDatetimeSchema,
+} from "../common";
+
+export const AUDIT_ACTION = {
+  REQUEST_SENT: "request.sent",
+  REQUEST_CANCELLED: "request.cancelled",
+  REQUEST_ITEM_CANCELLED: "request_item.cancelled",
+  REQUEST_AUTO_CANCELLED: "request.auto_cancelled",
+  DECISION_RECORDED: "request_item.decided",
+  GRANT_ACTIVATED: "grant.granted",
+  GRANT_CLOSED: "grant.closed",
+  GRANT_EXTENDED: "grant.extended",
+  GRANT_FAILED: "grant.failed",
+  GRANT_RETRIED: "grant.retried",
+  GRANT_REVOKED: "grant.revoked",
+  PERSON_ONBOARDED: "person.onboarded",
+  PERSON_OFFBOARDED: "person.offboarded",
+  CATALOG_CHANGED: "catalog.changed",
+  SETTINGS_CHANGED: "settings.changed",
+  SETUP_COMPLETED: "setup.completed",
+  GROUP_CREATED: "group.created",
+  GROUP_ROLES_CHANGED: "group.roles_changed",
+  ROLE_GRANTED: "role.granted",
+  ROLE_REVOKED: "role.revoked",
+  USER_BLOCKED: "user.blocked",
+  USER_UNBLOCKED: "user.unblocked",
+  USER_SESSIONS_REVOKED: "user.sessions_revoked",
+  FIRST_ADMIN_BOOTSTRAPPED: "admin.bootstrapped",
+  CLI_COMMAND_EXECUTED: "cli.command",
+  ADMIN_SIGNED_IN: "admin.sign_in",
+  IMPORT_APPLIED: "import.applied",
+  EXTERNAL_ACCOUNT_LINKED: "external_account.linked",
+  PERSON_REACTIVATED: "person.reactivated",
+  PERSON_UPDATED: "person.updated",
+  DRIFT_ENFORCE_ENQUEUED: "drift.enforce_enqueued",
+  DRIFT_ENFORCE_SKIPPED: "drift.enforce_skipped",
+  DRIFT_RESOLVED: "drift.resolved",
+  CONNECTOR_SERVICE_ACCOUNT_OP: "connector.service_account",
+} as const;
+
+export type AuditAction = (typeof AUDIT_ACTION)[keyof typeof AUDIT_ACTION];
+
+export const AUDIT_ACTIONS = [
+  AUDIT_ACTION.REQUEST_SENT,
+  AUDIT_ACTION.REQUEST_CANCELLED,
+  AUDIT_ACTION.REQUEST_ITEM_CANCELLED,
+  AUDIT_ACTION.REQUEST_AUTO_CANCELLED,
+  AUDIT_ACTION.DECISION_RECORDED,
+  AUDIT_ACTION.GRANT_ACTIVATED,
+  AUDIT_ACTION.GRANT_CLOSED,
+  AUDIT_ACTION.GRANT_EXTENDED,
+  AUDIT_ACTION.GRANT_FAILED,
+  AUDIT_ACTION.GRANT_RETRIED,
+  AUDIT_ACTION.GRANT_REVOKED,
+  AUDIT_ACTION.PERSON_ONBOARDED,
+  AUDIT_ACTION.PERSON_OFFBOARDED,
+  AUDIT_ACTION.CATALOG_CHANGED,
+  AUDIT_ACTION.SETTINGS_CHANGED,
+  AUDIT_ACTION.SETUP_COMPLETED,
+  AUDIT_ACTION.GROUP_CREATED,
+  AUDIT_ACTION.GROUP_ROLES_CHANGED,
+  AUDIT_ACTION.ROLE_GRANTED,
+  AUDIT_ACTION.ROLE_REVOKED,
+  AUDIT_ACTION.USER_BLOCKED,
+  AUDIT_ACTION.USER_UNBLOCKED,
+  AUDIT_ACTION.USER_SESSIONS_REVOKED,
+  AUDIT_ACTION.FIRST_ADMIN_BOOTSTRAPPED,
+  AUDIT_ACTION.CLI_COMMAND_EXECUTED,
+  AUDIT_ACTION.ADMIN_SIGNED_IN,
+  AUDIT_ACTION.IMPORT_APPLIED,
+  AUDIT_ACTION.EXTERNAL_ACCOUNT_LINKED,
+  AUDIT_ACTION.PERSON_REACTIVATED,
+  AUDIT_ACTION.PERSON_UPDATED,
+  AUDIT_ACTION.DRIFT_ENFORCE_ENQUEUED,
+  AUDIT_ACTION.DRIFT_ENFORCE_SKIPPED,
+  AUDIT_ACTION.DRIFT_RESOLVED,
+  AUDIT_ACTION.CONNECTOR_SERVICE_ACCOUNT_OP,
+] as const;
+
+export const auditActionSchema = z.enum(AUDIT_ACTIONS);
+
+export const AUDIT_OBJECT_TYPE = {
+  PERSON: "person",
+  TARGET_SYSTEM: "target_system",
+  EXTERNAL_ACCOUNT: "external_account",
+  ENTITLEMENT: "entitlement",
+  AUTH_USER: "auth_user",
+  REQUEST: "request",
+  REQUEST_ITEM: "request_item",
+  ACCESS_GRANT: "access_grant",
+  DRIFT_EVENT: "drift_event",
+  SETTING: "setting",
+  CLI: "cli",
+} as const;
+
+export type AuditObjectType = (typeof AUDIT_OBJECT_TYPE)[keyof typeof AUDIT_OBJECT_TYPE];
+
+export const AUDIT_OBJECT_TYPES = [
+  AUDIT_OBJECT_TYPE.PERSON,
+  AUDIT_OBJECT_TYPE.TARGET_SYSTEM,
+  AUDIT_OBJECT_TYPE.EXTERNAL_ACCOUNT,
+  AUDIT_OBJECT_TYPE.ENTITLEMENT,
+  AUDIT_OBJECT_TYPE.AUTH_USER,
+  AUDIT_OBJECT_TYPE.REQUEST,
+  AUDIT_OBJECT_TYPE.REQUEST_ITEM,
+  AUDIT_OBJECT_TYPE.ACCESS_GRANT,
+  AUDIT_OBJECT_TYPE.DRIFT_EVENT,
+  AUDIT_OBJECT_TYPE.SETTING,
+  AUDIT_OBJECT_TYPE.CLI,
+] as const;
+
+export const auditObjectTypeSchema = z.enum(AUDIT_OBJECT_TYPES);
+
+export const auditListQuerySchema = createListQuerySchema({
+  filters: {
+    from: queryDateOrDatetimeSchema,
+    to: queryDateOrDatetimeSchema,
+    actor: optionalQueryString,
+    actorKind: actorKindSchema.optional(),
+    action: auditActionSchema.optional(),
+    objectType: auditObjectTypeSchema.optional(),
+    objectId: optionalQueryPositiveId,
+    correlationId: z.uuid().optional(),
+  },
+});
+export type AuditListQuery = z.infer<typeof auditListQuerySchema>;
+
+export const auditEventSchema = z.object({
+  id: positiveIdSchema,
+  occurredAt: isoDatetimeSchema,
+  actorKind: actorKindSchema,
+  actorId: positiveIdSchema.optional(),
+  actorLogin: z.string().min(1),
+  action: auditActionSchema,
+  objectType: auditObjectTypeSchema,
+  objectId: positiveIdSchema.optional(),
+  correlationId: z.uuid().optional(),
+  details: z.record(z.string(), z.unknown()),
+});
+export type AuditEvent = z.infer<typeof auditEventSchema>;
+
+export const auditListResponseSchema = createListResponseSchema(auditEventSchema);
+export type AuditListResponse = z.infer<typeof auditListResponseSchema>;
+
+export const metricsReportQuerySchema = z.object({
+  from: queryDateOrDatetimeSchema,
+  to: queryDateOrDatetimeSchema,
+  format: z.enum(["json", "csv"]).optional(),
+});
+export type MetricsReportQuery = z.infer<typeof metricsReportQuerySchema>;
+
+export const durationStatsSchema = z.object({
+  medianMs: z.number().nonnegative().nullable(),
+  p90Ms: z.number().nonnegative().nullable(),
+  maxMs: z.number().nonnegative().nullable(),
+});
+export type DurationStats = z.infer<typeof durationStatsSchema>;
+
+export const metricsReportResponseSchema = z.object({
+  period: z.object({
+    from: isoDatetimeSchema.nullable(),
+    to: isoDatetimeSchema.nullable(),
+  }),
+  requestToGrantDuration: durationStatsSchema,
+  approvalToGrantDuration: durationStatsSchema,
+  activeGrants: z.object({
+    total: z.number().int().nonnegative(),
+    withExpiry: z.number().int().nonnegative(),
+    perpetual: z.number().int().nonnegative(),
+  }),
+  approverCoverage: z.object({
+    requestTotal: z.number().int().nonnegative(),
+    requestWithApprover: z.number().int().nonnegative(),
+    importedTotal: z.number().int().nonnegative(),
+  }),
+  revocationDuration: z.object({
+    expiryMedianMs: z.number().nonnegative().nullable(),
+    offboardingMedianMs: z.number().nonnegative().nullable(),
+  }),
+  driftByWeek: z.array(
+    z.object({
+      weekStart: z.string().min(1),
+      extra: z.number().int().nonnegative(),
+      missing: z.number().int().nonnegative(),
+    }),
+  ),
+  catalogChangesCount: z.number().int().nonnegative(),
+  importCounts: z.object({
+    orphans: z.number().int().nonnegative(),
+    extra: z.number().int().nonnegative(),
+  }),
+  manualStepsPerRequest: z.number().nonnegative(),
+  baseline: z.record(z.string(), z.number().nonnegative()).optional(),
+});
+export type MetricsReportResponse = z.infer<typeof metricsReportResponseSchema>;

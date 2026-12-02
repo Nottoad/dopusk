@@ -1,0 +1,880 @@
+import { systemClock } from "@dopusk/config";
+import type {
+  EntitlementHolder,
+  EntitlementHoldersResponse,
+  GrantOrigin,
+  GrantStatus,
+  ListQuery,
+  PeopleListQuery,
+  PeopleListResponse,
+  PersonCard,
+  PersonDirectoryItem,
+  PersonGrant,
+  PersonHistoryEntry,
+  PersonKind,
+  PersonStatus,
+  PersonSummary,
+  RequestKind,
+  RevokeReason,
+  SystemSummaryRef,
+} from "@dopusk/contract";
+import { DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT } from "@dopusk/contract";
+import type { DB, DopuskDatabase, JsonValue } from "@dopusk/db";
+import { type ExpressionBuilder, type RawBuilder, sql, type Transaction } from "kysely";
+import type { Actor } from "../actor";
+import { isUserBanned, requireAuth } from "../auth";
+import { isResourceOwner, ownersByEntitlement } from "../catalog/owners";
+import type { Clock } from "../clock";
+import { AppError } from "../errors";
+import { loadOffboardingProgress } from "../offboarding";
+import { canReadRequest } from "../requests/read";
+import { getSettings } from "../settings";
+
+export type PeopleDb = DopuskDatabase | Transaction<DB>;
+
+export interface PersonCardOptions {
+  clock?: Clock;
+}
+
+interface Caller {
+  personId: number | null;
+  isAdmin: boolean;
+}
+
+interface PersonRow {
+  id: string;
+  login: string;
+  full_name: string;
+  email: string | null;
+  title: string | null;
+  team: string | null;
+  kind: string;
+  status: string;
+  created_at: Date;
+  disabled_at: Date | null;
+}
+
+interface PersonCursor {
+  fullName: string;
+  id: string;
+}
+
+const PERSON_SUMMARY_COLUMNS = [
+  "person.id",
+  "person.login",
+  "person.full_name",
+  "person.kind",
+  "person.status",
+  "person.title",
+  "person.team",
+] as const;
+
+const PERSON_DIRECTORY_COLUMNS = [...PERSON_SUMMARY_COLUMNS, "person.email"] as const;
+
+function callerOf(actor: Actor | null): Caller {
+  const authed = requireAuth(actor);
+  return {
+    personId: authed.kind === "user" ? authed.personId : null,
+    isAdmin: authed.kind === "user" && authed.role === "admin",
+  };
+}
+
+function pageLimit(limit: number | undefined): number {
+  return Math.min(Math.max(1, limit ?? DEFAULT_LIST_LIMIT), MAX_LIST_LIMIT);
+}
+
+function assertNoNulByte(value: string, path: string): string {
+  if (value.includes("\0")) {
+    throw new AppError("validation", `Invalid ${path} filter`, {
+      issues: [{ path, message: "Must not contain NUL bytes" }],
+    });
+  }
+  return value;
+}
+
+function escapeLikePattern(value: string): string {
+  return value.replaceAll("\\", "\\\\").replaceAll("%", "\\%").replaceAll("_", "\\_");
+}
+
+function invalidCursor(): AppError {
+  return new AppError("validation", "Invalid pagination cursor", {
+    issues: [{ path: "cursor", message: "Invalid pagination cursor" }],
+  });
+}
+
+function encodeCursor(cursor: PersonCursor): string {
+  return Buffer.from(JSON.stringify(cursor), "utf8").toString("base64url");
+}
+
+function decodeCursor(raw: string): PersonCursor {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(Buffer.from(raw, "base64url").toString("utf8"));
+  } catch {
+    throw invalidCursor();
+  }
+  if (
+    typeof parsed !== "object" ||
+    parsed === null ||
+    !("fullName" in parsed) ||
+    !("id" in parsed) ||
+    typeof parsed.fullName !== "string" ||
+    parsed.fullName.includes("\0") ||
+    typeof parsed.id !== "string" ||
+    !/^[1-9]\d{0,17}$/.test(parsed.id)
+  ) {
+    throw invalidCursor();
+  }
+  return { fullName: parsed.fullName, id: parsed.id };
+}
+
+function toPersonSummary(row: {
+  id: string;
+  login: string;
+  full_name: string;
+  kind: string;
+  status: string;
+  title: string | null;
+  team: string | null;
+}): PersonSummary {
+  return {
+    id: Number(row.id),
+    login: row.login,
+    fullName: row.full_name,
+    kind: row.kind as PersonKind,
+    status: row.status as PersonStatus,
+    ...(row.title !== null ? { title: row.title } : {}),
+    ...(row.team !== null ? { team: row.team } : {}),
+  };
+}
+
+export function toPersonDirectoryItem(
+  row: {
+    id: string;
+    login: string;
+    full_name: string;
+    kind: string;
+    status: string;
+    title: string | null;
+    team: string | null;
+    email: string | null;
+  },
+  includeEmail: boolean,
+): PersonDirectoryItem {
+  return {
+    ...toPersonSummary(row),
+    ...(includeEmail && row.email !== null ? { email: row.email } : {}),
+  };
+}
+
+function toSystemRef(row: {
+  system_code: string;
+  system_name: string;
+  system_mark: number;
+  system_icon_at: Date | null;
+}): SystemSummaryRef {
+  return {
+    code: row.system_code,
+    name: row.system_name,
+    mark: row.system_mark,
+    ...(row.system_icon_at !== null ? { iconAt: row.system_icon_at.toISOString() } : {}),
+  };
+}
+
+function extractSnapshotEmail(attrs: JsonValue | null): string | undefined {
+  if (typeof attrs !== "object" || attrs === null || Array.isArray(attrs)) {
+    return undefined;
+  }
+  const raw = (attrs as Record<string, unknown>).email;
+  return typeof raw === "string" && raw.trim().length > 0 ? raw : undefined;
+}
+
+function ownedByPersonFilter(
+  eb: ExpressionBuilder<DB, "entitlement">,
+  personId: string,
+): RawBuilder<boolean> {
+  return sql<boolean>`(${eb.exists(
+    eb
+      .selectFrom("system_owner")
+      .select("system_owner.person_id")
+      .whereRef("system_owner.system_id", "=", "entitlement.system_id")
+      .where("system_owner.person_id", "=", personId),
+  )} or ${eb.exists(
+    eb
+      .selectFrom("entitlement_owner")
+      .select("entitlement_owner.person_id")
+      .whereRef("entitlement_owner.entitlement_id", "=", "entitlement.id")
+      .where("entitlement_owner.person_id", "=", personId),
+  )})`;
+}
+
+export async function listPeople(
+  db: DopuskDatabase,
+  actor: Actor | null,
+  query: PeopleListQuery,
+): Promise<PeopleListResponse> {
+  const caller = callerOf(actor);
+  if (query.email !== undefined && !caller.isAdmin) {
+    throw new AppError("forbidden", "Email filter is restricted to admins", {
+      reason: "visibility",
+    });
+  }
+
+  const limit = pageLimit(query.limit);
+  const cursor = query.cursor === undefined ? undefined : decodeCursor(query.cursor);
+
+  let builder = db.selectFrom("person").select(PERSON_DIRECTORY_COLUMNS);
+
+  if (query.q !== undefined) {
+    const q = assertNoNulByte(query.q, "q");
+    const pattern = `%${escapeLikePattern(q.toLowerCase())}%`;
+    const targets = [
+      sql<string>`lower(${sql.ref("person.login")})`,
+      sql<string>`lower(${sql.ref("person.full_name")})`,
+      ...(caller.isAdmin ? [sql<string>`lower(${sql.ref("person.email")})`] : []),
+    ];
+    const conditions = targets.map((target) => sql`${target} like ${pattern}`);
+    builder = builder.where(sql<boolean>`(${sql.join(conditions, sql` or `)})`);
+  }
+
+  if (query.status !== undefined) {
+    builder = builder.where("person.status", "=", query.status);
+  }
+  if (query.kind !== undefined) {
+    builder = builder.where("person.kind", "=", query.kind);
+  }
+  if (query.email !== undefined) {
+    const email = assertNoNulByte(query.email, "email").trim().toLowerCase();
+    builder = builder.where(sql<boolean>`lower(${sql.ref("person.email")}) = ${email}`);
+  }
+  if (cursor) {
+    builder = builder.where(
+      sql<boolean>`(${sql.ref("person.full_name")}, ${sql.ref("person.id")}) > (${cursor.fullName}::text, ${cursor.id}::bigint)`,
+    );
+  }
+
+  const rows = await builder
+    .orderBy("person.full_name", "asc")
+    .orderBy("person.id", "asc")
+    .limit(limit + 1)
+    .execute();
+
+  const hasMore = rows.length > limit;
+  const page = hasMore ? rows.slice(0, limit) : rows;
+  const last = page[page.length - 1];
+
+  return {
+    items: page.map((row) => toPersonDirectoryItem(row, caller.isAdmin)),
+    nextCursor: hasMore && last ? encodeCursor({ fullName: last.full_name, id: last.id }) : null,
+  };
+}
+
+async function loadOwnedResources(db: PeopleDb, personId: string): Promise<PersonCard["owns"]> {
+  const rows = await db
+    .selectFrom("entitlement")
+    .innerJoin("target_system", "target_system.id", "entitlement.system_id")
+    .leftJoin("system_owner", (join) =>
+      join
+        .onRef("system_owner.system_id", "=", "entitlement.system_id")
+        .on("system_owner.person_id", "=", personId),
+    )
+    .leftJoin("entitlement_owner", (join) =>
+      join
+        .onRef("entitlement_owner.entitlement_id", "=", "entitlement.id")
+        .on("entitlement_owner.person_id", "=", personId),
+    )
+    .select([
+      "entitlement.id",
+      "entitlement.code",
+      "entitlement.name",
+      "target_system.code as system_code",
+      "target_system.name as system_name",
+      "target_system.mark as system_mark",
+      "target_system.icon_at as system_icon_at",
+      "system_owner.person_id as system_owner_id",
+    ])
+    .where((eb) =>
+      eb.or([
+        eb("system_owner.person_id", "is not", null),
+        eb("entitlement_owner.person_id", "is not", null),
+      ]),
+    )
+    .orderBy("entitlement.name", "asc")
+    .orderBy("entitlement.id", "asc")
+    .execute();
+
+  return rows.map((row) => ({
+    id: Number(row.id),
+    code: row.code,
+    name: row.name,
+    system: toSystemRef(row),
+    inherited: row.system_owner_id !== null,
+  }));
+}
+
+async function loadApproversByItemId(
+  db: PeopleDb,
+  itemIds: readonly string[],
+): Promise<Map<string, PersonSummary[]>> {
+  if (itemIds.length === 0) {
+    return new Map();
+  }
+  const rows = await db
+    .selectFrom("approval")
+    .innerJoin("person", "person.id", "approval.approver_id")
+    .select(["approval.request_item_id", ...PERSON_SUMMARY_COLUMNS])
+    .where("approval.request_item_id", "in", [...itemIds])
+    .where("approval.decision", "=", "approved")
+    .orderBy("approval.step", "asc")
+    .orderBy("approval.id", "asc")
+    .execute();
+
+  const map = new Map<string, PersonSummary[]>();
+  for (const row of rows) {
+    const list = map.get(row.request_item_id) ?? [];
+    list.push(toPersonSummary(row));
+    map.set(row.request_item_id, list);
+  }
+  return map;
+}
+
+async function loadPersonGrants(
+  db: PeopleDb,
+  personId: string,
+  ownerScopePersonId: number | null,
+): Promise<PersonGrant[]> {
+  let builder = db
+    .selectFrom("access_grant")
+    .innerJoin("entitlement", "entitlement.id", "access_grant.entitlement_id")
+    .innerJoin("target_system", "target_system.id", "entitlement.system_id")
+    .select([
+      "access_grant.id",
+      "access_grant.entitlement_id",
+      "access_grant.request_item_id",
+      "access_grant.status",
+      "access_grant.origin",
+      "access_grant.valid_from",
+      "access_grant.expires_at",
+      "entitlement.code as entitlement_code",
+      "entitlement.name as entitlement_name",
+      "target_system.code as system_code",
+      "target_system.name as system_name",
+      "target_system.mark as system_mark",
+      "target_system.icon_at as system_icon_at",
+    ])
+    .where("access_grant.person_id", "=", personId)
+    .where("access_grant.status", "=", "active");
+
+  if (ownerScopePersonId !== null) {
+    const ownerId = String(ownerScopePersonId);
+    builder = builder.where((eb) =>
+      eb.exists(
+        eb
+          .selectFrom("entitlement as owned_ent")
+          .select("owned_ent.id")
+          .whereRef("owned_ent.id", "=", "access_grant.entitlement_id")
+          .where((entEb) => ownedByPersonFilter(entEb, ownerId)),
+      ),
+    );
+  }
+
+  const rows = await builder
+    .orderBy("entitlement.name", "asc")
+    .orderBy("access_grant.id", "asc")
+    .execute();
+
+  const itemIds = rows.flatMap((row) =>
+    row.request_item_id !== null ? [row.request_item_id] : [],
+  );
+  const approversByItem = await loadApproversByItemId(db, itemIds);
+
+  return rows.map((row) => ({
+    id: Number(row.id),
+    entitlement: {
+      id: Number(row.entitlement_id),
+      code: row.entitlement_code,
+      name: row.entitlement_name,
+      system: toSystemRef(row),
+    },
+    status: row.status as GrantStatus,
+    origin: row.origin as GrantOrigin,
+    validFrom: row.valid_from.toISOString(),
+    ...(row.expires_at !== null ? { expiresAt: row.expires_at.toISOString() } : {}),
+    approvedBy:
+      row.request_item_id !== null ? (approversByItem.get(row.request_item_id) ?? []) : [],
+  }));
+}
+
+// The requests among `ids` that the caller may read: the same rule as the request itself.
+async function readableRequestIds(
+  db: PeopleDb,
+  personId: number,
+  ids: readonly string[],
+): Promise<Set<string>> {
+  if (ids.length === 0) {
+    return new Set();
+  }
+  const rows = await db.selectFrom("request").selectAll().where("id", "in", ids).execute();
+  const caller = { personId, isAdmin: false };
+  const readable = await Promise.all(rows.map((row) => canReadRequest(db, row, caller)));
+  return new Set(rows.filter((_, index) => readable[index]).map((row) => row.id));
+}
+
+// With `onlyReadableBy`, the history keeps the requests that person may read and the grants
+// and revocations those requests made; accesses that came without a request drop out.
+async function loadPersonHistory(
+  db: PeopleDb,
+  targetPerson: PersonRow,
+  onlyReadableBy?: number,
+): Promise<PersonHistoryEntry[]> {
+  const personId = targetPerson.id;
+  const targetSummary = toPersonSummary(targetPerson);
+
+  const [allRequestRows, allGrantRows] = await Promise.all([
+    db
+      .selectFrom("request")
+      .innerJoin("person as author", "author.id", "request.author_id")
+      .select([
+        "request.id",
+        "request.kind",
+        "request.status",
+        "request.created_at",
+        "author.id as author_id",
+        "author.login as author_login",
+        "author.full_name as author_full_name",
+        "author.kind as author_kind",
+        "author.status as author_status",
+        "author.title as author_title",
+        "author.team as author_team",
+      ])
+      .where((eb) =>
+        eb.or([
+          eb("request.author_id", "=", personId),
+          eb("request.beneficiary_id", "=", personId),
+        ]),
+      )
+      .orderBy("request.created_at", "desc")
+      .orderBy("request.id", "desc")
+      .execute(),
+    db
+      .selectFrom("access_grant")
+      .innerJoin("entitlement", "entitlement.id", "access_grant.entitlement_id")
+      .innerJoin("target_system", "target_system.id", "entitlement.system_id")
+      .leftJoin("request_item", "request_item.id", "access_grant.request_item_id")
+      .leftJoin("request", "request.id", "request_item.request_id")
+      .leftJoin("person as author", "author.id", "request.author_id")
+      .select([
+        "access_grant.id",
+        "access_grant.entitlement_id",
+        "access_grant.request_item_id",
+        "access_grant.origin",
+        "access_grant.status",
+        "access_grant.valid_from",
+        "access_grant.revoked_at",
+        "access_grant.revoke_reason",
+        "entitlement.code as entitlement_code",
+        "entitlement.name as entitlement_name",
+        "target_system.code as system_code",
+        "target_system.name as system_name",
+        "target_system.mark as system_mark",
+        "target_system.icon_at as system_icon_at",
+        "request.id as request_id",
+        "request.kind as request_kind",
+        "author.id as author_id",
+        "author.login as author_login",
+        "author.full_name as author_full_name",
+        "author.kind as author_kind",
+        "author.status as author_status",
+        "author.title as author_title",
+        "author.team as author_team",
+      ])
+      .where("access_grant.person_id", "=", personId)
+      .where("access_grant.status", "!=", "pending")
+      .execute(),
+  ]);
+
+  const readable =
+    onlyReadableBy === undefined
+      ? undefined
+      : await readableRequestIds(db, onlyReadableBy, [
+          ...new Set([
+            ...allRequestRows.map((row) => row.id),
+            ...allGrantRows.flatMap((grant) =>
+              grant.request_id !== null ? [grant.request_id] : [],
+            ),
+          ]),
+        ]);
+  const requestRows = readable
+    ? allRequestRows.filter((row) => readable.has(row.id))
+    : allRequestRows;
+  const grantRows = readable
+    ? allGrantRows.filter((grant) => grant.request_id !== null && readable.has(grant.request_id))
+    : allGrantRows;
+
+  const requestIds = requestRows.map((row) => row.id);
+  const requestItemRows =
+    requestIds.length === 0
+      ? []
+      : await db
+          .selectFrom("request_item")
+          .innerJoin("entitlement", "entitlement.id", "request_item.entitlement_id")
+          .innerJoin("target_system", "target_system.id", "entitlement.system_id")
+          .select([
+            "request_item.id",
+            "request_item.request_id",
+            "request_item.kind",
+            "request_item.status",
+            "request_item.entitlement_id",
+            "entitlement.code as entitlement_code",
+            "entitlement.name as entitlement_name",
+            "target_system.code as system_code",
+            "target_system.name as system_name",
+            "target_system.mark as system_mark",
+            "target_system.icon_at as system_icon_at",
+          ])
+          .where("request_item.request_id", "in", requestIds)
+          .orderBy("request_item.id", "asc")
+          .execute();
+
+  const allItemIds = [
+    ...new Set([
+      ...requestItemRows.map((item) => item.id),
+      ...grantRows.flatMap((grant) =>
+        grant.request_item_id !== null ? [grant.request_item_id] : [],
+      ),
+    ]),
+  ];
+  const approversByItem = await loadApproversByItemId(db, allItemIds);
+
+  const itemsByRequest = new Map<string, typeof requestItemRows>();
+  for (const item of requestItemRows) {
+    const list = itemsByRequest.get(item.request_id) ?? [];
+    list.push(item);
+    itemsByRequest.set(item.request_id, list);
+  }
+
+  const entries: PersonHistoryEntry[] = [];
+
+  for (const req of requestRows) {
+    const author: PersonSummary = {
+      id: Number(req.author_id),
+      login: req.author_login,
+      fullName: req.author_full_name,
+      kind: req.author_kind as PersonKind,
+      status: req.author_status as PersonStatus,
+      ...(req.author_title !== null ? { title: req.author_title } : {}),
+      ...(req.author_team !== null ? { team: req.author_team } : {}),
+    };
+    const items = itemsByRequest.get(req.id) ?? [];
+    if (items.length === 0) {
+      entries.push({
+        id: Number(req.id) * 10 + 1,
+        kind: "request",
+        at: req.created_at.toISOString(),
+        requestId: Number(req.id),
+        requestKind: req.kind as RequestKind,
+        actor: author,
+        status: req.status,
+      });
+      continue;
+    }
+
+    for (const item of items) {
+      const approvedBy = approversByItem.get(item.id) ?? [];
+      entries.push({
+        id: Number(item.id) * 10 + (item.kind === "extension" ? 3 : 2),
+        kind: item.kind === "extension" ? "extension" : "request",
+        at: req.created_at.toISOString(),
+        requestId: Number(req.id),
+        requestKind: req.kind as RequestKind,
+        entitlement: {
+          id: Number(item.entitlement_id),
+          code: item.entitlement_code,
+          name: item.entitlement_name,
+          system: toSystemRef(item),
+        },
+        actor: author,
+        ...(approvedBy.length > 0 ? { approvedBy } : {}),
+        status: item.status,
+      });
+    }
+  }
+
+  for (const grant of grantRows) {
+    const entitlement = {
+      id: Number(grant.entitlement_id),
+      code: grant.entitlement_code,
+      name: grant.entitlement_name,
+      system: toSystemRef(grant),
+    };
+    const requestAuthor =
+      grant.origin === "request" &&
+      grant.author_id !== null &&
+      grant.author_login !== null &&
+      grant.author_full_name !== null &&
+      grant.author_kind !== null &&
+      grant.author_status !== null
+        ? {
+            id: Number(grant.author_id),
+            login: grant.author_login,
+            fullName: grant.author_full_name,
+            kind: grant.author_kind as PersonKind,
+            status: grant.author_status as PersonStatus,
+            ...(grant.author_title !== null ? { title: grant.author_title } : {}),
+            ...(grant.author_team !== null ? { team: grant.author_team } : {}),
+          }
+        : undefined;
+    const approvedBy =
+      grant.request_item_id !== null ? (approversByItem.get(grant.request_item_id) ?? []) : [];
+
+    entries.push({
+      id: Number(grant.id) * 10 + 4,
+      kind: "grant",
+      at: grant.valid_from.toISOString(),
+      ...(grant.request_id !== null ? { requestId: Number(grant.request_id) } : {}),
+      ...(grant.request_kind !== null ? { requestKind: grant.request_kind as RequestKind } : {}),
+      entitlement,
+      ...(requestAuthor ? { actor: requestAuthor } : {}),
+      ...(approvedBy.length > 0 ? { approvedBy } : {}),
+      status: grant.status === "failed" ? "failed" : "active",
+    });
+
+    if (grant.status === "revoked" && grant.revoked_at !== null) {
+      entries.push({
+        id: Number(grant.id) * 10 + 5,
+        kind: "revocation",
+        at: grant.revoked_at.toISOString(),
+        entitlement,
+        ...(grant.revoke_reason === "given_up" ? { actor: targetSummary } : {}),
+        ...(grant.revoke_reason !== null
+          ? { revokeReason: grant.revoke_reason as RevokeReason }
+          : {}),
+        status: "revoked",
+      });
+    }
+  }
+
+  entries.sort((a, b) => {
+    const timeDiff = new Date(b.at).getTime() - new Date(a.at).getTime();
+    return timeDiff !== 0 ? timeDiff : b.id - a.id;
+  });
+
+  return entries;
+}
+
+async function loadAdminAuthUser(
+  db: PeopleDb,
+  personId: string,
+  now: Date,
+): Promise<PersonCard["authUser"]> {
+  const row = await db
+    .selectFrom("auth_user")
+    .select(["id", "role", "banned", "ban_expires", "ban_reason"])
+    .where("person_id", "=", personId)
+    .executeTakeFirst();
+  if (!row) {
+    return undefined;
+  }
+  const banned = isUserBanned(row.banned, row.ban_expires, now);
+  return {
+    id: row.id,
+    role: row.role === "admin" ? "admin" : "user",
+    banned,
+    ...(banned && row.ban_reason !== null ? { banReason: row.ban_reason } : {}),
+  };
+}
+
+async function loadAdminAccounts(
+  db: PeopleDb,
+  personId: string,
+): Promise<NonNullable<PersonCard["accounts"]>> {
+  const rows = await db
+    .selectFrom("external_account")
+    .innerJoin("target_system", "target_system.id", "external_account.system_id")
+    .leftJoin("external_object", (join) =>
+      join
+        .onRef("external_object.system_id", "=", "external_account.system_id")
+        .on("external_object.kind", "=", "account")
+        .on("external_object.parent_external_id", "=", "")
+        .onRef("external_object.external_id", "=", "external_account.external_id"),
+    )
+    .select([
+      "external_account.id",
+      "external_account.external_id",
+      "external_account.login",
+      "external_account.person_id",
+      "external_account.created_by_dopusk",
+      "external_account.created_at",
+      "external_account.disabled_at",
+      "target_system.code as system_code",
+      "target_system.name as system_name",
+      "target_system.mark as system_mark",
+      "target_system.icon_at as system_icon_at",
+      "external_object.attrs as snapshot_attrs",
+    ])
+    .where("external_account.person_id", "=", personId)
+    .orderBy("target_system.code", "asc")
+    .orderBy("external_account.id", "asc")
+    .execute();
+
+  return rows.map((row) => {
+    const email = extractSnapshotEmail(row.snapshot_attrs);
+    return {
+      id: Number(row.id),
+      system: toSystemRef(row),
+      externalId: row.external_id,
+      ...(row.login !== null ? { login: row.login } : {}),
+      ...(email !== undefined ? { email } : {}),
+      ...(row.person_id !== null ? { personId: Number(row.person_id) } : {}),
+      createdByDopusk: row.created_by_dopusk,
+      createdAt: row.created_at.toISOString(),
+      ...(row.disabled_at !== null ? { disabledAt: row.disabled_at.toISOString() } : {}),
+    };
+  });
+}
+
+export async function getPersonCard(
+  db: DopuskDatabase,
+  actor: Actor | null,
+  id: number,
+  options: PersonCardOptions = {},
+): Promise<PersonCard> {
+  const caller = callerOf(actor);
+  const person = await db
+    .selectFrom("person")
+    .selectAll()
+    .where("id", "=", String(id))
+    .executeTakeFirst();
+  if (!person) {
+    throw new AppError("not_found", "Person not found");
+  }
+
+  const isSelf = caller.personId !== null && caller.personId === Number(person.id);
+  const isAdmin = caller.isAdmin;
+  const settings = await getSettings(db);
+
+  const callerIsOwner =
+    !isSelf && !isAdmin && settings.accessVisibility === "owners_admins" && caller.personId !== null
+      ? await isResourceOwner(db, caller.personId)
+      : false;
+
+  const accessVisible = isSelf || isAdmin || settings.accessVisibility === "all" || callerIsOwner;
+  const historyInFull = isSelf || isAdmin || settings.requestVisibility === "all";
+  const ownerScopePersonId = !isSelf && !isAdmin && callerIsOwner ? caller.personId : null;
+
+  const [owns, grants, history, authUser, accounts, offboarding] = await Promise.all([
+    loadOwnedResources(db, person.id),
+    accessVisible ? loadPersonGrants(db, person.id, ownerScopePersonId) : Promise.resolve([]),
+    historyInFull
+      ? loadPersonHistory(db, person)
+      : caller.personId !== null
+        ? loadPersonHistory(db, person, caller.personId)
+        : Promise.resolve([]),
+    isAdmin
+      ? loadAdminAuthUser(db, person.id, (options.clock ?? systemClock).now())
+      : Promise.resolve(undefined),
+    isAdmin ? loadAdminAccounts(db, person.id) : Promise.resolve(undefined),
+    isAdmin ? loadOffboardingProgress(db, person.id) : Promise.resolve(undefined),
+  ]);
+
+  // Under "participants" a person who takes part in none of these requests sees the history as hidden.
+  const historyVisible = historyInFull || history.length > 0;
+
+  return {
+    person: {
+      ...toPersonDirectoryItem(person, isAdmin),
+      createdAt: person.created_at.toISOString(),
+      ...(person.disabled_at !== null ? { disabledAt: person.disabled_at.toISOString() } : {}),
+    },
+    owns,
+    accessVisible,
+    grants,
+    historyVisible,
+    history,
+    ...(isAdmin && authUser !== undefined ? { authUser } : {}),
+    ...(isAdmin && accounts !== undefined ? { accounts } : {}),
+    ...(isAdmin && offboarding !== undefined ? { offboarding } : {}),
+  };
+}
+
+export async function listEntitlementHolders(
+  db: DopuskDatabase,
+  actor: Actor | null,
+  entitlementId: number,
+  query: ListQuery,
+): Promise<EntitlementHoldersResponse> {
+  const caller = callerOf(actor);
+  const entitlement = await db
+    .selectFrom("entitlement")
+    .select(["id", "system_id"])
+    .where("id", "=", String(entitlementId))
+    .executeTakeFirst();
+  if (!entitlement) {
+    throw new AppError("not_found", "Entitlement not found");
+  }
+
+  const [settings, ownerMap] = await Promise.all([
+    getSettings(db),
+    ownersByEntitlement(db, [entitlement]),
+  ]);
+  const owners = ownerMap.get(entitlement.id) ?? [];
+  const visible =
+    settings.accessVisibility === "all" ||
+    caller.isAdmin ||
+    (settings.accessVisibility === "owners_admins" &&
+      owners.some((owner) => owner.id === caller.personId));
+
+  if (!visible) {
+    throw new AppError("forbidden", "Holders are hidden by the access visibility setting", {
+      reason: "visibility",
+    });
+  }
+
+  const limit = pageLimit(query.limit);
+  const cursor = query.cursor === undefined ? undefined : decodeCursor(query.cursor);
+
+  let builder = db
+    .selectFrom("access_grant")
+    .innerJoin("person", "person.id", "access_grant.person_id")
+    .select([
+      "access_grant.id as grant_id",
+      "access_grant.origin",
+      "access_grant.valid_from",
+      "access_grant.expires_at",
+      "access_grant.status",
+      ...PERSON_SUMMARY_COLUMNS,
+    ])
+    .where("access_grant.entitlement_id", "=", entitlement.id)
+    .where("access_grant.status", "=", "active");
+
+  if (cursor) {
+    builder = builder.where(
+      sql<boolean>`(${sql.ref("person.full_name")}, ${sql.ref("access_grant.id")}) > (${cursor.fullName}::text, ${cursor.id}::bigint)`,
+    );
+  }
+
+  const rows = await builder
+    .orderBy("person.full_name", "asc")
+    .orderBy("access_grant.id", "asc")
+    .limit(limit + 1)
+    .execute();
+
+  const hasMore = rows.length > limit;
+  const page = hasMore ? rows.slice(0, limit) : rows;
+  const last = page[page.length - 1];
+
+  const items: EntitlementHolder[] = page.map((row) => ({
+    person: toPersonSummary(row),
+    grantId: Number(row.grant_id),
+    origin: row.origin as GrantOrigin,
+    validFrom: row.valid_from.toISOString(),
+    ...(row.expires_at !== null ? { expiresAt: row.expires_at.toISOString() } : {}),
+    status: row.status as GrantStatus,
+  }));
+
+  return {
+    items,
+    nextCursor:
+      hasMore && last ? encodeCursor({ fullName: last.full_name, id: last.grant_id }) : null,
+  };
+}

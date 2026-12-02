@@ -1,0 +1,34 @@
+import { adminDevHandlers } from "./adminHandlers";
+import { approvalsDevHandlers } from "./approvals";
+import { createAuditMockHandlers } from "./auditHandlers";
+import { createCatalogAdminMock } from "./catalogAdmin";
+import { catalogMockHandlers } from "./catalogHandlers";
+import { getMockController } from "./controller";
+import { createDriftDevHandlers } from "./driftHandlers";
+import { createMyAccessMockHandlers } from "./myAccessHandlers";
+import { devPeopleHandlers } from "./people";
+import { requestsDevHandlers } from "./requestsHandlers";
+import { createResourceCardDevHandlers } from "./resourceCardHandlers";
+import { sessionDevHandlers } from "./sessionHandlers";
+import { setupDevHandlers } from "./setup";
+import { usersStatefulHandlers } from "./users";
+
+const catalogAdminMock = createCatalogAdminMock();
+
+// Order matters: a handler returning undefined falls through to the next section sharing its route.
+export const browserMockHandlers = [
+  ...approvalsDevHandlers,
+  ...createDriftDevHandlers(),
+  ...catalogAdminMock.handlers,
+  ...adminDevHandlers,
+  ...devPeopleHandlers,
+  ...catalogMockHandlers,
+  ...requestsDevHandlers,
+  ...createResourceCardDevHandlers({ getAdminEntitlement: catalogAdminMock.getEntitlement }),
+  ...createAuditMockHandlers(),
+  ...createMyAccessMockHandlers(),
+  ...sessionDevHandlers,
+  ...setupDevHandlers,
+  ...usersStatefulHandlers,
+  ...getMockController().handlers, // last: answers what the sections above left unanswered
+];

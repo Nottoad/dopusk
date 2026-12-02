@@ -1,0 +1,494 @@
+import {
+  type ActorKind,
+  AUDIT_ACTION,
+  AUDIT_ACTIONS,
+  AUDIT_OBJECT_TYPE,
+  AUDIT_OBJECT_TYPES,
+  type AuditAction,
+  type AuditEvent,
+  type AuditListQuery,
+  type AuditListResponse,
+  type AuditObjectType,
+} from "@dopusk/contract";
+import {
+  formatDate,
+  formatDateTime,
+  getCatalog,
+  type Locale,
+  type ReasonGroup,
+  type TranslationKey,
+  type TranslationParams,
+} from "@dopusk/i18n";
+
+export const AUDIT_PAGE_LIMIT = 50;
+
+export type AuditPeriod = "24h" | "7d" | "30d" | "all" | "custom";
+
+export interface AuditSearch {
+  period?: AuditPeriod;
+  from?: string;
+  to?: string;
+  actor?: string;
+  actorKind?: ActorKind;
+  action?: AuditAction;
+  objectType?: AuditObjectType;
+  objectId?: number;
+  correlationId?: string;
+}
+
+const REASON_GROUPS: readonly ReasonGroup[] = ["revoke", "cancel", "connector", "drift", "auth"];
+const UNRESOLVED_PLACEHOLDER_RE = /\{[A-Za-z0-9_]+\}/;
+const ISO_DATETIME_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+
+export const AUDIT_ACTION_KEYS: Readonly<Record<AuditAction, TranslationKey>> = {
+  [AUDIT_ACTION.REQUEST_SENT]: "audit.action.requestSent",
+  [AUDIT_ACTION.REQUEST_CANCELLED]: "audit.action.requestCancelled",
+  [AUDIT_ACTION.REQUEST_ITEM_CANCELLED]: "audit.action.requestItemCancelled",
+  [AUDIT_ACTION.REQUEST_AUTO_CANCELLED]: "audit.action.requestAutoCancelled",
+  [AUDIT_ACTION.DECISION_RECORDED]: "audit.action.decisionRecorded",
+  [AUDIT_ACTION.GRANT_ACTIVATED]: "audit.action.grantActivated",
+  [AUDIT_ACTION.GRANT_CLOSED]: "audit.action.grantClosed",
+  [AUDIT_ACTION.GRANT_EXTENDED]: "audit.action.grantExtended",
+  [AUDIT_ACTION.GRANT_FAILED]: "audit.action.grantFailed",
+  [AUDIT_ACTION.GRANT_RETRIED]: "audit.action.grantRetried",
+  [AUDIT_ACTION.GRANT_REVOKED]: "audit.action.grantRevoked",
+  [AUDIT_ACTION.PERSON_ONBOARDED]: "audit.action.personOnboarded",
+  [AUDIT_ACTION.PERSON_OFFBOARDED]: "audit.action.personOffboarded",
+  [AUDIT_ACTION.CATALOG_CHANGED]: "audit.action.catalogChanged",
+  [AUDIT_ACTION.SETTINGS_CHANGED]: "audit.action.settingsChanged",
+  [AUDIT_ACTION.SETUP_COMPLETED]: "audit.action.setupCompleted",
+  [AUDIT_ACTION.GROUP_CREATED]: "audit.action.groupCreated",
+  [AUDIT_ACTION.GROUP_ROLES_CHANGED]: "audit.action.groupRolesChanged",
+  [AUDIT_ACTION.ROLE_GRANTED]: "audit.action.roleGranted",
+  [AUDIT_ACTION.ROLE_REVOKED]: "audit.action.roleRevoked",
+  [AUDIT_ACTION.USER_BLOCKED]: "audit.action.userBlocked",
+  [AUDIT_ACTION.USER_UNBLOCKED]: "audit.action.userUnblocked",
+  [AUDIT_ACTION.USER_SESSIONS_REVOKED]: "audit.action.userSessionsRevoked",
+  [AUDIT_ACTION.FIRST_ADMIN_BOOTSTRAPPED]: "audit.action.firstAdminBootstrapped",
+  [AUDIT_ACTION.CLI_COMMAND_EXECUTED]: "audit.action.cliCommandExecuted",
+  [AUDIT_ACTION.ADMIN_SIGNED_IN]: "audit.action.adminSignedIn",
+  [AUDIT_ACTION.IMPORT_APPLIED]: "audit.action.importApplied",
+  [AUDIT_ACTION.EXTERNAL_ACCOUNT_LINKED]: "audit.action.externalAccountLinked",
+  [AUDIT_ACTION.PERSON_REACTIVATED]: "audit.action.personReactivated",
+  [AUDIT_ACTION.PERSON_UPDATED]: "audit.action.personUpdated",
+  [AUDIT_ACTION.DRIFT_ENFORCE_ENQUEUED]: "audit.action.driftEnforceEnqueued",
+  [AUDIT_ACTION.DRIFT_ENFORCE_SKIPPED]: "audit.action.driftEnforceSkipped",
+  [AUDIT_ACTION.DRIFT_RESOLVED]: "audit.action.driftResolved",
+  [AUDIT_ACTION.CONNECTOR_SERVICE_ACCOUNT_OP]: "audit.action.connectorServiceAccountOp",
+};
+
+export const FILTERABLE_AUDIT_ACTIONS: readonly AuditAction[] = AUDIT_ACTIONS;
+
+export const AUDIT_OBJECT_TYPE_KEYS: Readonly<Record<AuditObjectType, TranslationKey>> = {
+  [AUDIT_OBJECT_TYPE.PERSON]: "audit.object.person",
+  [AUDIT_OBJECT_TYPE.TARGET_SYSTEM]: "audit.object.targetSystem",
+  [AUDIT_OBJECT_TYPE.EXTERNAL_ACCOUNT]: "audit.object.externalAccount",
+  [AUDIT_OBJECT_TYPE.ENTITLEMENT]: "audit.object.entitlement",
+  [AUDIT_OBJECT_TYPE.AUTH_USER]: "audit.object.authUser",
+  [AUDIT_OBJECT_TYPE.REQUEST]: "audit.object.request",
+  [AUDIT_OBJECT_TYPE.REQUEST_ITEM]: "audit.object.requestItem",
+  [AUDIT_OBJECT_TYPE.ACCESS_GRANT]: "audit.object.accessGrant",
+  [AUDIT_OBJECT_TYPE.DRIFT_EVENT]: "audit.object.driftEvent",
+  [AUDIT_OBJECT_TYPE.SETTING]: "audit.object.setting",
+  [AUDIT_OBJECT_TYPE.CLI]: "audit.object.cli",
+};
+
+export const FILTERABLE_OBJECT_TYPES: readonly AuditObjectType[] = AUDIT_OBJECT_TYPES;
+
+export function findMissingAuditLabels(
+  actions: readonly string[] = AUDIT_ACTIONS,
+  objectTypes: readonly string[] = AUDIT_OBJECT_TYPES,
+  actionKeys: Readonly<Record<string, TranslationKey>> = AUDIT_ACTION_KEYS,
+  objectTypeKeys: Readonly<Record<string, TranslationKey>> = AUDIT_OBJECT_TYPE_KEYS,
+): string[] {
+  const missing: string[] = [];
+  const locales: readonly Locale[] = ["ru", "en"];
+
+  for (const action of actions) {
+    const key = actionKeys[action];
+    if (!key) {
+      missing.push(`action:${action}:missing_key`);
+      continue;
+    }
+    for (const locale of locales) {
+      const catalog: Readonly<Record<string, string>> = getCatalog(locale);
+      const value = catalog[key];
+      if (typeof value !== "string" || value.trim().length === 0) {
+        missing.push(`action:${action}:${locale}:${key}`);
+      }
+    }
+  }
+
+  for (const objectType of objectTypes) {
+    const key = objectTypeKeys[objectType];
+    if (!key) {
+      missing.push(`objectType:${objectType}:missing_key`);
+      continue;
+    }
+    for (const locale of locales) {
+      const catalog: Readonly<Record<string, string>> = getCatalog(locale);
+      const value = catalog[key];
+      if (typeof value !== "string" || value.trim().length === 0) {
+        missing.push(`objectType:${objectType}:${locale}:${key}`);
+      }
+    }
+  }
+
+  return missing;
+}
+
+export function resolveEffectivePeriod(search: AuditSearch): AuditPeriod {
+  if (search.period) return search.period;
+  if (search.from || search.to) return "custom";
+  if (search.correlationId) return "all";
+  return "7d";
+}
+
+function toUtcDateStr(ms: number): string {
+  const d = new Date(ms);
+  const year = d.getUTCFullYear();
+  const month = String(d.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(d.getUTCDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+export function buildAuditQueryParams(search: AuditSearch, anchorHourMs: number): AuditListQuery {
+  const period = resolveEffectivePeriod(search);
+  let from: string | undefined;
+  let to: string | undefined;
+
+  if (period === "24h") {
+    from = new Date(anchorHourMs - MS_PER_DAY).toISOString();
+  } else if (period === "7d") {
+    from = toUtcDateStr(anchorHourMs - 7 * MS_PER_DAY);
+  } else if (period === "30d") {
+    from = toUtcDateStr(anchorHourMs - 30 * MS_PER_DAY);
+  } else if (period === "custom") {
+    from = search.from || undefined;
+    to = search.to || undefined;
+  }
+
+  return {
+    limit: AUDIT_PAGE_LIMIT,
+    ...(from ? { from } : {}),
+    ...(to ? { to } : {}),
+    ...(search.actor?.trim() ? { actor: search.actor.trim() } : {}),
+    ...(search.actorKind ? { actorKind: search.actorKind } : {}),
+    ...(search.action ? { action: search.action } : {}),
+    ...(search.objectType ? { objectType: search.objectType } : {}),
+    ...(search.objectId !== undefined ? { objectId: search.objectId } : {}),
+    ...(search.correlationId ? { correlationId: search.correlationId } : {}),
+  };
+}
+
+export function hasNonPeriodAuditFilters(search: AuditSearch): boolean {
+  const period = resolveEffectivePeriod(search);
+  return (
+    period === "custom" ||
+    Boolean(search.from) ||
+    Boolean(search.to) ||
+    Boolean(search.actor?.trim()) ||
+    Boolean(search.actorKind) ||
+    Boolean(search.action) ||
+    Boolean(search.objectType) ||
+    search.objectId !== undefined ||
+    Boolean(search.correlationId)
+  );
+}
+
+export function hasNonDefaultAuditFilters(search: AuditSearch): boolean {
+  return resolveEffectivePeriod(search) !== "7d" || hasNonPeriodAuditFilters(search);
+}
+
+export function countActiveSheetFilters(search: AuditSearch): number {
+  const period = resolveEffectivePeriod(search);
+  let count = 0;
+  if (period !== "7d") count += 1;
+  if (search.actorKind) count += 1;
+  if (search.action) count += 1;
+  if (search.objectType) count += 1;
+  if (search.objectId !== undefined) count += 1;
+  return count;
+}
+
+export function mergeAuditPages(pages: readonly (AuditListResponse | undefined)[]): AuditEvent[] {
+  const seen = new Set<number>();
+  const merged: AuditEvent[] = [];
+  for (const page of pages) {
+    if (!page) continue;
+    for (const item of page.items) {
+      if (seen.has(item.id)) continue;
+      seen.add(item.id);
+      merged.push(item);
+    }
+  }
+  return merged;
+}
+
+export function readPositiveInt(value: unknown): number | undefined {
+  if (typeof value === "number" && Number.isInteger(value) && value > 0) {
+    return value;
+  }
+  if (typeof value === "string" && /^\d+$/.test(value)) {
+    const parsed = Number(value);
+    if (Number.isInteger(parsed) && parsed > 0) return parsed;
+  }
+  return undefined;
+}
+
+export function readNonEmptyString(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
+}
+
+export function resolveAuditActionLabel(
+  action: string,
+  t: (key: TranslationKey, params?: TranslationParams) => string,
+): string {
+  const key = (AUDIT_ACTION_KEYS as Readonly<Record<string, TranslationKey | undefined>>)[action];
+  return key ? t(key) : action;
+}
+
+export function resolveAuditObjectTypeLabel(
+  objectType: string,
+  t: (key: TranslationKey, params?: TranslationParams) => string,
+): string {
+  const key = (AUDIT_OBJECT_TYPE_KEYS as Readonly<Record<string, TranslationKey | undefined>>)[
+    objectType
+  ];
+  return key ? t(key) : objectType;
+}
+
+export function resolveAuditObjectLink(event: AuditEvent): string | null {
+  const { objectType, objectId, details } = event;
+
+  if (objectType === AUDIT_OBJECT_TYPE.REQUEST) {
+    return objectId ? `/requests/${objectId}` : "/requests";
+  }
+  if (objectType === AUDIT_OBJECT_TYPE.REQUEST_ITEM) {
+    const reqId = readPositiveInt(details.requestId);
+    return reqId ? `/requests/${reqId}` : "/requests";
+  }
+  if (objectType === AUDIT_OBJECT_TYPE.ACCESS_GRANT) {
+    const reqId = readPositiveInt(details.requestId);
+    if (reqId) return `/requests/${reqId}`;
+    const entId = readPositiveInt(details.entitlementId);
+    if (entId) return `/catalog/${entId}`;
+    const personId = readPositiveInt(details.personId);
+    if (personId) return `/people/${personId}`;
+    return "/catalog";
+  }
+  if (objectType === AUDIT_OBJECT_TYPE.PERSON) {
+    return objectId ? `/people/${objectId}` : "/people";
+  }
+  if (objectType === AUDIT_OBJECT_TYPE.ENTITLEMENT) {
+    return objectId ? `/catalog/${objectId}` : "/catalog";
+  }
+  if (objectType === AUDIT_OBJECT_TYPE.TARGET_SYSTEM) {
+    const sysCode = readNonEmptyString(details.systemCode);
+    return sysCode ? `/systems/${encodeURIComponent(sysCode)}` : "/admin/systems";
+  }
+  if (objectType === AUDIT_OBJECT_TYPE.EXTERNAL_ACCOUNT) {
+    const personId = readPositiveInt(details.personId);
+    return personId ? `/people/${personId}` : "/drift";
+  }
+  if (objectType === AUDIT_OBJECT_TYPE.SETTING) {
+    return "/admin/settings";
+  }
+  if (objectType === AUDIT_OBJECT_TYPE.AUTH_USER) {
+    return "/admin/users";
+  }
+  if (objectType === AUDIT_OBJECT_TYPE.DRIFT_EVENT) {
+    return "/drift";
+  }
+  return null;
+}
+
+function formatNumberedObject(
+  typeLabel: string,
+  objectId: number | null | undefined,
+  t: (key: TranslationKey, params?: TranslationParams) => string,
+): string {
+  return objectId ? `${typeLabel} ${t("audit.object.numberPrefix", { id: objectId })}` : typeLabel;
+}
+
+export function resolveAuditObjectDisplay(
+  event: AuditEvent,
+  t: (key: TranslationKey, params?: TranslationParams) => string,
+): { title: string; subtitle?: string } {
+  const { objectType, objectId, details } = event;
+  const typeLabel = resolveAuditObjectTypeLabel(objectType, t);
+  const entName = readNonEmptyString(details.entitlementName);
+  const personName = readNonEmptyString(details.personName);
+  const targetLogin = readNonEmptyString(details.targetLogin);
+  const settingName = readNonEmptyString(details.setting);
+  const reqId = readPositiveInt(details.requestId);
+
+  if (objectType === AUDIT_OBJECT_TYPE.REQUEST) {
+    return {
+      title: formatNumberedObject(typeLabel, objectId, t),
+      subtitle: personName ?? entName,
+    };
+  }
+  if (objectType === AUDIT_OBJECT_TYPE.REQUEST_ITEM) {
+    const title = entName ?? formatNumberedObject(typeLabel, objectId, t);
+    const subtitle = reqId ? formatNumberedObject(t("audit.object.request"), reqId, t) : undefined;
+    return { title, subtitle };
+  }
+  if (objectType === AUDIT_OBJECT_TYPE.ACCESS_GRANT) {
+    const title = entName ?? formatNumberedObject(typeLabel, objectId, t);
+    return {
+      title,
+      subtitle: personName ?? readNonEmptyString(details.entitlementCode),
+    };
+  }
+  if (objectType === AUDIT_OBJECT_TYPE.PERSON) {
+    return {
+      title: personName ?? formatNumberedObject(typeLabel, objectId, t),
+      subtitle: readNonEmptyString(details.personLogin),
+    };
+  }
+  if (objectType === AUDIT_OBJECT_TYPE.ENTITLEMENT) {
+    return {
+      title: entName ?? formatNumberedObject(typeLabel, objectId, t),
+      subtitle: readNonEmptyString(details.entitlementCode),
+    };
+  }
+  if (objectType === AUDIT_OBJECT_TYPE.TARGET_SYSTEM) {
+    return {
+      title:
+        readNonEmptyString(details.systemName) ??
+        readNonEmptyString(details.systemCode) ??
+        formatNumberedObject(typeLabel, objectId, t),
+    };
+  }
+  if (objectType === AUDIT_OBJECT_TYPE.EXTERNAL_ACCOUNT) {
+    return {
+      title:
+        readNonEmptyString(details.accountLogin) ??
+        readNonEmptyString(details.externalId) ??
+        formatNumberedObject(typeLabel, objectId, t),
+      subtitle:
+        personName ??
+        readNonEmptyString(details.systemName) ??
+        readNonEmptyString(details.systemCode),
+    };
+  }
+  if (objectType === AUDIT_OBJECT_TYPE.AUTH_USER) {
+    return {
+      title:
+        targetLogin ??
+        readNonEmptyString(details.userEmail) ??
+        readNonEmptyString(details.userId) ??
+        formatNumberedObject(typeLabel, objectId, t),
+      subtitle: personName,
+    };
+  }
+  if (objectType === AUDIT_OBJECT_TYPE.SETTING) {
+    return {
+      title: typeLabel,
+      subtitle: settingName,
+    };
+  }
+
+  return {
+    title: formatNumberedObject(typeLabel, objectId, t),
+    subtitle: entName ?? personName,
+  };
+}
+
+export function resolveAuditReason(
+  details: Record<string, unknown>,
+  locale: Locale,
+): string | null {
+  const code = readNonEmptyString(details.reason);
+  if (!code) return null;
+
+  const params: TranslationParams = {};
+  for (const [k, v] of Object.entries(details)) {
+    if (k === "reason") continue;
+    if (typeof v === "string" || (typeof v === "number" && Number.isFinite(v))) {
+      params[k] = v;
+    }
+  }
+
+  const catalog = getCatalog(locale);
+  for (const group of REASON_GROUPS) {
+    const key = `reason.${group}.${code}`;
+    if (key in catalog) {
+      const template = catalog[key as TranslationKey];
+      let result = template;
+      for (const [paramKey, paramValue] of Object.entries(params)) {
+        result = result.replaceAll(`{${paramKey}}`, String(paramValue));
+      }
+      if (!UNRESOLVED_PLACEHOLDER_RE.test(result)) {
+        return result;
+      }
+    }
+  }
+
+  return code;
+}
+
+export function formatDetailValue(value: unknown, locale: Locale, withSeconds = false): string {
+  if (value instanceof Date) {
+    if (!Number.isFinite(value.getTime())) return "";
+    return formatDateTime(value, locale, { seconds: withSeconds });
+  }
+  if (typeof value === "string") {
+    if (ISO_DATETIME_RE.test(value) && Number.isFinite(Date.parse(value))) {
+      return formatDateTime(value, locale, { seconds: withSeconds });
+    }
+    if (ISO_DATE_RE.test(value) && Number.isFinite(Date.parse(`${value}T00:00:00Z`))) {
+      return formatDate(value, locale, "short");
+    }
+    return value;
+  }
+  if (typeof value === "number" || typeof value === "boolean") {
+    return String(value);
+  }
+  if (value === null || value === undefined) {
+    return "";
+  }
+  return JSON.stringify(value);
+}
+
+export function formatAuditRowBriefDetails(
+  event: AuditEvent,
+  locale: Locale,
+  t: (key: TranslationKey, params?: TranslationParams) => string,
+): string {
+  const parts: string[] = [];
+  const { details } = event;
+
+  const reason = resolveAuditReason(details, locale);
+  if (reason) {
+    parts.push(t("audit.detail.reasonInline", { reason }));
+  }
+
+  const beforeVal = details.before ?? details.previousExpiry;
+  const afterVal = details.after ?? details.newExpiry;
+  if (beforeVal !== undefined && afterVal !== undefined) {
+    parts.push(
+      t("audit.detail.changeInline", {
+        before: formatDetailValue(beforeVal, locale),
+        after: formatDetailValue(afterVal, locale),
+      }),
+    );
+  }
+
+  const comment = readNonEmptyString(details.comment);
+  if (comment) {
+    parts.push(comment);
+  }
+
+  return parts.join(" · ");
+}
+
+export function isExtensionAuditEvent(event: AuditEvent): boolean {
+  return (
+    event.action === AUDIT_ACTION.GRANT_EXTENDED ||
+    (event.details.previousExpiry !== undefined && event.details.newExpiry !== undefined)
+  );
+}

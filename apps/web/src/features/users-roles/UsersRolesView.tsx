@@ -1,0 +1,570 @@
+import type { AdminUser } from "@dopusk/contract";
+import { formatDateTime, selectPlural } from "@dopusk/i18n";
+import {
+  Avatar,
+  Button,
+  EmptyState,
+  GroupHeader,
+  MoreHorizontalIcon,
+  PageHead,
+  Panel,
+  PanelBody,
+  PanelFooter,
+  PanelHeader,
+  PillGroup,
+  PopoverMenu,
+  type PopoverMenuItem,
+  SearchIcon,
+  SkeletonRows,
+  StatusBadge,
+  Summary,
+  Tag,
+} from "@dopusk/ui";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
+import { createColumnHelper, tableFeatures, useTable } from "@tanstack/react-table";
+import { Fragment, useEffect, useMemo, useState } from "react";
+import { ApiError, getErrorDisplay } from "../../lib/errors";
+import { useI18n } from "../../lib/i18n";
+import { adminUsersQueryOptions, meQueryOptions } from "../../services";
+import { BlockErrorState, LostConnectionBanner, NoAccessState } from "../shell/StateScreens";
+import { type AdminRoleChange, ProtectedAccountsNote } from "./ProtectedAccountsNote";
+import {
+  BanUserDialog,
+  GrantAdminDialog,
+  RevokeAdminDialog,
+  UnbanUserDialog,
+} from "./UserRoleDialogs";
+import { UserSessionsPanel } from "./UserSessionsPanel";
+
+export type UsersFilterPill = "all" | "admin" | "blocked";
+
+export interface UsersRolesViewProps {
+  queryText?: string;
+  roleFilter?: "admin" | "user";
+  blockedOnly?: boolean;
+  sessionsUserId?: string;
+  onQueryChange?: (nextQuery: string | undefined) => void;
+  onFilterChange?: (next: { role?: "admin" | "user"; blocked?: boolean }) => void;
+  onResetFilters?: () => void;
+  onSessionsChange?: (userId: string | undefined) => void;
+}
+
+const usersTableFeatures = tableFeatures({});
+const columnHelper = createColumnHelper<typeof usersTableFeatures, AdminUser>();
+const GROUP_THRESHOLD = 7;
+
+function avatarKindForUser(user: AdminUser) {
+  if (!user.person) return "external" as const;
+  if (user.person.kind === "service") return "service" as const;
+  if (user.person.kind === "guest") return "external" as const;
+  return "person" as const;
+}
+
+export function UsersRolesView({
+  queryText = "",
+  roleFilter,
+  blockedOnly = false,
+  sessionsUserId,
+  onQueryChange,
+  onFilterChange,
+  onResetFilters,
+  onSessionsChange,
+}: UsersRolesViewProps) {
+  const { t, locale } = useI18n();
+  const navigate = useNavigate();
+
+  const meQuery = useQuery(meQueryOptions());
+  const me = meQuery.data;
+  const isAdmin = me?.role === "admin";
+
+  const normalizedQuery = queryText.trim();
+  const usersQuery = useQuery({
+    ...adminUsersQueryOptions({
+      q: normalizedQuery || undefined,
+      role: roleFilter,
+    }),
+    enabled: isAdmin,
+    placeholderData: keepPreviousData,
+  });
+
+  const [grantTarget, setGrantTarget] = useState<AdminUser | null>(null);
+  const [revokeTarget, setRevokeTarget] = useState<AdminUser | null>(null);
+  const [roleChange, setRoleChange] = useState<AdminRoleChange | null>(null);
+  const [banTarget, setBanTarget] = useState<AdminUser | null>(null);
+  const [unbanTarget, setUnbanTarget] = useState<AdminUser | null>(null);
+
+  const hasActiveFilter = Boolean(normalizedQuery || roleFilter || blockedOnly);
+
+  const sortedUsers = useMemo(() => {
+    const items = usersQuery.data?.items ?? [];
+    const filtered = blockedOnly ? items.filter((u) => u.banned) : items;
+    return [...filtered].sort((a, b) => {
+      if (a.role === b.role) return 0;
+      return a.role === "admin" ? -1 : 1;
+    });
+  }, [usersQuery.data, blockedOnly]);
+
+  const adminsCount = useMemo(
+    () => sortedUsers.filter((user) => user.role === "admin").length,
+    [sortedUsers],
+  );
+  const regularCount = sortedUsers.length - adminsCount;
+
+  const isOnlyOneAdmin =
+    me?.adminCount !== undefined
+      ? me.adminCount <= 1
+      : !hasActiveFilter && adminsCount <= 1 && adminsCount > 0;
+
+  const isOwnUser = (user: AdminUser): boolean =>
+    Boolean(me && user.person && user.person.id === me.person.id);
+
+  const activePill: UsersFilterPill = blockedOnly
+    ? "blocked"
+    : roleFilter === "admin"
+      ? "admin"
+      : "all";
+
+  const handlePillChange = (nextPill: UsersFilterPill) => {
+    if (nextPill === "all") {
+      onFilterChange?.({ role: undefined, blocked: undefined });
+    } else if (nextPill === "admin") {
+      onFilterChange?.({ role: "admin", blocked: undefined });
+    } else {
+      onFilterChange?.({ role: undefined, blocked: true });
+    }
+  };
+
+  const [cachedSessionsUser, setCachedSessionsUser] = useState<AdminUser | undefined>(undefined);
+
+  const matchedSessionsUser = useMemo(
+    () =>
+      sessionsUserId ? usersQuery.data?.items.find((u) => u.id === sessionsUserId) : undefined,
+    [usersQuery.data, sessionsUserId],
+  );
+
+  useEffect(() => {
+    if (!sessionsUserId) {
+      setCachedSessionsUser(undefined);
+    } else if (matchedSessionsUser) {
+      setCachedSessionsUser(matchedSessionsUser);
+    }
+  }, [sessionsUserId, matchedSessionsUser]);
+
+  const sessionsUser =
+    matchedSessionsUser ??
+    (cachedSessionsUser?.id === sessionsUserId ? cachedSessionsUser : undefined);
+
+  const columns = [
+    columnHelper.display({
+      id: "user",
+      header: () => t("users.colUser"),
+      cell: ({ row }) => {
+        const user = row.original;
+        return (
+          <div className="row" style={{ gap: 12 }}>
+            <Avatar seed={user.person?.login ?? user.id} kind={avatarKindForUser(user)} size={32} />
+            <div className="col" style={{ minWidth: 0 }}>
+              <span className="b cut" title={user.name}>
+                {user.name}
+              </span>
+              <span className="sm mu cut" title={user.email}>
+                {user.email}
+              </span>
+            </div>
+          </div>
+        );
+      },
+    }),
+    columnHelper.display({
+      id: "person",
+      header: () => t("users.colPerson"),
+      cell: ({ row }) => {
+        const person = row.original.person;
+        if (!person) {
+          return <span className="sm mu">{t("users.notLinked")}</span>;
+        }
+        return (
+          <div className="col" style={{ minWidth: 0 }}>
+            <span className="cut" title={person.fullName}>
+              {person.fullName}
+            </span>
+            <span className="sm mu mono cut" title={person.login}>
+              {person.login}
+            </span>
+          </div>
+        );
+      },
+    }),
+    columnHelper.display({
+      id: "role",
+      header: () => t("users.colRole"),
+      cell: ({ row }) => {
+        const user = row.original;
+        const own = isOwnUser(user);
+        const lastAdmin = user.role === "admin" && isOnlyOneAdmin;
+        return (
+          <div className="col" style={{ gap: 4, alignItems: "flex-start" }}>
+            {user.role === "admin" ? (
+              <Tag>{t("users.role.admin")}</Tag>
+            ) : (
+              <span>{t("users.role.user")}</span>
+            )}
+            {own ? (
+              <span className="sm mu">{t("reason.auth.own_role")}</span>
+            ) : lastAdmin ? (
+              <span className="sm mu">{t("reason.auth.last_admin")}</span>
+            ) : null}
+          </div>
+        );
+      },
+    }),
+    columnHelper.display({
+      id: "status",
+      header: () => t("users.colStatus"),
+      cell: ({ row }) => {
+        const user = row.original;
+        if (user.banned) {
+          return (
+            <div className="col" style={{ gap: 4, alignItems: "flex-start", minWidth: 0 }}>
+              <StatusBadge label={t("users.status.blocked")} tone="err" shape="cross" />
+              {user.banReason ? (
+                <span className="sm mu cut" title={user.banReason}>
+                  {user.banReason}
+                </span>
+              ) : null}
+            </div>
+          );
+        }
+        return <StatusBadge label={t("status.active")} tone="default" shape="check" />;
+      },
+    }),
+    columnHelper.display({
+      id: "lastSignIn",
+      header: () => t("users.colLastSignIn"),
+      cell: ({ row }) => {
+        const lastSignInAt = row.original.lastSignInAt;
+        if (!lastSignInAt) {
+          return <span className="sm mu">{t("users.neverSignedIn")}</span>;
+        }
+        return <span className="mono">{formatDateTime(lastSignInAt, locale)}</span>;
+      },
+    }),
+    columnHelper.display({
+      id: "actions",
+      header: () => t("users.colActions"),
+      cell: ({ row }) => {
+        const user = row.original;
+        const own = isOwnUser(user);
+        const lastAdmin = user.role === "admin" && isOnlyOneAdmin;
+
+        const menuItems: PopoverMenuItem[] = [
+          {
+            id: "sessions",
+            label: t("users.action.sessions"),
+            onSelect: () => onSessionsChange?.(user.id),
+          },
+        ];
+
+        if (!own) {
+          if (user.role === "user") {
+            menuItems.push({
+              id: "grant-admin",
+              label: t("users.action.makeAdmin"),
+              onSelect: () => setGrantTarget(user),
+            });
+          } else {
+            menuItems.push({
+              id: "revoke-admin",
+              label: t("users.action.removeRole"),
+              disabled: lastAdmin,
+              description: lastAdmin ? t("reason.auth.last_admin") : undefined,
+              onSelect: () => setRevokeTarget(user),
+            });
+          }
+
+          if (user.banned) {
+            menuItems.push({
+              id: "unblock",
+              label: t("users.action.unblock"),
+              onSelect: () => setUnbanTarget(user),
+            });
+          } else {
+            menuItems.push({
+              id: "block",
+              label: t("users.action.block"),
+              danger: true,
+              disabled: lastAdmin,
+              description: lastAdmin ? t("reason.auth.last_admin") : undefined,
+              onSelect: () => setBanTarget(user),
+            });
+          }
+        }
+
+        menuItems.push({
+          id: "history",
+          label: t("users.action.history"),
+          onSelect: () => {
+            void navigate({
+              to: "/audit" as "/",
+              search: { actor: user.person?.login ?? user.email } as never,
+            });
+          },
+        });
+
+        return (
+          <span>
+            {user.banned && !own ? (
+              <Button variant="secondary" size="sm" onClick={() => setUnbanTarget(user)}>
+                {t("users.action.unblock")}
+              </Button>
+            ) : (
+              <Button variant="secondary" size="sm" onClick={() => onSessionsChange?.(user.id)}>
+                {t("users.action.sessions")}
+              </Button>
+            )}
+            <PopoverMenu
+              trigger={<MoreHorizontalIcon />}
+              triggerClassName="btn t i"
+              triggerLabel={`${t("common.moreActions")}: ${user.name}`}
+              items={menuItems}
+            />
+          </span>
+        );
+      },
+    }),
+  ];
+
+  const table = useTable({
+    features: usersTableFeatures,
+    columns,
+    data: sortedUsers,
+  });
+
+  if (me && !isAdmin) {
+    return <NoAccessState requiredAccess="admin" />;
+  }
+
+  if (usersQuery.error instanceof ApiError && usersQuery.error.is("forbidden")) {
+    return (
+      <NoAccessState
+        requiredAccess="admin"
+        description={getErrorDisplay(usersQuery.error, locale).description}
+      />
+    );
+  }
+
+  const allTableRows = table.getCoreRowModel().rows;
+  const showGroups = sortedUsers.length >= GROUP_THRESHOLD && adminsCount > 0 && regularCount > 0;
+  const adminRows = showGroups ? allTableRows.filter((row) => row.original.role === "admin") : [];
+  const regularRows = showGroups ? allTableRows.filter((row) => row.original.role === "user") : [];
+
+  const renderTableRow = (row: (typeof allTableRows)[number]) => (
+    <tr key={row.id}>
+      {row.getAllCells().map((cell) => (
+        <td key={cell.id} className={cell.column.id === "actions" ? "act" : undefined}>
+          <table.FlexRender cell={cell} />
+        </td>
+      ))}
+    </tr>
+  );
+
+  const summaryUnit = selectPlural(sortedUsers.length, locale, {
+    one: t("users.summary.unitOne"),
+    few: t("users.summary.unitFew"),
+    many: t("users.summary.unitOther"),
+    other: t("users.summary.unitOther"),
+  });
+  const summaryAdminsLabel = selectPlural(adminsCount, locale, {
+    one: t("users.summary.adminsOne"),
+    few: t("users.summary.adminsFew"),
+    many: t("users.summary.adminsOther"),
+    other: t("users.summary.adminsOther"),
+  });
+  const summaryRegularLabel = selectPlural(regularCount, locale, {
+    one: t("users.summary.regularOne"),
+    few: t("users.summary.regularFew"),
+    many: t("users.summary.regularOther"),
+    other: t("users.summary.regularOther"),
+  });
+
+  return (
+    <div className="stack">
+      <PageHead
+        title={t("users.title")}
+        lead={t("users.lead")}
+        summary={
+          !hasActiveFilter && sortedUsers.length > 0 ? (
+            <Summary
+              ariaLabel={t("users.summary.aria")}
+              figure={sortedUsers.length}
+              unit={summaryUnit}
+              segments={[
+                ...(adminsCount > 0
+                  ? [{ tone: "ink" as const, value: adminsCount, label: summaryAdminsLabel }]
+                  : []),
+                ...(regularCount > 0
+                  ? [
+                      {
+                        tone: "neutral" as const,
+                        value: regularCount,
+                        label: summaryRegularLabel,
+                      },
+                    ]
+                  : []),
+              ]}
+            />
+          ) : undefined
+        }
+      />
+
+      <ProtectedAccountsNote change={roleChange} />
+
+      {usersQuery.isError && usersQuery.data ? (
+        <LostConnectionBanner
+          lastDataAt={usersQuery.dataUpdatedAt}
+          onRetry={() => void usersQuery.refetch()}
+        />
+      ) : null}
+
+      <Panel>
+        <PanelHeader tools>
+          <div className="fld c fld-filter">
+            <SearchIcon />
+            <input
+              type="search"
+              value={queryText}
+              aria-label={t("users.searchAria")}
+              placeholder={t("users.searchPlaceholder")}
+              onChange={(event) => onQueryChange?.(event.target.value || undefined)}
+            />
+          </div>
+          <PillGroup<UsersFilterPill>
+            label={t("users.filterRoleAria")}
+            value={activePill}
+            onValueChange={handlePillChange}
+            options={[
+              { value: "all", label: t("users.filter.all") },
+              { value: "admin", label: t("users.filter.admins") },
+              { value: "blocked", label: t("users.filter.blocked") },
+            ]}
+          />
+          {hasActiveFilter ? (
+            <Button variant="tertiary" size="sm" onClick={() => onResetFilters?.()}>
+              {t("users.resetFilters")}
+            </Button>
+          ) : null}
+          <span className="sp" />
+        </PanelHeader>
+
+        <PanelBody>
+          {usersQuery.isLoading ? (
+            <SkeletonRows rows={4} />
+          ) : usersQuery.isError && !usersQuery.data ? (
+            <BlockErrorState
+              description={getErrorDisplay(usersQuery.error, locale).description}
+              onRetry={() => void usersQuery.refetch()}
+            />
+          ) : sortedUsers.length === 0 ? (
+            hasActiveFilter ? (
+              <EmptyState
+                art="search"
+                title={t("kit.state.searchTitle")}
+                description={t("users.emptySearchBody")}
+                action={
+                  <Button variant="secondary" size="sm" onClick={() => onResetFilters?.()}>
+                    {t("users.resetFilters")}
+                  </Button>
+                }
+              />
+            ) : (
+              <EmptyState
+                art="empty"
+                title={t("users.emptyTitle")}
+                description={t("users.emptyBody")}
+              />
+            )
+          ) : (
+            <table className="tbl">
+              <thead>
+                {table.getHeaderGroups().map((headerGroup) => (
+                  <tr key={headerGroup.id}>
+                    {headerGroup.headers.map((header) => (
+                      <th key={header.id}>
+                        {header.isPlaceholder ? null : <table.FlexRender header={header} />}
+                      </th>
+                    ))}
+                  </tr>
+                ))}
+              </thead>
+              <tbody>
+                {showGroups ? (
+                  <Fragment>
+                    <tr className="grp-row">
+                      <td colSpan={columns.length}>
+                        <GroupHeader
+                          title={t("users.group.admins")}
+                          count={adminRows.length}
+                          first
+                        />
+                      </td>
+                    </tr>
+                    {adminRows.map(renderTableRow)}
+                    <tr className="grp-row">
+                      <td colSpan={columns.length}>
+                        <GroupHeader title={t("users.group.users")} count={regularRows.length} />
+                      </td>
+                    </tr>
+                    {regularRows.map(renderTableRow)}
+                  </Fragment>
+                ) : (
+                  allTableRows.map(renderTableRow)
+                )}
+              </tbody>
+            </table>
+          )}
+        </PanelBody>
+
+        {sortedUsers.length > 0 ? (
+          <PanelFooter
+            count={t("users.footerCount", { count: sortedUsers.length })}
+            note={t("users.footerNote")}
+          />
+        ) : null}
+      </Panel>
+
+      <UserSessionsPanel
+        userId={sessionsUserId}
+        user={sessionsUser}
+        onClose={() => onSessionsChange?.(undefined)}
+      />
+
+      <GrantAdminDialog
+        user={grantTarget}
+        onOpenChange={(open) => {
+          if (!open) setGrantTarget(null);
+        }}
+        onChanged={(user) => setRoleChange({ kind: "granted", name: user.name })}
+      />
+      <RevokeAdminDialog
+        user={revokeTarget}
+        onOpenChange={(open) => {
+          if (!open) setRevokeTarget(null);
+        }}
+        onChanged={(user) => setRoleChange({ kind: "revoked", name: user.name })}
+      />
+      <BanUserDialog
+        user={banTarget}
+        onOpenChange={(open) => {
+          if (!open) setBanTarget(null);
+        }}
+      />
+      <UnbanUserDialog
+        user={unbanTarget}
+        onOpenChange={(open) => {
+          if (!open) setUnbanTarget(null);
+        }}
+      />
+    </div>
+  );
+}

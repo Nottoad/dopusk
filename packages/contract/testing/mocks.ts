@@ -1,0 +1,1095 @@
+import { type HttpHandler, HttpResponse, http } from "msw";
+import type { OutboxStatus, RejectionReason, RouteKey } from "../src/index";
+import { ROUTES } from "../src/index";
+import {
+  createAdminCatalogItem,
+  createAdminEntitlementDetail,
+  createAdminSettings,
+  createAdminSettingsResponse,
+  createAdminSystemSummary,
+  createAdminUser,
+  createApprovalsListResponse,
+  createAuditEvent,
+  createCatalogDetail,
+  createCatalogItem,
+  createDecidedApprovalItem,
+  createDeleteEntitlementResponse,
+  createDriftAcceptResponse,
+  createDriftItem,
+  createEffectiveSettings,
+  createEntitlementHolder,
+  createEntitlementOwnersResponse,
+  createErrorEnvelope,
+  createExternalAccount,
+  createGitLabSystemRef,
+  createGrantsMineResponse,
+  createImportGroupsApplyResponse,
+  createImportGroupsPreviewResponse,
+  createImportMembersApplyResponse,
+  createImportMembersPreviewResponse,
+  createItemDecisionResponse,
+  createMeResponse,
+  createMetricsReport,
+  createOffboardRetryResponse,
+  createOnboardingCheckResponse,
+  createPersonCard,
+  createPersonDirectoryItem,
+  createReconcileRun,
+  createReconcileSummaryResponse,
+  createRequestDetail,
+  createRequestItemDetail,
+  createRequestListItem,
+  createRetireEntitlementResponse,
+  createRevokeGrantResponse,
+  createRevokeSessionsResponse,
+  createSetupCompletion,
+  createSetupState,
+  createSnapshotObject,
+  createSystemObjectsResponse,
+  createSystemOwnersResponse,
+  createSystemSummaryRef,
+  createTaskAccepted,
+  createTaskResponse,
+  createUpdateAdminSettingsResponse,
+  createUserSession,
+} from "./factories";
+
+export type MockScenario =
+  | "default"
+  | "empty"
+  | "error"
+  | "forbidden"
+  | "conflict"
+  | "snapshotMissing";
+
+export interface ContractMockOptions {
+  baseUrl?: string;
+  scenario?: MockScenario | (() => MockScenario);
+  taskPollSequence?: readonly OutboxStatus[];
+}
+
+export interface ContractMockController {
+  handlerMap: Record<RouteKey, HttpHandler>;
+  handlers: HttpHandler[];
+  getScenario: () => MockScenario;
+  setScenario: (scenario: MockScenario) => void;
+  resetTaskPolls: () => void;
+}
+
+const DEFAULT_TASK_POLL_SEQUENCE: readonly OutboxStatus[] = ["queued", "done"];
+
+// 1x1 transparent PNG bytes for systems.icon mock responses.
+const PNG_1X1 = new Uint8Array([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+  0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4,
+  0x89, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0x00, 0x01, 0x00, 0x00,
+  0x05, 0x00, 0x01, 0x0d, 0x0a, 0x2d, 0xb4, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae,
+  0x42, 0x60, 0x82,
+]);
+
+function joinBaseUrl(baseUrl: string | undefined, path: string): string {
+  if (!baseUrl) return `*${path}`;
+  const trimmed = baseUrl.endsWith("/") ? baseUrl.slice(0, -1) : baseUrl;
+  return `${trimmed}${path}`;
+}
+
+function parsePositiveParam(raw: string | readonly string[] | undefined, fallback: number): number {
+  const value = Array.isArray(raw) ? raw[0] : raw;
+  if (typeof value !== "string") return fallback;
+  const parsed = Number(value);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
+}
+
+function parseStringParam(raw: string | readonly string[] | undefined, fallback: string): string {
+  const value = Array.isArray(raw) ? raw[0] : raw;
+  return typeof value === "string" && value.length > 0 ? value : fallback;
+}
+
+async function readJsonRecord(request: Request): Promise<Record<string, unknown>> {
+  try {
+    const parsed: unknown = await request.json();
+    if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>;
+    }
+  } catch {
+    // Ignore empty or non-JSON bodies in mock handlers.
+  }
+  return {};
+}
+
+function forbiddenReasonFor(routeKey: RouteKey): RejectionReason {
+  switch (routeKey) {
+    case "requestItems.decision":
+      return "own_request";
+    case "requests.cancel":
+    case "requestItems.cancel":
+      return "author_only";
+    case "adminUsers.grantAdmin":
+    case "adminUsers.revokeAdmin":
+    case "adminUsers.ban":
+    case "adminUsers.unban":
+      return "own_role";
+    case "drift.accept":
+    case "drift.enforce":
+    case "externalAccounts.link":
+      return "own_account";
+    default:
+      return "visibility";
+  }
+}
+
+function conflictReasonFor(routeKey: RouteKey): RejectionReason {
+  switch (routeKey) {
+    case "requestItems.decision":
+      return "already_decided";
+    case "adminUsers.revokeAdmin":
+    case "adminUsers.ban":
+    case "people.offboard":
+      return "last_admin";
+    default:
+      return "stale_revision";
+  }
+}
+
+export function createContractMocks(options: ContractMockOptions = {}): ContractMockController {
+  const baseUrl = options.baseUrl;
+  let currentScenario: MockScenario =
+    typeof options.scenario === "function" ? options.scenario() : (options.scenario ?? "default");
+  const getScenario = (): MockScenario =>
+    typeof options.scenario === "function" ? options.scenario() : currentScenario;
+
+  const sequence =
+    options.taskPollSequence && options.taskPollSequence.length > 0
+      ? options.taskPollSequence
+      : DEFAULT_TASK_POLL_SEQUENCE;
+
+  const taskPolls = new Map<number, number>();
+  let nextTaskId = 901;
+
+  const allocateTaskId = (): number => {
+    const id = nextTaskId;
+    nextTaskId += 1;
+    taskPolls.set(id, 0);
+    return id;
+  };
+
+  const resetTaskPolls = (): void => {
+    taskPolls.clear();
+    nextTaskId = 901;
+  };
+
+  const maybeScenarioError = (routeKey: RouteKey): Response | null => {
+    const scenario = getScenario();
+    if (scenario === "error") {
+      return HttpResponse.json(createErrorEnvelope("internal"), { status: 500 });
+    }
+    if (scenario === "forbidden") {
+      return HttpResponse.json(createErrorEnvelope("forbidden", {}, forbiddenReasonFor(routeKey)), {
+        status: 403,
+      });
+    }
+    if (scenario === "conflict") {
+      return HttpResponse.json(createErrorEnvelope("conflict", {}, conflictReasonFor(routeKey)), {
+        status: 409,
+      });
+    }
+    return null;
+  };
+
+  const url = (key: RouteKey): string => joinBaseUrl(baseUrl, ROUTES[key].path);
+
+  const handlerMap = {
+    "probes.healthz": http.get(url("probes.healthz"), () => {
+      return HttpResponse.json({ status: "ok" as const });
+    }),
+
+    "probes.readyz": http.get(url("probes.readyz"), () => {
+      if (getScenario() === "error") {
+        return HttpResponse.json({ status: "not_ready" as const }, { status: 503 });
+      }
+      return HttpResponse.json({ status: "ready" as const });
+    }),
+
+    "auth.handler": http.all(url("auth.handler"), () => {
+      const err = maybeScenarioError("auth.handler");
+      if (err) return err;
+      return HttpResponse.json({ ok: true });
+    }),
+
+    "me.get": http.get(url("me.get"), () => {
+      const err = maybeScenarioError("me.get");
+      if (err) return err;
+      return HttpResponse.json(createMeResponse());
+    }),
+
+    "me.update": http.patch(url("me.update"), async ({ request }) => {
+      const err = maybeScenarioError("me.update");
+      if (err) return err;
+      const body = await readJsonRecord(request);
+      const locale = body.locale === "ru" || body.locale === "en" ? body.locale : "en";
+      return HttpResponse.json(createMeResponse({ locale }));
+    }),
+
+    "tasks.get": http.get(url("tasks.get"), ({ params }) => {
+      const err = maybeScenarioError("tasks.get");
+      if (err) return err;
+      const id = parsePositiveParam(params.id, 901);
+      const pollIndex = taskPolls.get(id) ?? 0;
+      const status = sequence[Math.min(pollIndex, sequence.length - 1)] ?? "done";
+      taskPolls.set(id, pollIndex + 1);
+      return HttpResponse.json(createTaskResponse({ id, status }));
+    }),
+
+    "catalog.list": http.get(url("catalog.list"), ({ request }) => {
+      const err = maybeScenarioError("catalog.list");
+      if (err) return err;
+      if (getScenario() === "empty") {
+        return HttpResponse.json({ items: [], nextCursor: null });
+      }
+      const search = new URL(request.url).searchParams;
+      const systemFilter = search.get("system");
+      const queryFilter = search.get("q")?.toLowerCase();
+      const items = [
+        createCatalogItem(),
+        createCatalogItem({
+          id: 11,
+          system: createGitLabSystemRef(),
+          code: "gitlab-core",
+          name: "Core Repository",
+          description: "Maintainer access to core repository",
+          approvalClass: "privileged",
+          approvalsRequired: 2,
+          holdersCount: 4,
+        }),
+      ].filter((item) => {
+        if (systemFilter && item.system.code !== systemFilter) return false;
+        if (
+          queryFilter &&
+          !item.name.toLowerCase().includes(queryFilter) &&
+          !item.code.toLowerCase().includes(queryFilter)
+        ) {
+          return false;
+        }
+        return true;
+      });
+      return HttpResponse.json({ items, nextCursor: null });
+    }),
+
+    "catalog.get": http.get(url("catalog.get"), ({ params }) => {
+      const err = maybeScenarioError("catalog.get");
+      if (err) return err;
+      const id = parsePositiveParam(params.id, 10);
+      return HttpResponse.json(createCatalogDetail({ id }));
+    }),
+
+    "entitlements.holders": http.get(url("entitlements.holders"), () => {
+      const err = maybeScenarioError("entitlements.holders");
+      if (err) return err;
+      if (getScenario() === "empty") {
+        return HttpResponse.json({ items: [], nextCursor: null });
+      }
+      return HttpResponse.json({
+        items: [createEntitlementHolder()],
+        nextCursor: null,
+      });
+    }),
+
+    "adminCatalog.list": http.get(url("adminCatalog.list"), () => {
+      const err = maybeScenarioError("adminCatalog.list");
+      if (err) return err;
+      if (getScenario() === "empty") {
+        return HttpResponse.json({ items: [], nextCursor: null });
+      }
+      return HttpResponse.json({
+        items: [createAdminCatalogItem()],
+        nextCursor: null,
+      });
+    }),
+
+    "adminEntitlements.get": http.get(url("adminEntitlements.get"), ({ params }) => {
+      const err = maybeScenarioError("adminEntitlements.get");
+      if (err) return err;
+      const id = parsePositiveParam(params.id, 10);
+      return HttpResponse.json(createAdminEntitlementDetail({ id }));
+    }),
+
+    "adminEntitlements.create": http.post(url("adminEntitlements.create"), async ({ request }) => {
+      const err = maybeScenarioError("adminEntitlements.create");
+      if (err) return err;
+      const body = await readJsonRecord(request);
+      const code = typeof body.code === "string" && body.code.length > 0 ? body.code : "dev-group";
+      const name = typeof body.name === "string" && body.name.length > 0 ? body.name : "Dev Group";
+      return HttpResponse.json(createAdminEntitlementDetail({ code, name }), { status: 201 });
+    }),
+
+    "adminEntitlements.update": http.patch(
+      url("adminEntitlements.update"),
+      async ({ params, request }) => {
+        const err = maybeScenarioError("adminEntitlements.update");
+        if (err) return err;
+        const id = parsePositiveParam(params.id, 10);
+        const body = await readJsonRecord(request);
+        const revision =
+          typeof body.revision === "number" && Number.isInteger(body.revision)
+            ? body.revision + 1
+            : 2;
+        const name = typeof body.name === "string" ? body.name : undefined;
+        return HttpResponse.json(
+          createAdminEntitlementDetail({
+            id,
+            revision,
+            ...(name ? { name } : {}),
+          }),
+        );
+      },
+    ),
+
+    "adminEntitlements.retire": http.post(url("adminEntitlements.retire"), ({ params }) => {
+      const err = maybeScenarioError("adminEntitlements.retire");
+      if (err) return err;
+      const id = parsePositiveParam(params.id, 10);
+      return HttpResponse.json(createRetireEntitlementResponse({ id }));
+    }),
+
+    "adminEntitlements.restore": http.post(url("adminEntitlements.restore"), ({ params }) => {
+      const err = maybeScenarioError("adminEntitlements.restore");
+      if (err) return err;
+      const id = parsePositiveParam(params.id, 10);
+      return HttpResponse.json(
+        createAdminEntitlementDetail({ id, retired: false, retiredAt: undefined }),
+      );
+    }),
+
+    "adminEntitlements.delete": http.delete(url("adminEntitlements.delete"), ({ params }) => {
+      const err = maybeScenarioError("adminEntitlements.delete");
+      if (err) return err;
+      const id = parsePositiveParam(params.id, 10);
+      return HttpResponse.json(createDeleteEntitlementResponse({ id }));
+    }),
+
+    "adminEntitlements.apply": http.post(url("adminEntitlements.apply"), () => {
+      const err = maybeScenarioError("adminEntitlements.apply");
+      if (err) return err;
+      return HttpResponse.json(createTaskAccepted({ taskId: allocateTaskId() }), { status: 202 });
+    }),
+
+    "adminEntitlements.setOwners": http.put(url("adminEntitlements.setOwners"), ({ params }) => {
+      const err = maybeScenarioError("adminEntitlements.setOwners");
+      if (err) return err;
+      const entitlementId = parsePositiveParam(params.id, 10);
+      return HttpResponse.json(createEntitlementOwnersResponse({ entitlementId }));
+    }),
+
+    "adminSystems.setOwners": http.put(url("adminSystems.setOwners"), ({ params }) => {
+      const err = maybeScenarioError("adminSystems.setOwners");
+      if (err) return err;
+      const systemCode = parseStringParam(params.code, "keycloak");
+      return HttpResponse.json(createSystemOwnersResponse({ systemCode }));
+    }),
+
+    "systems.list": http.get(url("systems.list"), () => {
+      const err = maybeScenarioError("systems.list");
+      if (err) return err;
+      if (getScenario() === "empty") {
+        return HttpResponse.json({ items: [] });
+      }
+      return HttpResponse.json({
+        items: [createSystemSummaryRef(), createGitLabSystemRef()],
+      });
+    }),
+
+    "systems.icon": http.get(url("systems.icon"), () => {
+      const err = maybeScenarioError("systems.icon");
+      if (err) return err;
+      return new HttpResponse(PNG_1X1, {
+        status: 200,
+        headers: {
+          "content-type": "image/png",
+          "x-content-type-options": "nosniff",
+          "cache-control": "private, max-age=86400",
+          etag: '"2026-11-27T12:00:00Z"',
+        },
+      });
+    }),
+
+    "requests.create": http.post(url("requests.create"), async ({ request }) => {
+      const err = maybeScenarioError("requests.create");
+      if (err) return err;
+      const body = await readJsonRecord(request);
+      const justification =
+        typeof body.justification === "string"
+          ? body.justification
+          : "Need access for project delivery";
+      return HttpResponse.json(createRequestDetail({ justification }), { status: 201 });
+    }),
+
+    "requests.list": http.get(url("requests.list"), () => {
+      const err = maybeScenarioError("requests.list");
+      if (err) return err;
+      if (getScenario() === "empty") {
+        return HttpResponse.json({ items: [], nextCursor: null });
+      }
+      return HttpResponse.json({
+        items: [createRequestListItem()],
+        nextCursor: null,
+      });
+    }),
+
+    "requests.get": http.get(url("requests.get"), ({ params }) => {
+      const err = maybeScenarioError("requests.get");
+      if (err) return err;
+      const id = parsePositiveParam(params.id, 214);
+      return HttpResponse.json(createRequestDetail({ id }));
+    }),
+
+    "requests.cancel": http.post(url("requests.cancel"), ({ params }) => {
+      const err = maybeScenarioError("requests.cancel");
+      if (err) return err;
+      const id = parsePositiveParam(params.id, 214);
+      return HttpResponse.json(
+        createRequestDetail({
+          id,
+          status: "cancelled",
+          canCancel: false,
+          items: [
+            createRequestItemDetail({
+              status: "cancelled",
+              cancelReason: "author_cancelled",
+              canCancel: false,
+              canDecide: false,
+            }),
+          ],
+        }),
+      );
+    }),
+
+    "requestItems.cancel": http.post(url("requestItems.cancel"), ({ params }) => {
+      const err = maybeScenarioError("requestItems.cancel");
+      if (err) return err;
+      const id = parsePositiveParam(params.id, 501);
+      return HttpResponse.json(
+        createRequestItemDetail({
+          id,
+          status: "cancelled",
+          cancelReason: "author_cancelled",
+          canCancel: false,
+          canDecide: false,
+        }),
+      );
+    }),
+
+    "approvals.list": http.get(url("approvals.list"), () => {
+      const err = maybeScenarioError("approvals.list");
+      if (err) return err;
+      if (getScenario() === "empty") {
+        return HttpResponse.json({ items: [], nextCursor: null, noApprover: [] });
+      }
+      return HttpResponse.json(createApprovalsListResponse());
+    }),
+
+    "approvals.decided": http.get(url("approvals.decided"), () => {
+      const err = maybeScenarioError("approvals.decided");
+      if (err) return err;
+      if (getScenario() === "empty") {
+        return HttpResponse.json({ items: [], nextCursor: null });
+      }
+      return HttpResponse.json({
+        items: [createDecidedApprovalItem()],
+        nextCursor: null,
+      });
+    }),
+
+    "requestItems.decision": http.post(
+      url("requestItems.decision"),
+      async ({ params, request }) => {
+        const err = maybeScenarioError("requestItems.decision");
+        if (err) return err;
+        const id = parsePositiveParam(params.id, 501);
+        const body = await readJsonRecord(request);
+        const decision = body.decision === "rejected" ? "rejected" : "approved";
+        const response = createItemDecisionResponse();
+        return HttpResponse.json({
+          ...response,
+          item: {
+            ...response.item,
+            id,
+            status: decision,
+          },
+        });
+      },
+    ),
+
+    "grants.mine": http.get(url("grants.mine"), () => {
+      const err = maybeScenarioError("grants.mine");
+      if (err) return err;
+      if (getScenario() === "empty") {
+        return HttpResponse.json(createGrantsMineResponse({ items: [] }));
+      }
+      return HttpResponse.json(createGrantsMineResponse());
+    }),
+
+    "grants.revoke": http.post(url("grants.revoke"), async ({ params, request }) => {
+      const err = maybeScenarioError("grants.revoke");
+      if (err) return err;
+      const id = parsePositiveParam(params.id, 101);
+      const body = await readJsonRecord(request);
+      const revokeReason = body.giveUp === true ? "given_up" : "manual";
+      return HttpResponse.json(createRevokeGrantResponse({ id, revokeReason }));
+    }),
+
+    "grants.extend": http.post(url("grants.extend"), () => {
+      const err = maybeScenarioError("grants.extend");
+      if (err) return err;
+      return HttpResponse.json(
+        createRequestDetail({
+          id: 215,
+          items: [createRequestItemDetail({ kind: "extension", grantId: 101 })],
+        }),
+        { status: 201 },
+      );
+    }),
+
+    "grants.retry": http.post(url("grants.retry"), () => {
+      const err = maybeScenarioError("grants.retry");
+      if (err) return err;
+      return HttpResponse.json(createTaskAccepted({ taskId: allocateTaskId() }), { status: 202 });
+    }),
+
+    "grants.close": http.post(url("grants.close"), () => {
+      const err = maybeScenarioError("grants.close");
+      if (err) return err;
+      return HttpResponse.json(createTaskAccepted({ taskId: allocateTaskId() }), { status: 202 });
+    }),
+
+    "people.list": http.get(url("people.list"), () => {
+      const err = maybeScenarioError("people.list");
+      if (err) return err;
+      if (getScenario() === "empty") {
+        return HttpResponse.json({ items: [], nextCursor: null });
+      }
+      return HttpResponse.json({
+        items: [createPersonDirectoryItem()],
+        nextCursor: null,
+      });
+    }),
+
+    "adminPeople.update": http.patch(url("adminPeople.update"), async ({ params, request }) => {
+      const err = maybeScenarioError("adminPeople.update");
+      if (err) return err;
+      const id = parsePositiveParam(params.id, 1);
+      const body = await readJsonRecord(request);
+      return HttpResponse.json(
+        createPersonDirectoryItem({
+          id,
+          ...(typeof body.fullName === "string" ? { fullName: body.fullName } : {}),
+          ...(typeof body.title === "string" ? { title: body.title } : {}),
+          ...(typeof body.team === "string" ? { team: body.team } : {}),
+        }),
+      );
+    }),
+
+    "people.get": http.get(url("people.get"), ({ params }) => {
+      const err = maybeScenarioError("people.get");
+      if (err) return err;
+      const id = parsePositiveParam(params.id, 1);
+      if (getScenario() === "empty") {
+        return HttpResponse.json(
+          createPersonCard({
+            person: {
+              ...createPersonDirectoryItem({ id }),
+              createdAt: "2026-09-15T08:00:00Z",
+            },
+            owns: [],
+            grants: [],
+            history: [],
+            accounts: [],
+          }),
+        );
+      }
+      return HttpResponse.json(
+        createPersonCard({
+          person: {
+            ...createPersonDirectoryItem({ id }),
+            createdAt: "2026-09-15T08:00:00Z",
+          },
+        }),
+      );
+    }),
+
+    "onboarding.create": http.post(url("onboarding.create"), () => {
+      const err = maybeScenarioError("onboarding.create");
+      if (err) return err;
+      return HttpResponse.json(
+        createRequestDetail({
+          id: 220,
+          kind: "onboarding",
+          accountStep: {
+            status: "creating",
+            taskId: allocateTaskId(),
+          },
+        }),
+        { status: 201 },
+      );
+    }),
+
+    "onboarding.check": http.get(url("onboarding.check"), () => {
+      const err = maybeScenarioError("onboarding.check");
+      if (err) return err;
+      if (getScenario() === "snapshotMissing") {
+        return HttpResponse.json(
+          createOnboardingCheckResponse({
+            snapshotAt: null,
+            snapshotMissing: true,
+          }),
+        );
+      }
+      return HttpResponse.json(createOnboardingCheckResponse());
+    }),
+
+    "onboarding.retryAccount": http.post(url("onboarding.retryAccount"), () => {
+      const err = maybeScenarioError("onboarding.retryAccount");
+      if (err) return err;
+      return HttpResponse.json(createTaskAccepted({ taskId: allocateTaskId() }), { status: 202 });
+    }),
+
+    "people.resendInvite": http.post(url("people.resendInvite"), () => {
+      const err = maybeScenarioError("people.resendInvite");
+      if (err) return err;
+      return HttpResponse.json(createTaskAccepted({ taskId: allocateTaskId() }), { status: 202 });
+    }),
+
+    "people.offboard": http.post(url("people.offboard"), () => {
+      const err = maybeScenarioError("people.offboard");
+      if (err) return err;
+      return HttpResponse.json(
+        createRequestDetail({
+          id: 299,
+          kind: "offboarding",
+          status: "in_progress",
+        }),
+        { status: 201 },
+      );
+    }),
+
+    "people.offboardRetry": http.post(url("people.offboardRetry"), () => {
+      const err = maybeScenarioError("people.offboardRetry");
+      if (err) return err;
+      return HttpResponse.json(
+        createOffboardRetryResponse({ tasks: [allocateTaskId(), allocateTaskId()] }),
+        { status: 202 },
+      );
+    }),
+
+    "adminUsers.list": http.get(url("adminUsers.list"), () => {
+      const err = maybeScenarioError("adminUsers.list");
+      if (err) return err;
+      if (getScenario() === "empty") {
+        return HttpResponse.json({ items: [], nextCursor: null });
+      }
+      return HttpResponse.json({
+        items: [createAdminUser()],
+        nextCursor: null,
+      });
+    }),
+
+    "adminUsers.sessions": http.get(url("adminUsers.sessions"), () => {
+      const err = maybeScenarioError("adminUsers.sessions");
+      if (err) return err;
+      if (getScenario() === "empty") {
+        return HttpResponse.json({ items: [] });
+      }
+      return HttpResponse.json({
+        items: [createUserSession()],
+      });
+    }),
+
+    "adminUsers.grantAdmin": http.post(url("adminUsers.grantAdmin"), ({ params }) => {
+      const err = maybeScenarioError("adminUsers.grantAdmin");
+      if (err) return err;
+      const id = parseStringParam(params.id, "user-1");
+      return HttpResponse.json(createAdminUser({ id, role: "admin" }));
+    }),
+
+    "adminUsers.revokeAdmin": http.post(url("adminUsers.revokeAdmin"), ({ params }) => {
+      const err = maybeScenarioError("adminUsers.revokeAdmin");
+      if (err) return err;
+      const id = parseStringParam(params.id, "user-1");
+      return HttpResponse.json(createAdminUser({ id, role: "user" }));
+    }),
+
+    "adminUsers.ban": http.post(url("adminUsers.ban"), async ({ params, request }) => {
+      const err = maybeScenarioError("adminUsers.ban");
+      if (err) return err;
+      const id = parseStringParam(params.id, "user-1");
+      const body = await readJsonRecord(request);
+      const banReason =
+        typeof body.reason === "string" && body.reason.length > 0 ? body.reason : "Offboarded";
+      return HttpResponse.json(createAdminUser({ id, banned: true, banReason }));
+    }),
+
+    "adminUsers.unban": http.post(url("adminUsers.unban"), ({ params }) => {
+      const err = maybeScenarioError("adminUsers.unban");
+      if (err) return err;
+      const id = parseStringParam(params.id, "user-1");
+      return HttpResponse.json(createAdminUser({ id, banned: false, banReason: undefined }));
+    }),
+
+    "adminUsers.revokeSessions": http.post(url("adminUsers.revokeSessions"), () => {
+      const err = maybeScenarioError("adminUsers.revokeSessions");
+      if (err) return err;
+      return HttpResponse.json(createRevokeSessionsResponse());
+    }),
+
+    "adminSystems.list": http.get(url("adminSystems.list"), () => {
+      const err = maybeScenarioError("adminSystems.list");
+      if (err) return err;
+      const scenario = getScenario();
+      if (scenario === "empty") {
+        return HttpResponse.json({ items: [] });
+      }
+      if (scenario === "snapshotMissing") {
+        return HttpResponse.json({
+          items: [
+            createAdminSystemSummary({
+              snapshotAt: null,
+              snapshotMissing: true,
+            }),
+          ],
+        });
+      }
+      return HttpResponse.json({
+        items: [createAdminSystemSummary()],
+      });
+    }),
+
+    "adminSystems.refresh": http.post(url("adminSystems.refresh"), () => {
+      const err = maybeScenarioError("adminSystems.refresh");
+      if (err) return err;
+      return HttpResponse.json(createTaskAccepted({ taskId: allocateTaskId() }), { status: 202 });
+    }),
+
+    "adminSystems.check": http.post(url("adminSystems.check"), () => {
+      const err = maybeScenarioError("adminSystems.check");
+      if (err) return err;
+      return HttpResponse.json(createTaskAccepted({ taskId: allocateTaskId() }), { status: 202 });
+    }),
+
+    "adminSystems.objects": http.get(url("adminSystems.objects"), () => {
+      const err = maybeScenarioError("adminSystems.objects");
+      if (err) return err;
+      const scenario = getScenario();
+      if (scenario === "snapshotMissing") {
+        return HttpResponse.json(
+          createSystemObjectsResponse({
+            items: [],
+            snapshotAt: null,
+            snapshotMissing: true,
+          }),
+        );
+      }
+      if (scenario === "empty") {
+        return HttpResponse.json(createSystemObjectsResponse({ items: [] }));
+      }
+      return HttpResponse.json(
+        createSystemObjectsResponse({
+          items: [createSnapshotObject()],
+        }),
+      );
+    }),
+
+    "import.groupsPreview": http.get(url("import.groupsPreview"), ({ request }) => {
+      const err = maybeScenarioError("import.groupsPreview");
+      if (err) return err;
+      const system = new URL(request.url).searchParams.get("system") ?? "keycloak";
+      const scenario = getScenario();
+      if (scenario === "snapshotMissing") {
+        return HttpResponse.json(
+          createImportGroupsPreviewResponse({
+            system,
+            snapshotAt: null,
+            snapshotMissing: true,
+            groups: [],
+          }),
+        );
+      }
+      if (scenario === "empty") {
+        return HttpResponse.json(createImportGroupsPreviewResponse({ system, groups: [] }));
+      }
+      return HttpResponse.json(createImportGroupsPreviewResponse({ system }));
+    }),
+
+    "import.groupsApply": http.post(url("import.groupsApply"), () => {
+      const err = maybeScenarioError("import.groupsApply");
+      if (err) return err;
+      return HttpResponse.json(createImportGroupsApplyResponse());
+    }),
+
+    "import.membersPreview": http.get(url("import.membersPreview"), () => {
+      const err = maybeScenarioError("import.membersPreview");
+      if (err) return err;
+      const scenario = getScenario();
+      if (scenario === "snapshotMissing") {
+        return HttpResponse.json(
+          createImportMembersPreviewResponse({
+            snapshotAt: null,
+            snapshotMissing: true,
+            grants: [],
+            orphans: [],
+            termRange: { perpetualCount: 0 },
+          }),
+        );
+      }
+      if (scenario === "empty") {
+        return HttpResponse.json(
+          createImportMembersPreviewResponse({
+            grants: [],
+            orphans: [],
+            termRange: { perpetualCount: 0 },
+          }),
+        );
+      }
+      return HttpResponse.json(createImportMembersPreviewResponse());
+    }),
+
+    "import.membersApply": http.post(url("import.membersApply"), ({ request }) => {
+      const err = maybeScenarioError("import.membersApply");
+      if (err) return err;
+      if (new URL(request.url).searchParams.get("format") === "csv") {
+        return new HttpResponse("entitlementId,created,skipped\n10,5,0\n", {
+          status: 200,
+          headers: { "content-type": "text/csv; charset=utf-8" },
+        });
+      }
+      return HttpResponse.json(createImportMembersApplyResponse());
+    }),
+
+    "drift.list": http.get(url("drift.list"), () => {
+      const err = maybeScenarioError("drift.list");
+      if (err) return err;
+      if (getScenario() === "empty") {
+        return HttpResponse.json({ items: [], nextCursor: null });
+      }
+      return HttpResponse.json({
+        items: [createDriftItem()],
+        nextCursor: null,
+      });
+    }),
+
+    "reconcile.runs": http.get(url("reconcile.runs"), () => {
+      const err = maybeScenarioError("reconcile.runs");
+      if (err) return err;
+      if (getScenario() === "empty") {
+        return HttpResponse.json({ items: [], nextCursor: null });
+      }
+      return HttpResponse.json({
+        items: [createReconcileRun()],
+        nextCursor: null,
+      });
+    }),
+
+    "reconcile.summary": http.get(url("reconcile.summary"), () => {
+      const err = maybeScenarioError("reconcile.summary");
+      if (err) return err;
+      const scenario = getScenario();
+      if (scenario === "empty") {
+        return HttpResponse.json(createReconcileSummaryResponse({ systems: [] }));
+      }
+      if (scenario === "snapshotMissing") {
+        return HttpResponse.json(
+          createReconcileSummaryResponse({
+            systems: [
+              {
+                system: createSystemSummaryRef(),
+                ceiling: "observe",
+                snapshotAt: null,
+                snapshotMissing: true,
+                openDriftCount: 0,
+              },
+            ],
+          }),
+        );
+      }
+      return HttpResponse.json(createReconcileSummaryResponse());
+    }),
+
+    "drift.accept": http.post(url("drift.accept"), ({ params }) => {
+      const err = maybeScenarioError("drift.accept");
+      if (err) return err;
+      const id = parsePositiveParam(params.id, 401);
+      return HttpResponse.json(
+        createDriftAcceptResponse({
+          drift: createDriftItem({
+            id,
+            resolvedAt: "2026-11-27T12:40:00Z",
+            resolution: "accepted",
+            grantId: 109,
+          }),
+        }),
+      );
+    }),
+
+    "drift.enforce": http.post(url("drift.enforce"), () => {
+      const err = maybeScenarioError("drift.enforce");
+      if (err) return err;
+      return HttpResponse.json(createTaskAccepted({ taskId: allocateTaskId() }), { status: 202 });
+    }),
+
+    "externalAccounts.link": http.post(
+      url("externalAccounts.link"),
+      async ({ params, request }) => {
+        const err = maybeScenarioError("externalAccounts.link");
+        if (err) return err;
+        const id = parsePositiveParam(params.id, 301);
+        const body = await readJsonRecord(request);
+        const personId =
+          typeof body.personId === "number" && Number.isInteger(body.personId) ? body.personId : 1;
+        return HttpResponse.json(createExternalAccount({ id, personId }));
+      },
+    ),
+
+    "settings.effective": http.get(url("settings.effective"), () => {
+      const err = maybeScenarioError("settings.effective");
+      if (err) return err;
+      return HttpResponse.json(createEffectiveSettings());
+    }),
+
+    "adminSettings.get": http.get(url("adminSettings.get"), () => {
+      const err = maybeScenarioError("adminSettings.get");
+      if (err) return err;
+      return HttpResponse.json(createAdminSettingsResponse());
+    }),
+
+    "adminSettings.update": http.put(url("adminSettings.update"), async ({ request }) => {
+      const err = maybeScenarioError("adminSettings.update");
+      if (err) return err;
+      const body = await readJsonRecord(request);
+      const revision =
+        typeof body.revision === "number" && Number.isInteger(body.revision)
+          ? body.revision + 1
+          : 2;
+      const base = createAdminSettings();
+      const rawSettings =
+        typeof body.settings === "object" && body.settings !== null
+          ? (body.settings as Record<string, unknown>)
+          : {};
+      const rawTerms =
+        typeof rawSettings.terms === "object" && rawSettings.terms !== null
+          ? (rawSettings.terms as Record<string, unknown>)
+          : {};
+      const mergeTerm = (
+        termBase: typeof base.terms.standard,
+        termPatch: unknown,
+      ): typeof base.terms.standard => {
+        if (typeof termPatch !== "object" || termPatch === null) return termBase;
+        const patchObj = termPatch as Record<string, unknown>;
+        const next: Record<string, unknown> = {
+          ...termBase,
+          ...patchObj,
+        };
+        if (patchObj.maxDays === null) {
+          delete next.maxDays;
+        }
+        return next as typeof base.terms.standard;
+      };
+      const merged = {
+        ...base,
+        ...rawSettings,
+        approvals: {
+          ...base.approvals,
+          ...(typeof rawSettings.approvals === "object" && rawSettings.approvals !== null
+            ? (rawSettings.approvals as Record<string, unknown>)
+            : {}),
+        },
+        terms: {
+          standard: mergeTerm(base.terms.standard, rawTerms.standard),
+          privileged: mergeTerm(base.terms.privileged, rawTerms.privileged),
+        },
+        registration: {
+          ...base.registration,
+          ...(typeof rawSettings.registration === "object" && rawSettings.registration !== null
+            ? (rawSettings.registration as Record<string, unknown>)
+            : {}),
+        },
+      };
+      return HttpResponse.json(
+        createUpdateAdminSettingsResponse({
+          settings: createAdminSettings(merged),
+          revision,
+        }),
+      );
+    }),
+
+    "setup.get": http.get(url("setup.get"), () => {
+      const err = maybeScenarioError("setup.get");
+      if (err) return err;
+      return HttpResponse.json({
+        ...createSetupState({ openSteps: 0 }),
+        ...createSetupCompletion(),
+      });
+    }),
+
+    "setup.complete": http.post(url("setup.complete"), () => {
+      const err = maybeScenarioError("setup.complete");
+      if (err) return err;
+      return HttpResponse.json(createSetupCompletion());
+    }),
+
+    "audit.list": http.get(url("audit.list"), () => {
+      const err = maybeScenarioError("audit.list");
+      if (err) return err;
+      if (getScenario() === "empty") {
+        return HttpResponse.json({ items: [], nextCursor: null });
+      }
+      return HttpResponse.json({
+        items: [createAuditEvent()],
+        nextCursor: null,
+      });
+    }),
+
+    "metrics.report": http.get(url("metrics.report"), ({ request }) => {
+      const err = maybeScenarioError("metrics.report");
+      if (err) return err;
+      if (new URL(request.url).searchParams.get("format") === "csv") {
+        return new HttpResponse("metric,value\nactiveGrants,42\n", {
+          status: 200,
+          headers: { "content-type": "text/csv; charset=utf-8" },
+        });
+      }
+      if (getScenario() === "empty") {
+        return HttpResponse.json(
+          createMetricsReport({
+            activeGrants: { total: 0, withExpiry: 0, perpetual: 0 },
+            approverCoverage: { requestTotal: 0, requestWithApprover: 0, importedTotal: 0 },
+            driftByWeek: [],
+            catalogChangesCount: 0,
+            importCounts: { orphans: 0, extra: 0 },
+          }),
+        );
+      }
+      return HttpResponse.json(createMetricsReport());
+    }),
+  } satisfies Record<RouteKey, HttpHandler>;
+
+  return {
+    handlerMap,
+    handlers: Object.values(handlerMap),
+    getScenario,
+    setScenario: (scenario: MockScenario) => {
+      currentScenario = scenario;
+    },
+    resetTaskPolls,
+  };
+}
+
+export function createContractHandlerMap(
+  options: ContractMockOptions = {},
+): Record<RouteKey, HttpHandler> {
+  return createContractMocks(options).handlerMap;
+}
+
+export function createContractHandlers(options: ContractMockOptions = {}): HttpHandler[] {
+  return createContractMocks(options).handlers;
+}
+
+export const contractHandlerMap: Record<RouteKey, HttpHandler> = createContractHandlerMap();
+export const contractHandlers: HttpHandler[] = Object.values(contractHandlerMap);

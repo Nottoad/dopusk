@@ -1,0 +1,505 @@
+import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import { type AppConfig, loadConfig } from "@dopusk/config";
+import {
+  approvalsDecidedResponseSchema,
+  approvalsListResponseSchema,
+  errorEnvelopeSchema,
+  itemDecisionResponseSchema,
+} from "@dopusk/contract";
+import { type Actor, AUDIT_ACTION, getSettingsState, updateAdminSettings } from "@dopusk/core";
+import {
+  createApiBoss,
+  type DopuskDatabase,
+  grantAppRolePrivileges,
+  migratePgBoss,
+  syncTargetSystems,
+} from "@dopusk/db";
+import { createTestDatabase, ManualClock, type TestDatabase } from "@dopusk/testing";
+import { sql } from "kysely";
+import type { PgBoss } from "pg-boss";
+import { createApprovalHandlers } from "../src/approvals";
+import { type ApiApp, createApp } from "../src/index";
+import { blockOutboundNetwork } from "./offline";
+
+blockOutboundNetwork();
+
+const TEST_ENV: Record<string, string> = {
+  DOPUSK_ENV: "test",
+  DOPUSK_APP_BASE_URL: "https://dopusk.example.com",
+  DOPUSK_AUTH_ISSUER: "https://idp.example.com/realms/main",
+  DOPUSK_AUTH_CLIENT_ID: "dopusk-web",
+  DOPUSK_AUTH_IDENTITY_SYSTEM: "keycloak",
+  DOPUSK_DATABASE_URL: "postgres://user:pass@127.0.0.1:5432/dopusk",
+  DOPUSK_AUTH_SECRET: "api-approvals-session-secret-32-bytes",
+  DOPUSK_OIDC_CLIENT_SECRET: "api-approvals-oidc-secret-value",
+};
+
+const TEST_YAML = `
+env: test
+app:
+  baseUrl: https://dopusk.example.com
+auth:
+  issuer: https://idp.example.com/realms/main
+  clientId: dopusk-web
+  identitySystem: keycloak
+systems:
+  - code: keycloak
+    name: Keycloak
+    type: keycloak
+    connection:
+      baseUrl: https://idp.example.com
+      realm: main
+    secrets:
+      clientSecret: KC_APPR_TEST_SECRET
+    reconcileCeiling: enforce
+notify:
+  channels:
+    - name: test-log
+      adapter: log
+  routes:
+    "*": test-log
+`;
+
+function makeTestConfig(): AppConfig {
+  return loadConfig(TEST_ENV, { profile: "api", yaml: TEST_YAML });
+}
+
+describe("Approvals HTTP API (/api/approvals, /api/request-items/:id/decision)", () => {
+  let testDb: TestDatabase;
+  let db: DopuskDatabase;
+  let boss: PgBoss;
+  let app: ApiApp;
+  const clock = new ManualClock("2026-07-15T12:00:00.000Z");
+
+  const actors: Record<string, Extract<Actor, { kind: "user" }>> = {};
+  let stdEntId: number;
+  let otherEntId: number;
+  let privEnt2Id: number;
+
+  beforeAll(async () => {
+    testDb = await createTestDatabase();
+    db = testDb.appDb;
+    await migratePgBoss(testDb.url);
+    await grantAppRolePrivileges(testDb.ownerDb);
+
+    const config = makeTestConfig();
+    await syncTargetSystems(db, config.systems);
+    const systemId = (
+      await db
+        .selectFrom("target_system")
+        .select("id")
+        .where("code", "=", "keycloak")
+        .executeTakeFirstOrThrow()
+    ).id;
+
+    const seedActor = async (
+      key: string,
+      login: string,
+      fullName: string,
+      role: "admin" | "user",
+    ) => {
+      const person = await db
+        .insertInto("person")
+        .values({
+          login,
+          full_name: fullName,
+          email: `${login}@example.com`,
+          kind: "employee",
+          status: "active",
+        })
+        .returning("id")
+        .executeTakeFirstOrThrow();
+      const userId = `api-appr-${key}`;
+      await db
+        .insertInto("auth_user")
+        .values({
+          id: userId,
+          name: fullName,
+          email: `${login}@example.com`,
+          role,
+          person_id: person.id,
+          locale: "en",
+        })
+        .execute();
+      actors[key] = {
+        kind: "user",
+        userId,
+        personId: Number(person.id),
+        login,
+        role,
+        locale: "en",
+      };
+    };
+
+    await seedActor("admin1", "api.appr.admin1", "Elena Admin", "admin");
+    await seedActor("admin2", "api.appr.admin2", "Oleg Admin", "admin");
+    await seedActor("owner1", "api.appr.owner1", "Dmitry Owner", "user");
+    await seedActor("user1", "api.appr.user1", "Anna User", "user");
+    await seedActor("user2", "api.appr.user2", "Roman User", "user");
+    await seedActor("user3", "api.appr.user3", "Ivan User", "user");
+
+    const seedEnt = async (
+      code: string,
+      name: string,
+      approvalClass: "standard" | "privileged" = "standard",
+      approvalsRequired: 1 | 2 | null = null,
+    ) =>
+      Number(
+        (
+          await db
+            .insertInto("entitlement")
+            .values({
+              system_id: systemId,
+              code,
+              name,
+              external_ref: JSON.stringify({ object: `/${code}` }),
+              approval_class: approvalClass,
+              approvals_required: approvalsRequired,
+              is_requestable: true,
+            })
+            .returning("id")
+            .executeTakeFirstOrThrow()
+        ).id,
+      );
+
+    stdEntId = await seedEnt("grafana-edit", "Grafana Editor");
+    otherEntId = await seedEnt("vault-read", "Vault Read");
+    privEnt2Id = await seedEnt("kc-admin", "Keycloak Admin", "privileged", 2);
+
+    await db
+      .insertInto("entitlement_owner")
+      .values([
+        { entitlement_id: String(stdEntId), person_id: String(actors.owner1?.personId ?? 0) },
+        { entitlement_id: String(privEnt2Id), person_id: String(actors.owner1?.personId ?? 0) },
+      ])
+      .execute();
+
+    boss = createApiBoss(testDb.appUrl);
+    let started: Promise<boolean> | undefined;
+    const bossReady = () => {
+      started ??= boss.start({ attempts: 3 }).then(
+        () => true,
+        () => false,
+      );
+      return started;
+    };
+    const resolveActor = async (request: Request): Promise<Actor | null> =>
+      actors[request.headers.get("x-test-actor") ?? ""] ?? null;
+
+    const approvalHandlers = createApprovalHandlers({
+      db,
+      config,
+      clock,
+      resolveRequestActor: resolveActor,
+      boss,
+      bossReady,
+    });
+
+    app = createApp({
+      config,
+      db,
+      clock,
+      boss,
+      resolveActor,
+      handlers: approvalHandlers,
+    });
+  }, 120_000);
+
+  afterAll(async () => {
+    await app?.stop().catch(() => {});
+    await testDb?.stop();
+  }, 60_000);
+
+  async function call(
+    method: string,
+    path: string,
+    actor?: string,
+    body?: unknown,
+  ): Promise<{ status: number; body: unknown }> {
+    const res = await app.handle(
+      new Request(`http://localhost${path}`, {
+        method,
+        headers: {
+          ...(actor ? { "x-test-actor": actor } : {}),
+          ...(body !== undefined ? { "content-type": "application/json" } : {}),
+        },
+        ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+      }),
+    );
+    const text = await res.text();
+    return { status: res.status, body: text ? JSON.parse(text) : null };
+  }
+
+  it("requires authentication and owner_or_admin role for approval queues", async () => {
+    expect((await call("GET", "/api/approvals")).status).toBe(401);
+    expect((await call("GET", "/api/approvals", "user1")).status).toBe(403);
+    expect((await call("GET", "/api/approvals/decided", "user1")).status).toBe(403);
+
+    const ownerQueue = await call("GET", "/api/approvals", "owner1");
+    expect(ownerQueue.status).toBe(200);
+    const parsedOwner = approvalsListResponseSchema.parse(ownerQueue.body);
+    expect(parsedOwner.noApprover).toBeUndefined();
+  });
+
+  it("handles full request-item decision flow through createApp with outbox, notifications, race, and pagination", async () => {
+    // Submit a 2-item request via POST /api/requests (user1 -> user2)
+    const created = await call("POST", "/api/requests", "user1", {
+      beneficiaryId: actors.user2?.personId,
+      justification: "On-call rotation",
+      items: [{ entitlementId: stdEntId, perpetual: true }, { entitlementId: privEnt2Id }],
+    });
+    expect(created.status).toBe(201);
+    const reqDetail = created.body as {
+      id: number;
+      items: Array<{ id: number; entitlement: { id: number } }>;
+    };
+    const stdItemId = reqDetail.items.find((i) => i.entitlement.id === stdEntId)?.id ?? 0;
+    const privItemId = reqDetail.items.find((i) => i.entitlement.id === privEnt2Id)?.id ?? 0;
+
+    // Owner sees only standard item, not privileged item
+    const ownerList = await call("GET", "/api/approvals", "owner1");
+    expect(ownerList.status).toBe(200);
+    const ownerParsed = approvalsListResponseSchema.parse(ownerList.body);
+    expect(ownerParsed.items.map((i) => i.itemId)).toEqual([stdItemId]);
+
+    // Owner cannot decide privileged item
+    const ownerPriv = await call("POST", `/api/request-items/${privItemId}/decision`, "owner1", {
+      decision: "approved",
+    });
+    expect(ownerPriv.status).toBe(403);
+
+    // Author and beneficiary cannot decide standard item
+    for (const selfActor of ["user1", "user2"]) {
+      const res = await call("POST", `/api/request-items/${stdItemId}/decision`, selfActor, {
+        decision: "approved",
+      });
+      expect(res.status).toBe(403);
+      expect(errorEnvelopeSchema.parse(res.body).details).toMatchObject({ reason: "own_request" });
+    }
+
+    // Concurrent race on stdItemId between owner1 and admin1: one wins, one gets 409 already_decided
+    const [r1, r2] = await Promise.all([
+      call("POST", `/api/request-items/${stdItemId}/decision`, "owner1", { decision: "approved" }),
+      call("POST", `/api/request-items/${stdItemId}/decision`, "admin1", { decision: "approved" }),
+    ]);
+    const statuses = [r1.status, r2.status].sort();
+    expect(statuses).toEqual([200, 409]);
+    const winnerRes = r1.status === 200 ? r1 : r2;
+    const loserRes = r1.status === 409 ? r1 : r2;
+    expect(itemDecisionResponseSchema.parse(winnerRes.body).item.status).toBe("approved");
+    expect(errorEnvelopeSchema.parse(loserRes.body).details).toMatchObject({
+      reason: "already_decided",
+    });
+
+    // Verify sync_grant outbox task + pg-boss job + item.approved notification + audit event
+    const grant = await db
+      .selectFrom("access_grant")
+      .selectAll()
+      .where("request_item_id", "=", String(stdItemId))
+      .executeTakeFirstOrThrow();
+    expect(grant.status).toBe("pending");
+
+    const syncTask = await db
+      .selectFrom("outbox_task")
+      .selectAll()
+      .where("grant_id", "=", grant.id)
+      .where("operation", "=", "sync_grant")
+      .executeTakeFirstOrThrow();
+    expect(syncTask.status).toBe("queued");
+
+    const approvedNotif = await db
+      .selectFrom("notification")
+      .selectAll()
+      .where("dedupe_key", "=", `item.approved:${stdItemId}`)
+      .executeTakeFirstOrThrow();
+    expect(approvedNotif.event).toBe("item.approved");
+
+    const auditRes = await sql<{ action: string }>`
+      SELECT action FROM audit_event
+      WHERE object_type = 'request_item' AND object_id = ${String(stdItemId)}::bigint
+    `.execute(db);
+    expect(auditRes.rows.map((r) => r.action)).toContain(AUDIT_ACTION.DECISION_RECORDED);
+
+    // Two-step privileged item: admin1 approves step 1 -> admin2 rejects step 2 (validation < 10 chars fails)
+    const step1 = await call("POST", `/api/request-items/${privItemId}/decision`, "admin1", {
+      decision: "approved",
+    });
+    expect(step1.status).toBe(200);
+    const step1Parsed = itemDecisionResponseSchema.parse(step1.body);
+    expect(step1Parsed.step).toBe(1);
+    expect(step1Parsed.item.status).toBe("pending");
+    expect(step1Parsed.item.currentStep).toBe(2);
+
+    const sameApprover = await call("POST", `/api/request-items/${privItemId}/decision`, "admin1", {
+      decision: "approved",
+    });
+    expect(sameApprover.status).toBe(403);
+    expect(errorEnvelopeSchema.parse(sameApprover.body).details).toMatchObject({
+      reason: "previous_step_approver",
+    });
+
+    const shortReject = await call("POST", `/api/request-items/${privItemId}/decision`, "admin2", {
+      decision: "rejected",
+      comment: "short",
+    });
+    expect(shortReject.status).toBe(422);
+    expect(errorEnvelopeSchema.parse(shortReject.body).details).toMatchObject({
+      issues: [{ path: "comment" }],
+    });
+
+    const step2Reject = await call("POST", `/api/request-items/${privItemId}/decision`, "admin2", {
+      decision: "rejected",
+      comment: "Privileged role requires security clearance first.",
+    });
+    expect(step2Reject.status).toBe(200);
+    expect(itemDecisionResponseSchema.parse(step2Reject.body).item.status).toBe("rejected");
+
+    // Request is now in_progress because stdItemId is approved and privItemId is rejected
+    const reqAfter = await db
+      .selectFrom("request")
+      .select("status")
+      .where("id", "=", String(reqDetail.id))
+      .executeTakeFirstOrThrow();
+    expect(reqAfter.status).toBe("in_progress");
+
+    // Decided list for admin1 & admin2
+    const decidedAdmin1 = await call("GET", "/api/approvals/decided", "admin1");
+    expect(decidedAdmin1.status).toBe(200);
+    const parsedDecided = approvalsDecidedResponseSchema.parse(decidedAdmin1.body);
+    expect(parsedDecided.items.some((entry) => entry.item.itemId === privItemId)).toBe(true);
+  });
+
+  it("enforces owner_only and returns noApprover for admins when pool is empty", async () => {
+    const initial = await getSettingsState(db);
+    let currentRevision = (
+      await updateAdminSettings(
+        db,
+        actors.admin1 ?? null,
+        { settings: { approvals: { standardMode: "owner_only" } }, revision: initial.revision },
+        { clock },
+      )
+    ).revision;
+
+    try {
+      const created = await call("POST", "/api/requests", "user1", {
+        justification: "Need owned and unowned standard items",
+        items: [
+          { entitlementId: stdEntId, perpetual: true },
+          { entitlementId: otherEntId, perpetual: true },
+        ],
+      });
+      expect(created.status).toBe(201);
+      const reqDetail = created.body as {
+        items: Array<{ id: number; entitlement: { id: number } }>;
+      };
+      const ownedItemId = reqDetail.items.find((i) => i.entitlement.id === stdEntId)?.id ?? 0;
+
+      // owner_only: admin1 cannot decide ownedItemId while owner1 exists
+      const adminBlocked = await call(
+        "POST",
+        `/api/request-items/${ownedItemId}/decision`,
+        "admin1",
+        {
+          decision: "approved",
+        },
+      );
+      expect(adminBlocked.status).toBe(403);
+
+      // Make owner1 the requester of stdEntId (sole owner) -> pool is empty -> appears in admin's noApprover[]
+      const ownerSelf = await call("POST", "/api/requests", "owner1", {
+        justification: "Owner requesting own owned resource",
+        items: [{ entitlementId: stdEntId, perpetual: true }],
+      });
+      expect(ownerSelf.status).toBe(201);
+      const ownerSelfItemId =
+        (ownerSelf.body as { items: Array<{ id: number }> }).items[0]?.id ?? 0;
+
+      const adminQueue = await call("GET", "/api/approvals?limit=1", "admin1");
+      expect(adminQueue.status).toBe(200);
+      const parsed = approvalsListResponseSchema.parse(adminQueue.body);
+      expect(parsed.noApprover?.some((entry) => entry.itemId === ownerSelfItemId)).toBe(true);
+    } finally {
+      currentRevision = (
+        await updateAdminSettings(
+          db,
+          actors.admin1 ?? null,
+          {
+            settings: { approvals: { standardMode: initial.settings.approvals.standardMode } },
+            revision: currentRevision,
+          },
+          { clock },
+        )
+      ).revision;
+    }
+  });
+
+  it("hides decided item approver name from outsiders under requestVisibility=participants while keeping 409 person for race losers", async () => {
+    const initial = await getSettingsState(db);
+    let currentRevision = (
+      await updateAdminSettings(
+        db,
+        actors.admin1 ?? null,
+        {
+          settings: {
+            requestVisibility: "participants",
+            approvals: { standardMode: "owner_or_admin" },
+          },
+          revision: initial.revision,
+        },
+        { clock },
+      )
+    ).revision;
+
+    try {
+      const created = await call("POST", "/api/requests", "user3", {
+        justification: "Visibility check request",
+        items: [{ entitlementId: stdEntId, perpetual: true }],
+      });
+      expect(created.status).toBe(201);
+      const reqDetail = created.body as { id: number; items: Array<{ id: number }> };
+      const itemId = reqDetail.items[0]?.id ?? 0;
+
+      const outsiderPending = await call("POST", `/api/request-items/${itemId}/decision`, "user2", {
+        decision: "approved",
+      });
+      expect(outsiderPending.status).toBe(403);
+      expect(errorEnvelopeSchema.parse(outsiderPending.body).details).not.toHaveProperty("person");
+
+      const [r1, r2] = await Promise.all([
+        call("POST", `/api/request-items/${itemId}/decision`, "owner1", { decision: "approved" }),
+        call("POST", `/api/request-items/${itemId}/decision`, "admin1", { decision: "approved" }),
+      ]);
+      expect([r1.status, r2.status].sort()).toEqual([200, 409]);
+      const loserRes = r1.status === 409 ? r1 : r2;
+      const winnerName = r1.status === 200 ? "Dmitry Owner" : "Elena Admin";
+      expect(errorEnvelopeSchema.parse(loserRes.body).details).toMatchObject({
+        reason: "already_decided",
+        person: winnerName,
+      });
+
+      const outsiderRead = await call("GET", `/api/requests/${reqDetail.id}`, "user2");
+      expect(outsiderRead.status).toBe(403);
+
+      const outsiderDecided = await call("POST", `/api/request-items/${itemId}/decision`, "user2", {
+        decision: "approved",
+      });
+      expect(outsiderDecided.status).toBe(403);
+      expect(errorEnvelopeSchema.parse(outsiderDecided.body).details).not.toHaveProperty("person");
+    } finally {
+      currentRevision = (
+        await updateAdminSettings(
+          db,
+          actors.admin1 ?? null,
+          {
+            settings: {
+              requestVisibility: initial.settings.requestVisibility,
+              approvals: { standardMode: initial.settings.approvals.standardMode },
+            },
+            revision: currentRevision,
+          },
+          { clock },
+        )
+      ).revision;
+    }
+  });
+});

@@ -1,0 +1,808 @@
+import { type AppConfig, systemClock } from "@dopusk/config";
+import type {
+  AdminSettings,
+  CatalogTerm,
+  ImportMemberOrphan,
+  ImportMembersApplyResponse,
+  ImportMembersPreviewResponse,
+  PersonKind,
+} from "@dopusk/contract";
+import type { DB, DopuskDatabase, Entitlement, Json } from "@dopusk/db";
+import { type Selectable, sql, type Transaction } from "kysely";
+import type { Actor } from "../actor";
+import {
+  AUDIT_ACTION,
+  AUDIT_OBJECT_TYPE,
+  type AuditedTransactionOptions,
+  type AuditReceipt,
+  auditedTransaction,
+} from "../audit";
+import { requireAdmin, type UserActor } from "../auth";
+import { toTerm } from "../catalog/service";
+import type { Clock } from "../clock";
+import { AppError } from "../errors";
+import { getSettings } from "../settings";
+import { getSystemSnapshotMeta } from "../snapshot";
+
+type ImportDb = DopuskDatabase | Transaction<DB>;
+
+type AccessRow = Pick<
+  Selectable<Entitlement>,
+  | "id"
+  | "system_id"
+  | "code"
+  | "name"
+  | "external_ref"
+  | "approval_class"
+  | "term_policy"
+  | "default_term_days"
+  | "max_term_days"
+  | "reconcile_mode"
+  | "revision"
+>;
+
+export interface MemberImportOptions {
+  config: AppConfig;
+  clock?: Clock;
+  correlationId?: string;
+  secretValues?: readonly string[];
+}
+
+// Account lists of the system's `connection.import`; an account is matched by login or external id.
+interface ImportRules {
+  excluded: ReadonlySet<string>;
+  service: ReadonlySet<string>;
+  legacy: ReadonlySet<string>;
+  external: ReadonlySet<string>;
+}
+
+interface PlannedMember {
+  externalId: string;
+  login: string | null;
+  email: string;
+  linkByEmail: boolean;
+  fullName: string | null;
+  title: string | null;
+  team: string | null;
+  accountId: string | null;
+}
+
+interface AccountRow {
+  id: string;
+  external_id: string;
+  person_id: string | null;
+}
+
+interface AccessPlan {
+  row: AccessRow;
+  term: CatalogTerm;
+  memberCount: number;
+  toImport: PlannedMember[];
+  skipped: number;
+  orphans: ImportMemberOrphan[];
+}
+
+interface ImportPlan {
+  plans: AccessPlan[];
+  accounts: ReadonlyMap<string, AccountRow>;
+  openPairs: Set<string>;
+}
+
+interface PersonRef {
+  id: string;
+  login: string;
+  kind: string;
+  status: string;
+}
+
+// Persons as seen by one import: updated while linking, so an account met in several
+// access items keeps its first person.
+interface PeopleContext {
+  byEmail: Map<string, PersonRef[]>;
+  byId: Map<string, PersonRef>;
+  accountOwner: Map<string, string | null>;
+  withAccount: Set<string>;
+  takenLogins: Set<string>;
+}
+
+interface LoadedAccesses {
+  systemId: string;
+  systemCode: string;
+  rows: AccessRow[];
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const OPEN_GRANT_STATUSES = ["pending", "active", "revoking"] as const;
+// Employee and guest emails are unique; a second account of such a person becomes `legacy`.
+const EMAIL_OWNER_KINDS: ReadonlySet<string> = new Set(["employee", "guest"]);
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function nonEmpty(value: unknown): string | null {
+  return typeof value === "string" && value.trim().length > 0 ? value.trim() : null;
+}
+
+function normalizeIdentifier(value: string): string {
+  return value.trim().toLowerCase();
+}
+
+function auditOptions(
+  admin: UserActor,
+  options: MemberImportOptions,
+  clock: Clock,
+): AuditedTransactionOptions {
+  return {
+    actor: admin,
+    clock,
+    correlationId: options.correlationId,
+    secretValues: options.secretValues,
+  };
+}
+
+function importRules(systemCode: string, config: AppConfig): ImportRules {
+  const raw: unknown = config.systems.find((entry) => entry.code === systemCode)?.connection.import;
+  const record = isPlainRecord(raw) ? raw : {};
+  const list = (key: string): ReadonlySet<string> => {
+    const values = record[key];
+    return new Set(
+      (Array.isArray(values) ? values : [])
+        .filter((value): value is string => typeof value === "string")
+        .map(normalizeIdentifier)
+        .filter((value) => value.length > 0),
+    );
+  };
+  return {
+    excluded: list("excludeAccounts"),
+    service: list("serviceAccounts"),
+    legacy: list("legacyAccounts"),
+    external: list("externalAccounts"),
+  };
+}
+
+function listed(set: ReadonlySet<string>, ...identifiers: Array<string | null>): boolean {
+  return identifiers.some((id) => id !== null && set.has(normalizeIdentifier(id)));
+}
+
+async function loadAccesses(
+  db: ImportDb,
+  ids: readonly number[],
+  lock: boolean,
+): Promise<LoadedAccesses> {
+  let query = db
+    .selectFrom("entitlement")
+    .select([
+      "id",
+      "system_id",
+      "code",
+      "name",
+      "external_ref",
+      "approval_class",
+      "term_policy",
+      "default_term_days",
+      "max_term_days",
+      "reconcile_mode",
+      "revision",
+    ])
+    .where("id", "in", ids.map(String));
+  if (lock) {
+    // Locked in id order, so concurrent imports of the same access never deadlock.
+    query = query.forUpdate();
+  }
+  const found = new Map(
+    (await query.orderBy("id", "asc").execute()).map((row) => [Number(row.id), row]),
+  );
+  const rows: AccessRow[] = [];
+  for (const id of ids) {
+    const row = found.get(id);
+    if (!row) {
+      throw new AppError("not_found", `Access item ${id} not found`);
+    }
+    rows.push(row);
+  }
+  const systemId = rows[0]?.system_id;
+  if (systemId === undefined || rows.some((row) => row.system_id !== systemId)) {
+    throw new AppError("validation", "Access items must belong to one system", {
+      issues: [{ path: "entitlementIds", message: "Select access items of one system" }],
+    });
+  }
+  const system = await db
+    .selectFrom("target_system")
+    .select("code")
+    .where("id", "=", systemId)
+    .executeTakeFirstOrThrow();
+  return { systemId, systemCode: system.code, rows };
+}
+
+function externalObject(row: AccessRow): string | null {
+  const ref = row.external_ref;
+  return isPlainRecord(ref) && typeof ref.object === "string" && ref.object.trim() !== ""
+    ? ref.object
+    : null;
+}
+
+function expectedAccessLevel(row: AccessRow): string | null {
+  const ref = row.external_ref;
+  return isPlainRecord(ref) ? nonEmpty(ref.accessLevel) : null;
+}
+
+function memberAccessLevel(attrs: Json | undefined): string | null {
+  return isPlainRecord(attrs) ? nonEmpty(attrs.accessLevel) : null;
+}
+
+async function loadPlans(
+  db: ImportDb,
+  systemId: string,
+  isIdentitySystem: boolean,
+  rows: readonly AccessRow[],
+  settings: AdminSettings,
+  rules: ImportRules,
+): Promise<ImportPlan> {
+  const objects = [
+    ...new Set(rows.map(externalObject).filter((object): object is string => object !== null)),
+  ];
+  const memberRows =
+    objects.length === 0
+      ? []
+      : await db
+          .selectFrom("external_object as member")
+          .leftJoin("external_object as account", (join) =>
+            join
+              .onRef("account.system_id", "=", "member.system_id")
+              .on("account.kind", "=", "account")
+              .onRef("account.external_id", "=", "member.external_id"),
+          )
+          .select([
+            "member.parent_external_id",
+            "member.external_id",
+            "member.name as member_name",
+            "member.attrs as member_attrs",
+            "account.attrs as account_attrs",
+          ])
+          .where("member.system_id", "=", systemId)
+          .where("member.kind", "=", "membership")
+          .where("member.parent_external_id", "in", objects)
+          .orderBy("member.external_id", "asc")
+          .execute();
+  const memberIds = [...new Set(memberRows.map((row) => row.external_id))];
+  const accountRows =
+    memberIds.length === 0
+      ? []
+      : await db
+          .selectFrom("external_account")
+          .select(["id", "external_id", "person_id"])
+          .where("system_id", "=", systemId)
+          .where("external_id", "in", memberIds)
+          .execute();
+  const openGrantRows = await db
+    .selectFrom("access_grant")
+    .select(["person_id", "entitlement_id"])
+    .where(
+      "entitlement_id",
+      "in",
+      rows.map((row) => row.id),
+    )
+    .where("status", "in", [...OPEN_GRANT_STATUSES])
+    .execute();
+
+  const membersByObject = new Map<string, typeof memberRows>();
+  for (const row of memberRows) {
+    const members = membersByObject.get(row.parent_external_id) ?? [];
+    members.push(row);
+    membersByObject.set(row.parent_external_id, members);
+  }
+  const accountByExternalId = new Map(accountRows.map((row) => [row.external_id, row]));
+  const openPairs = new Set(openGrantRows.map((row) => `${row.person_id}:${row.entitlement_id}`));
+
+  const plans = rows.map((row) => {
+    const members = membersByObject.get(externalObject(row) ?? "") ?? [];
+    const expectedLevel = expectedAccessLevel(row);
+    const entitlementId = Number(row.id);
+    const toImport: PlannedMember[] = [];
+    const orphans: ImportMemberOrphan[] = [];
+    let skipped = 0;
+
+    for (const member of members) {
+      const attrs = isPlainRecord(member.account_attrs) ? member.account_attrs : {};
+      const login = nonEmpty(member.member_name) ?? nonEmpty(attrs.login);
+      if (listed(rules.excluded, login, member.external_id)) {
+        skipped += 1;
+        continue;
+      }
+      const email = nonEmpty(attrs.email)?.toLowerCase() ?? null;
+      const orphan = (reason: ImportMemberOrphan["reason"]): void => {
+        orphans.push({
+          entitlementId,
+          externalId: member.external_id,
+          ...(login !== null ? { login } : {}),
+          reason,
+        });
+      };
+      if (attrs.enabled === false) {
+        orphan("disabled");
+        continue;
+      }
+      if (email === null) {
+        orphan("no_email");
+        continue;
+      }
+      const personId = accountByExternalId.get(member.external_id)?.person_id ?? null;
+      if (personId !== null && openPairs.has(`${personId}:${row.id}`)) {
+        skipped += 1;
+        continue;
+      }
+      const actualLevel = memberAccessLevel(member.member_attrs);
+      if (expectedLevel !== null && actualLevel !== null && actualLevel !== expectedLevel) {
+        orphan("different_level");
+        continue;
+      }
+      const names = [nonEmpty(attrs.firstName), nonEmpty(attrs.lastName)]
+        .filter((part): part is string => part !== null)
+        .join(" ");
+      toImport.push({
+        externalId: member.external_id,
+        login,
+        email,
+        linkByEmail: !isIdentitySystem || attrs.emailVerified === true,
+        fullName: nonEmpty(attrs.fullName) ?? (names.length > 0 ? names : null),
+        title: nonEmpty(attrs.title),
+        team: nonEmpty(attrs.team),
+        accountId: accountByExternalId.get(member.external_id)?.id ?? null,
+      });
+    }
+
+    return {
+      row,
+      term: toTerm(row, settings),
+      memberCount: members.length,
+      toImport,
+      skipped,
+      orphans,
+    };
+  });
+
+  return { plans, accounts: accountByExternalId, openPairs };
+}
+
+function emptyPeople(): PeopleContext {
+  return {
+    byEmail: new Map(),
+    byId: new Map(),
+    accountOwner: new Map(),
+    withAccount: new Set(),
+    takenLogins: new Set(),
+  };
+}
+
+// On apply the matched people are locked: an offboarding that disables one of them either
+// commits first and the import skips that person, or waits and revokes the imported grants.
+async function loadPeople(
+  db: ImportDb,
+  systemId: string,
+  plan: ImportPlan,
+  apply = true,
+): Promise<PeopleContext> {
+  const members = plan.plans.flatMap((access) => access.toImport);
+  if (members.length === 0) {
+    return emptyPeople();
+  }
+  const emails = [
+    ...new Set(members.filter((member) => member.linkByEmail).map((member) => member.email)),
+  ];
+  const linkedIds = [
+    ...new Set(
+      members
+        .map((member) => plan.accounts.get(member.externalId)?.person_id ?? null)
+        .filter((id): id is string => id !== null),
+    ),
+  ];
+  const personColumns = ["id", "login", "kind", "email", "status"] as const;
+  const [emailOwners, linkedPersons, linkedAccounts, loginRows] = await Promise.all([
+    emails.length === 0
+      ? []
+      : db
+          .selectFrom("person")
+          .select(personColumns)
+          .where(sql<boolean>`lower(email) IN (${sql.join(emails.map((email) => sql`${email}`))})`)
+          .$if(apply, (qb) => qb.forShare())
+          .execute(),
+    linkedIds.length === 0
+      ? []
+      : db
+          .selectFrom("person")
+          .select(personColumns)
+          .where("id", "in", linkedIds)
+          .$if(apply, (qb) => qb.forShare())
+          .execute(),
+    db
+      .selectFrom("external_account")
+      .select("person_id")
+      .where("system_id", "=", systemId)
+      .where("person_id", "is not", null)
+      .execute(),
+    apply ? db.selectFrom("person").select("login").execute() : [],
+  ]);
+
+  const people = emptyPeople();
+  for (const row of [...emailOwners, ...linkedPersons]) {
+    if (people.byId.has(row.id)) {
+      continue;
+    }
+    const person: PersonRef = { id: row.id, login: row.login, kind: row.kind, status: row.status };
+    people.byId.set(person.id, person);
+    if (row.email !== null) {
+      const key = row.email.toLowerCase();
+      people.byEmail.set(key, [...(people.byEmail.get(key) ?? []), person]);
+    }
+  }
+  for (const row of linkedAccounts) {
+    if (row.person_id !== null) {
+      people.withAccount.add(row.person_id);
+    }
+  }
+  for (const row of loginRows) {
+    people.takenLogins.add(row.login);
+  }
+  for (const [externalId, account] of plan.accounts) {
+    people.accountOwner.set(externalId, account.person_id);
+  }
+  return people;
+}
+
+async function attachAccountToPerson(
+  trx: Transaction<DB>,
+  systemId: string,
+  member: PlannedMember,
+  personId: string,
+): Promise<void> {
+  if (member.accountId === null) {
+    await trx
+      .insertInto("external_account")
+      .values({
+        system_id: systemId,
+        external_id: member.externalId,
+        login: member.login,
+        person_id: personId,
+        created_by_dopusk: false,
+      })
+      .onConflict((oc) =>
+        oc
+          .columns(["system_id", "external_id"])
+          .doUpdateSet({ person_id: personId })
+          .where("external_account.person_id", "is", null),
+      )
+      .execute();
+    return;
+  }
+  await trx
+    .updateTable("external_account")
+    .set({ person_id: personId })
+    .where("id", "=", member.accountId)
+    .where("person_id", "is", null)
+    .execute();
+}
+
+function matchExistingPerson(
+  member: PlannedMember,
+  people: PeopleContext,
+): { kind: "linked" | "email"; person: PersonRef } | null {
+  const linkedId = people.accountOwner.get(member.externalId) ?? null;
+  if (linkedId !== null) {
+    const linked = people.byId.get(linkedId);
+    if (!linked) {
+      throw new AppError("internal", `Person ${linkedId} of an account not found`);
+    }
+    return { kind: "linked", person: linked };
+  }
+
+  if (!member.linkByEmail) {
+    return null;
+  }
+  const matches = people.byEmail.get(member.email) ?? [];
+  const single = matches.length === 1 ? matches[0] : undefined;
+  if (single && !people.withAccount.has(single.id)) {
+    return { kind: "email", person: single };
+  }
+  return null;
+}
+
+function previewGrantCount(
+  access: AccessPlan,
+  openPairs: ReadonlySet<string>,
+  people: PeopleContext,
+): number {
+  let count = 0;
+  for (const member of access.toImport) {
+    const matched = matchExistingPerson(member, people);
+    if (matched) {
+      if (matched.person.status === "disabled") {
+        continue;
+      }
+      if (matched.kind === "email") {
+        people.withAccount.add(matched.person.id);
+        people.accountOwner.set(member.externalId, matched.person.id);
+      }
+      if (openPairs.has(`${matched.person.id}:${access.row.id}`)) {
+        continue;
+      }
+    }
+    count += 1;
+  }
+  return count;
+}
+
+// A person has at most one account per system. A disabled person gets neither the account nor
+// a grant: the membership stays as extra access for the reconciler.
+async function resolvePerson(
+  trx: Transaction<DB>,
+  systemId: string,
+  member: PlannedMember,
+  rules: ImportRules,
+  people: PeopleContext,
+): Promise<{ person: PersonRef; created: boolean } | null> {
+  const matched = matchExistingPerson(member, people);
+  if (matched) {
+    if (matched.person.status === "disabled") {
+      return null;
+    }
+    if (matched.kind === "email") {
+      await attachAccountToPerson(trx, systemId, member, matched.person.id);
+      people.withAccount.add(matched.person.id);
+      people.accountOwner.set(member.externalId, matched.person.id);
+    }
+    return { person: matched.person, created: false };
+  }
+
+  const matches = member.linkByEmail ? (people.byEmail.get(member.email) ?? []) : [];
+  const identifiers = [member.login, member.externalId] as const;
+  let kind: PersonKind = listed(rules.service, ...identifiers)
+    ? "service"
+    : listed(rules.legacy, ...identifiers)
+      ? "legacy"
+      : listed(rules.external, ...identifiers)
+        ? "guest"
+        : "employee";
+  if (EMAIL_OWNER_KINDS.has(kind) && matches.some((person) => EMAIL_OWNER_KINDS.has(person.kind))) {
+    kind = "legacy";
+  }
+
+  const base = member.login ?? member.email.split("@")[0] ?? member.externalId;
+  let login = base;
+  for (let suffix = 2; people.takenLogins.has(login); suffix += 1) {
+    login = `${base}-${suffix}`;
+  }
+  people.takenLogins.add(login);
+
+  const created = await trx
+    .insertInto("person")
+    .values({
+      login,
+      full_name: member.fullName ?? base,
+      email: member.linkByEmail ? member.email : null,
+      title: member.title,
+      team: member.team,
+      kind,
+      status: "active",
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  const person: PersonRef = { id: created.id, login, kind, status: "active" };
+  people.byId.set(person.id, person);
+  if (member.linkByEmail) {
+    people.byEmail.set(member.email, [...matches, person]);
+  }
+  people.withAccount.add(person.id);
+  people.accountOwner.set(member.externalId, person.id);
+  await attachAccountToPerson(trx, systemId, member, person.id);
+  return { person, created: true };
+}
+
+export async function previewMemberImport(
+  db: DopuskDatabase,
+  actor: Actor | null,
+  entitlementIds: readonly number[],
+  options: MemberImportOptions,
+): Promise<ImportMembersPreviewResponse> {
+  requireAdmin(actor);
+  const ids = [...new Set(entitlementIds)];
+  const accesses = await loadAccesses(db, ids, false);
+  const meta = await getSystemSnapshotMeta(db, accesses.systemId);
+  if (meta.snapshotMissing || meta.snapshotAt === null) {
+    return {
+      snapshotAt: null,
+      snapshotMissing: true,
+      grants: [],
+      orphans: [],
+      termRange: { perpetualCount: 0 },
+    };
+  }
+
+  const plan = await loadPlans(
+    db,
+    accesses.systemId,
+    accesses.systemCode === options.config.auth.identitySystem,
+    accesses.rows,
+    await getSettings(db),
+    importRules(accesses.systemCode, options.config),
+  );
+  const people = await loadPeople(db, accesses.systemId, plan, false);
+  const days = plan.plans.flatMap((access) =>
+    !access.term.perpetual && access.term.defaultDays !== undefined
+      ? [access.term.defaultDays]
+      : [],
+  );
+  return {
+    snapshotAt: meta.snapshotAt.toISOString(),
+    snapshotMissing: false,
+    grants: plan.plans.map((access) => ({
+      entitlementId: Number(access.row.id),
+      entitlementName: access.row.name,
+      count: previewGrantCount(access, plan.openPairs, people),
+      perpetual: access.term.perpetual,
+      ...(!access.term.perpetual && access.term.defaultDays !== undefined
+        ? { defaultDays: access.term.defaultDays }
+        : {}),
+    })),
+    orphans: plan.plans.flatMap((access) => access.orphans),
+    termRange: {
+      perpetualCount: plan.plans.filter((access) => access.term.perpetual).length,
+      ...(days.length > 0 ? { minDays: Math.min(...days), maxDays: Math.max(...days) } : {}),
+    },
+  };
+}
+
+export async function applyMemberImport(
+  db: DopuskDatabase,
+  actor: Actor | null,
+  entitlementIds: readonly number[],
+  options: MemberImportOptions,
+): Promise<ImportMembersApplyResponse> {
+  const admin = requireAdmin(actor);
+  const clock = options.clock ?? systemClock;
+  return auditedTransaction(
+    db,
+    auditOptions(admin, options, clock),
+    async ({ trx, audit: record }) => {
+      const now = clock.now();
+      const ids = [...new Set(entitlementIds)];
+      const accesses = await loadAccesses(trx, ids, true);
+      const meta = await getSystemSnapshotMeta(trx, accesses.systemId);
+      if (meta.snapshotMissing || meta.snapshotAt === null) {
+        throw new AppError(
+          "conflict",
+          `System "${accesses.systemCode}" has no snapshot yet; refresh it before importing members`,
+          { reason: "snapshot_missing" },
+        );
+      }
+      const rules = importRules(accesses.systemCode, options.config);
+      const plan = await loadPlans(
+        trx,
+        accesses.systemId,
+        accesses.systemCode === options.config.auth.identitySystem,
+        accesses.rows,
+        await getSettings(trx),
+        rules,
+      );
+      const people = await loadPeople(trx, accesses.systemId, plan);
+
+      const report: ImportMembersApplyResponse = {
+        created: 0,
+        skipped: 0,
+        byEntitlement: [],
+        orphans: [],
+        emptyEntitlements: [],
+      };
+      const receipts: AuditReceipt[] = [];
+
+      for (const access of plan.plans) {
+        const entitlementId = Number(access.row.id);
+        const expiresAt = access.term.perpetual
+          ? null
+          : new Date(now.getTime() + (access.term.defaultDays ?? 0) * DAY_MS);
+        let createdCount = 0;
+        let skippedCount = access.skipped;
+        for (const member of access.toImport) {
+          const resolved = await resolvePerson(trx, accesses.systemId, member, rules, people);
+          if (resolved === null) {
+            skippedCount += 1;
+            continue;
+          }
+          const { person, created } = resolved;
+          const pair = `${person.id}:${access.row.id}`;
+          if (plan.openPairs.has(pair)) {
+            skippedCount += 1;
+            continue;
+          }
+          const grant = await trx
+            .insertInto("access_grant")
+            .values({
+              person_id: person.id,
+              entitlement_id: access.row.id,
+              request_item_id: null,
+              origin: "import",
+              status: "active",
+              valid_from: now,
+              expires_at: expiresAt,
+            })
+            .returning("id")
+            .executeTakeFirstOrThrow();
+          plan.openPairs.add(pair);
+          createdCount += 1;
+          report.created += 1;
+          receipts.push(
+            await record({
+              action: AUDIT_ACTION.IMPORT_APPLIED,
+              objectType: AUDIT_OBJECT_TYPE.ACCESS_GRANT,
+              objectId: Number(grant.id),
+              details: {
+                system: accesses.systemCode,
+                entitlementId,
+                code: access.row.code,
+                personId: Number(person.id),
+                personLogin: person.login,
+                externalId: member.externalId,
+                expiresAt: expiresAt === null ? null : expiresAt.toISOString(),
+                personCreated: created,
+              },
+            }),
+          );
+        }
+
+        const modeSwitched = access.row.reconcile_mode === "off";
+        if (modeSwitched) {
+          await trx
+            .updateTable("entitlement")
+            .set({ reconcile_mode: "observe", revision: access.row.revision + 1 })
+            .where("id", "=", access.row.id)
+            .execute();
+        }
+        report.skipped += skippedCount;
+        report.byEntitlement.push({
+          entitlementId,
+          created: createdCount,
+          skipped: skippedCount,
+        });
+        report.orphans.push(...access.orphans);
+        if (access.memberCount === 0) {
+          report.emptyEntitlements.push(entitlementId);
+        }
+        receipts.push(
+          await record({
+            action: AUDIT_ACTION.IMPORT_APPLIED,
+            objectType: AUDIT_OBJECT_TYPE.ENTITLEMENT,
+            objectId: entitlementId,
+            details: {
+              system: accesses.systemCode,
+              code: access.row.code,
+              created: createdCount,
+              skipped: skippedCount,
+              orphans: access.orphans.length,
+              empty: access.memberCount === 0,
+              ...(modeSwitched
+                ? {
+                    reconcileMode: { before: "off", after: "observe" },
+                    revision: access.row.revision + 1,
+                  }
+                : {}),
+            },
+          }),
+        );
+      }
+
+      const summary = await record({
+        action: AUDIT_ACTION.IMPORT_APPLIED,
+        objectType: AUDIT_OBJECT_TYPE.TARGET_SYSTEM,
+        objectId: Number(accesses.systemId),
+        details: {
+          created: report.created,
+          skipped: report.skipped,
+          orphans: report.orphans.length,
+          emptyEntitlements: report.emptyEntitlements.length,
+          entitlements: plan.plans.length,
+        },
+      });
+      return { result: report, audits: [summary, ...receipts] };
+    },
+  );
+}

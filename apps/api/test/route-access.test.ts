@@ -1,0 +1,937 @@
+import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { type AppConfig, loadConfig } from "@dopusk/config";
+import {
+  adminCatalogListResponseSchema,
+  approvalsListResponseSchema,
+  createApp as createContractApp,
+  errorEnvelopeSchema,
+  ROUTES,
+  type RouteAccess,
+  type RouteKey,
+} from "@dopusk/contract";
+import { parseApiMarkdownRoutes } from "@dopusk/contract/testing";
+import {
+  createApiBoss,
+  type DopuskDatabase,
+  grantAppRolePrivileges,
+  migratePgBoss,
+  syncTargetSystems,
+} from "@dopusk/db";
+import { createTestDatabase, ManualClock, type TestDatabase } from "@dopusk/testing";
+import type { PgBoss } from "pg-boss";
+import { type ApiApp, type ApiAuth, createApiAuth, createApp } from "../src/index";
+import { blockOutboundNetwork } from "./offline";
+
+blockOutboundNetwork();
+
+const API_DOC = readFileSync(resolve(import.meta.dir, "../../../docs/API.md"), "utf8");
+
+// Every distinct "Caller" phrase of docs/API.md and the access class it means.
+const CALLER_ACCESS: Record<string, RouteAccess> = {
+  public: "public",
+  all: "authenticated",
+  "all; for others per setting": "authenticated",
+  "all (grants/history per visibility settings; self and admin always)": "authenticated",
+  visibility: "visibility",
+  "all (mine); others per request visibility": "request_visibility",
+  "request visibility (participant and admin always)": "request_visibility",
+  "admin, owner": "owner_or_admin",
+  "owner, admin": "owner_or_admin",
+  admin: "admin",
+  "admin (not self)": "admin",
+  "admin (not self, not last admin)": "admin",
+  "admin (not self, matching email)": "admin",
+  author: "requester",
+  "author (before decision on item)": "requester",
+  "current step approver (not author, not beneficiary, not prior step)": "approver",
+  "admin, owner, holder": "holder_or_owner_or_admin",
+  "holder of term grant": "holder",
+  "requester, admin": "requester_or_admin",
+};
+
+const ROLES = ["employee", "owner", "admin"] as const;
+type Role = (typeof ROLES)[number];
+
+// "mine": the caller's own object (authored, held, requested, or on a resource the caller owns);
+// "foreign": an object of somebody else; "any": the route has no per-object scope.
+type TargetKind = "any" | "mine" | "foreign";
+
+interface Probe {
+  kind: TargetKind;
+  path: string;
+  body?: unknown | (() => Promise<unknown>);
+}
+
+type ProbeSet = Record<Role, Probe[]>;
+
+function expectedOutcome(access: RouteAccess, role: Role, kind: TargetKind): "allow" | "deny" {
+  switch (access) {
+    case "public":
+    case "authenticated":
+      return "allow";
+    case "admin":
+      return role === "admin" ? "allow" : "deny";
+    case "owner_or_admin":
+    case "visibility":
+      if (role === "admin") return "allow";
+      return role === "owner" && kind !== "foreign" ? "allow" : "deny";
+    case "requester":
+    case "holder":
+      return kind === "mine" ? "allow" : "deny";
+    case "request_visibility":
+    case "approver":
+    case "holder_or_owner_or_admin":
+    case "requester_or_admin":
+      if (role === "admin") return "allow";
+      return kind === "mine" ? "allow" : "deny";
+  }
+}
+
+const TEST_ENV: Record<string, string> = {
+  DOPUSK_ENV: "test",
+  DOPUSK_APP_BASE_URL: "https://dopusk.example.com",
+  DOPUSK_AUTH_ISSUER: "https://idp.example.com/realms/main",
+  DOPUSK_AUTH_CLIENT_ID: "dopusk-web",
+  DOPUSK_AUTH_IDENTITY_SYSTEM: "keycloak",
+  DOPUSK_DATABASE_URL: "postgres://user:pass@127.0.0.1:5432/dopusk",
+  DOPUSK_AUTH_SECRET: "api-route-access-session-secret-32b",
+  DOPUSK_OIDC_CLIENT_SECRET: "api-route-access-oidc-secret",
+  KC_ROUTES_SECRET: "",
+  GL_ROUTES_TOKEN: "",
+};
+
+const TEST_YAML = `
+env: test
+app:
+  baseUrl: https://dopusk.example.com
+auth:
+  issuer: https://idp.example.com/realms/main
+  clientId: dopusk-web
+  identitySystem: keycloak
+systems:
+  - code: keycloak
+    name: Keycloak
+    type: keycloak
+    connection:
+      baseUrl: https://idp.example.com
+      realm: main
+    secrets:
+      clientSecret: KC_ROUTES_SECRET
+    reconcileCeiling: enforce
+  - code: gitlab
+    name: GitLab
+    type: gitlab
+    connection:
+      baseUrl: https://gitlab.example.com
+    secrets:
+      token: GL_ROUTES_TOKEN
+    reconcileCeiling: observe
+notify:
+  channels:
+    - name: test-log
+      adapter: log
+  routes:
+    "*": test-log
+`;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+describe("Route access matrix over the contract", () => {
+  let testDb: TestDatabase;
+  let db: DopuskDatabase;
+  let boss: PgBoss;
+  let app: ApiApp;
+  let config: AppConfig;
+  const clock = new ManualClock("2026-09-01T10:00:00.000Z");
+  const cookies = {} as Record<Role, string>;
+  const ids: Record<string, string> = {};
+  let probes: Record<RouteKey, ProbeSet>;
+
+  beforeAll(async () => {
+    testDb = await createTestDatabase();
+    db = testDb.appDb;
+    await migratePgBoss(testDb.url);
+    await grantAppRolePrivileges(testDb.ownerDb);
+
+    config = loadConfig(TEST_ENV, { profile: "api", yaml: TEST_YAML, warn: () => {} });
+    await syncTargetSystems(db, config.systems);
+    const systemId = async (code: string) =>
+      (
+        await db
+          .selectFrom("target_system")
+          .select("id")
+          .where("code", "=", code)
+          .executeTakeFirstOrThrow()
+      ).id;
+    const kcId = await systemId("keycloak");
+    await db
+      .updateTable("target_system")
+      .set({
+        icon: Buffer.from([0x89, 0x50, 0x4e, 0x47]),
+        icon_type: "image/png",
+        icon_at: clock.now(),
+      })
+      .where("id", "=", kcId)
+      .execute();
+
+    const now = clock.now();
+    const addPerson = async (
+      key: string,
+      opts: {
+        role?: "admin" | "user";
+        status?: "active" | "pending" | "disabled";
+        banned?: boolean;
+      },
+    ) => {
+      const status = opts.status ?? "active";
+      const person = await db
+        .insertInto("person")
+        .values({
+          login: `routes.${key}`,
+          full_name: `Routes ${key}`,
+          email: `routes.${key}@example.com`,
+          kind: "employee",
+          status,
+          ...(status === "disabled" ? { disabled_at: now } : {}),
+        })
+        .returning("id")
+        .executeTakeFirstOrThrow();
+      ids[key] = person.id;
+      if (opts.role) {
+        await db
+          .insertInto("auth_user")
+          .values({
+            id: `au-${key}`,
+            name: `Routes ${key}`,
+            email: `routes.${key}@example.com`,
+            email_verified: true,
+            role: opts.role,
+            banned: opts.banned ?? false,
+            ...(opts.banned ? { ban_reason: "Suspended" } : {}),
+            person_id: person.id,
+            locale: "en",
+          })
+          .execute();
+      }
+    };
+
+    await addPerson("employee", { role: "user" });
+    await addPerson("owner", { role: "user" });
+    await addPerson("admin", { role: "admin" });
+    await addPerson("admin2", { role: "admin" });
+    await addPerson("admin3", { role: "admin" });
+    await addPerson("other", { role: "user" });
+    await addPerson("target", { role: "user" });
+    await addPerson("banTarget", { role: "user" });
+    await addPerson("banned", { role: "user", banned: true });
+    await addPerson("leaver", { role: "user" });
+    await addPerson("left", { role: "user", status: "disabled" });
+    await addPerson("drifter", {});
+    await addPerson("linkable", {});
+    await addPerson("retryHolder", {});
+    await addPerson("closeHolder", {});
+    await addPerson("newcomer", { status: "pending" });
+
+    const addEntitlement = async (
+      key: string,
+      values: { termPolicy?: "class" | "fixed" | "perpetual"; owner?: string },
+    ) => {
+      const ent = await db
+        .insertInto("entitlement")
+        .values({
+          system_id: kcId,
+          code: `routes-${key.toLowerCase()}`,
+          name: `Routes ${key}`,
+          external_ref: JSON.stringify({ object: `/routes-${key.toLowerCase()}` }),
+          term_policy: values.termPolicy ?? "class",
+          ...(values.termPolicy === "fixed" ? { default_term_days: 30, max_term_days: 90 } : {}),
+        })
+        .returning("id")
+        .executeTakeFirstOrThrow();
+      ids[key] = ent.id;
+      if (values.owner) {
+        await db
+          .insertInto("entitlement_owner")
+          .values({ entitlement_id: ent.id, person_id: ids[values.owner] ?? "" })
+          .execute();
+      }
+    };
+
+    await addEntitlement("entOwn", { owner: "owner" });
+    await addEntitlement("entForeign", {});
+    await addEntitlement("entMut", {});
+    await addEntitlement("entDel", {});
+    await addEntitlement("entReq", { termPolicy: "perpetual" });
+    await addEntitlement("entTerm", { termPolicy: "fixed" });
+    await addEntitlement("entFail", {});
+    await addEntitlement("entDrift", {});
+
+    const addRequest = async (
+      key: string,
+      author: string,
+      items: Array<[itemKey: string, entitlement: string, status?: "pending" | "approved"]>,
+      opts: { kind?: "access" | "onboarding" | "offboarding"; status?: "pending" | "failed" } = {},
+    ) => {
+      const req = await db
+        .insertInto("request")
+        .values({
+          kind: opts.kind ?? "access",
+          author_id: ids[author] ?? "",
+          beneficiary_id: ids[author] ?? "",
+          justification: "Route access matrix",
+          status: opts.status ?? "pending",
+          created_at: now,
+        })
+        .returning("id")
+        .executeTakeFirstOrThrow();
+      ids[key] = req.id;
+      for (const [itemKey, entitlement, status] of items) {
+        const item = await db
+          .insertInto("request_item")
+          .values({
+            request_id: req.id,
+            entitlement_id: ids[entitlement] ?? "",
+            status: status ?? "pending",
+          })
+          .returning("id")
+          .executeTakeFirstOrThrow();
+        ids[itemKey] = item.id;
+      }
+    };
+
+    await addRequest("reqEmp", "employee", [["itemEmp", "entOwn"]]);
+    await addRequest("reqEmpCancel", "employee", [["itemEmpCancel", "entForeign"]]);
+    await addRequest("reqEmpItemCancel", "employee", [["itemEmpItemCancel", "entForeign"]]);
+    await addRequest("reqOther", "other", [
+      ["itemOtherOwn", "entOwn"],
+      ["itemOtherForeign", "entForeign"],
+    ]);
+    await addRequest("reqForeign", "other", [["itemForeignOnly", "entForeign"]]);
+    await addRequest("reqOnboarding", "newcomer", [["itemOnboarding", "entReq", "approved"]], {
+      kind: "onboarding",
+      status: "failed",
+    });
+    await db
+      .updateTable("request")
+      .set({ author_id: ids.admin2 ?? "" })
+      .where("id", "=", ids.reqOnboarding ?? "")
+      .execute();
+    await addRequest("reqLeft", "left", [], { kind: "offboarding", status: "failed" });
+
+    const addGrant = async (
+      key: string,
+      person: string,
+      entitlement: string,
+      opts: { status?: "active" | "failed"; expiresAt?: Date } = {},
+    ) => {
+      const grant = await db
+        .insertInto("access_grant")
+        .values({
+          person_id: ids[person] ?? "",
+          entitlement_id: ids[entitlement] ?? "",
+          origin: "bootstrap",
+          status: opts.status ?? "active",
+          valid_from: new Date(now.getTime() - 10 * DAY_MS),
+          expires_at: opts.expiresAt ?? null,
+        })
+        .returning("id")
+        .executeTakeFirstOrThrow();
+      ids[key] = grant.id;
+    };
+
+    await addGrant("grantEmp", "employee", "entForeign");
+    await addGrant("grantOtherForeign", "other", "entForeign");
+    await addGrant("grantOtherOwn", "other", "entOwn");
+    await addGrant("grantEmpTerm", "employee", "entTerm", {
+      expiresAt: new Date(now.getTime() + 3 * DAY_MS),
+    });
+    await addGrant("grantRetry", "retryHolder", "entFail", { status: "failed" });
+    await addGrant("grantClose", "closeHolder", "entFail", { status: "failed" });
+
+    const task = await db
+      .insertInto("outbox_task")
+      .values({
+        operation: "refresh_snapshot",
+        system_id: kcId,
+        idempotency_key: "routes-access-refresh",
+        status: "done",
+        requested_by: ids.employee ?? "",
+        finished_at: now,
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    ids.taskEmp = task.id;
+
+    const addAccount = async (key: string, person: string | null, email: string) => {
+      const account = await db
+        .insertInto("external_account")
+        .values({
+          system_id: kcId,
+          external_id: `kc-${key}`,
+          login: `routes.${key}`,
+          person_id: person === null ? null : (ids[person] ?? ""),
+        })
+        .returning("id")
+        .executeTakeFirstOrThrow();
+      ids[key] = account.id;
+      await db
+        .insertInto("external_object")
+        .values({
+          system_id: kcId,
+          kind: "account",
+          external_id: `kc-${key}`,
+          name: `routes.${key}`,
+          attrs: JSON.stringify({ email }),
+          seen_at: now,
+        })
+        .execute();
+    };
+
+    await addAccount("accOther", "other", "routes.other@example.com");
+    await addAccount("accDrifter", "drifter", "routes.drifter@example.com");
+    await addAccount("accUnlinked", null, "routes.linkable@example.com");
+    await db
+      .insertInto("external_object")
+      .values({
+        system_id: kcId,
+        kind: "group",
+        external_id: "/routes-imported",
+        name: "routes-imported",
+        attrs: "{}",
+        seen_at: now,
+      })
+      .execute();
+
+    const run = await db
+      .insertInto("reconcile_run")
+      .values({
+        system_id: kcId,
+        started_at: now,
+        finished_at: now,
+        status: "done",
+        ceiling: "enforce",
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    for (const [key, account] of [
+      ["driftAccept", "accOther"],
+      ["driftEnforce", "accDrifter"],
+    ] as const) {
+      const drift = await db
+        .insertInto("drift_event")
+        .values({
+          run_id: run.id,
+          entitlement_id: ids.entDrift ?? "",
+          kind: "extra",
+          external_account_id: ids[account] ?? "",
+          detected_at: now,
+        })
+        .returning("id")
+        .executeTakeFirstOrThrow();
+      ids[key] = drift.id;
+    }
+
+    await db
+      .insertInto("setting")
+      .values([
+        { key: "accessVisibility", value: JSON.stringify("owners_admins") },
+        { key: "requestVisibility", value: JSON.stringify("participants") },
+      ])
+      .execute();
+
+    boss = createApiBoss(testDb.appUrl);
+    boss.on("error", () => {});
+    const auth: ApiAuth = createApiAuth({ config, db, clock });
+    app = createApp({ config, db, clock, auth, boss });
+
+    const authContext = await auth.$context;
+    const key = await crypto.subtle.importKey(
+      "raw",
+      new TextEncoder().encode(authContext.secret),
+      { name: "HMAC", hash: "SHA-256" },
+      false,
+      ["sign"],
+    );
+    for (const role of ROLES) {
+      const token = `routes-session-${role}`;
+      await db
+        .insertInto("auth_session")
+        .values({
+          id: `routes-session-id-${role}`,
+          user_id: `au-${role}`,
+          token,
+          expires_at: new Date("2099-01-01T00:00:00.000Z"),
+        })
+        .execute();
+      const signature = Buffer.from(
+        await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(token)),
+      ).toString("base64");
+      cookies[role] = `${authContext.authCookies.sessionToken.name}=${token}.${signature}`;
+    }
+
+    const id = (key: string) => ids[key] ?? "missing";
+    const entitlementRevision = async () =>
+      (
+        await db
+          .selectFrom("entitlement")
+          .select("revision")
+          .where("id", "=", id("entMut"))
+          .executeTakeFirstOrThrow()
+      ).revision;
+    const same = (probe: Probe): ProbeSet => ({
+      employee: [probe],
+      owner: [probe],
+      admin: [probe],
+    });
+    const any = (path: string, body?: Probe["body"]): ProbeSet =>
+      same({ kind: "any", path, ...(body === undefined ? {} : { body }) });
+
+    probes = {
+      "probes.healthz": any("/healthz"),
+      "probes.readyz": any("/readyz"),
+      "auth.handler": any("/api/auth/get-session"),
+      "me.get": any("/api/me"),
+      "me.update": any("/api/me", { locale: "en" }),
+      "tasks.get": {
+        employee: [{ kind: "mine", path: `/api/tasks/${id("taskEmp")}` }],
+        owner: [{ kind: "foreign", path: `/api/tasks/${id("taskEmp")}` }],
+        admin: [{ kind: "foreign", path: `/api/tasks/${id("taskEmp")}` }],
+      },
+
+      "catalog.list": any("/api/catalog"),
+      "catalog.get": any(`/api/catalog/${id("entOwn")}`),
+      "entitlements.holders": {
+        employee: [{ kind: "foreign", path: `/api/entitlements/${id("entOwn")}/holders` }],
+        owner: [
+          { kind: "mine", path: `/api/entitlements/${id("entOwn")}/holders` },
+          { kind: "foreign", path: `/api/entitlements/${id("entForeign")}/holders` },
+        ],
+        admin: [{ kind: "foreign", path: `/api/entitlements/${id("entForeign")}/holders` }],
+      },
+      "adminCatalog.list": any("/api/admin/catalog"),
+      "adminEntitlements.get": {
+        employee: [{ kind: "foreign", path: `/api/admin/entitlements/${id("entOwn")}` }],
+        owner: [
+          { kind: "mine", path: `/api/admin/entitlements/${id("entOwn")}` },
+          { kind: "foreign", path: `/api/admin/entitlements/${id("entForeign")}` },
+        ],
+        admin: [{ kind: "foreign", path: `/api/admin/entitlements/${id("entForeign")}` }],
+      },
+      "adminEntitlements.create": any("/api/admin/entitlements", {
+        system: "keycloak",
+        code: "routes-created",
+        name: "Routes Created",
+        externalRef: { object: "/routes-created" },
+        approvalClass: "standard",
+        termPolicy: "class",
+        isRequestable: true,
+        reconcileMode: "observe",
+      }),
+      "adminEntitlements.update": any(`/api/admin/entitlements/${id("entMut")}`, async () => ({
+        name: "Routes Renamed",
+        revision: await entitlementRevision(),
+      })),
+      "adminEntitlements.retire": any(
+        `/api/admin/entitlements/${id("entMut")}/retire`,
+        async () => ({ revision: await entitlementRevision() }),
+      ),
+      "adminEntitlements.restore": any(
+        `/api/admin/entitlements/${id("entMut")}/restore`,
+        async () => ({ revision: await entitlementRevision() }),
+      ),
+      "adminEntitlements.delete": any(`/api/admin/entitlements/${id("entDel")}`),
+      "adminEntitlements.apply": any(`/api/admin/entitlements/${id("entMut")}/apply`),
+      "adminEntitlements.setOwners": any(`/api/admin/entitlements/${id("entMut")}/owners`, {
+        personIds: [Number(id("other"))],
+      }),
+      "adminSystems.setOwners": any("/api/admin/systems/gitlab/owners", {
+        personIds: [Number(id("other"))],
+      }),
+      "systems.list": any("/api/systems"),
+      "systems.icon": any("/api/systems/keycloak/icon"),
+
+      "requests.create": any("/api/requests", {
+        justification: "Route access matrix",
+        items: [{ entitlementId: Number(id("entReq")), perpetual: true }],
+      }),
+      "requests.list": {
+        employee: [
+          { kind: "mine", path: "/api/requests?scope=mine" },
+          { kind: "foreign", path: "/api/requests?scope=all" },
+        ],
+        owner: [
+          { kind: "mine", path: "/api/requests?scope=mine" },
+          { kind: "foreign", path: "/api/requests?scope=all" },
+        ],
+        admin: [{ kind: "foreign", path: "/api/requests?scope=all" }],
+      },
+      "requests.get": {
+        employee: [
+          { kind: "mine", path: `/api/requests/${id("reqEmp")}` },
+          { kind: "foreign", path: `/api/requests/${id("reqOther")}` },
+        ],
+        owner: [
+          { kind: "mine", path: `/api/requests/${id("reqOther")}` },
+          { kind: "foreign", path: `/api/requests/${id("reqForeign")}` },
+        ],
+        admin: [{ kind: "foreign", path: `/api/requests/${id("reqForeign")}` }],
+      },
+      "requests.cancel": {
+        employee: [{ kind: "mine", path: `/api/requests/${id("reqEmpCancel")}/cancel`, body: {} }],
+        owner: [{ kind: "foreign", path: `/api/requests/${id("reqEmp")}/cancel`, body: {} }],
+        admin: [{ kind: "foreign", path: `/api/requests/${id("reqEmp")}/cancel`, body: {} }],
+      },
+      "requestItems.cancel": {
+        employee: [
+          { kind: "mine", path: `/api/request-items/${id("itemEmpItemCancel")}/cancel`, body: {} },
+        ],
+        owner: [{ kind: "foreign", path: `/api/request-items/${id("itemEmp")}/cancel`, body: {} }],
+        admin: [{ kind: "foreign", path: `/api/request-items/${id("itemEmp")}/cancel`, body: {} }],
+      },
+      "approvals.list": any("/api/approvals"),
+      "approvals.decided": any("/api/approvals/decided"),
+      "requestItems.decision": {
+        employee: [
+          {
+            kind: "foreign",
+            path: `/api/request-items/${id("itemOtherForeign")}/decision`,
+            body: { decision: "approved" },
+          },
+        ],
+        owner: [
+          {
+            kind: "foreign",
+            path: `/api/request-items/${id("itemOtherForeign")}/decision`,
+            body: { decision: "approved" },
+          },
+          {
+            kind: "mine",
+            path: `/api/request-items/${id("itemOtherOwn")}/decision`,
+            body: { decision: "approved" },
+          },
+        ],
+        admin: [
+          {
+            kind: "foreign",
+            path: `/api/request-items/${id("itemOtherForeign")}/decision`,
+            body: { decision: "approved" },
+          },
+        ],
+      },
+
+      "grants.mine": any("/api/grants/mine"),
+      "grants.revoke": {
+        employee: [
+          {
+            kind: "foreign",
+            path: `/api/grants/${id("grantOtherForeign")}/revoke`,
+            body: { comment: "Not needed" },
+          },
+          { kind: "mine", path: `/api/grants/${id("grantEmp")}/revoke`, body: { giveUp: true } },
+        ],
+        owner: [
+          {
+            kind: "foreign",
+            path: `/api/grants/${id("grantOtherForeign")}/revoke`,
+            body: { comment: "Not needed" },
+          },
+          {
+            kind: "mine",
+            path: `/api/grants/${id("grantOtherOwn")}/revoke`,
+            body: { comment: "Not needed" },
+          },
+        ],
+        admin: [
+          {
+            kind: "foreign",
+            path: `/api/grants/${id("grantOtherForeign")}/revoke`,
+            body: { comment: "Not needed" },
+          },
+        ],
+      },
+      "grants.extend": {
+        employee: [
+          {
+            kind: "mine",
+            path: `/api/grants/${id("grantEmpTerm")}/extend`,
+            body: {
+              requestedUntil: new Date(now.getTime() + 60 * DAY_MS).toISOString(),
+              justification: "Project continues",
+            },
+          },
+        ],
+        owner: [
+          {
+            kind: "foreign",
+            path: `/api/grants/${id("grantEmpTerm")}/extend`,
+            body: { requestedUntil: new Date(now.getTime() + 60 * DAY_MS).toISOString() },
+          },
+        ],
+        admin: [
+          {
+            kind: "foreign",
+            path: `/api/grants/${id("grantEmpTerm")}/extend`,
+            body: { requestedUntil: new Date(now.getTime() + 60 * DAY_MS).toISOString() },
+          },
+        ],
+      },
+      "grants.retry": any(`/api/grants/${id("grantRetry")}/retry`),
+      "grants.close": any(`/api/grants/${id("grantClose")}/close`),
+
+      "people.list": any("/api/people"),
+      "adminPeople.update": any(`/api/admin/people/${id("other")}`, { team: "Platform" }),
+      "people.get": any(`/api/people/${id("other")}`),
+      "onboarding.create": any("/api/onboarding", {
+        login: "routes.hire",
+        fullName: "Routes Hire",
+        email: "routes.hire@example.com",
+        kind: "employee",
+        justification: "New hire",
+        items: [{ entitlementId: Number(id("entReq")), perpetual: true }],
+      }),
+      "onboarding.check": any("/api/onboarding/check?login=routes.free&email=free@example.com"),
+      "onboarding.retryAccount": any(`/api/onboarding/${id("reqOnboarding")}/retry-account`),
+      "people.resendInvite": any(`/api/people/${id("other")}/resend-invite`),
+      "people.offboard": any(`/api/people/${id("leaver")}/offboard`, {
+        justification: "Contract ended",
+      }),
+      "people.offboardRetry": any(`/api/people/${id("left")}/offboard/retry`),
+
+      "adminUsers.list": any("/api/admin/users"),
+      "adminUsers.sessions": any("/api/admin/users/au-target/sessions"),
+      "adminUsers.grantAdmin": any("/api/admin/users/au-target/grant-admin"),
+      "adminUsers.revokeAdmin": any("/api/admin/users/au-admin3/revoke-admin"),
+      "adminUsers.ban": any("/api/admin/users/au-banTarget/ban", { reason: "Suspended" }),
+      "adminUsers.unban": any("/api/admin/users/au-banned/unban", {}),
+      "adminUsers.revokeSessions": any("/api/admin/users/au-target/sessions/revoke"),
+
+      "adminSystems.list": any("/api/admin/systems"),
+      "adminSystems.refresh": any("/api/admin/systems/keycloak/refresh"),
+      "adminSystems.check": any("/api/admin/systems/keycloak/check"),
+      "adminSystems.objects": any("/api/admin/systems/keycloak/objects?kind=group"),
+
+      "import.groupsPreview": any("/api/admin/catalog/import/preview?system=keycloak"),
+      "import.groupsApply": any("/api/admin/catalog/import/apply", {
+        system: "keycloak",
+        paths: ["/routes-imported"],
+      }),
+      "import.membersPreview": any(
+        `/api/admin/catalog/import/members/preview?entitlement=${id("entOwn")}`,
+      ),
+      "import.membersApply": any("/api/admin/catalog/import/members/apply", {
+        entitlementIds: [Number(id("entOwn"))],
+      }),
+
+      "drift.list": any("/api/drift"),
+      "reconcile.runs": any("/api/reconcile/runs"),
+      "reconcile.summary": any("/api/reconcile/summary"),
+      "drift.accept": any(`/api/drift/${id("driftAccept")}/accept`),
+      "drift.enforce": any(`/api/drift/${id("driftEnforce")}/enforce`),
+      "externalAccounts.link": any(`/api/external-accounts/${id("accUnlinked")}/link`, {
+        personId: Number(id("linkable")),
+      }),
+
+      "settings.effective": any("/api/settings/effective"),
+      "adminSettings.get": any("/api/admin/settings"),
+      "adminSettings.update": any("/api/admin/settings", async () => {
+        const rows = await db.selectFrom("setting").select("revision").execute();
+        return {
+          settings: { autoCancelDays: 21 },
+          revision: Math.max(1, ...rows.map((row) => row.revision)),
+        };
+      }),
+
+      "setup.get": any("/api/admin/setup"),
+      "setup.complete": any("/api/admin/setup/complete"),
+
+      "audit.list": any("/api/audit"),
+      "metrics.report": any("/api/metrics/report"),
+    };
+  }, 120_000);
+
+  afterAll(async () => {
+    await app?.stop().catch(() => {});
+    await boss?.stop().catch(() => {});
+    await testDb?.stop();
+  });
+
+  async function call(route: RouteKey, role: Role, probe: Probe): Promise<Response> {
+    const { method } = ROUTES[route];
+    const body = typeof probe.body === "function" ? await probe.body() : probe.body;
+    const hasBody = method === "POST" || method === "PUT" || method === "PATCH";
+    return app.handle(
+      new Request(`http://localhost${probe.path}`, {
+        method: method === "*" ? "GET" : method,
+        headers: {
+          cookie: cookies[role],
+          ...(hasBody ? { "content-type": "application/json" } : {}),
+        },
+        ...(hasBody ? { body: JSON.stringify(body ?? {}) } : {}),
+      }),
+    );
+  }
+
+  it("runs the api with empty connector secrets", () => {
+    expect(config.secrets.connectors).toEqual({});
+  });
+
+  it("documents every contract route in docs/API.md with the caller the contract enforces", () => {
+    const docRoutes = parseApiMarkdownRoutes(API_DOC);
+    const docByKey = new Map(docRoutes.map((r) => [`${r.method} ${r.path}`, r.caller]));
+    const contractKeys = new Set(Object.values(ROUTES).map((r) => `${r.method} ${r.path}`));
+    const registered = createContractApp().routes.map(
+      (r) => `${r.method === "ALL" ? "*" : r.method} ${r.path}`,
+    );
+
+    expect(registered.filter((key) => !contractKeys.has(key))).toEqual([]);
+    expect([...docByKey.keys()].filter((key) => !contractKeys.has(key))).toEqual([]);
+
+    const mismatches: string[] = [];
+    for (const [routeKey, route] of Object.entries(ROUTES)) {
+      const caller = docByKey.get(`${route.method} ${route.path}`);
+      if (caller === undefined) {
+        mismatches.push(`${routeKey}: not documented in docs/API.md`);
+        continue;
+      }
+      const access = CALLER_ACCESS[caller];
+      if (access === undefined) {
+        mismatches.push(`${routeKey}: unknown caller "${caller}"`);
+      } else if (access !== route.access) {
+        mismatches.push(`${routeKey}: docs say ${access}, contract says ${route.access}`);
+      }
+    }
+    expect(mismatches).toEqual([]);
+  });
+
+  it("scopes the owner's catalog and approval queue to the owner's own resources", async () => {
+    const own = Number(ids.entOwn);
+
+    const catalog = adminCatalogListResponseSchema.parse(
+      await (
+        await call("adminCatalog.list", "owner", { kind: "any", path: "/api/admin/catalog" })
+      ).json(),
+    );
+    expect(catalog.items.map((item) => item.id)).toEqual([own]);
+
+    const queue = approvalsListResponseSchema.parse(
+      await (await call("approvals.list", "owner", { kind: "any", path: "/api/approvals" })).json(),
+    );
+    expect(queue.items.length).toBeGreaterThan(0);
+    expect(queue.items.every((item) => item.entitlement.id === own)).toBe(true);
+    expect(queue.noApprover).toBeUndefined();
+  });
+
+  it("serves every route under employee, owner and admin exactly as docs/API.md allows", async () => {
+    const failures: string[] = [];
+    for (const route of Object.keys(ROUTES) as RouteKey[]) {
+      const set = probes[route];
+      for (const role of ROLES) {
+        if (set[role].length === 0) {
+          failures.push(`${route} as ${role}: no probe`);
+        }
+        for (const probe of set[role]) {
+          const expected = expectedOutcome(ROUTES[route].access, role, probe.kind);
+          const res = await call(route, role, probe);
+          const label = `${route} as ${role} (${probe.kind} ${probe.path})`;
+          if (res.status === 501) {
+            failures.push(`${label}: 501 stub`);
+            continue;
+          }
+          if (expected === "deny") {
+            const envelope = errorEnvelopeSchema.safeParse(await res.json().catch(() => null));
+            if (res.status !== 403 || envelope.data?.code !== "forbidden") {
+              failures.push(`${label}: expected 403 forbidden, got ${res.status}`);
+            }
+          } else if (res.status >= 300 && res.status !== 304) {
+            failures.push(`${label}: expected success, got ${res.status} ${await res.text()}`);
+          }
+        }
+      }
+    }
+    expect(failures).toEqual([]);
+  }, 120_000);
+
+  describe("admin routes check the role before the request is validated", () => {
+    const adminRoutes = (Object.keys(ROUTES) as RouteKey[]).filter(
+      (route) => ROUTES[route].access === "admin",
+    );
+    const withBody = new Set(
+      createContractApp()
+        .routes.filter((route) => route.hooks?.body)
+        .map((route) => `${route.method} ${route.path}`),
+    );
+    const emptyPayload = "";
+    const malformedPayload = "{";
+    const invalidPayload = JSON.stringify(["invalid"]);
+
+    const rawCall = (
+      route: RouteKey,
+      role: Role,
+      payload?: string,
+      method: string = ROUTES[route].method,
+    ): Promise<Response> => {
+      const path = probes[route].admin[0]?.path.split("?")[0] ?? "";
+      return app.handle(
+        new Request(`http://localhost${path}`, {
+          method,
+          headers: {
+            cookie: cookies[role],
+            ...(payload === undefined ? {} : { "content-type": "application/json" }),
+          },
+          ...(payload === undefined ? {} : { body: payload }),
+        }),
+      );
+    };
+
+    const hasBody = (route: RouteKey): boolean =>
+      withBody.has(`${ROUTES[route].method} ${ROUTES[route].path}`);
+
+    it("answers 403 admin_required to a caller without the role for any body or query", async () => {
+      const failures: string[] = [];
+      for (const route of adminRoutes) {
+        const calls: Array<[payload: string | undefined, method: string]> =
+          ROUTES[route].method === "GET"
+            ? [
+                [undefined, "GET"],
+                [undefined, "HEAD"],
+              ]
+            : [emptyPayload, malformedPayload, invalidPayload].map((payload) => [
+                payload,
+                ROUTES[route].method,
+              ]);
+        for (const role of ["employee", "owner"] as const) {
+          for (const [payload, method] of calls) {
+            const res = await rawCall(route, role, payload, method);
+            const envelope = errorEnvelopeSchema.safeParse(await res.json().catch(() => null));
+            const denied =
+              method === "HEAD" ||
+              (envelope.data?.code === "forbidden" &&
+                envelope.data.details?.reason === "admin_required");
+            if (res.status !== 403 || !denied) {
+              failures.push(
+                `${method} ${route} as ${role} with ${JSON.stringify(payload)}: expected 403 admin_required, got ${res.status} ${envelope.data?.code}`,
+              );
+            }
+          }
+        }
+      }
+      expect(failures).toEqual([]);
+    }, 120_000);
+
+    it("still answers 422 to an admin who sends an invalid body", async () => {
+      const failures: string[] = [];
+      const bodyRoutes = adminRoutes.filter(hasBody);
+      expect(bodyRoutes.length).toBeGreaterThan(0);
+      for (const route of bodyRoutes) {
+        const res = await rawCall(route, "admin", invalidPayload);
+        const envelope = errorEnvelopeSchema.safeParse(await res.json().catch(() => null));
+        if (res.status !== 422 || envelope.data?.code !== "validation") {
+          failures.push(`${route}: expected 422 validation, got ${res.status}`);
+        }
+      }
+      expect(failures).toEqual([]);
+    }, 120_000);
+  });
+});

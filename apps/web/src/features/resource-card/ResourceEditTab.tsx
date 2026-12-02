@@ -1,0 +1,979 @@
+import type {
+  AdminEntitlementDetail,
+  ApprovalClass,
+  ConnectorErrorReason,
+  ExternalRef,
+  OwnerPerson,
+  PersonDirectoryItem,
+  ReconcileMode,
+  TermPolicy,
+} from "@dopusk/contract";
+import { formatUnitDays } from "@dopusk/i18n";
+import {
+  Banner,
+  Button,
+  Checkbox,
+  ConfirmDialog,
+  Panel,
+  PanelBody,
+  PanelHeader,
+  PillGroup,
+  SelectField,
+  SkeletonRows,
+  TextField,
+  useToast,
+} from "@dopusk/ui";
+import { useForm } from "@tanstack/react-form";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { z } from "zod";
+import { ApiError, getErrorDisplay } from "../../lib/errors";
+import { useI18n } from "../../lib/i18n";
+import {
+  adminEntitlementQueryOptions,
+  adminKeys,
+  adminSettingsQueryOptions,
+  adminSystemsQueryOptions,
+  catalogKeys,
+  refreshSystemSnapshotMutationOptions,
+  setEntitlementOwnersMutationOptions,
+  systemKeys,
+  systemObjectsQueryOptions,
+  updateEntitlementMutationOptions,
+} from "../../services";
+import {
+  countRemovedKeycloakRoles,
+  extractKeycloakRoles,
+  getModeLabel,
+} from "../catalog-admin/CatalogAdminShared";
+import { KeycloakGroupSection } from "../catalog-admin/KeycloakGroupSection";
+import { OwnerPicker } from "../catalog-admin/OwnerPicker";
+import { BlockErrorState } from "../shell/StateScreens";
+import { SnapshotData } from "../snapshot/SnapshotData";
+import { useJobPoll } from "../tasks/useJobPoll";
+
+export interface ResourceEditTabProps {
+  entitlementId: number;
+  onCancel: () => void;
+  suppressErrorBanner?: boolean;
+  onErrorBannerChange?: (visible: boolean) => void;
+}
+
+interface EditFormValues {
+  name: string;
+  description: string;
+  isRequestable: boolean;
+  approvalClass: ApprovalClass;
+  approvalsChoice: "class" | "1" | "2";
+  termPolicy: TermPolicy;
+  defaultTermDays: string;
+  maxTermDays: string;
+  externalObject: string;
+  realmRoles: string[];
+  clientRoles: Record<string, string[]>;
+  gitlabAccessLevel: string;
+  reconcileMode: ReconcileMode;
+}
+
+type PendingEditConfirm = { kind: "enforce" } | { kind: "removeRoles"; affectedCount: number };
+
+const GITLAB_LEVELS = [
+  { value: "guest", label: "Guest" },
+  { value: "reporter", label: "Reporter" },
+  { value: "developer", label: "Developer" },
+  { value: "maintainer", label: "Maintainer" },
+  { value: "owner", label: "Owner" },
+] as const;
+
+function normalizeIsoTimestamp(value: string | Date | null | undefined): string | null {
+  if (typeof value === "string") return value;
+  if (value instanceof Date && Number.isFinite(value.getTime())) return value.toISOString();
+  return null;
+}
+
+function buildEditValues(detail: AdminEntitlementDetail | undefined): EditFormValues {
+  if (!detail) {
+    return {
+      name: "",
+      description: "",
+      isRequestable: true,
+      approvalClass: "standard",
+      approvalsChoice: "class",
+      termPolicy: "class",
+      defaultTermDays: "30",
+      maxTermDays: "90",
+      externalObject: "",
+      realmRoles: [],
+      clientRoles: {},
+      gitlabAccessLevel: "developer",
+      reconcileMode: "observe",
+    };
+  }
+
+  const kcRoles = extractKeycloakRoles(detail.externalRef);
+  const accessLevel =
+    typeof detail.externalRef.accessLevel === "string" && detail.externalRef.accessLevel.length > 0
+      ? detail.externalRef.accessLevel
+      : "developer";
+
+  return {
+    name: detail.name,
+    description: detail.description ?? "",
+    isRequestable: detail.isRequestable,
+    approvalClass: detail.approvalClass,
+    approvalsChoice: detail.configuredApprovalsRequired
+      ? (String(detail.configuredApprovalsRequired) as "1" | "2")
+      : "class",
+    termPolicy: detail.termPolicy,
+    defaultTermDays: String(detail.defaultTermDays ?? detail.term.defaultDays ?? 30),
+    maxTermDays: String(detail.maxTermDays ?? detail.term.maxDays ?? 90),
+    externalObject: detail.externalRef.object || detail.externalObject,
+    realmRoles: kcRoles.realmRoles,
+    clientRoles: kcRoles.clientRoles,
+    gitlabAccessLevel: accessLevel,
+    reconcileMode: detail.reconcileMode,
+  };
+}
+
+export function ResourceEditTab({
+  entitlementId,
+  onCancel,
+  suppressErrorBanner = false,
+  onErrorBannerChange,
+}: ResourceEditTabProps) {
+  const { t, locale } = useI18n();
+  const toast = useToast();
+  const queryClient = useQueryClient();
+  const formRef = useRef<HTMLFormElement | null>(null);
+  const initializedIdRef = useRef<number | null>(null);
+  const forceResetRef = useRef(false);
+
+  const detailQuery = useQuery(adminEntitlementQueryOptions(entitlementId));
+  const systemsQuery = useQuery(adminSystemsQueryOptions());
+  const settingsQuery = useQuery(adminSettingsQueryOptions());
+
+  const detail = detailQuery.data;
+  const systems = systemsQuery.data?.items ?? [];
+  const selectedSystem = systems.find((s) => s.code === detail?.system.code);
+  const systemCode = detail?.system.code ?? "";
+  const systemType = selectedSystem?.type ?? systemCode;
+  const systemCeiling = detail?.ceiling ?? selectedSystem?.effectiveCeiling ?? "observe";
+
+  const objectsQuery = useQuery({
+    ...systemObjectsQueryOptions(systemCode),
+    enabled: Boolean(systemCode),
+  });
+
+  const updateMutation = useMutation(updateEntitlementMutationOptions());
+  const setOwnersMutation = useMutation(setEntitlementOwnersMutationOptions());
+  const refreshMutation = useMutation(refreshSystemSnapshotMutationOptions());
+
+  const [customOwners, setCustomOwners] = useState<OwnerPerson[]>([]);
+  const [ownersDirty, setOwnersDirty] = useState(false);
+  const [serverFieldErrors, setServerFieldErrors] = useState<Record<string, string>>({});
+  const [formBannerError, setFormBannerError] = useState<string | null>(null);
+  const [conflictError, setConflictError] = useState(false);
+  const [pendingConfirm, setPendingConfirm] = useState<PendingEditConfirm | null>(null);
+  const [confirmFlags, setConfirmFlags] = useState({ removeRoles: false, enforce: false });
+  const [snapshotRefreshError, setSnapshotRefreshError] = useState<ConnectorErrorReason | null>(
+    null,
+  );
+
+  const snapshotPoll = useJobPoll({
+    invalidateQueryKeys: [systemKeys.adminList, systemKeys.objects(systemCode)],
+    onSuccess: () => {
+      setSnapshotRefreshError(null);
+      const sysName = selectedSystem?.name ?? systemCode;
+      toast.showSuccess(t("catalogAdmin.toast.snapshotRefreshed", { system: sysName }));
+    },
+  });
+
+  const formSchema = useMemo(
+    () =>
+      z
+        .object({
+          name: z.string().trim().min(1, t("catalogAdmin.err.nameRequired")),
+          description: z.string(),
+          isRequestable: z.boolean(),
+          approvalClass: z.enum(["standard", "privileged"]),
+          approvalsChoice: z.enum(["class", "1", "2"]),
+          termPolicy: z.enum(["class", "fixed", "perpetual"]),
+          defaultTermDays: z.string(),
+          maxTermDays: z.string(),
+          externalObject: z.string().trim().min(1, t("catalogAdmin.err.objectRequired")),
+          realmRoles: z.array(z.string()),
+          clientRoles: z.record(z.string(), z.array(z.string())),
+          gitlabAccessLevel: z.string(),
+          reconcileMode: z.enum(["off", "observe", "enforce"]),
+        })
+        .superRefine((val, ctx) => {
+          if (val.termPolicy === "fixed") {
+            const defNum = Number(val.defaultTermDays);
+            const maxNum = Number(val.maxTermDays);
+            if (!Number.isInteger(defNum) || defNum <= 0) {
+              ctx.addIssue({
+                code: "custom",
+                path: ["defaultTermDays"],
+                message: t("catalogAdmin.err.defaultDaysPositive"),
+              });
+            }
+            if (!Number.isInteger(maxNum) || maxNum <= 0) {
+              ctx.addIssue({
+                code: "custom",
+                path: ["maxTermDays"],
+                message: t("catalogAdmin.err.maxDaysPositive"),
+              });
+            }
+            if (
+              Number.isInteger(defNum) &&
+              Number.isInteger(maxNum) &&
+              defNum > 0 &&
+              maxNum > 0 &&
+              defNum > maxNum
+            ) {
+              ctx.addIssue({
+                code: "custom",
+                path: ["defaultTermDays"],
+                message: t("catalogAdmin.err.defaultGtMax"),
+              });
+            }
+          }
+        }),
+    [t],
+  );
+
+  const initialValues = useMemo(() => buildEditValues(detail), [detail]);
+
+  const buildExternalRef = (values: EditFormValues): ExternalRef => {
+    if (systemType === "keycloak") {
+      return {
+        object: values.externalObject.trim(),
+        realmRoles: values.realmRoles,
+        clientRoles: values.clientRoles,
+      };
+    }
+    if (systemType === "gitlab") {
+      return {
+        object: values.externalObject.trim(),
+        accessLevel: values.gitlabAccessLevel,
+      };
+    }
+    return { object: values.externalObject.trim() };
+  };
+
+  const executeSave = async (
+    values: EditFormValues,
+    flags: { removeRoles: boolean; enforce: boolean },
+  ) => {
+    if (!detail) return;
+    setServerFieldErrors({});
+    setFormBannerError(null);
+    setConflictError(false);
+
+    const externalRef = buildExternalRef(values);
+
+    if (
+      values.reconcileMode === "enforce" &&
+      !flags.enforce &&
+      detail.reconcileMode !== "enforce"
+    ) {
+      setPendingConfirm({ kind: "enforce" });
+      return;
+    }
+
+    if (systemType === "keycloak") {
+      const initialKc = extractKeycloakRoles(detail.externalRef);
+      const removedCount = countRemovedKeycloakRoles(initialKc, {
+        realmRoles: values.realmRoles,
+        clientRoles: values.clientRoles,
+      });
+      const activeCount = detail.activeGrantsCount ?? 0;
+      if (removedCount > 0 && activeCount > 0 && !flags.removeRoles) {
+        setPendingConfirm({ kind: "removeRoles", affectedCount: activeCount });
+        return;
+      }
+    }
+
+    const approvalsRequired =
+      values.approvalsChoice === "class" ? undefined : (Number(values.approvalsChoice) as 1 | 2);
+    const defaultTermDays =
+      values.termPolicy === "fixed" ? Number(values.defaultTermDays) : undefined;
+    const maxTermDays = values.termPolicy === "fixed" ? Number(values.maxTermDays) : undefined;
+
+    try {
+      const updated = await updateMutation.mutateAsync({
+        id: entitlementId,
+        body: {
+          name: values.name.trim(),
+          description: values.description.trim() || null,
+          externalRef,
+          approvalClass: values.approvalClass,
+          termPolicy: values.termPolicy,
+          defaultTermDays: values.termPolicy === "fixed" ? defaultTermDays : null,
+          maxTermDays: values.termPolicy === "fixed" ? maxTermDays : null,
+          approvalsRequired: approvalsRequired ?? null,
+          isRequestable: values.isRequestable,
+          reconcileMode: values.reconcileMode,
+          revision: detail.revision,
+          ...(flags.removeRoles ? { confirm: true } : {}),
+        },
+      });
+
+      if (ownersDirty) {
+        await setOwnersMutation.mutateAsync({
+          id: entitlementId,
+          body: { personIds: customOwners.map((o) => o.id) },
+        });
+        setOwnersDirty(false);
+      }
+
+      setConfirmFlags({ removeRoles: false, enforce: false });
+      forceResetRef.current = true;
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: catalogKeys.all }),
+        queryClient.invalidateQueries({ queryKey: catalogKeys.detail(entitlementId) }),
+        queryClient.invalidateQueries({ queryKey: catalogKeys.adminDetail(entitlementId) }),
+        queryClient.invalidateQueries({
+          queryKey: adminKeys.audit({ objectType: "entitlement", objectId: entitlementId }),
+        }),
+      ]);
+
+      toast.showSuccess(
+        updated.applyState === "pending"
+          ? t("catalogAdmin.toast.savedApplying")
+          : t("catalogAdmin.toast.saved"),
+      );
+    } catch (err) {
+      if (err instanceof ApiError && err.is("conflict")) {
+        const affected =
+          typeof err.details?.affected === "number" ? err.details.affected : undefined;
+        if (affected !== undefined && !flags.removeRoles) {
+          setPendingConfirm({ kind: "removeRoles", affectedCount: affected });
+          return;
+        }
+        if (err.reason === "stale_revision") {
+          setFormBannerError(null);
+          setConflictError(true);
+          return;
+        }
+      }
+
+      const display = getErrorDisplay(err, locale);
+      setConflictError(false);
+      if (Object.keys(display.fieldErrors).length > 0) {
+        const mapped: Record<string, string> = {};
+        for (const [k, v] of Object.entries(display.fieldErrors)) {
+          mapped[k === "externalRef.object" ? "externalObject" : k] = v;
+        }
+        setServerFieldErrors(mapped);
+        setFormBannerError(t("catalogAdmin.form.errorSummary"));
+      } else {
+        setFormBannerError(display.description);
+      }
+    }
+  };
+
+  const form = useForm({
+    defaultValues: initialValues,
+    validators: {
+      onSubmit: ({ value }) => {
+        const parsed = formSchema.safeParse(value);
+        if (parsed.success) return undefined;
+        const fields: Record<string, string> = {};
+        for (const issue of parsed.error.issues) {
+          const path = issue.path[0];
+          if (typeof path === "string" && !(path in fields)) {
+            fields[path] = issue.message;
+          }
+        }
+        setConflictError(false);
+        setFormBannerError(t("catalogAdmin.form.errorSummary"));
+        window.setTimeout(() => {
+          const firstInvalid = formRef.current?.querySelector<HTMLElement>(
+            "[aria-invalid='true'], .fld.bad input",
+          );
+          firstInvalid?.focus();
+        }, 0);
+        return { fields };
+      },
+    },
+    onSubmit: async ({ value }) => {
+      await executeSave(value, confirmFlags);
+    },
+  });
+
+  useEffect(() => {
+    if (!detail) return;
+    if (initializedIdRef.current !== detail.id || forceResetRef.current) {
+      initializedIdRef.current = detail.id;
+      forceResetRef.current = false;
+      form.reset(buildEditValues(detail));
+      setCustomOwners(detail.owners.filter((o) => !o.inherited));
+      setOwnersDirty(false);
+      setConflictError(false);
+      setServerFieldErrors({});
+      setFormBannerError(null);
+      setSnapshotRefreshError(null);
+    }
+  }, [detail, form]);
+
+  const hasErrorBanner = Boolean(conflictError || formBannerError);
+  useEffect(() => {
+    onErrorBannerChange?.(hasErrorBanner);
+  }, [hasErrorBanner, onErrorBannerChange]);
+
+  useEffect(() => {
+    return () => {
+      onErrorBannerChange?.(false);
+    };
+  }, [onErrorBannerChange]);
+
+  if (detailQuery.isLoading) {
+    return (
+      <Panel>
+        <PanelHeader title={t("resourceCard.tabs.edit")} />
+        <SkeletonRows rows={6} />
+      </Panel>
+    );
+  }
+
+  if (detailQuery.isError || !detail) {
+    return (
+      <Panel>
+        <BlockErrorState
+          description={
+            detailQuery.error
+              ? getErrorDisplay(detailQuery.error, locale).description
+              : t("state.loadErrorBody")
+          }
+          onRetry={() => void detailQuery.refetch()}
+        />
+      </Panel>
+    );
+  }
+
+  const activeGrantsCount = detail.activeGrantsCount ?? 0;
+  const inheritedOwners = detail.owners.filter((o) => o.inherited);
+  const isSubmitting = updateMutation.isPending || setOwnersMutation.isPending;
+
+  const classSettings = settingsQuery.data?.settings;
+  const getClassDurationSummary = (cls: ApprovalClass): string => {
+    const cfg =
+      cls === "privileged" ? classSettings?.terms.privileged : classSettings?.terms.standard;
+    if (!cfg) {
+      return cls === "privileged" ? formatUnitDays(30, locale) : t("common.noExpiry");
+    }
+    if (cfg.perpetualDefault) return t("common.noExpiry");
+    if (cfg.defaultDays && cfg.maxDays) {
+      return `${formatUnitDays(cfg.defaultDays, locale)} / ${formatUnitDays(cfg.maxDays, locale)}`;
+    }
+    return formatUnitDays(cfg.defaultDays ?? cfg.maxDays ?? 30, locale);
+  };
+
+  const getClassApprovalsCount = (cls: ApprovalClass): number => {
+    if (cls === "privileged") {
+      return classSettings?.approvals.privilegedRequired ?? 1;
+    }
+    return classSettings?.approvals.standardMode === "owner_then_admin" ? 2 : 1;
+  };
+
+  const handleRefreshSnapshot = () => {
+    if (!systemCode) return;
+    setSnapshotRefreshError(null);
+    refreshMutation.mutate(systemCode, {
+      onSuccess: (accepted) => {
+        snapshotPoll.start(accepted.taskId);
+      },
+      onError: (err) => {
+        const code =
+          err instanceof ApiError && err.reason ? (err.reason as ConnectorErrorReason) : "unknown";
+        setSnapshotRefreshError(code);
+      },
+    });
+  };
+
+  return (
+    <form
+      ref={formRef}
+      className="stack"
+      onSubmit={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        void form.handleSubmit();
+      }}
+    >
+      {suppressErrorBanner ? null : conflictError ? (
+        <Banner
+          tone="err"
+          action={
+            <Button
+              variant="tertiary"
+              size="sm"
+              onClick={() => {
+                setConflictError(false);
+                forceResetRef.current = true;
+                void detailQuery.refetch().then((res) => {
+                  if (res.data) {
+                    forceResetRef.current = false;
+                    form.reset(buildEditValues(res.data));
+                    setCustomOwners(res.data.owners.filter((o) => !o.inherited));
+                    setOwnersDirty(false);
+                    setServerFieldErrors({});
+                    setFormBannerError(null);
+                  }
+                });
+              }}
+            >
+              {t("catalogAdmin.form.conflictReload")}
+            </Button>
+          }
+        >
+          {t("catalogAdmin.form.conflictTitle")}
+        </Banner>
+      ) : formBannerError ? (
+        <Banner tone="err">{formBannerError}</Banner>
+      ) : null}
+
+      <Panel>
+        <PanelHeader title={t("catalogAdmin.form.sectionProperties")} />
+        <PanelBody pad>
+          <div className="col" style={{ gap: 16 }}>
+            <TextField
+              id="resource-edit-system"
+              label={t("catalogAdmin.form.system")}
+              value={detail.system.name}
+              readOnly
+            />
+            <TextField
+              id="resource-edit-code"
+              label={t("catalogAdmin.form.code")}
+              value={detail.code}
+              readOnly
+            />
+            <form.Field name="name">
+              {(field) => {
+                const err =
+                  serverFieldErrors.name ??
+                  (field.state.meta.errors[0] ? String(field.state.meta.errors[0]) : undefined);
+                return (
+                  <TextField
+                    id="resource-edit-name"
+                    label={t("catalogAdmin.form.name")}
+                    placeholder={t("catalogAdmin.form.namePlaceholder")}
+                    hint={t("catalogAdmin.form.nameHint")}
+                    value={field.state.value}
+                    error={err}
+                    onBlur={field.handleBlur}
+                    onChange={(e) => field.handleChange(e.target.value)}
+                  />
+                );
+              }}
+            </form.Field>
+            <form.Field name="description">
+              {(field) => (
+                <TextField
+                  id="resource-edit-description"
+                  label={t("catalogAdmin.form.description")}
+                  value={field.state.value}
+                  onBlur={field.handleBlur}
+                  onChange={(e) => field.handleChange(e.target.value)}
+                />
+              )}
+            </form.Field>
+            <form.Field name="isRequestable">
+              {(field) => (
+                <Checkbox
+                  id="resource-edit-requestable"
+                  label={t("catalogAdmin.form.requestable")}
+                  checked={field.state.value}
+                  onCheckedChange={field.handleChange}
+                />
+              )}
+            </form.Field>
+          </div>
+        </PanelBody>
+      </Panel>
+
+      <Panel>
+        <PanelHeader title={t("catalogAdmin.form.sectionApproval")} />
+        <PanelBody pad>
+          <div className="col" style={{ gap: 16 }}>
+            <form.Field name="approvalClass">
+              {(field) => (
+                <div className="col" style={{ gap: 4 }}>
+                  <span className="lab">{t("catalogAdmin.form.approvalClass")}</span>
+                  <PillGroup
+                    label={t("catalogAdmin.form.approvalClass")}
+                    value={field.state.value}
+                    onValueChange={field.handleChange}
+                    options={[
+                      { value: "standard", label: t("common.standard") },
+                      { value: "privileged", label: t("common.privileged") },
+                    ]}
+                  />
+                </div>
+              )}
+            </form.Field>
+
+            <form.Subscribe selector={(s) => s.values.approvalClass}>
+              {(approvalClass) => (
+                <form.Field name="approvalsChoice">
+                  {(field) => (
+                    <div className="col" style={{ gap: 4 }}>
+                      <span className="lab">{t("catalogAdmin.form.approvalsCount")}</span>
+                      <PillGroup
+                        label={t("catalogAdmin.form.approvalsCount")}
+                        value={field.state.value}
+                        onValueChange={field.handleChange}
+                        options={[
+                          {
+                            value: "class",
+                            label: t("catalogAdmin.form.approvalsDefault", {
+                              count: getClassApprovalsCount(approvalClass),
+                            }),
+                          },
+                          { value: "1", label: t("catalogAdmin.form.approvalsOne") },
+                          { value: "2", label: t("catalogAdmin.form.approvalsTwo") },
+                        ]}
+                      />
+                    </div>
+                  )}
+                </form.Field>
+              )}
+            </form.Subscribe>
+
+            <form.Subscribe
+              selector={(s) => ({
+                termPolicy: s.values.termPolicy,
+                approvalClass: s.values.approvalClass,
+              })}
+            >
+              {({ termPolicy, approvalClass }) => (
+                <div className="col" style={{ gap: 12 }}>
+                  <form.Field name="termPolicy">
+                    {(field) => (
+                      <div className="col" style={{ gap: 4 }}>
+                        <span className="lab">{t("catalogAdmin.form.termPolicy")}</span>
+                        <PillGroup
+                          label={t("catalogAdmin.form.termPolicy")}
+                          value={field.state.value}
+                          onValueChange={field.handleChange}
+                          options={[
+                            { value: "class", label: t("catalogAdmin.form.termClass") },
+                            { value: "fixed", label: t("catalogAdmin.form.termFixed") },
+                            { value: "perpetual", label: t("catalogAdmin.form.termPerpetual") },
+                          ]}
+                        />
+                        {termPolicy === "class" ? (
+                          <span className="hint">
+                            {t("catalogAdmin.form.termClassHint", {
+                              summary: getClassDurationSummary(approvalClass),
+                            })}
+                          </span>
+                        ) : null}
+                      </div>
+                    )}
+                  </form.Field>
+
+                  {termPolicy === "fixed" ? (
+                    <div className="col" style={{ gap: 12 }}>
+                      <form.Field name="defaultTermDays">
+                        {(field) => {
+                          const err =
+                            serverFieldErrors.defaultTermDays ??
+                            (field.state.meta.errors[0]
+                              ? String(field.state.meta.errors[0])
+                              : undefined);
+                          return (
+                            <TextField
+                              id="resource-edit-default-days"
+                              type="number"
+                              min={1}
+                              label={t("catalogAdmin.form.defaultDays")}
+                              value={field.state.value}
+                              error={err}
+                              onBlur={field.handleBlur}
+                              onChange={(e) => field.handleChange(e.target.value)}
+                            />
+                          );
+                        }}
+                      </form.Field>
+                      <form.Field name="maxTermDays">
+                        {(field) => {
+                          const err =
+                            serverFieldErrors.maxTermDays ??
+                            (field.state.meta.errors[0]
+                              ? String(field.state.meta.errors[0])
+                              : undefined);
+                          return (
+                            <TextField
+                              id="resource-edit-max-days"
+                              type="number"
+                              min={1}
+                              label={t("catalogAdmin.form.maxDays")}
+                              hint={t("catalogAdmin.form.customTermHint")}
+                              value={field.state.value}
+                              error={err}
+                              onBlur={field.handleBlur}
+                              onChange={(e) => field.handleChange(e.target.value)}
+                            />
+                          );
+                        }}
+                      </form.Field>
+                    </div>
+                  ) : null}
+                </div>
+              )}
+            </form.Subscribe>
+          </div>
+        </PanelBody>
+      </Panel>
+
+      <Panel>
+        <PanelHeader
+          title={
+            systemType === "keycloak"
+              ? t("catalogAdmin.form.sectionKeycloak")
+              : t("catalogAdmin.form.sectionExternal")
+          }
+          actions={
+            <SnapshotData
+              snapshotAt={normalizeIsoTimestamp(
+                objectsQuery.data !== undefined
+                  ? objectsQuery.data.snapshotAt
+                  : selectedSystem?.snapshotAt,
+              )}
+              snapshotMissing={
+                objectsQuery.data !== undefined
+                  ? objectsQuery.data.snapshotMissing
+                  : selectedSystem?.snapshotMissing
+              }
+              isRefreshing={refreshMutation.isPending || snapshotPoll.isPolling}
+              errorCode={snapshotRefreshError ?? snapshotPoll.errorCode}
+              onRefresh={handleRefreshSnapshot}
+            />
+          }
+        />
+        <PanelBody pad>
+          {systemType === "keycloak" ? (
+            <form.Subscribe
+              selector={(s) => ({
+                externalObject: s.values.externalObject,
+                realmRoles: s.values.realmRoles,
+                clientRoles: s.values.clientRoles,
+              })}
+            >
+              {({ externalObject, realmRoles, clientRoles }) => (
+                <form.Field name="externalObject">
+                  {(objField) => {
+                    const objErr =
+                      serverFieldErrors.externalObject ??
+                      (objField.state.meta.errors[0]
+                        ? String(objField.state.meta.errors[0])
+                        : undefined);
+                    return (
+                      <KeycloakGroupSection
+                        groupPath={externalObject}
+                        onGroupPathChange={(next) => objField.handleChange(next)}
+                        groupPathError={objErr}
+                        isPathLocked={activeGrantsCount > 0}
+                        snapshotObjects={objectsQuery.data?.items ?? []}
+                        snapshotMissing={Boolean(
+                          objectsQuery.data !== undefined
+                            ? objectsQuery.data.snapshotMissing
+                            : selectedSystem?.snapshotMissing,
+                        )}
+                        isLoadingObjects={objectsQuery.isLoading}
+                        isRefreshingSnapshot={refreshMutation.isPending || snapshotPoll.isPolling}
+                        onRefreshSnapshot={handleRefreshSnapshot}
+                        roles={{ realmRoles, clientRoles }}
+                        onRolesChange={(nextRoles) => {
+                          form.setFieldValue("realmRoles", nextRoles.realmRoles);
+                          form.setFieldValue("clientRoles", nextRoles.clientRoles);
+                          setConfirmFlags((prev) => ({ ...prev, removeRoles: false }));
+                        }}
+                      />
+                    );
+                  }}
+                </form.Field>
+              )}
+            </form.Subscribe>
+          ) : (
+            <div className="col" style={{ gap: 16 }}>
+              <form.Field name="externalObject">
+                {(field) => {
+                  const err =
+                    serverFieldErrors.externalObject ??
+                    (field.state.meta.errors[0] ? String(field.state.meta.errors[0]) : undefined);
+                  return (
+                    <TextField
+                      id="resource-edit-external-object"
+                      label={t("catalogAdmin.form.externalObjectPath")}
+                      placeholder={t("catalogAdmin.form.externalObjectPlaceholder")}
+                      hint={
+                        activeGrantsCount > 0
+                          ? t("catalogAdmin.form.groupPathLocked")
+                          : t("catalogAdmin.form.externalObjectHint")
+                      }
+                      value={field.state.value}
+                      readOnly={activeGrantsCount > 0}
+                      error={err}
+                      onBlur={field.handleBlur}
+                      onChange={(e) => field.handleChange(e.target.value)}
+                    />
+                  );
+                }}
+              </form.Field>
+
+              {systemType === "gitlab" ? (
+                <form.Field name="gitlabAccessLevel">
+                  {(field) => (
+                    <SelectField
+                      id="resource-edit-gitlab-level"
+                      label={t("catalogAdmin.form.gitlabAccessLevel")}
+                      value={field.state.value}
+                      options={GITLAB_LEVELS}
+                      onValueChange={field.handleChange}
+                    />
+                  )}
+                </form.Field>
+              ) : null}
+            </div>
+          )}
+        </PanelBody>
+      </Panel>
+
+      <Panel>
+        <PanelHeader
+          title={t("catalogAdmin.form.sectionOwners")}
+          subtitle={t("catalogAdmin.form.sectionOwnersSub")}
+        />
+        <PanelBody pad>
+          <OwnerPicker
+            inheritedOwners={inheritedOwners}
+            customOwners={customOwners}
+            onAddOwner={(person: PersonDirectoryItem) => {
+              setCustomOwners((prev) => [
+                ...prev,
+                {
+                  id: person.id,
+                  login: person.login,
+                  fullName: person.fullName,
+                  inherited: false,
+                },
+              ]);
+              setOwnersDirty(true);
+            }}
+            onRemoveOwner={(personId) => {
+              setCustomOwners((prev) => prev.filter((o) => o.id !== personId));
+              setOwnersDirty(true);
+            }}
+          />
+        </PanelBody>
+      </Panel>
+
+      <Panel>
+        <PanelHeader title={t("catalogAdmin.form.sectionReconcile")} />
+        <PanelBody pad>
+          <form.Field name="reconcileMode">
+            {(field) => (
+              <div className="col" style={{ gap: 8 }}>
+                <span className="lab">{t("catalogAdmin.form.reconcileMode")}</span>
+                <PillGroup
+                  label={t("catalogAdmin.form.reconcileMode")}
+                  value={field.state.value}
+                  onValueChange={(nextMode) => {
+                    field.handleChange(nextMode);
+                    setConfirmFlags((prev) => ({ ...prev, enforce: false }));
+                  }}
+                  options={[
+                    { value: "off", label: t("catalogAdmin.mode.off") },
+                    { value: "observe", label: t("catalogAdmin.mode.observe") },
+                    { value: "enforce", label: t("catalogAdmin.mode.enforce") },
+                  ]}
+                />
+                <span className="hint">
+                  {t("catalogAdmin.form.systemCeiling", {
+                    system: selectedSystem?.name ?? detail.system.name,
+                    mode: getModeLabel(systemCeiling, t),
+                  })}
+                </span>
+                {field.state.value === "enforce" ? (
+                  <span className="hint">{t("catalogAdmin.form.enforceHint")}</span>
+                ) : null}
+              </div>
+            )}
+          </form.Field>
+        </PanelBody>
+      </Panel>
+
+      <Panel>
+        <div className="panel-b btns">
+          <Button
+            type="submit"
+            variant="primary"
+            size="md"
+            busy={isSubmitting}
+            busyLabel={t("common.sending")}
+          >
+            {t("catalogAdmin.form.saveBtn")}
+          </Button>
+          <Button type="button" variant="tertiary" size="md" onClick={onCancel}>
+            {t("common.cancel")}
+          </Button>
+        </div>
+      </Panel>
+
+      {pendingConfirm ? (
+        <ConfirmDialog
+          open
+          onOpenChange={(open) => {
+            if (!open && !isSubmitting) setPendingConfirm(null);
+          }}
+          title={
+            pendingConfirm.kind === "removeRoles"
+              ? t("catalogAdmin.dialog.removeRoleTitle", {
+                  count: pendingConfirm.affectedCount,
+                })
+              : t("catalogAdmin.dialog.enforceTitle", {
+                  name: form.state.values.name || detail.name,
+                })
+          }
+          description={
+            pendingConfirm.kind === "removeRoles"
+              ? t("catalogAdmin.dialog.removeRoleBody", {
+                  count: pendingConfirm.affectedCount,
+                })
+              : systemCeiling === "enforce"
+                ? t("catalogAdmin.dialog.enforceBody")
+                : systemCeiling === "off"
+                  ? t("catalogAdmin.dialog.enforceBodyCeilingOff", {
+                      system: selectedSystem?.name ?? detail.system.name,
+                    })
+                  : t("catalogAdmin.dialog.enforceBodyCeiling", {
+                      system: selectedSystem?.name ?? detail.system.name,
+                    })
+          }
+          confirmLabel={
+            pendingConfirm.kind === "removeRoles"
+              ? t("catalogAdmin.dialog.removeRoleConfirm")
+              : t("catalogAdmin.dialog.enforceConfirm")
+          }
+          cancelLabel={pendingConfirm.kind === "enforce" ? t("common.back") : t("common.keep")}
+          intent={pendingConfirm.kind === "enforce" ? "default" : "destructive"}
+          busy={isSubmitting}
+          busyLabel={t("common.sending")}
+          onConfirm={() => {
+            const nextFlags =
+              pendingConfirm.kind === "enforce"
+                ? { ...confirmFlags, enforce: true }
+                : { ...confirmFlags, removeRoles: true };
+            setConfirmFlags(nextFlags);
+            setPendingConfirm(null);
+            void executeSave(form.state.values, nextFlags);
+          }}
+        />
+      ) : null}
+    </form>
+  );
+}

@@ -1,0 +1,301 @@
+import type { CatalogItem, PersonSummary } from "@dopusk/contract";
+import { formatDate, selectPlural } from "@dopusk/i18n";
+import { Avatar, Button, EmptyState, PillGroup, SystemMark, Tag, XIcon } from "@dopusk/ui";
+import { useState } from "react";
+import { useI18n } from "../../lib/i18n";
+import { CatalogSidePanel } from "./CatalogSidePanel";
+import type { DraftCatalogItem, DraftPerson, RequestDraft } from "./draftStore";
+import { PersonPicker } from "./PersonPicker";
+
+export type CartItemStatus =
+  | { kind: "ok" }
+  | { kind: "already_granted"; expiresAt?: string }
+  | { kind: "pending" }
+  | { kind: "unavailable" };
+
+export function resolveCartItemStatus(
+  item: DraftCatalogItem,
+  catalogItemsById: ReadonlyMap<number, CatalogItem>,
+  catalogLoaded: boolean,
+): CartItemStatus {
+  const live = catalogItemsById.get(item.entitlementId);
+  if (!live) {
+    return catalogLoaded ? { kind: "unavailable" } : { kind: "ok" };
+  }
+  if (live.mine) {
+    return { kind: "already_granted", expiresAt: live.mine.expiresAt };
+  }
+  if (live.pendingItemId !== undefined) {
+    return { kind: "pending" };
+  }
+  return { kind: "ok" };
+}
+
+export interface CartPanelProps {
+  open: boolean;
+  onClose: () => void;
+  currentUser: PersonSummary;
+  isAdmin: boolean;
+  requestForOthersAllowed: boolean;
+  requestForOthersClosed: boolean;
+  recipientResetNotice: boolean;
+  draft: RequestDraft;
+  catalogItemsById: ReadonlyMap<number, CatalogItem>;
+  catalogLoaded: boolean;
+  onChangeRecipientMode: (mode: "me" | "other") => void;
+  onSelectRecipient: (person: DraftPerson) => void;
+  onClearRecipient: () => void;
+  onRemoveItem: (entitlementId: number) => void;
+  onProceed: () => void;
+}
+
+export function CartPanel({
+  open,
+  onClose,
+  currentUser,
+  isAdmin,
+  requestForOthersAllowed,
+  requestForOthersClosed,
+  recipientResetNotice,
+  draft,
+  catalogItemsById,
+  catalogLoaded,
+  onChangeRecipientMode,
+  onSelectRecipient,
+  onClearRecipient,
+  onRemoveItem,
+  onProceed,
+}: CartPanelProps) {
+  const { t, locale } = useI18n();
+  const [proceedError, setProceedError] = useState<string | null>(null);
+  const restrictedHint = t(
+    requestForOthersClosed
+      ? "reason.auth.request_for_others_closed"
+      : "cart.requestForRestrictedHint",
+  );
+
+  const activeRecipientName =
+    draft.recipientMode === "other" && draft.recipient
+      ? draft.recipient.fullName
+      : currentUser.fullName;
+
+  const itemStatuses = draft.items.map((item) => ({
+    item,
+    status: resolveCartItemStatus(item, catalogItemsById, catalogLoaded),
+  }));
+
+  const sendableCount = itemStatuses.filter((entry) => entry.status.kind === "ok").length;
+  const excludedCount = draft.items.length - sendableCount;
+  const needsRecipientSelection = draft.recipientMode === "other" && draft.recipient === null;
+
+  const itemsCountLabel = selectPlural(draft.items.length, locale, {
+    one: `${draft.items.length}\u00a0${t("catalog.summaryUnitOne")}`,
+    few: `${draft.items.length}\u00a0${t("catalog.summaryUnitFew")}`,
+    other: `${draft.items.length}\u00a0${t("catalog.summaryUnitOther")}`,
+  });
+
+  const handleProceedClick = () => {
+    if (draft.items.length === 0) {
+      setProceedError(t("cart.emptyTitle"));
+      return;
+    }
+    if (needsRecipientSelection) {
+      setProceedError(t("cart.personSearchHint"));
+      return;
+    }
+    if (sendableCount === 0) {
+      setProceedError(t("cart.noSendableItems"));
+      return;
+    }
+    setProceedError(null);
+    onProceed();
+  };
+
+  return (
+    <CatalogSidePanel
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) {
+          setProceedError(null);
+          onClose();
+        }
+      }}
+      title={t("cart.title")}
+      subtitle={t("cart.subtitle")}
+      closeLabel={t("common.close")}
+      headerExtra={
+        <div className="col" style={{ gap: 12 }}>
+          {recipientResetNotice ? (
+            <p className="hint err-tx">{t("cart.recipientResetNotice")}</p>
+          ) : null}
+
+          {requestForOthersAllowed ? (
+            <>
+              <div className="col" style={{ gap: 4 }}>
+                <span className="lab">{t("cart.requestForLabel")}</span>
+                <PillGroup
+                  label={t("cart.requestForLabel")}
+                  value={draft.recipientMode}
+                  onValueChange={(nextMode) => {
+                    setProceedError(null);
+                    onChangeRecipientMode(nextMode);
+                  }}
+                  options={[
+                    { value: "me", label: t("common.forMe") },
+                    { value: "other", label: t("common.forSomeoneElse") },
+                  ]}
+                />
+              </div>
+
+              {draft.recipientMode === "other" ? (
+                draft.recipient ? (
+                  <div className="col" style={{ gap: 4 }}>
+                    <div className="sunk row justify-between" style={{ gap: 8, padding: 12 }}>
+                      <div className="row min-w-0 flex-1" style={{ gap: 8 }}>
+                        <Avatar
+                          seed={draft.recipient.login}
+                          kind={draft.recipient.kind === "guest" ? "external" : "person"}
+                          size={24}
+                        />
+                        <div className="col min-w-0 flex-1">
+                          <span className="b cut" title={draft.recipient.fullName}>
+                            {draft.recipient.fullName}
+                          </span>
+                          <span className="sm mu mono cut" title={draft.recipient.login}>
+                            {draft.recipient.login}
+                          </span>
+                        </div>
+                      </div>
+                      <Button
+                        variant="tertiary"
+                        size="sm"
+                        iconOnly
+                        aria-label={t("common.remove")}
+                        onClick={onClearRecipient}
+                      >
+                        <XIcon />
+                      </Button>
+                    </div>
+                    <span className="hint">
+                      {t("cart.recipientHint", { person: draft.recipient.fullName })}
+                    </span>
+                  </div>
+                ) : (
+                  <PersonPicker
+                    currentUserId={currentUser.id}
+                    isAdmin={isAdmin}
+                    cartEntitlementIds={draft.items.map((i) => i.entitlementId)}
+                    autoFocus
+                    onSelectPerson={(person) => {
+                      setProceedError(null);
+                      onSelectRecipient(person);
+                    }}
+                    onSwitchToMe={() => {
+                      setProceedError(null);
+                      onChangeRecipientMode("me");
+                    }}
+                  />
+                )
+              ) : null}
+            </>
+          ) : (
+            <div className="col" style={{ gap: 4 }}>
+              <span className="b" title={restrictedHint}>
+                {t("cart.requestForMeLine", { person: currentUser.fullName })}
+              </span>
+              <span className="hint">{restrictedHint}</span>
+            </div>
+          )}
+        </div>
+      }
+      footer={
+        <div className="col" style={{ gap: 12 }}>
+          {draft.items.length > 0 ? (
+            <div className="row justify-between" style={{ gap: 8 }}>
+              <span className="sm b">
+                {excludedCount > 0
+                  ? t("cart.summaryWillSend", {
+                      sendable: sendableCount,
+                      total: draft.items.length,
+                    })
+                  : itemsCountLabel}
+              </span>
+            </div>
+          ) : null}
+          {proceedError ? <p className="hint err-tx">{proceedError}</p> : null}
+          <Button variant="primary" size="md" className="w-full" onClick={handleProceedClick}>
+            {t("cart.nextStep")}
+          </Button>
+          <p className="foot">{t("cart.draftFootnote")}</p>
+        </div>
+      }
+    >
+      {draft.items.length === 0 ? (
+        <EmptyState
+          variant="inline"
+          title={t("cart.emptyTitle")}
+          description={t("cart.emptyBody")}
+        />
+      ) : (
+        <div className="col">
+          {itemStatuses.map(({ item, status }) => {
+            const isExcluded = status.kind !== "ok";
+            return (
+              <div key={item.entitlementId} className="li">
+                <SystemMark
+                  name={item.system.name}
+                  code={item.system.code}
+                  mark={item.system.mark}
+                  iconAt={item.system.iconAt}
+                  size={32}
+                />
+                <div className="col min-w-0 flex-1" style={{ gap: 4 }}>
+                  <div className="row flex-wrap" style={{ gap: 8 }}>
+                    <span
+                      className={isExcluded ? "b cut line-through text-muted" : "b cut"}
+                      title={item.name}
+                    >
+                      {item.name}
+                    </span>
+                    {!isExcluded && item.approvalClass === "privileged" ? (
+                      <Tag>{t("common.privileged")}</Tag>
+                    ) : null}
+                  </div>
+                  <span className="sm mu mono cut" title={`${item.system.name} · ${item.code}`}>
+                    {item.system.name} · {item.code}
+                  </span>
+                  {status.kind === "already_granted" ? (
+                    <span className="sm text-warn">
+                      {status.expiresAt
+                        ? t("cart.excludedAlreadyGranted", {
+                            person: activeRecipientName,
+                            date: formatDate(status.expiresAt, locale, "short"),
+                          })
+                        : t("cart.excludedAlreadyGrantedNoDate", {
+                            person: activeRecipientName,
+                          })}
+                    </span>
+                  ) : status.kind === "pending" ? (
+                    <span className="sm text-warn">{t("cart.excludedPending")}</span>
+                  ) : status.kind === "unavailable" ? (
+                    <span className="sm err-tx">{t("cart.excludedUnavailable")}</span>
+                  ) : item.approvalClass === "privileged" ? (
+                    <span className="sm mu">{t("cart.privilegedNote")}</span>
+                  ) : null}
+                </div>
+                <Button
+                  variant="tertiary"
+                  size="sm"
+                  onClick={() => onRemoveItem(item.entitlementId)}
+                  aria-label={t("catalog.removeFromRequestAria", { resource: item.name })}
+                >
+                  {t("common.remove")}
+                </Button>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </CatalogSidePanel>
+  );
+}

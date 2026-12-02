@@ -1,0 +1,5 @@
+@layer components {
+  .pnl-b.flush {
+    padding: 0;
+  }
+}

@@ -1,0 +1,353 @@
+import type { ApprovalQueueItem, DecidedApprovalItem, PersonSummary } from "@dopusk/contract";
+import {
+  createApprovalQueueItem,
+  createDecidedApprovalItem,
+  createGitLabSystemRef,
+  createItemDecisionResponse,
+  createPersonSummary,
+  createSecondPersonSummary,
+  createSystemSummaryRef,
+} from "@dopusk/contract/testing";
+import { HttpResponse, http } from "msw";
+import { getMockScenario } from "./controller";
+
+const HOURS_MS = 3_600_000;
+const DAYS_MS = 24 * HOURS_MS;
+
+function hoursAgoIso(hours: number): string {
+  return new Date(Date.now() - hours * HOURS_MS).toISOString();
+}
+
+function daysFromNowIso(days: number): string {
+  return new Date(Date.now() + days * DAYS_MS).toISOString();
+}
+
+const dmitryPerson: PersonSummary = {
+  id: 3,
+  login: "dmitry.volkov",
+  fullName: "Dmitry Volkov",
+  kind: "employee",
+  status: "active",
+  title: "SRE Lead",
+  team: "Infrastructure",
+};
+
+const annaPerson: PersonSummary = {
+  id: 4,
+  login: "anna.smirnova",
+  fullName: "Anna Smirnova",
+  kind: "employee",
+  status: "active",
+  title: "Backend Engineer",
+  team: "Core",
+};
+
+const olegPerson = createSecondPersonSummary();
+const elenaPerson = createPersonSummary();
+
+const grafanaSystem = {
+  code: "grafana",
+  name: "Grafana",
+  mark: 3,
+};
+
+const sonarqubeSystem = {
+  code: "sonarqube",
+  name: "SonarQube",
+  mark: 2,
+};
+
+const vaultSystem = {
+  code: "vault",
+  name: "Vault",
+  mark: 4,
+};
+
+function createInitialQueue(): ApprovalQueueItem[] {
+  const twoDaysAgo = hoursAgoIso(50);
+  const fiveHoursAgo = hoursAgoIso(5);
+  const oneHourAgo = hoursAgoIso(1);
+
+  return [
+    createApprovalQueueItem({
+      itemId: 501,
+      requestId: 214,
+      requestCreatedAt: twoDaysAgo,
+      justification: "Need dashboard and repo access for incident triage",
+      author: olegPerson,
+      beneficiary: olegPerson,
+      entitlement: {
+        id: 10,
+        code: "grafana-editor",
+        name: "Grafana Editor",
+        system: grafanaSystem,
+        approvalClass: "standard",
+      },
+      kind: "grant",
+      requestedUntil: daysFromNowIso(90),
+      step: 1,
+      stepsTotal: 1,
+      isOwn: false,
+    }),
+    createApprovalQueueItem({
+      itemId: 502,
+      requestId: 214,
+      requestCreatedAt: twoDaysAgo,
+      justification: "Need dashboard and repo access for incident triage",
+      author: olegPerson,
+      beneficiary: olegPerson,
+      entitlement: {
+        id: 11,
+        code: "gitlab-core",
+        name: "Core Repository",
+        system: createGitLabSystemRef(),
+        approvalClass: "privileged",
+      },
+      kind: "grant",
+      requestedUntil: undefined,
+      step: 1,
+      stepsTotal: 2,
+      isOwn: false,
+    }),
+    createApprovalQueueItem({
+      itemId: 503,
+      requestId: 218,
+      requestCreatedAt: fiveHoursAgo,
+      justification: "Backup on-call rotation for release weekend",
+      author: dmitryPerson,
+      beneficiary: annaPerson,
+      entitlement: {
+        id: 12,
+        code: "sonarqube-maintainer",
+        name: "SonarQube Maintainer",
+        system: sonarqubeSystem,
+        approvalClass: "privileged",
+      },
+      kind: "grant",
+      requestedUntil: daysFromNowIso(30),
+      step: 2,
+      stepsTotal: 2,
+      isOwn: false,
+    }),
+    createApprovalQueueItem({
+      itemId: 504,
+      requestId: 218,
+      requestCreatedAt: fiveHoursAgo,
+      justification: "Backup on-call rotation for release weekend",
+      author: dmitryPerson,
+      beneficiary: annaPerson,
+      entitlement: {
+        id: 13,
+        code: "grafana-admin",
+        name: "Grafana Admin",
+        system: grafanaSystem,
+        approvalClass: "standard",
+      },
+      kind: "extension",
+      grantId: 101,
+      requestedUntil: daysFromNowIso(60),
+      step: 1,
+      stepsTotal: 1,
+      isOwn: false,
+    }),
+    createApprovalQueueItem({
+      itemId: 505,
+      requestId: 221,
+      requestCreatedAt: oneHourAgo,
+      justification: "Reviewing realm permissions",
+      author: elenaPerson,
+      beneficiary: elenaPerson,
+      entitlement: {
+        id: 14,
+        code: "keycloak-viewer",
+        name: "Keycloak Realm Viewer",
+        system: createSystemSummaryRef(),
+        approvalClass: "standard",
+      },
+      kind: "grant",
+      requestedUntil: undefined,
+      step: 1,
+      stepsTotal: 1,
+      isOwn: true,
+    }),
+  ];
+}
+
+function createInitialNoApprover(): ApprovalQueueItem[] {
+  return [
+    createApprovalQueueItem({
+      itemId: 506,
+      requestId: 225,
+      requestCreatedAt: hoursAgoIso(26),
+      justification: "Emergency production audit",
+      author: olegPerson,
+      beneficiary: olegPerson,
+      entitlement: {
+        id: 15,
+        code: "vault-prod-read",
+        name: "Vault Production Read",
+        system: vaultSystem,
+        approvalClass: "privileged",
+      },
+      kind: "grant",
+      requestedUntil: daysFromNowIso(14),
+      step: 2,
+      stepsTotal: 2,
+      isOwn: false,
+    }),
+  ];
+}
+
+function createInitialDecided(): DecidedApprovalItem[] {
+  return [
+    createDecidedApprovalItem({
+      item: createApprovalQueueItem({
+        itemId: 491,
+        requestId: 209,
+        requestCreatedAt: hoursAgoIso(8),
+        justification: "Release hotfix verification",
+        author: dmitryPerson,
+        beneficiary: dmitryPerson,
+        entitlement: {
+          id: 11,
+          code: "gitlab-core",
+          name: "Core Repository",
+          system: createGitLabSystemRef(),
+          approvalClass: "privileged",
+        },
+        kind: "grant",
+        requestedUntil: undefined,
+        step: 1,
+        stepsTotal: 2,
+      }),
+      decision: "approved",
+      comment: undefined,
+      decidedAt: hoursAgoIso(3),
+    }),
+    createDecidedApprovalItem({
+      item: createApprovalQueueItem({
+        itemId: 492,
+        requestId: 205,
+        requestCreatedAt: hoursAgoIso(30),
+        justification: "Need admin access to adjust CI variables",
+        author: annaPerson,
+        beneficiary: annaPerson,
+        entitlement: {
+          id: 16,
+          code: "gitlab-admin",
+          name: "GitLab Group Admin",
+          system: createGitLabSystemRef(),
+          approvalClass: "privileged",
+        },
+        kind: "grant",
+        requestedUntil: daysFromNowIso(30),
+        step: 1,
+        stepsTotal: 1,
+      }),
+      decision: "rejected",
+      comment: "Use Maintainer role for CI variables instead of Group Admin.",
+      decidedAt: hoursAgoIso(24),
+    }),
+  ];
+}
+
+let queueItems = createInitialQueue();
+const noApproverItems = createInitialNoApprover();
+let decidedItems = createInitialDecided();
+
+export const approvalsDevHandlers = [
+  http.get("*/api/approvals", () => {
+    if (getMockScenario() !== "default") return undefined;
+    return HttpResponse.json({
+      items: queueItems,
+      nextCursor: null,
+      noApprover: noApproverItems,
+    });
+  }),
+
+  http.get("*/api/approvals/decided", () => {
+    if (getMockScenario() !== "default") return undefined;
+    return HttpResponse.json({
+      items: decidedItems,
+      nextCursor: null,
+    });
+  }),
+
+  http.post("*/api/request-items/:id/decision", async ({ params, request }) => {
+    if (getMockScenario() !== "default") return undefined;
+    const itemId = Number(params.id);
+    const target = queueItems.find((item) => item.itemId === itemId);
+
+    if (!target) {
+      return HttpResponse.json(
+        {
+          code: "conflict",
+          message: "Item already decided",
+          details: { reason: "already_decided", person: olegPerson.fullName },
+        },
+        { status: 409 },
+      );
+    }
+
+    if (target.isOwn) {
+      return HttpResponse.json(
+        {
+          code: "forbidden",
+          message: "Cannot decide own request",
+          details: { reason: "own_request" },
+        },
+        { status: 403 },
+      );
+    }
+
+    const body = (await request.json().catch(() => ({}))) as {
+      decision?: unknown;
+      comment?: unknown;
+    };
+    const decision = body.decision === "rejected" ? "rejected" : "approved";
+    const comment = typeof body.comment === "string" ? body.comment.trim() : undefined;
+
+    if (decision === "rejected" && (!comment || comment.length < 10)) {
+      return HttpResponse.json(
+        {
+          code: "validation",
+          message: "Comment must be at least 10 characters",
+          details: {
+            issues: [{ path: "comment", message: "Comment must be at least 10 characters" }],
+          },
+        },
+        { status: 422 },
+      );
+    }
+
+    queueItems = queueItems.filter((item) => item.itemId !== itemId);
+    decidedItems = [
+      {
+        item: target,
+        decision,
+        comment: comment && comment.length > 0 ? comment : undefined,
+        decidedAt: new Date().toISOString(),
+      },
+      ...decidedItems,
+    ];
+
+    const response = createItemDecisionResponse();
+    return HttpResponse.json({
+      ...response,
+      step: target.step,
+      item: {
+        ...response.item,
+        id: target.itemId,
+        entitlement: {
+          ...target.entitlement,
+          approvalsRequired: target.stepsTotal,
+        },
+        kind: target.kind,
+        grantId: target.grantId,
+        requestedUntil: target.requestedUntil,
+        status: decision,
+        stepsTotal: target.stepsTotal,
+      },
+    });
+  }),
+];

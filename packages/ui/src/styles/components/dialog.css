@@ -1,0 +1,23 @@
+@layer components {
+  .dialog-popup.wide {
+    width: min(640px, calc(100vw - 32px));
+  }
+
+  .dialog-names {
+    max-height: 160px;
+    overflow-y: auto;
+    margin: 0;
+    padding-left: 16px;
+  }
+
+  /* Long machine values (domains) wrap inside the dialog instead of widening it. */
+  .dialog-stack {
+    gap: calc(var(--spacing) * 3);
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .dialog-stack-tight {
+    gap: var(--spacing);
+  }
+}

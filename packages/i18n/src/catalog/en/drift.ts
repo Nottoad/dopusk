@@ -1,0 +1,143 @@
+export const drift = {
+  // Reconciliation & drift (/drift)
+  "drift.title": "Reconciliation",
+  "drift.leadEmpty": "Reconciliation runs and drift between dopusk and target systems.",
+  "drift.leadGlobalOff": "Reconciliation is off for all systems. Drift is not recorded.",
+  "drift.summary.unit": "open drift",
+  "drift.summary.aria": "Open drift summary",
+  "drift.summary.extra": "extra",
+  "drift.summary.missing": "missing",
+  "drift.tabs.aria": "Reconciliation views",
+  "drift.tabs.drift": "Drift",
+  "drift.tabs.closed": "Closed",
+  "drift.tabs.runs": "Runs",
+
+  "drift.banner.globalObserve":
+    "Reconciliation is limited: all systems are in observe mode. Drift is recorded, no automatic enforcement. It can only be cleared in the installation configuration.",
+  "drift.banner.globalOff":
+    "Reconciliation is off for all systems. Drift is not recorded. It can only be cleared in the installation configuration.",
+
+  "drift.systems.title": "Mode by system",
+  "drift.systems.subtitle": "ceiling for all access in the system",
+  "drift.systems.empty": "No systems configured for reconciliation.",
+  "drift.systems.errorTitle": "Couldn’t load reconciliation summary",
+  "drift.systems.ceilingObserve":
+    "{system}: all of {system} is in observe mode — automatic enforcement is off",
+  "drift.systems.ceilingOff": "Reconciliation is off",
+  "drift.systems.modeObserve": "Observe: drift is recorded, actions are manual",
+  "drift.systems.modeEnforce":
+    "Enforce: extra access is removed, missing access is granted again automatically",
+  "drift.systems.lastRun": "Last run: {time}",
+  "drift.systems.noRuns": "No runs yet",
+  "drift.systems.runFailed": "Run failed",
+  "drift.systems.runRunning": "Run in progress",
+  "drift.systems.noDrift": "No drift",
+  "drift.systems.openOne": "{count} drift item",
+  "drift.systems.openFew": "{count} drift items",
+  "drift.systems.openOther": "{count} drift items",
+
+  "drift.searchPlaceholder": "Access, account or person",
+  "drift.searchAria": "Search drift items and runs",
+  "drift.filterSystemAria": "Filter by system",
+  "drift.filterAllSystems": "All systems",
+  "drift.filterKindAria": "Filter by drift kind",
+  "drift.filterAllKinds": "All",
+  "drift.filterExtra": "Extra",
+  "drift.filterMissing": "Missing",
+
+  "drift.col.access": "Access",
+  "drift.col.mode": "Effective mode",
+  "drift.col.account": "Account & person",
+  "drift.col.kind": "Kind",
+  "drift.col.detected": "Detected",
+  "drift.col.resolution": "Resolution",
+  "drift.col.actions": "Actions",
+
+  "drift.kind.extra": "extra",
+  "drift.kind.missing": "missing",
+  "drift.kind.differentLevel": "different level",
+  "drift.note.noSuchAccess": "no such access in dopusk",
+  "drift.unlinkedAccount": "Unlinked account",
+  "drift.unlinkedHint": "link it to a person first",
+  "drift.ownAccountCaption": "another admin decides",
+  "drift.status.inProgress": "In progress",
+  "drift.status.notEnforced": "not enforced",
+  "drift.fixInCatalog": "Open in catalog",
+  "drift.resolvedAt": "Closed: {time}",
+
+  "drift.resolution.enforced": "enforced",
+  "drift.resolution.accepted": "accepted",
+  "drift.resolution.disappeared": "resolved on its own",
+
+  "drift.action.accept": "Accept",
+  "drift.action.enforce": "Enforce",
+  "drift.action.grantAgain": "Grant again",
+  "drift.action.link": "Link to person",
+
+  "drift.accept.title": "Accept {access} for {person}?",
+  "drift.accept.description":
+    "Access {code} stays in {system} for {account}. An imported access record is created in dopusk with default duration. The drift item will be closed.",
+  "drift.accept.confirm": "Accept and create access",
+  "drift.accept.toast": "Accepted: imported access record created",
+
+  "drift.enforceExtra.title": "Remove {access} from {target}?",
+  "drift.enforceExtra.description":
+    "Access will be removed in {system} for {account}. dopusk has no such access — if it is needed, the person can send a request.",
+  "drift.enforceExtra.confirm": "Remove access",
+  "drift.enforceExtra.toast": "Enforced: {resource}",
+
+  "drift.enforceMissing.title": "Grant {access} again for {target}?",
+  "drift.enforceMissing.description": "Access will be granted again in {system} for {account}.",
+  "drift.enforceMissing.levelNote":
+    "{levelText}. Restoring the level may downgrade current access in {system}.",
+  "drift.enforceMissing.confirm": "Grant again",
+  "drift.enforceMissing.toast": "Granted again: {resource}",
+
+  "drift.link.title": "Link account {account} to person",
+  "drift.link.description":
+    "Only people with the same email ({email}) can be linked to this account.",
+  "drift.link.noEmailDescription":
+    "This account has no email in the snapshot, so it cannot be linked by email.",
+  "drift.link.fieldLabel": "People with the same email",
+  "drift.link.noMatchesTitle": "No one to link to",
+  "drift.link.noMatchesBody":
+    "No person with the email {email} in dopusk. Onboard them or fix the account email in {system}.",
+  "drift.link.noEmailBody":
+    "Add or fix the account email in {system} and refresh the snapshot, or onboard the person.",
+  "drift.link.openOnboarding": "Open onboarding",
+  "drift.link.selectError": "Select a person to link",
+  "drift.link.confirm": "Link",
+  "drift.link.toast": "Account linked to {person}",
+
+  "drift.runs.colSystem": "System",
+  "drift.runs.colTime": "Time",
+  "drift.runs.colCeiling": "System ceiling",
+  "drift.runs.colChecked": "Checked",
+  "drift.runs.colExtra": "Extra",
+  "drift.runs.colMissing": "Missing",
+  "drift.runs.colEnforced": "Enforced",
+  "drift.runs.colStatus": "Status",
+  "drift.runs.statusDone": "Done",
+  "drift.runs.statusRunning": "Running",
+  "drift.runs.statusFailed": "Failed",
+
+  "drift.empty.title": "No drift",
+  "drift.empty.lastRun": "Last run: {time}, systems checked: {count}.",
+  "drift.empty.noRuns": "No reconciliation runs have completed yet.",
+  "drift.closedEmpty.title": "No closed drift items",
+  "drift.closedEmpty.body": "Accepted, enforced and self-resolved drift items will appear here.",
+  "drift.runsEmpty.title": "No runs yet",
+  "drift.runsEmpty.body": "Scheduled and manual reconciliation runs will appear here.",
+  "drift.errorTitle": "Couldn’t load drift items",
+  "drift.runsErrorTitle": "Couldn’t load reconciliation runs",
+
+  "drift.footerCount": "{count} items",
+  "drift.footerNotePrefix":
+    "Extra access: Accept keeps it and creates an imported access record; Enforce removes it. Missing access: Grant again restores it. Access no longer needed? Revoke it on the ",
+  "drift.footerPersonLink": "people",
+  "drift.footerOr": " or ",
+  "drift.footerCatalogLink": "catalog",
+  "drift.footerNoteMiddle": " page. Reconciliation mode is set in ",
+  "drift.footerCatalogAdminLink": "Catalog management",
+  "drift.footerNoteSuffix": ".",
+} as const;

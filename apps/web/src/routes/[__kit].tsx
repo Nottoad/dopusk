@@ -1,0 +1,948 @@
+import {
+  formatDate,
+  formatDateTime,
+  formatNumber,
+  formatRelativeTime,
+  formatUnitDays,
+  selectPlural,
+} from "@dopusk/i18n";
+import {
+  Avatar,
+  Button,
+  Checkbox,
+  ConfirmDialog,
+  CountBadge,
+  DateField,
+  EmptyState,
+  MiniProgress,
+  MoreHorizontalIcon,
+  PageHead,
+  Panel,
+  PanelBody,
+  PanelFooter,
+  PanelHeader,
+  PillGroup,
+  ProgressSteps,
+  RadioGroup,
+  SelectField,
+  StatusBadge,
+  Summary,
+  Switch,
+  SYSTEM_GLYPHS,
+  SystemMark,
+  Table,
+  type TableColumn,
+  type TableGroup,
+  Tabs,
+  Tag,
+  TermBar,
+  TextField,
+  TwoApprovals,
+  useToast,
+} from "@dopusk/ui";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { lazy, Suspense, useState } from "react";
+import { z } from "zod";
+import { useI18n } from "../lib/i18n";
+
+const LazyDataLayerShowcase = import.meta.env.DEV
+  ? lazy(async () => {
+      const mod = await import("../features/kit/DataLayerShowcase");
+      return { default: mod.DataLayerShowcase };
+    })
+  : null;
+
+export interface KitSearch {
+  tab: "all" | "long";
+  tableMode: "rows" | "empty" | "skeleton";
+}
+
+const kitSearchSchema = z.object({
+  tab: z.enum(["all", "long"]).catch("all"),
+  tableMode: z.enum(["rows", "empty", "skeleton"]).catch("rows"),
+});
+
+export const Route = createFileRoute("/__kit")({
+  validateSearch: (search: Record<string, unknown>): KitSearch => kitSearchSchema.parse(search),
+  component: KitPage,
+});
+
+interface SampleGrantRow {
+  id: string;
+  system: string;
+  mark: number;
+  resource: string;
+  group: string;
+  holder: string;
+  holderLogin: string;
+  daysLeft: number | null;
+  totalDays: number | null;
+  expiresAt: string | null;
+  status: "active" | "expiring" | "granting" | "revoking";
+}
+
+const SAMPLE_DATE = new Date("2026-11-27T12:40:05Z");
+const MAX_EXPIRY_DATE = new Date("2027-02-25T00:00:00Z");
+
+// Neutral 16x16 monochrome PNG data URI for demonstrating favicon state without hitting API
+const SAMPLE_FAVICON_DATA_URI =
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAH0lEQVQ4T2NkYGD4z0ABYBw1gGE0DBhGw4BhWIQBAE8AAf8B9Y6GAAAAAElFTkSuQmCC";
+
+const SAMPLE_ROWS: readonly SampleGrantRow[] = [
+  {
+    id: "g1",
+    system: "Grafana",
+    mark: 0,
+    resource: "Grafana Admin",
+    group: "grafana-admins",
+    holder: "Elena Sokolova",
+    holderLogin: "elena.sokolova",
+    daysLeft: 9,
+    totalDays: 90,
+    expiresAt: "2026-12-06",
+    status: "expiring",
+  },
+  {
+    id: "g2",
+    system: "GitLab",
+    mark: 4,
+    resource: "Platform Maintainer",
+    group: "platform-maintainers",
+    holder: "Oleg Kuznetsov",
+    holderLogin: "oleg.kuznetsov",
+    daysLeft: 21,
+    totalDays: 90,
+    expiresAt: "2026-12-18",
+    status: "active",
+  },
+  {
+    id: "g3",
+    system: "Keycloak",
+    mark: 9,
+    resource: "Release Approver",
+    group: "release-approvers",
+    holder: "Anna Smirnova",
+    holderLogin: "anna.smirnova",
+    daysLeft: 45,
+    totalDays: 180,
+    expiresAt: "2027-01-11",
+    status: "granting",
+  },
+  {
+    id: "g4",
+    system: "Grafana",
+    mark: 0,
+    resource: "Dashboard Editor",
+    group: "grafana-editors",
+    holder: "Dmitry Volkov",
+    holderLogin: "dmitry.volkov",
+    daysLeft: null,
+    totalDays: null,
+    expiresAt: null,
+    status: "active",
+  },
+  {
+    id: "g5",
+    system: "GitLab",
+    mark: 4,
+    resource: "Backend Developer",
+    group: "backend-developers",
+    holder: "Kirill Morozov",
+    holderLogin: "kirill.morozov",
+    daysLeft: null,
+    totalDays: null,
+    expiresAt: null,
+    status: "active",
+  },
+  {
+    id: "g6",
+    system: "SonarQube",
+    mark: 7,
+    resource: "Quality Analyst",
+    group: "sonar-analysts",
+    holder: "Maria Orlova",
+    holderLogin: "maria.orlova",
+    daysLeft: null,
+    totalDays: null,
+    expiresAt: null,
+    status: "active",
+  },
+  {
+    id: "g7",
+    system: "Keycloak",
+    mark: 9,
+    resource: "VPN Operator",
+    group: "vpn-operators",
+    holder: "Timur Akhmetov",
+    holderLogin: "timur.akhmetov",
+    daysLeft: null,
+    totalDays: null,
+    expiresAt: null,
+    status: "revoking",
+  },
+  {
+    id: "g8",
+    system: "GitLab",
+    mark: 4,
+    resource: "Frontend Developer",
+    group: "frontend-developers",
+    holder: "Svetlana Lebedeva",
+    holderLogin: "svetlana.lebedeva",
+    daysLeft: null,
+    totalDays: null,
+    expiresAt: null,
+    status: "active",
+  },
+];
+
+function KitPage() {
+  const { t, locale } = useI18n();
+  const { productName } = Route.useRouteContext();
+  const search = Route.useSearch();
+  const navigate = useNavigate({ from: Route.fullPath });
+  const toast = useToast();
+
+  const [justification, setJustification] = useState("");
+  const [expiryDate, setExpiryDate] = useState("2027-01-15");
+  const [approverRule, setApproverRule] = useState<"ownerOrAdmin" | "ownerOnly" | "ownerThenAdmin">(
+    "ownerOrAdmin",
+  );
+  const [hideOwned, setHideOwned] = useState(false);
+  const [showOffboarded, setShowOffboarded] = useState(true);
+  const [autoCancel, setAutoCancel] = useState(true);
+  const [visibility, setVisibility] = useState<"all" | "owners">("all");
+  const [filterPill, setFilterPill] = useState<"all" | "expiring" | "privileged">("all");
+  const [destructiveOpen, setDestructiveOpen] = useState(false);
+  const [approveOpen, setApproveOpen] = useState(false);
+  const [samplePluralCount, setSamplePluralCount] = useState(3);
+
+  if (!import.meta.env.DEV) {
+    return (
+      <Panel>
+        <EmptyState
+          art="notfound"
+          title={t("kit.state.notfoundTitle")}
+          description={t("kit.state.notfoundBody")}
+          action={
+            <Link to="/" className="btn s">
+              {t("common.back")}
+            </Link>
+          }
+        />
+      </Panel>
+    );
+  }
+
+  const maxDateFormatted = formatDate(MAX_EXPIRY_DATE, locale, "long");
+
+  const tableColumns: TableColumn<SampleGrantRow>[] = [
+    {
+      key: "resource",
+      header: t("kit.table.colAccess"),
+      render: (row) => (
+        <div className="col">
+          <span className="b cut" title={row.resource}>
+            {row.resource}
+          </span>
+          <span className="sm mu mono cut" title={`${row.system} · ${row.group}`}>
+            {row.system} · {row.group}
+          </span>
+        </div>
+      ),
+    },
+    {
+      key: "holder",
+      header: t("kit.table.colHolder"),
+      render: (row) => (
+        <div className="row" style={{ gap: 8 }}>
+          <Avatar seed={row.holderLogin} size={24} />
+          <span className="cut" title={row.holder}>
+            {row.holder}
+          </span>
+        </div>
+      ),
+    },
+    {
+      key: "duration",
+      header: t("kit.table.colDuration"),
+      render: (row) =>
+        row.expiresAt && row.daysLeft !== null && row.totalDays !== null ? (
+          <TermBar
+            dateLabel={formatDate(row.expiresAt, locale, "short")}
+            remainingLabel={`${formatUnitDays(row.daysLeft, locale)} ${t("kit.table.remainingDays", { days: formatUnitDays(row.totalDays, locale) })}`}
+            ratio={row.daysLeft / row.totalDays}
+            tone={row.daysLeft <= 14 ? "warn" : "default"}
+          />
+        ) : null,
+    },
+    {
+      key: "status",
+      header: t("kit.table.colStatus"),
+      render: (row) => {
+        if (row.status === "expiring") {
+          return <StatusBadge label={t("status.active")} tone="warn" shape="clock" />;
+        }
+        if (row.status === "granting") {
+          return <StatusBadge label={t("status.granting")} tone="now" shape="progress" />;
+        }
+        if (row.status === "revoking") {
+          return <StatusBadge label={t("status.revoking")} tone="err" shape="progress" />;
+        }
+        return <StatusBadge label={t("status.active")} tone="default" shape="check" />;
+      },
+    },
+    {
+      key: "actions",
+      header: t("kit.table.colActions"),
+      align: "right",
+      isActions: true,
+      render: () => (
+        <Button variant="secondary" size="sm">
+          {t("common.extend")}
+        </Button>
+      ),
+    },
+  ];
+
+  const tableGroups: TableGroup<SampleGrantRow>[] = [
+    {
+      id: "expiring",
+      title: t("kit.table.grpExpiring"),
+      note: t("kit.table.grpExpiringNote"),
+      rows: SAMPLE_ROWS.filter((r) => r.expiresAt !== null),
+    },
+    {
+      id: "no-expiry",
+      title: t("kit.table.grpNoExpiry"),
+      note: t("kit.table.grpNoExpiryNote"),
+      rows: SAMPLE_ROWS.filter((r) => r.expiresAt === null),
+    },
+  ];
+
+  const longTags = [
+    t("common.reconciliation"),
+    t("common.duration"),
+    t("common.forSomeoneElse"),
+    t("common.alreadyGranted"),
+    t("common.ofItems", { count: 3 }),
+    t("common.sendReminder"),
+    t("common.requestProgress"),
+    t("common.clearSelection"),
+    t("common.awaitingAccount"),
+    t("common.snapshotOlder"),
+  ];
+
+  const stateIllustrations = [
+    {
+      name: "empty" as const,
+      title: t("kit.state.emptyTitle"),
+      body: t("kit.state.emptyBody"),
+      action: t("kit.state.emptyAction"),
+    },
+    {
+      name: "search" as const,
+      title: t("kit.state.searchTitle"),
+      body: t("kit.state.searchBody"),
+      action: t("kit.state.searchAction"),
+    },
+    {
+      name: "forbidden" as const,
+      title: t("kit.state.forbiddenTitle"),
+      body: t("kit.state.forbiddenBody"),
+      action: t("kit.state.forbiddenAction"),
+    },
+    {
+      name: "notfound" as const,
+      title: t("kit.state.notfoundTitle"),
+      body: t("kit.state.notfoundBody"),
+      action: t("kit.state.notfoundAction"),
+    },
+    {
+      name: "done" as const,
+      title: t("kit.state.doneTitle"),
+      body: t("kit.state.doneBody"),
+      action: t("kit.state.doneAction"),
+    },
+    { name: "clear" as const, title: t("kit.state.clearTitle"), body: t("kit.state.clearBody") },
+  ];
+
+  return (
+    <div className="stack">
+      <PageHead
+        crumbs={
+          <>
+            <Link to="/">{t("kit.crumbs.root")}</Link>
+            <span aria-hidden="true">/</span>
+            <span>{t("kit.crumbs.kit")}</span>
+          </>
+        }
+        title={t("kit.title")}
+        lead={t("kit.lead", { name: productName })}
+        summary={
+          <Summary
+            figure={9}
+            unit={t("kit.summary.unit")}
+            tone="default"
+            ariaLabel={t("kit.summary.unit")}
+            segments={[
+              { tone: "ink", value: 6, label: t("kit.summary.noExpiry") },
+              { tone: "warn", value: 3, label: t("kit.summary.withExpiry") },
+            ]}
+          />
+        }
+        tabs={
+          <Tabs
+            ariaLabel={t("kit.tabs.aria")}
+            value={search.tab}
+            onValueChange={(nextTab) =>
+              void navigate({ search: (prev) => ({ ...prev, tab: nextTab }) })
+            }
+            items={[
+              { value: "all", label: t("kit.tabs.all"), count: 10 },
+              { value: "long", label: t("kit.tabs.long"), count: longTags.length },
+            ]}
+          />
+        }
+      />
+
+      {search.tab === "long" ? (
+        <Panel>
+          <PanelHeader title={t("kit.section.long")} subtitle={t("kit.section.longSub")} />
+          <PanelBody pad>
+            <div className="col" style={{ gap: 16 }}>
+              <div className="acts">
+                {longTags.map((label) => (
+                  <Button key={label} variant="secondary" size="sm">
+                    {label}
+                  </Button>
+                ))}
+              </div>
+              <div className="acts">
+                {longTags.map((label) => (
+                  <Tag key={label} tone="now">
+                    {label}
+                  </Tag>
+                ))}
+              </div>
+            </div>
+          </PanelBody>
+        </Panel>
+      ) : (
+        <>
+          <Panel>
+            <PanelHeader
+              title={t("kit.section.typography")}
+              subtitle={t("kit.section.typographySub")}
+            />
+            <PanelBody pad>
+              <div className="col" style={{ gap: 12 }}>
+                <div className="sum-top">
+                  <span className="sum-n">32</span>
+                  <span className="sum-u">{t("kit.summary.unit")}</span>
+                </div>
+                <p className="h1">{t("kit.title")}</p>
+                <p className="lead">{t("kit.lead", { name: productName })}</p>
+                <p className="h2">{t("kit.section.typography")}</p>
+                <p>
+                  <span className="nom">
+                    №{"\u00a0"}
+                    <span className="mono13">{t("kit.mono.requestNumber")}</span>
+                  </span>{" "}
+                  · <span className="mono">{t("kit.mono.login")}</span> ·{" "}
+                  <span className="sm mu">{t("common.dataAsOf", { time: "12:40" })}</span>
+                </p>
+              </div>
+            </PanelBody>
+          </Panel>
+
+          <Panel>
+            <PanelHeader title={t("kit.section.buttons")} subtitle={t("kit.section.buttonsSub")} />
+            <PanelBody pad>
+              <div className="col" style={{ gap: 16 }}>
+                <div className="acts">
+                  <Button variant="primary">{t("kit.btn.primary")}</Button>
+                  <Button variant="secondary">{t("kit.btn.secondary")}</Button>
+                  <Button variant="tertiary">{t("kit.btn.tertiary")}</Button>
+                  <Button variant="danger">{t("kit.btn.danger")}</Button>
+                  <Button variant="dangerFilled">{t("kit.btn.dangerFilled")}</Button>
+                  <Button variant="secondary" iconOnly aria-label={t("common.moreActions")}>
+                    <MoreHorizontalIcon />
+                  </Button>
+                  <Button variant="secondary" disabled>
+                    {t("kit.btn.disabled")}
+                  </Button>
+                  <Button variant="primary" busy busyLabel={t("kit.btn.busy")}>
+                    {t("kit.btn.primary")}
+                  </Button>
+                </div>
+                <div className="acts">
+                  <Button variant="primary" size="md">
+                    {t("kit.btn.primary")}
+                  </Button>
+                  <Button variant="primary" size="lg">
+                    {t("kit.btn.primary")}
+                  </Button>
+                </div>
+              </div>
+            </PanelBody>
+          </Panel>
+
+          <div className="cols">
+            <Panel>
+              <PanelHeader title={t("kit.section.fields")} subtitle={t("kit.section.fieldsSub")} />
+              <PanelBody pad>
+                <div className="col" style={{ gap: 16 }}>
+                  <TextField
+                    id="kit-just-ok"
+                    label={t("kit.field.justification")}
+                    placeholder={t("kit.field.justificationPlaceholder")}
+                    hint={t("kit.field.justificationHint")}
+                    value={justification}
+                    onChange={(e) => setJustification(e.target.value)}
+                  />
+                  <TextField
+                    id="kit-just-err"
+                    label={t("kit.field.justification")}
+                    value={t("kit.mono.sampleResource")}
+                    readOnly
+                    error={t("kit.field.justificationError")}
+                  />
+                  <DateField
+                    id="kit-expiry-date"
+                    label={t("kit.field.expiryDate")}
+                    min="2026-11-30"
+                    max="2027-02-25"
+                    value={expiryDate}
+                    onChange={(e) => setExpiryDate(e.target.value)}
+                    hint={t("kit.field.expiryHint", { date: maxDateFormatted })}
+                  />
+                  <TextField
+                    id="kit-readonly"
+                    label={t("kit.field.readonly")}
+                    value={t("kit.field.readonlyValue")}
+                    readOnly
+                    hint={t("kit.field.readonlyHint")}
+                  />
+                  <SelectField
+                    id="kit-select-approver"
+                    label={t("kit.field.selectLabel")}
+                    value={approverRule}
+                    onValueChange={setApproverRule}
+                    options={[
+                      { value: "ownerOrAdmin", label: t("kit.field.selectOptOwnerOrAdmin") },
+                      { value: "ownerOnly", label: t("kit.field.selectOptOwnerOnly") },
+                      { value: "ownerThenAdmin", label: t("kit.field.selectOptOwnerThenAdmin") },
+                    ]}
+                  />
+                </div>
+              </PanelBody>
+            </Panel>
+
+            <Panel>
+              <PanelHeader title={t("kit.section.controls")} />
+              <PanelBody pad>
+                <div className="col" style={{ gap: 16 }}>
+                  <Checkbox
+                    id="kit-cb-1"
+                    label={t("kit.controls.checkboxLabel")}
+                    checked={hideOwned}
+                    onCheckedChange={setHideOwned}
+                  />
+                  <Checkbox
+                    id="kit-cb-2"
+                    label={t("kit.controls.checkboxCheckedLabel")}
+                    checked={showOffboarded}
+                    onCheckedChange={setShowOffboarded}
+                  />
+                  <Switch
+                    id="kit-sw-1"
+                    label={t("kit.controls.switchLabel")}
+                    checked={autoCancel}
+                    onCheckedChange={setAutoCancel}
+                  />
+                  <RadioGroup
+                    label={t("kit.field.selectLabel")}
+                    value={visibility}
+                    onValueChange={setVisibility}
+                    options={[
+                      { value: "all", label: t("kit.controls.radioStandard") },
+                      { value: "owners", label: t("kit.controls.radioOwners") },
+                    ]}
+                  />
+                  <PillGroup
+                    label={t("kit.section.controls")}
+                    value={filterPill}
+                    onValueChange={setFilterPill}
+                    options={[
+                      { value: "all", label: t("kit.controls.pillAll") },
+                      { value: "expiring", label: t("kit.controls.pillExpiring") },
+                      { value: "privileged", label: t("kit.controls.pillPrivileged") },
+                    ]}
+                  />
+                </div>
+              </PanelBody>
+            </Panel>
+          </div>
+
+          <Panel>
+            <PanelHeader title={t("kit.section.badges")} />
+            <PanelBody pad>
+              <div className="col" style={{ gap: 16 }}>
+                <div className="acts">
+                  <Tag>{t("common.privileged")}</Tag>
+                  <Tag tone="now">{t("common.needsYourDecision")}</Tag>
+                  <Tag tone="warn">{t("common.snapshotOlder")}</Tag>
+                  <Tag tone="err">{t("status.notGranted")}</Tag>
+                  <CountBadge count={4} tone="me" />
+                  <CountBadge count={2} tone="warn" />
+                  <TwoApprovals
+                    ariaLabel={t("kit.stepper.twoApprovalsAria")}
+                    steps={[{ approved: true, initials: "OK" }, { approved: false }]}
+                  />
+                </div>
+                <div className="acts">
+                  <StatusBadge label={t("status.pending")} tone="default" shape="clock" />
+                  <StatusBadge label={t("status.awaitsYourDecision")} tone="now" shape="clock" />
+                  <StatusBadge label={t("status.approved")} tone="default" shape="check" />
+                  <StatusBadge label={t("status.granting")} tone="now" shape="progress" />
+                  <StatusBadge label={t("status.granted")} tone="default" shape="check" />
+                  <StatusBadge label={t("status.extensionPending")} tone="warn" shape="clock" />
+                  <StatusBadge label={t("status.revoking")} tone="warn" shape="progress" />
+                  <StatusBadge label={t("status.revoked")} tone="muted" shape="circle" />
+                  <StatusBadge label={t("status.rejected")} tone="err" shape="cross" />
+                  <StatusBadge label={t("status.cancelled")} tone="muted" shape="cross" />
+                  <StatusBadge label={t("status.notGranted")} tone="err" shape="cross" />
+                </div>
+                <div className="row" style={{ gap: 12 }}>
+                  <MiniProgress
+                    ariaLabel={t("kit.stepper.stagesSummary")}
+                    states={["done", "done", "current", "upcoming"]}
+                  />
+                  <span className="sm mu">{t("kit.stepper.stagesSummary")}</span>
+                </div>
+                <ProgressSteps
+                  ariaLabel={t("kit.stepper.aria")}
+                  steps={[
+                    { id: "s1", label: t("kit.stepper.stepSent"), state: "done" },
+                    { id: "s2", label: t("kit.stepper.stepApproval"), state: "current" },
+                    { id: "s3", label: t("kit.stepper.stepGranting"), state: "upcoming" },
+                    { id: "s4", label: t("kit.stepper.stepActive"), state: "upcoming" },
+                  ]}
+                />
+              </div>
+            </PanelBody>
+          </Panel>
+
+          <Panel>
+            <PanelHeader
+              title={t("kit.section.table")}
+              subtitle={t("kit.section.tableSub")}
+              actions={
+                <div className="acts">
+                  <Button
+                    variant={search.tableMode === "rows" ? "secondary" : "tertiary"}
+                    size="sm"
+                    onClick={() =>
+                      void navigate({ search: (prev) => ({ ...prev, tableMode: "rows" }) })
+                    }
+                  >
+                    {t("kit.table.toggleRows")}
+                  </Button>
+                  <Button
+                    variant={search.tableMode === "empty" ? "secondary" : "tertiary"}
+                    size="sm"
+                    onClick={() =>
+                      void navigate({ search: (prev) => ({ ...prev, tableMode: "empty" }) })
+                    }
+                  >
+                    {t("kit.table.toggleEmpty")}
+                  </Button>
+                  <Button
+                    variant={search.tableMode === "skeleton" ? "secondary" : "tertiary"}
+                    size="sm"
+                    onClick={() =>
+                      void navigate({ search: (prev) => ({ ...prev, tableMode: "skeleton" }) })
+                    }
+                  >
+                    {t("kit.table.toggleSkeleton")}
+                  </Button>
+                </div>
+              }
+            />
+            <PanelBody>
+              <Table
+                columns={tableColumns}
+                rows={search.tableMode === "rows" ? SAMPLE_ROWS : []}
+                groups={search.tableMode === "rows" ? tableGroups : undefined}
+                getRowKey={(row) => row.id}
+                loading={search.tableMode === "skeleton"}
+                renderAnchor={(row) => <SystemMark name={row.system} mark={row.mark} size={32} />}
+                empty={
+                  <EmptyState
+                    art="empty"
+                    title={t("kit.state.emptyTitle")}
+                    description={t("kit.state.emptyBody")}
+                    action={
+                      <Button variant="primary" size="sm">
+                        {t("kit.state.emptyAction")}
+                      </Button>
+                    }
+                  />
+                }
+              />
+            </PanelBody>
+            <PanelFooter count={t("kit.table.footerCount")} note={t("kit.table.footerNote")} />
+          </Panel>
+
+          <Panel>
+            <PanelHeader title={t("kit.section.overlays")} />
+            <PanelBody pad>
+              <div className="acts">
+                <Button variant="danger" onClick={() => setDestructiveOpen(true)}>
+                  {t("kit.btn.openConfirm")}
+                </Button>
+                <Button variant="secondary" onClick={() => setApproveOpen(true)}>
+                  {t("kit.btn.openApproveConfirm")}
+                </Button>
+                <Button
+                  variant="secondary"
+                  onClick={() =>
+                    toast.showSuccess(t("kit.toast.requestSent"), {
+                      label: t("common.open"),
+                      onClick: () => {},
+                    })
+                  }
+                >
+                  {t("kit.btn.showSuccessToast")}
+                </Button>
+                <Button
+                  variant="secondary"
+                  onClick={() => toast.showConflict(t("kit.toast.alreadyDecided"))}
+                >
+                  {t("kit.btn.showConflictToast")}
+                </Button>
+              </div>
+              <ConfirmDialog
+                open={destructiveOpen}
+                onOpenChange={setDestructiveOpen}
+                title={t("kit.dialog.revokeTitle")}
+                description={t("kit.dialog.revokeBody")}
+                confirmLabel={t("kit.dialog.revokeConfirm")}
+                cancelLabel={t("common.keep")}
+                intent="destructive"
+                onConfirm={() => {
+                  setDestructiveOpen(false);
+                  toast.showSuccess(t("kit.toast.requestSent"));
+                }}
+              />
+              <ConfirmDialog
+                open={approveOpen}
+                onOpenChange={setApproveOpen}
+                title={t("kit.dialog.adminTitle")}
+                description={t("kit.dialog.adminBody")}
+                confirmLabel={t("kit.dialog.adminConfirm")}
+                cancelLabel={t("common.back")}
+                intent="default"
+                onConfirm={() => {
+                  setApproveOpen(false);
+                  toast.showSuccess(t("kit.toast.requestSent"));
+                }}
+              />
+            </PanelBody>
+          </Panel>
+
+          <Panel>
+            <PanelHeader title={t("kit.section.states")} subtitle={t("kit.section.statesSub")} />
+            <PanelBody>
+              {stateIllustrations.map((item) => (
+                <EmptyState
+                  key={item.name}
+                  art={item.name}
+                  title={item.title}
+                  description={item.body}
+                  action={
+                    item.action ? (
+                      <Button variant="secondary" size="sm">
+                        {item.action}
+                      </Button>
+                    ) : undefined
+                  }
+                />
+              ))}
+              <EmptyState
+                art="empty"
+                artSize="s"
+                title={t("kit.state.searchTitle")}
+                description={t("kit.state.searchBody")}
+              />
+              <EmptyState
+                variant="inline"
+                title={t("kit.state.inlineTitle")}
+                description={t("kit.state.inlineBody")}
+                action={
+                  <Button variant="secondary" size="sm">
+                    {t("common.resetFilters")}
+                  </Button>
+                }
+              />
+            </PanelBody>
+          </Panel>
+
+          <div className="cols">
+            <Panel>
+              <PanelHeader
+                title={t("kit.section.avatars")}
+                subtitle={t("kit.section.avatarsSub")}
+              />
+              <PanelBody pad>
+                <div className="col" style={{ gap: 16 }}>
+                  {(["person", "service", "external"] as const).map((kind) => {
+                    const seed =
+                      kind === "person"
+                        ? t("kit.mono.login")
+                        : kind === "service"
+                          ? t("kit.mono.serviceLogin")
+                          : t("kit.mono.guestLogin");
+                    const label =
+                      kind === "person"
+                        ? t("kit.avatar.person")
+                        : kind === "service"
+                          ? t("kit.avatar.service")
+                          : t("kit.avatar.external");
+                    return (
+                      <div
+                        key={kind}
+                        className="row"
+                        style={{ justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}
+                      >
+                        <span className="sm mu">{label}</span>
+                        <div className="row" style={{ gap: 12 }}>
+                          <Avatar seed={seed} kind={kind} size={24} />
+                          <Avatar seed={seed} kind={kind} size={32} />
+                          <Avatar seed={seed} kind={kind} size={40} />
+                          <Avatar seed={seed} kind={kind} size={56} />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </PanelBody>
+            </Panel>
+
+            <Panel>
+              <PanelHeader
+                title={t("kit.section.systems")}
+                subtitle={t("kit.section.systemsSub")}
+              />
+              <PanelBody pad>
+                <div className="col" style={{ gap: 16 }}>
+                  <div className="acts">
+                    {Array.from({ length: SYSTEM_GLYPHS }, (_, glyph) => (
+                      <SystemMark
+                        key={glyph}
+                        name={t("kit.system.glyphLabel", { index: glyph })}
+                        mark={glyph}
+                        size={32}
+                      />
+                    ))}
+                  </div>
+                  <div className="row" style={{ gap: 12 }}>
+                    <SystemMark
+                      name={t("kit.mono.sampleSystem")}
+                      code="grafana"
+                      mark={0}
+                      iconAt="2026-11-27T12:00:00Z"
+                      iconUrl={SAMPLE_FAVICON_DATA_URI}
+                      size={32}
+                      label={t("kit.system.withFavicon")}
+                    />
+                    <span className="sm">{t("kit.system.withFavicon")}</span>
+                  </div>
+                  <div className="row" style={{ gap: 12 }}>
+                    <SystemMark
+                      name={t("kit.mono.sampleSystem")}
+                      code="broken"
+                      mark={5}
+                      iconAt="2026-11-27T12:00:00Z"
+                      iconUrl="/__nonexistent_icon.png"
+                      size={32}
+                    />
+                    <span className="sm">{t("kit.system.brokenFavicon")}</span>
+                  </div>
+                </div>
+              </PanelBody>
+            </Panel>
+          </div>
+
+          <Panel>
+            <PanelHeader
+              title={t("kit.section.intl")}
+              subtitle={t("kit.section.intlSub")}
+              actions={
+                <div className="acts">
+                  {[1, 3, 5].map((count) => (
+                    <Button
+                      key={count}
+                      variant={samplePluralCount === count ? "secondary" : "tertiary"}
+                      size="sm"
+                      onClick={() => setSamplePluralCount(count)}
+                    >
+                      {String(count)}
+                    </Button>
+                  ))}
+                </div>
+              }
+            />
+            <PanelBody pad>
+              <div className="col" style={{ gap: 8 }}>
+                <div className="row" style={{ justifyContent: "space-between", gap: 16 }}>
+                  <span className="mu">{t("kit.intl.shortDate")}</span>
+                  <span className="mono">{formatDate(SAMPLE_DATE, locale, "short")}</span>
+                </div>
+                <div className="row" style={{ justifyContent: "space-between", gap: 16 }}>
+                  <span className="mu">{t("kit.intl.longDate")}</span>
+                  <span>{formatDate(SAMPLE_DATE, locale, "long")}</span>
+                </div>
+                <div className="row" style={{ justifyContent: "space-between", gap: 16 }}>
+                  <span className="mu">{t("kit.intl.dateTime")}</span>
+                  <span className="mono">
+                    {formatDateTime(SAMPLE_DATE, locale, { seconds: true })}
+                  </span>
+                </div>
+                <div className="row" style={{ justifyContent: "space-between", gap: 16 }}>
+                  <span className="mu">{t("kit.intl.number")}</span>
+                  <span className="mono">{formatNumber(12480.5, locale)}</span>
+                </div>
+                <div className="row" style={{ justifyContent: "space-between", gap: 16 }}>
+                  <span className="mu">{t("kit.intl.unitDays")}</span>
+                  <span>{formatUnitDays(9, locale)}</span>
+                </div>
+                <div className="row" style={{ justifyContent: "space-between", gap: 16 }}>
+                  <span className="mu">{t("kit.intl.relative")}</span>
+                  <span>{formatRelativeTime(2, "day", locale)}</span>
+                </div>
+                <div className="row" style={{ justifyContent: "space-between", gap: 16 }}>
+                  <span className="mu">{t("kit.intl.plural")}</span>
+                  <span>
+                    {selectPlural(samplePluralCount, locale, {
+                      one: t("kit.intl.pluralOne", { count: samplePluralCount }),
+                      few: t("kit.intl.pluralFew", { count: samplePluralCount }),
+                      many: t("kit.intl.pluralOther", { count: samplePluralCount }),
+                      other: t("kit.intl.pluralOther", { count: samplePluralCount }),
+                    })}
+                  </span>
+                </div>
+              </div>
+            </PanelBody>
+          </Panel>
+
+          {LazyDataLayerShowcase ? (
+            <Suspense fallback={null}>
+              <LazyDataLayerShowcase />
+            </Suspense>
+          ) : null}
+        </>
+      )}
+    </div>
+  );
+}

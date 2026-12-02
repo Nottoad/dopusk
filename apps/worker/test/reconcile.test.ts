@@ -1,0 +1,819 @@
+import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import { type AppConfig, loadConfig } from "@dopusk/config";
+import { ConnectorError, type ExternalMember, type ExternalObject } from "@dopusk/connector-kit";
+import { FakeConnector, type FakeConnectorOptions } from "@dopusk/connector-kit/testing";
+import { type Actor, createOutboxRegistry, requestSystemRefresh } from "@dopusk/core";
+import {
+  createApiBoss,
+  createWorkerBoss,
+  grantAppRolePrivileges,
+  migratePgBoss,
+  syncTargetSystems,
+} from "@dopusk/db";
+import { initObservability, type ObservabilityRuntime } from "@dopusk/observability";
+import { createTestDatabase, ManualClock, type TestDatabase } from "@dopusk/testing";
+import type { PgBoss } from "pg-boss";
+import { withReconcileAfterSnapshot } from "../src/handlers/reconcile";
+import { registerSnapshotHandlers } from "../src/handlers/snapshot";
+import { createWorker, type WorkerRuntime } from "../src/index";
+
+const MUTATING_OPERATIONS = [
+  "sync_grant",
+  "ensure_account",
+  "disable_account",
+  "apply_entitlement",
+  "resolve_drift",
+];
+
+class SnapshotConnector extends FakeConnector {
+  failObjects = false;
+  // object → account external id → GitLab-like access level
+  levels: Record<string, Record<string, string>> = {};
+  accountEmails = new Map<string, string>();
+  tokenAccountIds = new Set<string>();
+
+  constructor(options: FakeConnectorOptions) {
+    super(options);
+  }
+
+  override async listObjects(): Promise<readonly ExternalObject[]> {
+    if (this.failObjects) {
+      throw new ConnectorError("retryable", "system_unavailable", "Snapshot is unavailable");
+    }
+    const objects = await super.listObjects();
+    if (this.tokenAccountIds.size === 0 && this.accountEmails.size === 0) {
+      return objects;
+    }
+    return objects.map((obj) => {
+      if (obj.kind !== "account") {
+        return obj;
+      }
+      const email = this.accountEmails.get(obj.externalId);
+      const isToken = this.tokenAccountIds.has(obj.externalId);
+      if (!email && !isToken) {
+        return obj;
+      }
+      return {
+        ...obj,
+        attrs: {
+          ...obj.attrs,
+          ...(email !== undefined ? { email } : {}),
+          ...(isToken ? { tokenAccount: true } : {}),
+        },
+      };
+    });
+  }
+
+  override async listMembers(object: string): Promise<readonly ExternalMember[]> {
+    const members = await super.listMembers(object);
+    const levels = this.levels[object] ?? {};
+    return members.map((member) => {
+      const level = levels[member.account.externalId];
+      return level === undefined ? member : { ...member, attrs: { accessLevel: level } };
+    });
+  }
+}
+
+async function waitForTask(tdb: TestDatabase, taskId: number, timeoutMs = 10_000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const row = await tdb.appDb
+      .selectFrom("outbox_task")
+      .selectAll()
+      .where("id", "=", String(taskId))
+      .executeTakeFirstOrThrow();
+    if (row.status === "done" || row.status === "failed") {
+      return row;
+    }
+    await Bun.sleep(50);
+  }
+  throw new Error(`Timed out waiting for outbox_task ${taskId}`);
+}
+
+describe("worker reconcile run after snapshot refresh", () => {
+  let tdb: TestDatabase;
+  let apiBoss: PgBoss;
+  let boss: PgBoss;
+  let config: AppConfig;
+  let adminActor: Actor;
+  let mainConnector: SnapshotConnector;
+  let offConnector: SnapshotConnector;
+  let obs: ObservabilityRuntime;
+  const grantIds: Record<string, string> = {};
+  const clock = new ManualClock("2026-11-01T09:00:00.000Z");
+  const logErrors: string[] = [];
+
+  beforeAll(async () => {
+    tdb = await createTestDatabase();
+    await migratePgBoss(tdb.url);
+    await grantAppRolePrivileges(tdb.ownerDb);
+    apiBoss = createApiBoss(tdb.appUrl);
+    apiBoss.on("error", () => {});
+    await apiBoss.start();
+    boss = createWorkerBoss(tdb.appUrl, {
+      cronMonitorIntervalSeconds: 1,
+      cronWorkerIntervalSeconds: 1,
+    });
+
+    config = buildConfig(tdb.appUrl, {});
+    obs = await initObservability({
+      component: "worker",
+      config,
+      metricsHost: "127.0.0.1",
+      metricsPort: 0,
+      writeLogLine: () => {},
+    });
+    await syncTargetSystems(tdb.appDb, config.systems);
+
+    const admin = await tdb.ownerDb
+      .insertInto("person")
+      .values({ login: "recon.admin", full_name: "Reconcile Admin", status: "active" })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    adminActor = {
+      kind: "user",
+      userId: "recon-admin-user",
+      personId: Number(admin.id),
+      login: "recon.admin",
+      role: "admin",
+      locale: "en",
+    };
+
+    const systemId = (
+      await tdb.appDb
+        .selectFrom("target_system")
+        .select("id")
+        .where("code", "=", "fake-sys")
+        .executeTakeFirstOrThrow()
+    ).id;
+
+    const people: Record<string, string> = {};
+    for (const [index, login] of ["alice", "bob", "carol", "gina"].entries()) {
+      const personId = (
+        await tdb.ownerDb
+          .insertInto("person")
+          .values({
+            login: `wr.${login}`,
+            full_name: `Worker Reconcile ${login}`,
+            email: `wr.${login}@example.com`,
+            status: "active",
+          })
+          .returning("id")
+          .executeTakeFirstOrThrow()
+      ).id;
+      people[login] = personId;
+      await tdb.ownerDb
+        .insertInto("external_account")
+        .values({
+          system_id: systemId,
+          external_id: `u-${index + 1}`,
+          login: `wr.${login}`,
+          person_id: personId,
+        })
+        .execute();
+    }
+
+    const entitlements: Record<string, string> = {};
+    for (const [code, externalRef] of [
+      ["alpha", { object: "/alpha" }],
+      ["beta", { object: "/beta" }],
+      ["levels", { object: "/levels", accessLevel: "developer" }],
+    ] as const) {
+      entitlements[code] = (
+        await tdb.ownerDb
+          .insertInto("entitlement")
+          .values({
+            system_id: systemId,
+            code,
+            name: code,
+            external_ref: JSON.stringify(externalRef),
+          })
+          .returning("id")
+          .executeTakeFirstOrThrow()
+      ).id;
+    }
+
+    for (const [login, code] of [
+      ["alice", "alpha"],
+      ["carol", "beta"],
+      ["gina", "levels"],
+    ] as const) {
+      const personId = people[login];
+      const entitlementId = entitlements[code];
+      if (!personId || !entitlementId) {
+        throw new Error("Missing fixture ids");
+      }
+      grantIds[login] = (
+        await tdb.ownerDb
+          .insertInto("access_grant")
+          .values({
+            person_id: personId,
+            entitlement_id: entitlementId,
+            origin: "import",
+            status: "active",
+            valid_from: clock.now(),
+          })
+          .returning("id")
+          .executeTakeFirstOrThrow()
+      ).id;
+    }
+
+    mainConnector = new SnapshotConnector({
+      accounts: [
+        { externalId: "u-1", login: "wr.alice" },
+        { externalId: "u-2", login: "wr.bob" },
+        { externalId: "u-3", login: "wr.carol" },
+        { externalId: "u-4", login: "wr.gina" },
+        { externalId: "u-9", login: "wr.unlinked" },
+      ],
+      groups: { "/alpha": "Alpha", "/beta": "Beta", "/levels": "Levels" },
+      members: { "/alpha": ["u-1", "u-2", "u-9"], "/levels": ["u-4"] },
+    });
+    mainConnector.levels = { "/levels": { "u-4": "maintainer" } };
+    offConnector = new SnapshotConnector({
+      accounts: [{ externalId: "o-1", login: "off.member" }],
+      groups: { "/off": "Off" },
+      members: { "/off": ["o-1"] },
+    });
+  }, 120_000);
+
+  afterAll(async () => {
+    await boss?.stop().catch(() => {});
+    await apiBoss?.stop().catch(() => {});
+    await obs?.shutdown().catch(() => {});
+    await tdb?.stop();
+  }, 60_000);
+
+  function buildConfig(dbUrl: string, env: Record<string, string>): AppConfig {
+    return loadConfig(
+      {
+        DOPUSK_ENV: "test",
+        DOPUSK_APP_BASE_URL: "https://dopusk.example.com",
+        DOPUSK_AUTH_ISSUER: "https://idp.example.com/realms/main",
+        DOPUSK_AUTH_CLIENT_ID: "dopusk-web",
+        DOPUSK_AUTH_IDENTITY_SYSTEM: "fake-sys",
+        DOPUSK_DATABASE_URL: dbUrl,
+        ...env,
+      },
+      {
+        profile: "worker",
+        yaml: [
+          "app:",
+          "  baseUrl: https://dopusk.example.com",
+          "auth:",
+          "  issuer: https://idp.example.com/realms/main",
+          "  clientId: dopusk-web",
+          "  identitySystem: fake-sys",
+          "systems:",
+          "  - code: fake-sys",
+          "    name: Fake System",
+          "    type: fake",
+          "    reconcileCeiling: observe",
+          "  - code: fake-off",
+          "    name: Fake Off System",
+          "    type: fake",
+          "    reconcileCeiling: off",
+          "notify:",
+          "  channels:",
+          "    - name: test-log",
+          "      adapter: log",
+          "  routes:",
+          '    "*": test-log',
+          "outbox:",
+          "  retryLimit: 1",
+          "  retryDelay: 1s",
+          "  retryDelayMax: 1s",
+          "",
+        ].join("\n"),
+      },
+    );
+  }
+
+  async function startWorker(workerConfig: AppConfig): Promise<WorkerRuntime> {
+    const resolveConnector = (systemCode: string) =>
+      systemCode === "fake-off" ? offConnector : mainConnector;
+    const registry = withReconcileAfterSnapshot(
+      registerSnapshotHandlers(createOutboxRegistry(), {
+        config: workerConfig,
+        resolveConnector,
+      }),
+      {
+        config: workerConfig,
+        boss,
+        logger: {
+          info: () => {},
+          error: (message, details) => logErrors.push(`${message} ${JSON.stringify(details)}`),
+        },
+      },
+    );
+    const worker = createWorker({
+      config: workerConfig,
+      db: tdb.appDb,
+      clock,
+      boss,
+      registry,
+      resolveConnector,
+      port: 0,
+      hostname: "127.0.0.1",
+      pollingIntervalSeconds: 0.5,
+      schedules: [],
+    });
+    await worker.start();
+    return worker;
+  }
+
+  async function refresh(systemCode: string, options?: { retryLimit: number }) {
+    const accepted = await requestSystemRefresh(
+      tdb.appDb,
+      apiBoss,
+      adminActor,
+      systemCode,
+      options,
+    );
+    return waitForTask(tdb, accepted.taskId);
+  }
+
+  async function runRows(systemCode?: string) {
+    let query = tdb.appDb.selectFrom("reconcile_run").selectAll();
+    if (systemCode !== undefined) {
+      const system = await tdb.appDb
+        .selectFrom("target_system")
+        .select("id")
+        .where("code", "=", systemCode)
+        .executeTakeFirstOrThrow();
+      query = query.where("system_id", "=", system.id);
+    }
+    return query.orderBy("id", "asc").execute();
+  }
+
+  async function driftRows(openOnly: boolean) {
+    let query = tdb.appDb.selectFrom("drift_event").selectAll();
+    if (openOnly) {
+      query = query.where("resolved_at", "is", null);
+    }
+    return query.orderBy("id", "asc").execute();
+  }
+
+  async function readOpenDrift(system: string): Promise<number | undefined> {
+    const series = new RegExp(
+      `^dopusk_open_drift\\{system="${system}",kind="[a-z]+"\\} (\\d+)$`,
+      "gm",
+    );
+    const counts = [...(await obs.collectMetricsText()).matchAll(series)].map((m) => Number(m[1]));
+    return counts.length === 0 ? undefined : counts.reduce((sum, count) => sum + count, 0);
+  }
+
+  // The gauge is refreshed after the task outcome is reported, so it trails the finished task.
+  async function expectOpenDrift(system: string, expected: number): Promise<void> {
+    const deadline = Date.now() + 10_000;
+    let actual = await readOpenDrift(system);
+    while (actual !== expected && Date.now() < deadline) {
+      await Bun.sleep(50);
+      actual = await readOpenDrift(system);
+    }
+    expect(actual).toBe(expected);
+  }
+
+  it("runs after each successful snapshot refresh, records drift without mutating jobs, and never runs on a failed refresh or an off ceiling", async () => {
+    const worker = await startWorker(config);
+    try {
+      // 1. member without a grant → extra; unlinked account → extra; grant without membership → missing
+      const first = await refresh("fake-sys");
+      expect(first.status).toBe("done");
+
+      const runs = await runRows("fake-sys");
+      expect(runs).toHaveLength(1);
+      expect(runs[0]).toMatchObject({
+        status: "done",
+        ceiling: "observe",
+        entitlements_checked: 3,
+        extra_found: 2,
+        missing_found: 2,
+        enforced: 0,
+        error: null,
+      });
+
+      const open = await driftRows(true);
+      expect(open).toHaveLength(4);
+      const extra = open.filter((d) => d.kind === "extra");
+      expect(extra).toHaveLength(2);
+      const extraAccounts = await Promise.all(
+        extra.map(async (d) => {
+          const account = await tdb.appDb
+            .selectFrom("external_account")
+            .select(["id", "external_id", "person_id"])
+            .where("id", "=", d.external_account_id ?? "")
+            .executeTakeFirstOrThrow();
+          return account;
+        }),
+      );
+      expect(extraAccounts.map((a) => a.external_id).sort()).toEqual(["u-2", "u-9"]);
+      expect(extraAccounts.find((a) => a.external_id === "u-9")?.person_id).toBeNull();
+      expect(extraAccounts.find((a) => a.external_id === "u-2")?.person_id).not.toBeNull();
+
+      const missing = open.filter((d) => d.kind === "missing");
+      expect(missing).toHaveLength(2);
+      expect(missing.find((d) => d.grant_id === grantIds.carol)?.details).toEqual({});
+      expect(missing.find((d) => d.grant_id === grantIds.gina)?.details).toEqual({
+        level: { actual: "maintainer", expected: "developer" },
+      });
+      expect(missing.every((d) => d.external_account_id === null)).toBe(true);
+      expect(open.every((d) => d.run_id === runs[0]?.id && d.resolution === null)).toBe(true);
+
+      // one summary per run, only for new drift
+      const notifications = await tdb.appDb
+        .selectFrom("notification")
+        .selectAll()
+        .where("event", "=", "drift.detected")
+        .execute();
+      expect(notifications).toHaveLength(1);
+      expect(notifications[0]?.dedupe_key).toBe(`drift.detected:${runs[0]?.id}`);
+      expect(notifications[0]?.recipient_id).toBeNull();
+      expect(notifications[0]?.payload).toEqual({
+        systemName: "Fake System",
+        detectedAt: "2026-11-01T09:00:00.000Z",
+        extraCount: 2,
+        missingCount: 2,
+      });
+
+      // open drift per system is exported for every system, including the one without drift
+      await expectOpenDrift("fake-sys", 4);
+      await expectOpenDrift("fake-off", 0);
+
+      // 2. rerun: no duplicates, no second notification
+      expect((await refresh("fake-sys")).status).toBe("done");
+      expect(await runRows("fake-sys")).toHaveLength(2);
+      expect(await driftRows(true)).toHaveLength(4);
+      expect(await driftRows(false)).toHaveLength(4);
+      expect(
+        await tdb.appDb
+          .selectFrom("notification")
+          .select("id")
+          .where("event", "=", "drift.detected")
+          .execute(),
+      ).toHaveLength(1);
+
+      // 3. no job mutates an external system
+      const operations = await tdb.appDb
+        .selectFrom("outbox_task")
+        .select("operation")
+        .distinct()
+        .execute();
+      expect(operations.map((row) => row.operation).sort()).toEqual(["notify", "refresh_snapshot"]);
+      expect(operations.some((row) => MUTATING_OPERATIONS.includes(row.operation))).toBe(false);
+
+      // 4. system with an off ceiling: snapshot refreshed, no run
+      expect((await refresh("fake-off")).status).toBe("done");
+      expect(
+        await tdb.appDb
+          .selectFrom("external_object")
+          .select("id")
+          .where("kind", "=", "group")
+          .where("external_id", "=", "/off")
+          .execute(),
+      ).toHaveLength(1);
+      expect(await runRows("fake-off")).toHaveLength(0);
+      expect(await runRows("fake-sys")).toHaveLength(2);
+
+      // 5. failed snapshot refresh: no run, open drift stays open
+      mainConnector.failObjects = true;
+      const failed = await refresh("fake-sys", { retryLimit: 0 });
+      expect(failed.status).toBe("failed");
+      expect(await runRows("fake-sys")).toHaveLength(2);
+      expect(await driftRows(true)).toHaveLength(4);
+      expect(await driftRows(false)).toHaveLength(4);
+      mainConnector.failObjects = false;
+
+      // 6. access fixed in the external system: drift closes with disappeared and the open-drift
+      // gauge of the system drops to 0 instead of keeping the last non-zero value
+      mainConnector.memberships.get("/alpha")?.delete("u-2");
+      mainConnector.memberships.get("/alpha")?.delete("u-9");
+      mainConnector.memberships.set("/beta", new Map([["u-3", {}]]));
+      mainConnector.levels = { "/levels": { "u-4": "developer" } };
+      expect((await refresh("fake-sys")).status).toBe("done");
+      const runsAfterFix = await runRows("fake-sys");
+      expect(runsAfterFix).toHaveLength(3);
+      expect(runsAfterFix[2]).toMatchObject({ status: "done", extra_found: 0, missing_found: 0 });
+      const closed = await driftRows(false);
+      expect(closed).toHaveLength(4);
+      expect(closed.every((d) => d.resolution === "disappeared" && d.resolved_at !== null)).toBe(
+        true,
+      );
+      await expectOpenDrift("fake-sys", 0);
+
+      expect(logErrors).toHaveLength(0);
+    } finally {
+      await worker.stop();
+    }
+  }, 60_000);
+
+  it("runs in no system when the global override is off", async () => {
+    const runsBefore = (await runRows()).length;
+    const worker = await startWorker(buildConfig(tdb.appUrl, { DOPUSK_RECONCILE_CEILING: "off" }));
+    try {
+      expect((await refresh("fake-sys")).status).toBe("done");
+      expect((await refresh("fake-off")).status).toBe("done");
+    } finally {
+      await worker.stop();
+    }
+    expect(await runRows()).toHaveLength(runsBefore);
+  }, 60_000);
+
+  it("skips dopusk admins and snapshot token accounts during reconcile without protectedAccounts configuration", async () => {
+    const systemId = (
+      await tdb.appDb
+        .selectFrom("target_system")
+        .select("id")
+        .where("code", "=", "fake-sys")
+        .executeTakeFirstOrThrow()
+    ).id;
+    const betaEnt = await tdb.appDb
+      .selectFrom("entitlement")
+      .select("id")
+      .where("system_id", "=", systemId)
+      .where("code", "=", "beta")
+      .executeTakeFirstOrThrow();
+
+    const adminPerson = await tdb.ownerDb
+      .insertInto("person")
+      .values({
+        login: "wr.protected.admin",
+        full_name: "Protected Admin",
+        email: "wr.protected.admin@example.com",
+        status: "active",
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    await tdb.ownerDb
+      .insertInto("auth_user")
+      .values([
+        {
+          id: "wr-auth-admin-linked",
+          name: "Protected Admin",
+          email: "wr.protected.admin@example.com",
+          role: "admin",
+          person_id: adminPerson.id,
+          locale: "en",
+        },
+        {
+          id: "wr-auth-admin-email-only",
+          name: "Email Only Admin",
+          email: "wr.email.admin@example.com",
+          role: "admin",
+          person_id: null,
+          locale: "en",
+        },
+      ])
+      .execute();
+
+    const adminAccount = await tdb.ownerDb
+      .insertInto("external_account")
+      .values({
+        system_id: systemId,
+        external_id: "u-admin",
+        login: "wr.protected.admin",
+        person_id: adminPerson.id,
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    const emailAdminAccount = await tdb.ownerDb
+      .insertInto("external_account")
+      .values({
+        system_id: systemId,
+        external_id: "u-admin-mail",
+        login: "wr.email.admin",
+        person_id: null,
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    const tokenAccount = await tdb.ownerDb
+      .insertInto("external_account")
+      .values({
+        system_id: systemId,
+        external_id: "u-token",
+        login: "gl-token-svc",
+        person_id: null,
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+
+    // Active grant on /beta for the admin without membership (would be missing drift if unprotected).
+    const adminGrant = await tdb.ownerDb
+      .insertInto("access_grant")
+      .values({
+        person_id: adminPerson.id,
+        entitlement_id: betaEnt.id,
+        origin: "import",
+        status: "active",
+        valid_from: clock.now(),
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+
+    // Second active admin with NO external_account row in fake-sys and an active grant (F-03).
+    const noExtAdminPerson = await tdb.ownerDb
+      .insertInto("person")
+      .values({
+        login: "wr.noext.admin",
+        full_name: "No External Account Admin",
+        email: "wr.noext.admin@example.com",
+        status: "active",
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    await tdb.ownerDb
+      .insertInto("auth_user")
+      .values({
+        id: "wr-auth-admin-no-ext",
+        name: "No External Account Admin",
+        email: "wr.noext.admin@example.com",
+        role: "admin",
+        person_id: noExtAdminPerson.id,
+        locale: "en",
+      })
+      .execute();
+    const noExtAdminGrant = await tdb.ownerDb
+      .insertInto("access_grant")
+      .values({
+        person_id: noExtAdminPerson.id,
+        entitlement_id: betaEnt.id,
+        origin: "import",
+        status: "active",
+        valid_from: clock.now(),
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+
+    mainConnector.accounts.set("u-admin", "wr.protected.admin");
+    mainConnector.accounts.set("u-admin-mail", "wr.email.admin");
+    mainConnector.accounts.set("u-token", "gl-token-svc");
+    mainConnector.accountEmails.set("u-admin", "wr.protected.admin@example.com");
+    mainConnector.accountEmails.set("u-admin-mail", "wr.email.admin@example.com");
+    mainConnector.accountEmails.set("u-token", "gl-token-svc@example.com");
+    mainConnector.tokenAccountIds.add("u-token");
+
+    // Put all three plus regular extra user u-2 into /alpha without grants.
+    const alphaMembers = mainConnector.memberships.get("/alpha") ?? new Map();
+    alphaMembers.set("u-admin", {});
+    alphaMembers.set("u-admin-mail", {});
+    alphaMembers.set("u-token", {});
+    alphaMembers.set("u-2", {});
+    mainConnector.memberships.set("/alpha", alphaMembers);
+
+    const worker = await startWorker(config);
+    try {
+      expect((await refresh("fake-sys")).status).toBe("done");
+      const open = await driftRows(true);
+
+      // Admin (with or without external_account) and token accounts produce zero drift; regular u-2 still produces extra drift.
+      const protectedOrGrantDrift = open.filter(
+        (d) =>
+          [adminAccount.id, emailAdminAccount.id, tokenAccount.id].includes(
+            d.external_account_id ?? "",
+          ) || [adminGrant.id, noExtAdminGrant.id].includes(d.grant_id ?? ""),
+      );
+      expect(protectedOrGrantDrift).toHaveLength(0);
+      const regularBobAccount = await tdb.appDb
+        .selectFrom("external_account")
+        .select("id")
+        .where("system_id", "=", systemId)
+        .where("external_id", "=", "u-2")
+        .executeTakeFirstOrThrow();
+      expect(
+        open.some((d) => d.kind === "extra" && d.external_account_id === regularBobAccount.id),
+      ).toBe(true);
+    } finally {
+      alphaMembers.delete("u-admin");
+      alphaMembers.delete("u-admin-mail");
+      alphaMembers.delete("u-token");
+      alphaMembers.delete("u-2");
+      mainConnector.accounts.delete("u-admin");
+      mainConnector.accounts.delete("u-admin-mail");
+      mainConnector.accounts.delete("u-token");
+      mainConnector.accountEmails.clear();
+      mainConnector.tokenAccountIds.clear();
+      await worker.stop();
+      await tdb.ownerDb
+        .deleteFrom("drift_event")
+        .where("entitlement_id", "in", [betaEnt.id])
+        .execute();
+      await tdb.ownerDb
+        .deleteFrom("drift_event")
+        .where("external_account_id", "in", [
+          adminAccount.id,
+          emailAdminAccount.id,
+          tokenAccount.id,
+        ])
+        .execute();
+      await tdb.ownerDb
+        .deleteFrom("drift_event")
+        .where("grant_id", "in", [adminGrant.id, noExtAdminGrant.id])
+        .execute();
+      await tdb.ownerDb
+        .deleteFrom("access_grant")
+        .where("id", "in", [adminGrant.id, noExtAdminGrant.id])
+        .execute();
+      await tdb.ownerDb
+        .deleteFrom("external_account")
+        .where("id", "in", [adminAccount.id, emailAdminAccount.id, tokenAccount.id])
+        .execute();
+      await tdb.ownerDb
+        .deleteFrom("auth_user")
+        .where("id", "in", [
+          "wr-auth-admin-linked",
+          "wr-auth-admin-email-only",
+          "wr-auth-admin-no-ext",
+        ])
+        .execute();
+      await tdb.ownerDb
+        .deleteFrom("person")
+        .where("id", "in", [adminPerson.id, noExtAdminPerson.id])
+        .execute();
+    }
+  }, 60_000);
+
+  it("updates protection dynamically when a user is promoted to admin and demoted back without restarting worker", async () => {
+    const systemId = (
+      await tdb.appDb
+        .selectFrom("target_system")
+        .select("id")
+        .where("code", "=", "fake-sys")
+        .executeTakeFirstOrThrow()
+    ).id;
+    const rolePerson = await tdb.ownerDb
+      .insertInto("person")
+      .values({
+        login: "wr.dynamic.role",
+        full_name: "Dynamic Role User",
+        email: "wr.dynamic.role@example.com",
+        status: "active",
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    await tdb.ownerDb
+      .insertInto("auth_user")
+      .values({
+        id: "wr-auth-dynamic-role",
+        name: "Dynamic Role User",
+        email: "wr.dynamic.role@example.com",
+        role: "user",
+        person_id: rolePerson.id,
+        locale: "en",
+      })
+      .execute();
+    const roleAccount = await tdb.ownerDb
+      .insertInto("external_account")
+      .values({
+        system_id: systemId,
+        external_id: "u-dyn-role",
+        login: "wr.dynamic.role",
+        person_id: rolePerson.id,
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+
+    mainConnector.accounts.set("u-dyn-role", "wr.dynamic.role");
+    const alphaMembers = mainConnector.memberships.get("/alpha") ?? new Map();
+    alphaMembers.set("u-dyn-role", {});
+    mainConnector.memberships.set("/alpha", alphaMembers);
+
+    const worker = await startWorker(config);
+    try {
+      // As regular user -> extra drift is recorded.
+      expect((await refresh("fake-sys")).status).toBe("done");
+      let open = await driftRows(true);
+      expect(open.some((d) => d.external_account_id === roleAccount.id)).toBe(true);
+
+      // Promote to admin -> next reconcile protects the account and closes open drift.
+      await tdb.ownerDb
+        .updateTable("auth_user")
+        .set({ role: "admin" })
+        .where("id", "=", "wr-auth-dynamic-role")
+        .execute();
+      expect((await refresh("fake-sys")).status).toBe("done");
+      open = await driftRows(true);
+      expect(open.some((d) => d.external_account_id === roleAccount.id)).toBe(false);
+
+      // Demote back to user -> next reconcile detects extra drift again.
+      await tdb.ownerDb
+        .updateTable("auth_user")
+        .set({ role: "user" })
+        .where("id", "=", "wr-auth-dynamic-role")
+        .execute();
+      expect((await refresh("fake-sys")).status).toBe("done");
+      open = await driftRows(true);
+      expect(open.some((d) => d.external_account_id === roleAccount.id)).toBe(true);
+    } finally {
+      alphaMembers.delete("u-dyn-role");
+      mainConnector.accounts.delete("u-dyn-role");
+      await worker.stop();
+      await tdb.ownerDb
+        .deleteFrom("drift_event")
+        .where("external_account_id", "=", roleAccount.id)
+        .execute();
+      await tdb.ownerDb.deleteFrom("external_account").where("id", "=", roleAccount.id).execute();
+      await tdb.ownerDb.deleteFrom("auth_user").where("id", "=", "wr-auth-dynamic-role").execute();
+      await tdb.ownerDb.deleteFrom("person").where("id", "=", rolePerson.id).execute();
+    }
+  }, 60_000);
+});

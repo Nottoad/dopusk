@@ -1,0 +1,348 @@
+import { systemClock } from "@dopusk/config";
+import type { AdminUser, UserRole } from "@dopusk/contract";
+import type { DB, DopuskDatabase } from "@dopusk/db";
+import { sql, type Transaction } from "kysely";
+import type { Actor } from "../actor";
+import { AUDIT_ACTION, AUDIT_OBJECT_TYPE, type AuditLogger, auditedTransaction } from "../audit";
+import { isUserBanned } from "../auth";
+import type { Clock } from "../clock";
+import { AppError } from "../errors";
+import { loadAdminUserById, queryAllUsers } from "./users";
+
+export type CliNotifierEvent =
+  | {
+      event: "cli.role_changed";
+      dedupeKey: string;
+      payload: {
+        personName: string;
+        role: UserRole;
+        occurredAt: string;
+      };
+    }
+  | {
+      event: "cli.person_reactivated";
+      dedupeKey: string;
+      payload: {
+        personId: number;
+        personName: string;
+        occurredAt: string;
+      };
+    };
+
+export type CliNotifier = (trx: Transaction<DB>, event: CliNotifierEvent) => Promise<unknown>;
+
+export interface CliRoleOptions {
+  clock?: Clock;
+  correlationId?: string;
+  logger?: AuditLogger;
+  secretValues?: readonly string[];
+  notify?: CliNotifier;
+}
+
+export interface CliSetUserRoleParams extends CliRoleOptions {
+  email: string;
+  role: UserRole;
+}
+
+export interface CliSetUserRoleResult {
+  user: AdminUser;
+  previousRole: UserRole;
+}
+
+export interface CliReactivatePersonParams extends CliRoleOptions {
+  login: string;
+}
+
+export interface CliReactivatePersonResult {
+  personId: number;
+  login: string;
+  previousStatus: string;
+  userUnblocked: boolean;
+  accountsReenabled: number;
+}
+
+const CLI_SYSTEM_ACTOR: Actor = { kind: "system", login: "cli" };
+
+export async function cliListUsers(
+  db: DopuskDatabase,
+  clock: Clock = systemClock,
+  options: CliRoleOptions = {},
+): Promise<AdminUser[]> {
+  return auditedTransaction(
+    db,
+    {
+      actor: CLI_SYSTEM_ACTOR,
+      clock,
+      correlationId: options.correlationId,
+      logger: options.logger,
+      secretValues: options.secretValues,
+    },
+    async ({ trx, audit: record }) => {
+      const items: AdminUser[] = [];
+      let cursor: string | undefined;
+      while (true) {
+        const page = await queryAllUsers(trx, { limit: 100, cursor }, clock);
+        items.push(...page.items);
+        if (!page.nextCursor) {
+          break;
+        }
+        cursor = page.nextCursor;
+      }
+
+      const cliReceipt = await record({
+        action: AUDIT_ACTION.CLI_COMMAND_EXECUTED,
+        objectType: AUDIT_OBJECT_TYPE.CLI,
+        details: {
+          command: "admin list",
+          count: items.length,
+        },
+      });
+
+      return {
+        result: items,
+        audit: cliReceipt,
+      };
+    },
+  );
+}
+
+export async function cliSetUserRole(
+  db: DopuskDatabase,
+  params: CliSetUserRoleParams,
+): Promise<CliSetUserRoleResult> {
+  const normalizedEmail = params.email.trim().toLowerCase();
+  if (normalizedEmail.length === 0 || normalizedEmail.includes("\0")) {
+    throw new AppError("validation", "Email is required", {
+      issues: [{ path: "email", message: "Valid email is required" }],
+    });
+  }
+
+  const clock = params.clock ?? systemClock;
+  const now = clock.now();
+
+  return auditedTransaction(
+    db,
+    {
+      actor: CLI_SYSTEM_ACTOR,
+      clock,
+      correlationId: params.correlationId,
+      logger: params.logger,
+      secretValues: params.secretValues,
+    },
+    async ({ trx, audit: record }) => {
+      const target = await trx
+        .selectFrom("auth_user")
+        .select(["id", "email", "role", "person_id"])
+        .where(sql`lower(${sql.ref("email")})`, "=", normalizedEmail)
+        .forUpdate()
+        .executeTakeFirst();
+
+      if (!target) {
+        throw new AppError("not_found", `User "${params.email.trim()}" not found`);
+      }
+
+      const previousRole: UserRole = target.role === "admin" ? "admin" : "user";
+      const changed = previousRole !== params.role;
+      let roleReceipt: Awaited<ReturnType<typeof record>> | undefined;
+
+      if (changed) {
+        await trx
+          .updateTable("auth_user")
+          .set({ role: params.role, updated_at: now })
+          .where("id", "=", target.id)
+          .execute();
+
+        roleReceipt = await record({
+          action: params.role === "admin" ? AUDIT_ACTION.ROLE_GRANTED : AUDIT_ACTION.ROLE_REVOKED,
+          objectType: AUDIT_OBJECT_TYPE.AUTH_USER,
+          details: {
+            userId: target.id,
+            ...(target.person_id !== null ? { personId: Number(target.person_id) } : {}),
+            email: target.email,
+            source: "cli",
+            before: { role: previousRole },
+            after: { role: params.role },
+          },
+        });
+      }
+
+      const cliReceipt = await record({
+        action: AUDIT_ACTION.CLI_COMMAND_EXECUTED,
+        objectType: AUDIT_OBJECT_TYPE.CLI,
+        details: {
+          command: "admin set-role",
+          email: target.email,
+          userId: target.id,
+          before: { role: previousRole },
+          after: { role: params.role },
+        },
+      });
+
+      const updated = await loadAdminUserById(trx, target.id, now);
+      if (changed && roleReceipt && params.notify) {
+        const personName = updated.person?.fullName.trim() || updated.name.trim() || updated.email;
+        await params.notify(trx, {
+          event: "cli.role_changed",
+          dedupeKey: `cli.role_changed:${roleReceipt.event.id}`,
+          payload: {
+            personName,
+            role: params.role,
+            occurredAt: now.toISOString(),
+          },
+        });
+      }
+      return {
+        result: { user: updated, previousRole },
+        audits: roleReceipt ? ([roleReceipt, cliReceipt] as const) : ([cliReceipt] as const),
+      };
+    },
+  );
+}
+
+export async function cliReactivatePerson(
+  db: DopuskDatabase,
+  params: CliReactivatePersonParams,
+): Promise<CliReactivatePersonResult> {
+  const login = params.login.trim();
+  if (login.length === 0 || login.includes("\0")) {
+    throw new AppError("validation", "Login is required", {
+      issues: [{ path: "login", message: "Person login is required" }],
+    });
+  }
+
+  const clock = params.clock ?? systemClock;
+  const now = clock.now();
+
+  return auditedTransaction(
+    db,
+    {
+      actor: CLI_SYSTEM_ACTOR,
+      clock,
+      correlationId: params.correlationId,
+      logger: params.logger,
+      secretValues: params.secretValues,
+    },
+    async ({ trx, audit: record }) => {
+      const person = await trx
+        .selectFrom("person")
+        .select(["id", "login", "full_name", "status", "disabled_at"])
+        .where("login", "=", login)
+        .forUpdate()
+        .executeTakeFirst();
+
+      if (!person) {
+        throw new AppError("not_found", `Person "${login}" not found`);
+      }
+
+      const previousStatus = person.status;
+      const previousDisabledAt =
+        person.disabled_at instanceof Date
+          ? person.disabled_at.toISOString()
+          : person.disabled_at
+            ? new Date(person.disabled_at).toISOString()
+            : null;
+
+      await trx
+        .updateTable("person")
+        .set({ status: "active", disabled_at: null })
+        .where("id", "=", person.id)
+        .execute();
+
+      const authUser = await trx
+        .selectFrom("auth_user")
+        .select(["id", "banned", "ban_expires", "ban_reason"])
+        .where("person_id", "=", person.id)
+        .forUpdate()
+        .executeTakeFirst();
+
+      let userUnblocked = false;
+      if (authUser) {
+        userUnblocked = isUserBanned(authUser.banned, authUser.ban_expires, now) || authUser.banned;
+        if (authUser.banned || authUser.ban_reason !== null || authUser.ban_expires !== null) {
+          await trx
+            .updateTable("auth_user")
+            .set({
+              banned: false,
+              ban_reason: null,
+              ban_expires: null,
+              updated_at: now,
+            })
+            .where("id", "=", authUser.id)
+            .execute();
+        }
+      }
+
+      const clearedAccounts = await trx
+        .updateTable("external_account")
+        .set({ disabled_at: null })
+        .where("person_id", "=", person.id)
+        .where("disabled_at", "is not", null)
+        .returning("id")
+        .execute();
+
+      const accountsReenabled = clearedAccounts.length;
+      const personId = Number(person.id);
+
+      const reactivateReceipt = await record({
+        action: AUDIT_ACTION.PERSON_REACTIVATED,
+        objectType: AUDIT_OBJECT_TYPE.PERSON,
+        objectId: personId,
+        details: {
+          login: person.login,
+          before: {
+            status: previousStatus,
+            disabledAt: previousDisabledAt,
+            userBanned: userUnblocked,
+            disabledAccounts: accountsReenabled,
+          },
+          after: {
+            status: "active",
+            disabledAt: null,
+            userBanned: false,
+            disabledAccounts: 0,
+          },
+        },
+      });
+
+      const cliReceipt = await record({
+        action: AUDIT_ACTION.CLI_COMMAND_EXECUTED,
+        objectType: AUDIT_OBJECT_TYPE.CLI,
+        details: {
+          command: "admin reactivate",
+          login: person.login,
+          personId,
+          userUnblocked,
+          accountsReenabled,
+        },
+      });
+
+      const changed =
+        previousStatus !== "active" ||
+        previousDisabledAt !== null ||
+        userUnblocked ||
+        accountsReenabled > 0;
+      if (changed && params.notify) {
+        await params.notify(trx, {
+          event: "cli.person_reactivated",
+          dedupeKey: `cli.person_reactivated:${reactivateReceipt.event.id}`,
+          payload: {
+            personId,
+            personName: person.full_name.trim() || person.login,
+            occurredAt: now.toISOString(),
+          },
+        });
+      }
+
+      return {
+        result: {
+          personId,
+          login: person.login,
+          previousStatus,
+          userUnblocked,
+          accountsReenabled,
+        },
+        audits: [reactivateReceipt, cliReceipt] as const,
+      };
+    },
+  );
+}

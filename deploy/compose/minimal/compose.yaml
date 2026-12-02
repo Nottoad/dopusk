@@ -1,0 +1,154 @@
+name: dopusk
+
+services:
+  postgres:
+    image: postgres:18.6@sha256:e3d24f6906d0760bf4da0dae872415391ededefad23fd471c47dc53b0ddf3c42
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: dopusk
+      POSTGRES_PASSWORD: ${DOPUSK_DB_OWNER_PASSWORD:?}
+      POSTGRES_DB: dopusk
+      DOPUSK_DB_APP_PASSWORD: ${DOPUSK_DB_APP_PASSWORD:?}
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    configs:
+      - source: app-role-init
+        target: /docker-entrypoint-initdb.d/01-app-role.sql
+    # TCP, not the socket: the image serves the socket alone while the init scripts run.
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "dopusk", "-d", "dopusk"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+      start_period: 5s
+
+  migrate:
+    image: ghcr.io/nottoad/dopusk:${DOPUSK_VERSION:?}
+    command: ["migrate"]
+    restart: "no"
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    tmpfs:
+      - /tmp
+    environment:
+      DOPUSK_CONFIG: /etc/dopusk/config.yaml
+      DOPUSK_DATABASE_URL: postgres://dopusk:${DOPUSK_DB_OWNER_PASSWORD:?}@postgres:5432/dopusk
+      DOPUSK_BOOTSTRAP_ADMIN: ${DOPUSK_BOOTSTRAP_ADMIN:?}
+    configs:
+      - source: dopusk-config
+        target: /etc/dopusk/config.yaml
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    image: ghcr.io/nottoad/dopusk:${DOPUSK_VERSION:?}
+    command: ["api"]
+    restart: unless-stopped
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    tmpfs:
+      - /tmp
+    environment:
+      DOPUSK_CONFIG: /etc/dopusk/config.yaml
+      DOPUSK_DATABASE_URL: postgres://dopusk_app:${DOPUSK_DB_APP_PASSWORD:?}@postgres:5432/dopusk
+      DOPUSK_BOOTSTRAP_ADMIN: ${DOPUSK_BOOTSTRAP_ADMIN:?}
+      DOPUSK_AUTH_SECRET: ${DOPUSK_AUTH_SECRET:?}
+      DOPUSK_OIDC_CLIENT_SECRET: ${DOPUSK_OIDC_CLIENT_SECRET:?}
+    configs:
+      - source: dopusk-config
+        target: /etc/dopusk/config.yaml
+    ports:
+      # Plain HTTP for the reverse proxy on this host; TLS ends there.
+      - "127.0.0.1:${DOPUSK_HTTP_PORT:-3000}:3000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "bun",
+          "-e",
+          "const r = await fetch('http://127.0.0.1:3000/readyz'); if (!r.ok) process.exit(1);",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 5s
+
+  worker:
+    image: ghcr.io/nottoad/dopusk:${DOPUSK_VERSION:?}
+    command: ["worker"]
+    restart: unless-stopped
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    tmpfs:
+      - /tmp
+    environment:
+      DOPUSK_CONFIG: /etc/dopusk/config.yaml
+      DOPUSK_WORKER_PORT: "3001"
+      DOPUSK_DATABASE_URL: postgres://dopusk_app:${DOPUSK_DB_APP_PASSWORD:?}@postgres:5432/dopusk
+      DOPUSK_KEYCLOAK_CLIENT_SECRET: ${DOPUSK_KEYCLOAK_CLIENT_SECRET:?}
+      GITLAB_ADMIN_TOKEN: ${GITLAB_ADMIN_TOKEN:?}
+    configs:
+      - source: dopusk-config
+        target: /etc/dopusk/config.yaml
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "bun",
+          "-e",
+          "const r = await fetch('http://127.0.0.1:3001/healthz'); if (!r.ok) process.exit(1);",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 5s
+
+configs:
+  dopusk-config:
+    content: |
+      env: production
+      app:
+        baseUrl: "${DOPUSK_APP_URL:?}"
+      auth:
+        issuer: "${DOPUSK_KEYCLOAK_URL:?}/realms/${DOPUSK_KEYCLOAK_REALM:?}"
+        clientId: "${DOPUSK_OIDC_CLIENT_ID:?}"
+        identitySystem: keycloak
+      systems:
+        - code: keycloak
+          name: Keycloak
+          type: keycloak
+          connection:
+            baseUrl: "${DOPUSK_KEYCLOAK_URL:?}"
+            realm: "${DOPUSK_KEYCLOAK_REALM:?}"
+            clientId: "${DOPUSK_KEYCLOAK_CLIENT_ID:?}"
+          secrets:
+            clientSecretEnv: DOPUSK_KEYCLOAK_CLIENT_SECRET
+        - code: gitlab
+          name: GitLab
+          type: gitlab
+          connection:
+            baseUrl: "${DOPUSK_GITLAB_URL:?}"
+          secrets:
+            tokenEnv: GITLAB_ADMIN_TOKEN
+  app-role-init:
+    # A psql variable is quoted by psql itself; spliced into the SQL, a password with a quote
+    # fails the statement and the server logs it with the password.
+    content: |
+      \getenv app_password DOPUSK_DB_APP_PASSWORD
+      CREATE ROLE dopusk_app LOGIN PASSWORD :'app_password';
+
+volumes:
+  postgres_data:

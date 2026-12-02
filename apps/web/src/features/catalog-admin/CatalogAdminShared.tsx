@@ -1,0 +1,157 @@
+import type {
+  AdminCatalogItem,
+  ApplyState,
+  ApprovalClass,
+  ExternalRef,
+  ReconcileMode,
+  TermPolicy,
+} from "@dopusk/contract";
+import { formatDate, formatUnitDays, getReasonText, type Locale } from "@dopusk/i18n";
+import { StatusBadge, Tag } from "@dopusk/ui";
+import type { useI18n } from "../../lib/i18n";
+
+type TranslateFn = ReturnType<typeof useI18n>["t"];
+
+export function getModeLabel(mode: ReconcileMode, t: TranslateFn): string {
+  switch (mode) {
+    case "off":
+      return t("catalogAdmin.mode.off");
+    case "observe":
+      return t("catalogAdmin.mode.observe");
+    case "enforce":
+      return t("catalogAdmin.mode.enforce");
+  }
+}
+
+export function getApprovalClassLabel(approvalClass: ApprovalClass, t: TranslateFn): string {
+  return approvalClass === "privileged" ? t("common.privileged") : t("common.standard");
+}
+
+export function formatTermSummary(
+  term: { perpetual: boolean; defaultDays?: number; maxDays?: number },
+  locale: Locale,
+  t: TranslateFn,
+): string {
+  if (term.perpetual) {
+    return t("common.noExpiry");
+  }
+  if (term.defaultDays && term.maxDays) {
+    return `${formatUnitDays(term.defaultDays, locale)} / ${formatUnitDays(term.maxDays, locale)}`;
+  }
+  if (term.defaultDays) {
+    return formatUnitDays(term.defaultDays, locale);
+  }
+  if (term.maxDays) {
+    return formatUnitDays(term.maxDays, locale);
+  }
+  return t("common.noExpiry");
+}
+
+export function renderEntitlementState(
+  item: Pick<AdminCatalogItem, "retired" | "retiredAt" | "draft" | "applyState" | "lastApplyError">,
+  locale: Locale,
+  t: TranslateFn,
+) {
+  if (item.retired) {
+    const label = item.retiredAt
+      ? t("catalogAdmin.state.retired", {
+          date: formatDate(item.retiredAt, locale, "shortMonth"),
+        })
+      : t("catalogAdmin.state.retiredNoDate");
+    return <StatusBadge label={label} tone="muted" shape="circle" />;
+  }
+
+  if (item.draft) {
+    return <StatusBadge label={t("catalogAdmin.state.draft")} tone="warn" shape="clock" />;
+  }
+
+  return renderApplyState(item.applyState, item.lastApplyError, locale, t);
+}
+
+export function renderApplyState(
+  applyState: ApplyState,
+  lastApplyError: AdminCatalogItem["lastApplyError"],
+  locale: Locale,
+  t: TranslateFn,
+) {
+  switch (applyState) {
+    case "pending":
+      return <StatusBadge label={t("catalogAdmin.state.pending")} tone="now" shape="progress" />;
+    case "failed":
+      return (
+        <div className="col" style={{ gap: 4 }}>
+          <StatusBadge label={t("catalogAdmin.state.failed")} tone="err" shape="cross" />
+          <span className="sm mu">
+            {getReasonText(locale, "connector", lastApplyError ?? "unknown")}
+          </span>
+        </div>
+      );
+    case "applied":
+      return <StatusBadge label={t("catalogAdmin.state.applied")} tone="default" shape="check" />;
+  }
+}
+
+export interface KeycloakRolesSelection {
+  realmRoles: string[];
+  clientRoles: Record<string, string[]>;
+}
+
+export function extractKeycloakRoles(ref: ExternalRef | undefined): KeycloakRolesSelection {
+  const realmRoles = Array.isArray(ref?.realmRoles)
+    ? ref.realmRoles.filter((v): v is string => typeof v === "string")
+    : [];
+  const clientRoles: Record<string, string[]> = {};
+  if (ref?.clientRoles && typeof ref.clientRoles === "object" && !Array.isArray(ref.clientRoles)) {
+    for (const [clientId, roles] of Object.entries(ref.clientRoles)) {
+      if (Array.isArray(roles)) {
+        const clean = roles.filter((v): v is string => typeof v === "string");
+        if (clean.length > 0) {
+          clientRoles[clientId] = clean;
+        }
+      }
+    }
+  }
+  return { realmRoles, clientRoles };
+}
+
+export function countRemovedKeycloakRoles(
+  prev: KeycloakRolesSelection,
+  next: KeycloakRolesSelection,
+): number {
+  let removed = 0;
+  const nextRealm = new Set(next.realmRoles);
+  for (const role of prev.realmRoles) {
+    if (!nextRealm.has(role)) removed += 1;
+  }
+  for (const [clientId, roles] of Object.entries(prev.clientRoles)) {
+    const nextClientSet = new Set(next.clientRoles[clientId] ?? []);
+    for (const role of roles) {
+      if (!nextClientSet.has(role)) removed += 1;
+    }
+  }
+  return removed;
+}
+
+export function buildTermPolicyLabel(policy: TermPolicy, t: TranslateFn): string {
+  switch (policy) {
+    case "class":
+      return t("catalogAdmin.form.termClass");
+    case "fixed":
+      return t("catalogAdmin.form.termFixed");
+    case "perpetual":
+      return t("catalogAdmin.form.termPerpetual");
+  }
+}
+
+export function ApprovalClassBadge({
+  approvalClass,
+  t,
+}: {
+  approvalClass: ApprovalClass;
+  t: TranslateFn;
+}) {
+  if (approvalClass === "privileged") {
+    return <Tag>{t("common.privileged")}</Tag>;
+  }
+  return <span className="sm mu">{t("common.standard")}</span>;
+}

@@ -1,0 +1,801 @@
+import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import { loadConfig } from "@dopusk/config";
+import { ConnectorError } from "@dopusk/connector-kit";
+import { FakeConnector } from "@dopusk/connector-kit/testing";
+import {
+  getTaskStatus,
+  listSnapshotObjects,
+  requestSystemCheck,
+  requestSystemRefresh,
+} from "@dopusk/core";
+import { createApiBoss, createWorkerBoss, grantAppRolePrivileges, migratePgBoss } from "@dopusk/db";
+import { createTestDatabase, ManualClock, type TestDatabase } from "@dopusk/testing";
+import {
+  createSnapshotRefreshSchedule,
+  createWorker,
+  extractFaviconLinksFromHtml,
+  fetchSystemFavicon,
+} from "../src/index";
+
+const PNG_BYTES = new Uint8Array([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+]);
+
+const PNG_BYTES_2 = new Uint8Array([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x01, 0x02, 0x03, 0x04,
+]);
+
+const ICO_BYTES = new Uint8Array([
+  0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x10, 0x10, 0x00, 0x00, 0x01, 0x00, 0x20, 0x00, 0x00, 0x00,
+]);
+
+const SVG_BYTES = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"></svg>');
+
+async function waitForTask(
+  tdb: TestDatabase,
+  taskId: number,
+  timeoutMs = 10_000,
+  pollIntervalMs = 50,
+) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const row = await tdb.appDb
+      .selectFrom("outbox_task")
+      .selectAll()
+      .where("id", "=", String(taskId))
+      .executeTakeFirstOrThrow();
+    if (row.status === "done" || row.status === "failed") {
+      return row;
+    }
+    await Bun.sleep(pollIntervalMs);
+  }
+  throw new Error(`Timed out waiting for outbox_task ${taskId}`);
+}
+
+describe("worker snapshot, check_connection, and favicon handlers", () => {
+  let tdb: TestDatabase;
+  let apiBoss: ReturnType<typeof createApiBoss>;
+  let systemId: string;
+  let adminPersonId: number;
+  let clock: ManualClock;
+  let fakeServer: ReturnType<typeof Bun.serve>;
+  let externalServer: ReturnType<typeof Bun.serve>;
+  let serverMode:
+    | "link-icon-png"
+    | "shortcut-and-multi"
+    | "apple-touch-icon"
+    | "fallback-ico"
+    | "page-error-fallback-ico"
+    | "svg-and-oversized"
+    | "timeout"
+    | "redirect-external"
+    | "redirect-same-host"
+    | "script-and-data-and-external-link"
+    | "all-404" = "link-icon-png";
+  let seenAuthHeader = false;
+  let seenScriptRouteHit = false;
+
+  beforeAll(async () => {
+    tdb = await createTestDatabase();
+    await migratePgBoss(tdb.url);
+    await grantAppRolePrivileges(tdb.ownerDb);
+
+    const adminPerson = await tdb.ownerDb
+      .insertInto("person")
+      .values({ login: "snap-admin", full_name: "Snapshot Admin", status: "active" })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    adminPersonId = Number(adminPerson.id);
+
+    const sys = await tdb.ownerDb
+      .insertInto("target_system")
+      .values({ code: "fake-sys", name: "Fake System", connector_type: "fake", mark: 0 })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    systemId = sys.id;
+
+    externalServer = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      fetch() {
+        return new Response(PNG_BYTES_2, {
+          status: 200,
+          headers: { "content-type": "image/png" },
+        });
+      },
+    });
+
+    fakeServer = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      async fetch(request) {
+        if (request.headers.get("authorization") || request.headers.get("private-token")) {
+          seenAuthHeader = true;
+        }
+        const pathname = new URL(request.url).pathname;
+
+        if (pathname === "/script-triggered.png") {
+          seenScriptRouteHit = true;
+          return new Response(PNG_BYTES_2, { status: 200 });
+        }
+
+        if (pathname === "/") {
+          switch (serverMode) {
+            case "link-icon-png":
+              return new Response(
+                '<html><head><link rel="icon" href="/icons/logo.png"></head></html>',
+                { headers: { "content-type": "text/html" } },
+              );
+            case "shortcut-and-multi":
+              return new Response(
+                [
+                  "<html><head>",
+                  '<link rel="icon" href="/missing.png">',
+                  '<link rel="shortcut icon" href="/icons/second.png">',
+                  '<link rel="icon" href="/icons/first.png">',
+                  "</head></html>",
+                ].join(""),
+                { headers: { "content-type": "text/html" } },
+              );
+            case "apple-touch-icon":
+              return new Response(
+                '<html><head><link rel="apple-touch-icon" href="/icons/apple.png"></head></html>',
+                { headers: { "content-type": "text/html" } },
+              );
+            case "fallback-ico":
+              return new Response("<html><head><title>No icon</title></head></html>", {
+                headers: { "content-type": "text/html" },
+              });
+            case "page-error-fallback-ico":
+              return new Response("Server error", { status: 500 });
+            case "svg-and-oversized":
+              return new Response(
+                [
+                  "<html><head>",
+                  '<link rel="icon" href="/icons/vector.svg">',
+                  '<link rel="icon" href="/icons/huge.png">',
+                  "</head></html>",
+                ].join(""),
+                { headers: { "content-type": "text/html" } },
+              );
+            case "timeout":
+              await Bun.sleep(400);
+              return new Response("<html></html>", {
+                headers: { "content-type": "text/html" },
+              });
+            case "redirect-external":
+              return new Response(
+                '<html><head><link rel="icon" href="/redir-external"></head></html>',
+                { headers: { "content-type": "text/html" } },
+              );
+            case "redirect-same-host":
+              return new Response(null, {
+                status: 302,
+                headers: { location: "/portal" },
+              });
+            case "script-and-data-and-external-link":
+              return new Response(
+                [
+                  "<html><head>",
+                  '<script>document.write(\'<link rel="icon" href="/script-triggered.png">\'); fetch("/script-triggered.png");</script>',
+                  '<!-- <link rel="icon" href="/script-triggered.png"> -->',
+                  '<link rel="icon" href="data:image/png;base64,iVBORw0KGgo=">',
+                  `<link rel="icon" href="http://127.0.0.1:${externalServer.port}/ext.png">`,
+                  "</head></html>",
+                ].join(""),
+                { headers: { "content-type": "text/html" } },
+              );
+            case "all-404":
+              return new Response("<html><head></head></html>", {
+                headers: { "content-type": "text/html" },
+              });
+          }
+        }
+
+        if (pathname === "/portal") {
+          return new Response('<html><head><link rel="icon" href="icons/logo.png"></head></html>', {
+            headers: { "content-type": "text/html" },
+          });
+        }
+        if (pathname === "/icons/logo.png" || pathname === "/icons/apple.png") {
+          return new Response(PNG_BYTES, { status: 200 });
+        }
+        if (pathname === "/icons/second.png") {
+          return new Response(PNG_BYTES_2, { status: 200 });
+        }
+        if (pathname === "/icons/first.png") {
+          return new Response(PNG_BYTES, { status: 200 });
+        }
+        if (pathname === "/icons/vector.svg") {
+          // Even with misleading content-type, magic signature check discards SVG.
+          return new Response(SVG_BYTES, {
+            status: 200,
+            headers: { "content-type": "image/png" },
+          });
+        }
+        if (pathname === "/icons/huge.png") {
+          const big = new Uint8Array(65_537);
+          big.set(PNG_BYTES, 0);
+          return new Response(big, { status: 200 });
+        }
+        if (pathname === "/redir-external") {
+          return new Response(null, {
+            status: 302,
+            headers: { location: `http://127.0.0.1:${externalServer.port}/ext.png` },
+          });
+        }
+        if (pathname === "/favicon.ico") {
+          if (serverMode === "fallback-ico" || serverMode === "page-error-fallback-ico") {
+            return new Response(ICO_BYTES, { status: 200 });
+          }
+          if (serverMode === "timeout") {
+            await Bun.sleep(400);
+            return new Response(ICO_BYTES, { status: 200 });
+          }
+          return new Response("Not found", { status: 404 });
+        }
+
+        return new Response("Not found", { status: 404 });
+      },
+    });
+
+    apiBoss = createApiBoss(tdb.appUrl);
+    apiBoss.on("error", () => {});
+    await apiBoss.start();
+    clock = new ManualClock("2026-09-01T10:00:00.000Z");
+  }, 120_000);
+
+  afterAll(async () => {
+    fakeServer?.stop();
+    externalServer?.stop();
+    await apiBoss?.stop();
+    await tdb?.stop();
+  }, 60_000);
+
+  function buildConfig(interval = "15m") {
+    return loadConfig(
+      {
+        DOPUSK_ENV: "test",
+        DOPUSK_APP_BASE_URL: "https://dopusk.example.com",
+        DOPUSK_AUTH_ISSUER: "https://idp.example.com/realms/main",
+        DOPUSK_AUTH_CLIENT_ID: "dopusk-web",
+        DOPUSK_AUTH_IDENTITY_SYSTEM: "fake-sys",
+        DOPUSK_DATABASE_URL: tdb.appUrl,
+        FAKE_SECRET: "fake-connector-secret-999",
+      },
+      {
+        profile: "worker",
+        yaml: [
+          "app:",
+          "  baseUrl: https://dopusk.example.com",
+          "auth:",
+          "  issuer: https://idp.example.com/realms/main",
+          "  clientId: dopusk-web",
+          "  identitySystem: fake-sys",
+          "snapshot:",
+          `  interval: ${interval}`,
+          "systems:",
+          "  - code: fake-sys",
+          "    name: Fake System",
+          "    type: fake",
+          "    connection:",
+          `      baseUrl: http://127.0.0.1:${fakeServer.port}`,
+          "    secrets:",
+          "      tokenEnv: FAKE_SECRET",
+          "",
+        ].join("\n"),
+      },
+    );
+  }
+
+  it("refreshes snapshot with fake connector, handles check_connection without secrets, preserves previous snapshot on error, and tests all favicon rules", async () => {
+    const config = buildConfig();
+    const fake = new FakeConnector({
+      accounts: [
+        { externalId: "u-1", login: "alice" },
+        { externalId: "u-2", login: "bob" },
+      ],
+      groups: { "/alpha": "Alpha", "/beta": "Beta" },
+      roles: ["reader", "writer"],
+      members: { "/alpha": ["u-1", "u-2"] },
+      pageSize: 1,
+    });
+
+    let failConnector = false;
+    let checkError: ConnectorError | null = null;
+    const connectorProxy: FakeConnector = Object.assign(Object.create(fake), {
+      describe: () => fake.describe(),
+      check: async () => {
+        if (checkError) {
+          throw checkError;
+        }
+        return {
+          reachable: true,
+          version: "1.2.3",
+          missingPermissions: ["groups:view"],
+          warnings: ["Secret warning fake-connector-secret-999"],
+        };
+      },
+      listObjects: async () => {
+        if (failConnector) {
+          throw new ConnectorError("retryable", "system_unavailable", "Page 2 failed");
+        }
+        return fake.listObjects();
+      },
+      listMembers: async (obj: string) => fake.listMembers(obj),
+      grant: fake.grant.bind(fake),
+      revoke: fake.revoke.bind(fake),
+    });
+
+    const worker = createWorker({
+      config,
+      db: tdb.appDb,
+      clock,
+      resolveConnector: () => connectorProxy,
+      port: 0,
+      hostname: "127.0.0.1",
+      pollingIntervalSeconds: 0.5,
+      faviconTimeoutMs: 120,
+    });
+    await worker.start();
+
+    const adminActor = {
+      kind: "user" as const,
+      userId: "u-admin",
+      personId: adminPersonId,
+      login: "snap-admin",
+      role: "admin" as const,
+      locale: "en" as const,
+    };
+
+    try {
+      // 1. check_connection redacts secrets and populates result
+      const checkAccepted = await requestSystemCheck(tdb.appDb, apiBoss, adminActor, "fake-sys");
+      const checkRow = await waitForTask(tdb, checkAccepted.taskId);
+      expect(checkRow.status).toBe("done");
+      expect(JSON.stringify(checkRow.result)).not.toContain("fake-connector-secret-999");
+      const checkView = await getTaskStatus(tdb.appDb, adminActor, checkAccepted.taskId);
+      expect(checkView.status).toBe("done");
+      expect(checkView.result).toMatchObject({
+        ok: false,
+        reachable: true,
+        version: "1.2.3",
+        missingPermissions: ["groups:view"],
+      });
+
+      // 2. Before snapshot, failed favicon scenarios leave target_system.icon/icon_at empty
+      serverMode = "all-404";
+      const initRefresh = await requestSystemRefresh(tdb.appDb, apiBoss, adminActor, "fake-sys");
+      const initRow = await waitForTask(tdb, initRefresh.taskId);
+      expect(initRow.status).toBe("done");
+      expect((initRow.result as { favicon: string }).favicon).toContain("failed:");
+      expect(seenAuthHeader).toBe(false);
+
+      const sysEmptyIcon = await tdb.appDb
+        .selectFrom("target_system")
+        .select(["icon", "icon_type", "icon_at"])
+        .where("id", "=", systemId)
+        .executeTakeFirstOrThrow();
+      expect(sysEmptyIcon.icon).toBeNull();
+      expect(sysEmptyIcon.icon_type).toBeNull();
+      expect(sysEmptyIcon.icon_at).toBeNull();
+
+      // Verify snapshot data & timestamp
+      const snapAfterInit = await listSnapshotObjects(tdb.appDb, adminActor, "fake-sys", {});
+      expect(snapAfterInit.snapshotMissing).toBe(false);
+      expect(snapAfterInit.snapshotAt).toBe("2026-09-01T10:00:00.000Z");
+      expect(snapAfterInit.items).toHaveLength(6);
+
+      // 3. Connector error mid-pass preserves previous snapshot and previous snapshotAt
+      clock.advanceBy(60_000);
+      failConnector = true;
+      const failedRefresh = await requestSystemRefresh(tdb.appDb, apiBoss, adminActor, "fake-sys", {
+        retryLimit: 0,
+      });
+      const failedRow = await waitForTask(tdb, failedRefresh.taskId);
+      expect(failedRow.status).toBe("failed");
+
+      const snapAfterError = await listSnapshotObjects(tdb.appDb, adminActor, "fake-sys", {});
+      expect(snapAfterError.snapshotMissing).toBe(false);
+      expect(snapAfterError.snapshotAt).toBe("2026-09-01T10:00:00.000Z");
+      expect(snapAfterError.items).toHaveLength(6);
+
+      failConnector = false;
+
+      // 4. Favicon from <link rel="icon"> PNG is saved with timestamp
+      clock.advanceBy(60_000);
+      serverMode = "link-icon-png";
+      const pngRefresh = await requestSystemRefresh(tdb.appDb, apiBoss, adminActor, "fake-sys");
+      const pngRow = await waitForTask(tdb, pngRefresh.taskId);
+      expect(pngRow.status).toBe("done");
+
+      const sysWithPng = await tdb.appDb
+        .selectFrom("target_system")
+        .select(["icon", "icon_type", "icon_at"])
+        .where("id", "=", systemId)
+        .executeTakeFirstOrThrow();
+      expect(sysWithPng.icon_type).toBe("image/png");
+      expect(sysWithPng.icon_at?.toISOString()).toBe("2026-09-01T10:02:00.000Z");
+      expect(Array.from(sysWithPng.icon ?? [])).toEqual(Array.from(PNG_BYTES));
+
+      // 5. Failed attempt (SVG, >64KB, timeout, external redirect, script/data/external link) leaves saved favicon untouched
+      for (const mode of [
+        "svg-and-oversized",
+        "timeout",
+        "redirect-external",
+        "script-and-data-and-external-link",
+      ] as const) {
+        clock.advanceBy(60_000);
+        serverMode = mode;
+        const attempt = await requestSystemRefresh(tdb.appDb, apiBoss, adminActor, "fake-sys");
+        const attemptRow = await waitForTask(tdb, attempt.taskId);
+        expect(attemptRow.status).toBe("done");
+        expect((attemptRow.result as { favicon: string }).favicon).toContain("failed:");
+        expect(seenScriptRouteHit).toBe(false);
+
+        const sysUntouched = await tdb.appDb
+          .selectFrom("target_system")
+          .select(["icon", "icon_type", "icon_at"])
+          .where("id", "=", systemId)
+          .executeTakeFirstOrThrow();
+        expect(sysUntouched.icon_type).toBe("image/png");
+        expect(sysUntouched.icon_at?.toISOString()).toBe("2026-09-01T10:02:00.000Z");
+        expect(Array.from(sysUntouched.icon ?? [])).toEqual(Array.from(PNG_BYTES));
+      }
+
+      // 6. Multiple links + rel="shortcut icon" takes first valid link
+      clock.advanceBy(60_000);
+      serverMode = "shortcut-and-multi";
+      const multiRefresh = await requestSystemRefresh(tdb.appDb, apiBoss, adminActor, "fake-sys");
+      expect((await waitForTask(tdb, multiRefresh.taskId)).status).toBe("done");
+      const sysMulti = await tdb.appDb
+        .selectFrom("target_system")
+        .select(["icon", "icon_type", "icon_at"])
+        .where("id", "=", systemId)
+        .executeTakeFirstOrThrow();
+      expect(Array.from(sysMulti.icon ?? [])).toEqual(Array.from(PNG_BYTES_2));
+
+      // 7. rel="apple-touch-icon"
+      clock.advanceBy(60_000);
+      serverMode = "apple-touch-icon";
+      const appleRefresh = await requestSystemRefresh(tdb.appDb, apiBoss, adminActor, "fake-sys");
+      expect((await waitForTask(tdb, appleRefresh.taskId)).status).toBe("done");
+      const sysApple = await tdb.appDb
+        .selectFrom("target_system")
+        .select(["icon", "icon_type"])
+        .where("id", "=", systemId)
+        .executeTakeFirstOrThrow();
+      expect(Array.from(sysApple.icon ?? [])).toEqual(Array.from(PNG_BYTES));
+
+      // 8. Page with no valid link & page error fallback to /favicon.ico (ICO)
+      for (const mode of ["fallback-ico", "page-error-fallback-ico"] as const) {
+        clock.advanceBy(60_000);
+        serverMode = mode;
+        const icoRefresh = await requestSystemRefresh(tdb.appDb, apiBoss, adminActor, "fake-sys");
+        expect((await waitForTask(tdb, icoRefresh.taskId)).status).toBe("done");
+        const sysIco = await tdb.appDb
+          .selectFrom("target_system")
+          .select(["icon", "icon_type", "icon_at"])
+          .where("id", "=", systemId)
+          .executeTakeFirstOrThrow();
+        expect(sysIco.icon_type).toBe("image/x-icon");
+        expect(Array.from(sysIco.icon ?? [])).toEqual(Array.from(ICO_BYTES));
+      }
+
+      // 9. Same-host redirect is allowed
+      serverMode = "redirect-same-host";
+      const sameHostRedirect = await fetchSystemFavicon(`http://127.0.0.1:${fakeServer.port}`);
+      expect(sameHostRedirect.ok).toBe(true);
+      if (sameHostRedirect.ok) {
+        expect(sameHostRedirect.iconType).toBe("image/png");
+      }
+
+      // 10. At most 5 links are checked
+      const sixLinksHtml = [
+        "<html><head>",
+        '<link rel="icon" href="/missing-1.png">',
+        '<link rel="icon" href="/missing-2.png">',
+        '<link rel="icon" href="/missing-3.png">',
+        '<link rel="icon" href="/missing-4.png">',
+        '<link rel="icon" href="/missing-5.png">',
+        '<link rel="icon" href="/icons/logo.png">',
+        "</head></html>",
+      ].join("");
+      const maxLinksResult = await fetchSystemFavicon("https://example.test", {
+        fetch: async (input) => {
+          const url = typeof input === "string" ? input : input.toString();
+          if (url === "https://example.test/") {
+            return new Response(sixLinksHtml, { headers: { "content-type": "text/html" } });
+          }
+          if (url === "https://example.test/icons/logo.png") {
+            return new Response(PNG_BYTES, { status: 200 });
+          }
+          return new Response("Not found", { status: 404 });
+        },
+      });
+      expect(maxLinksResult.ok).toBe(false);
+
+      // 11. Immediate getTaskStatus on failed outbox_task returns exact reason code for both retryable and permanent
+      checkError = new ConnectorError(
+        "retryable",
+        "system_unavailable",
+        "Connection failed with fake-connector-secret-999",
+      );
+      const failCheck = await requestSystemCheck(tdb.appDb, apiBoss, adminActor, "fake-sys", {
+        retryLimit: 0,
+      });
+      const failCheckRow = await waitForTask(tdb, failCheck.taskId, 10_000, 1);
+      expect(failCheckRow.status).toBe("failed");
+      expect(failCheckRow.last_error).not.toContain("fake-connector-secret-999");
+      const failCheckView = await getTaskStatus(tdb.appDb, adminActor, failCheck.taskId);
+      expect(failCheckView.status).toBe("failed");
+      expect(failCheckView.error).toBe("system_unavailable");
+      expect(failCheckView.result).toBeUndefined();
+
+      checkError = new ConnectorError(
+        "permanent",
+        "system_denied",
+        "Denied with fake-connector-secret-999",
+      );
+      const permCheck = await requestSystemCheck(tdb.appDb, apiBoss, adminActor, "fake-sys", {
+        retryLimit: 2,
+      });
+      const permCheckRow = await waitForTask(tdb, permCheck.taskId, 10_000, 1);
+      expect(permCheckRow.status).toBe("failed");
+      expect(permCheckRow.last_error).not.toContain("fake-connector-secret-999");
+      const permCheckView = await getTaskStatus(tdb.appDb, adminActor, permCheck.taskId);
+      expect(permCheckView.status).toBe("failed");
+      expect(permCheckView.error).toBe("system_denied");
+      expect(permCheckView.result).toBeUndefined();
+    } finally {
+      await worker.stop();
+    }
+  }, 45_000);
+
+  it("enforces same-origin on scheme and port changes in redirects and links", async () => {
+    const requestedUrls: string[] = [];
+    const downgradeResult = await fetchSystemFavicon("https://idp.example.com", {
+      fetch: async (input) => {
+        const url = typeof input === "string" ? input : input.toString();
+        requestedUrls.push(url);
+        if (url === "https://idp.example.com/") {
+          return new Response(
+            [
+              "<html><head>",
+              '<link rel="icon" href="http://idp.example.com/downgrade.png">',
+              '<link rel="icon" href="https://idp.example.com:8443/alt-port.png">',
+              '<link rel="icon" href="/redir-downgrade">',
+              '<link rel="icon" href="/redir-port">',
+              "</head></html>",
+            ].join(""),
+            { headers: { "content-type": "text/html" } },
+          );
+        }
+        if (url === "https://idp.example.com/redir-downgrade") {
+          return new Response(null, {
+            status: 302,
+            headers: { location: "http://idp.example.com/downgraded.png" },
+          });
+        }
+        if (url === "https://idp.example.com/redir-port") {
+          return new Response(null, {
+            status: 302,
+            headers: { location: "https://idp.example.com:8443/port.png" },
+          });
+        }
+        return new Response("Not found", { status: 404 });
+      },
+    });
+    expect(downgradeResult.ok).toBe(false);
+    expect(requestedUrls).not.toContain("http://idp.example.com/downgrade.png");
+    expect(requestedUrls).not.toContain("http://idp.example.com/downgraded.png");
+    expect(requestedUrls).not.toContain("https://idp.example.com:8443/alt-port.png");
+    expect(requestedUrls).not.toContain("https://idp.example.com:8443/port.png");
+  });
+
+  it("parses multiline and tab-separated link tags for favicon discovery", async () => {
+    const multilineResult = await fetchSystemFavicon("https://portal.example.com", {
+      fetch: async (input) => {
+        const url = typeof input === "string" ? input : input.toString();
+        if (url === "https://portal.example.com/") {
+          return new Response(
+            '<html><head><link\nrel="shortcut icon"\nhref="/icons/multiline.png"></head></html>',
+            { headers: { "content-type": "text/html" } },
+          );
+        }
+        if (url === "https://portal.example.com/icons/multiline.png") {
+          return new Response(PNG_BYTES, { status: 200 });
+        }
+        return new Response("Not found", { status: 404 });
+      },
+    });
+    expect(multilineResult.ok).toBe(true);
+    if (multilineResult.ok) {
+      expect(Array.from(multilineResult.icon)).toEqual(Array.from(PNG_BYTES));
+    }
+
+    const tabResult = await fetchSystemFavicon("https://portal.example.com", {
+      fetch: async (input) => {
+        const url = typeof input === "string" ? input : input.toString();
+        if (url === "https://portal.example.com/") {
+          return new Response(
+            '<html><head><link\trel="icon"\thref="/icons/tab.png"></head></html>',
+            { headers: { "content-type": "text/html" } },
+          );
+        }
+        if (url === "https://portal.example.com/icons/tab.png") {
+          return new Response(PNG_BYTES_2, { status: 200 });
+        }
+        return new Response("Not found", { status: 404 });
+      },
+    });
+    expect(tabResult.ok).toBe(true);
+    if (tabResult.ok) {
+      expect(Array.from(tabResult.icon)).toEqual(Array.from(PNG_BYTES_2));
+    }
+  });
+
+  it("ignores out-of-range numeric HTML entities and aborts oversized streamed favicon responses", async () => {
+    const entityLinks = extractFaviconLinksFromHtml(
+      '<link rel="icon" title="&#99999999;&#x110000;" href="/a.png"><link rel="icon" href="/b.png">',
+      new URL("https://portal.example.com/"),
+      "https://portal.example.com",
+    );
+    expect(entityLinks.map((u) => u.pathname)).toEqual(["/a.png", "/b.png"]);
+
+    let streamCanceled = false;
+    let chunksPulled = 0;
+    const makeOversizedStream = () =>
+      new ReadableStream<Uint8Array>({
+        pull(controller) {
+          chunksPulled += 1;
+          const chunk = new Uint8Array(10_000);
+          if (chunksPulled === 1) {
+            chunk.set(PNG_BYTES, 0);
+          }
+          controller.enqueue(chunk);
+          if (chunksPulled >= 20) {
+            controller.close();
+          }
+        },
+        cancel() {
+          streamCanceled = true;
+        },
+      });
+
+    const streamedOversize = await fetchSystemFavicon("https://stream.example.com", {
+      fetch: async (input) => {
+        const url = typeof input === "string" ? input : input.toString();
+        if (url === "https://stream.example.com/") {
+          return new Response('<html><head><link rel="icon" href="/favicon.ico"></head></html>', {
+            headers: { "content-type": "text/html" },
+          });
+        }
+        if (url === "https://stream.example.com/favicon.ico") {
+          return new Response(makeOversizedStream(), { status: 200 });
+        }
+        return new Response("Not found", { status: 404 });
+      },
+    });
+    expect(streamedOversize.ok).toBe(false);
+    expect(streamedOversize.summary).toContain("exceeds 65536 bytes");
+    expect(streamCanceled).toBe(true);
+    expect(chunksPulled).toBeLessThan(10);
+  });
+
+  it("runs configurable snapshot refresh schedule across configured systems", async () => {
+    const config = buildConfig("1s");
+    const fake = new FakeConnector({
+      groups: { "/scheduled": "Scheduled" },
+      accounts: [{ externalId: "u-sched", login: "sched" }],
+    });
+
+    const boss = createWorkerBoss(tdb.appUrl, {
+      cronMonitorIntervalSeconds: 1,
+      cronWorkerIntervalSeconds: 1,
+    });
+    const scheduledClock = new ManualClock("2026-09-01T12:00:00.000Z");
+
+    const worker = createWorker({
+      config,
+      db: tdb.appDb,
+      clock: scheduledClock,
+      boss,
+      resolveConnector: () => fake,
+      port: 0,
+      hostname: "127.0.0.1",
+      pollingIntervalSeconds: 0.5,
+      faviconTimeoutMs: 100,
+    });
+
+    await worker.start();
+    try {
+      const deadline = Date.now() + 15_000;
+      let foundScheduledGroup = false;
+      while (Date.now() < deadline) {
+        const obj = await tdb.appDb
+          .selectFrom("external_object")
+          .select(["external_id"])
+          .where("system_id", "=", systemId)
+          .where("kind", "=", "group")
+          .where("external_id", "=", "/scheduled")
+          .executeTakeFirst();
+        if (obj) {
+          foundScheduledGroup = true;
+          break;
+        }
+        await Bun.sleep(100);
+      }
+      expect(foundScheduledGroup).toBe(true);
+    } finally {
+      await worker.stop();
+    }
+  }, 30_000);
+
+  it("passes config.outbox retry settings to scheduled refresh_snapshot jobs", async () => {
+    const config = loadConfig(
+      {
+        DOPUSK_ENV: "test",
+        DOPUSK_APP_BASE_URL: "https://dopusk.example.com",
+        DOPUSK_AUTH_ISSUER: "https://idp.example.com/realms/main",
+        DOPUSK_AUTH_CLIENT_ID: "dopusk-web",
+        DOPUSK_AUTH_IDENTITY_SYSTEM: "fake-sys",
+        DOPUSK_DATABASE_URL: tdb.appUrl,
+        FAKE_SECRET: "fake-connector-secret-999",
+      },
+      {
+        profile: "worker",
+        yaml: [
+          "app:",
+          "  baseUrl: https://dopusk.example.com",
+          "auth:",
+          "  issuer: https://idp.example.com/realms/main",
+          "  clientId: dopusk-web",
+          "  identitySystem: fake-sys",
+          "outbox:",
+          "  retryLimit: 4",
+          "  retryDelay: 7s",
+          "  retryDelayMax: 25s",
+          "systems:",
+          "  - code: fake-sys",
+          "    name: Fake System",
+          "    type: fake",
+          "    connection:",
+          `      baseUrl: http://127.0.0.1:${fakeServer.port}`,
+          "    secrets:",
+          "      tokenEnv: FAKE_SECRET",
+          "",
+        ].join("\n"),
+      },
+    );
+
+    const schedule = createSnapshotRefreshSchedule(config, apiBoss);
+    await schedule.handler({
+      db: tdb.appDb,
+      clock,
+      signal: new AbortController().signal,
+    });
+
+    const jobRow = await tdb.ownerPool.query<{
+      retry_limit: number;
+      retry_delay: number;
+      retry_delay_max: number | null;
+    }>(
+      `SELECT j.retry_limit, j.retry_delay, j.retry_delay_max
+       FROM pgboss.job j
+       JOIN outbox_task t ON t.id::text = j.data->>'taskId'
+       WHERE t.operation = 'refresh_snapshot'
+         AND t.system_id = $1
+         AND t.status = 'queued'
+       ORDER BY t.id DESC
+       LIMIT 1`,
+      [systemId],
+    );
+
+    expect(jobRow.rows[0]).toEqual({
+      retry_limit: 4,
+      retry_delay: 7,
+      retry_delay_max: 25,
+    });
+  });
+});

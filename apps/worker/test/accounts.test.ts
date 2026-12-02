@@ -1,0 +1,1202 @@
+import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import { loadConfig } from "@dopusk/config";
+import type { GitLabExternalRef } from "@dopusk/connector-gitlab";
+import { createGitLabStub, type GitLabStub } from "@dopusk/connector-gitlab/testing";
+import { KEYCLOAK_CONNECTOR_SCHEMA, type KeycloakExternalRef } from "@dopusk/connector-keycloak";
+import {
+  type Connector,
+  ConnectorError,
+  type ConnectorPerson,
+  type ConnectorSchema,
+} from "@dopusk/connector-kit";
+import { AUDIT_ACTION, AUDIT_OBJECT_TYPE, enqueueOutboxTask } from "@dopusk/core";
+import { createApiBoss, grantAppRolePrivileges, migratePgBoss } from "@dopusk/db";
+import { createTestDatabase, ManualClock, type TestDatabase } from "@dopusk/testing";
+import {
+  collectConfigSecretValues,
+  createDefaultConnectorRegistry,
+  createSystemConnectorResolver,
+  createWorker,
+  type ResendEmailConnector,
+} from "../src/index";
+
+const STUB_SCHEMA: ConnectorSchema<KeycloakExternalRef> = KEYCLOAK_CONNECTOR_SCHEMA;
+
+interface StubAccountState {
+  externalId: string;
+  login: string;
+  email: string;
+  fullName: string;
+  enabled: boolean;
+  emailsSent: number;
+  passwordSetupPending: boolean;
+}
+
+class StubAccountConnector implements ResendEmailConnector {
+  readonly accountsByLogin = new Map<string, StubAccountState>();
+  readonly accountsById = new Map<string, StubAccountState>();
+  readonly protectedLogins = new Set<string>(["break-glass"]);
+  smtpConfigured = true;
+  ensureCalls = 0;
+  resendCalls = 0;
+  disableCalls = 0;
+  // Next ensureAccount creates the account and stops before the email, like a worker that
+  // did not get that far.
+  interruptBeforeEmail = false;
+  private seq = 0;
+
+  // An account that exists in the IdP before onboarding, with its password already set.
+  seedAccount(login: string, email: string): StubAccountState {
+    this.seq += 1;
+    const state: StubAccountState = {
+      externalId: `kc-${this.seq}`,
+      login,
+      email,
+      fullName: login,
+      enabled: true,
+      emailsSent: 0,
+      passwordSetupPending: false,
+    };
+    this.accountsByLogin.set(login, state);
+    this.accountsById.set(state.externalId, state);
+    return state;
+  }
+
+  describe(): ConnectorSchema<KeycloakExternalRef> {
+    return STUB_SCHEMA;
+  }
+
+  async check() {
+    return { reachable: true, missingPermissions: [], warnings: [] };
+  }
+
+  async listObjects() {
+    return [];
+  }
+
+  async listMembers() {
+    return [];
+  }
+
+  async grant() {
+    return { result: "already" as const };
+  }
+
+  async revoke() {
+    return { result: "already" as const };
+  }
+
+  async ensureAccount(person: ConnectorPerson) {
+    this.ensureCalls += 1;
+    if (!person.email?.trim()) {
+      throw new ConnectorError("permanent", "email_missing", `Person ${person.login} has no email`);
+    }
+    if (!this.smtpConfigured) {
+      throw new ConnectorError("permanent", "mail_not_configured", "SMTP is not configured");
+    }
+    const existing = this.accountsByLogin.get(person.login);
+    if (existing) {
+      if (existing.email.toLowerCase() !== person.email.trim().toLowerCase()) {
+        throw new ConnectorError(
+          "permanent",
+          "email_mismatch",
+          "Email differs from existing account",
+        );
+      }
+      return {
+        result: "already" as const,
+        account: { externalId: existing.externalId, login: existing.login },
+        ...(existing.passwordSetupPending ? { passwordSetupPending: true } : {}),
+      };
+    }
+    this.seq += 1;
+    const state: StubAccountState = {
+      externalId: `kc-${this.seq}`,
+      login: person.login,
+      email: person.email.trim(),
+      fullName: person.fullName,
+      enabled: true,
+      emailsSent: 1,
+      passwordSetupPending: true,
+    };
+    this.accountsByLogin.set(person.login, state);
+    this.accountsById.set(state.externalId, state);
+    if (this.interruptBeforeEmail) {
+      this.interruptBeforeEmail = false;
+      state.emailsSent = 0;
+      throw new Error("worker stopped before the invitation email");
+    }
+    return {
+      result: "changed" as const,
+      account: { externalId: state.externalId, login: state.login },
+    };
+  }
+
+  async resendUpdatePasswordEmail(account: { externalId: string; login?: string }) {
+    this.resendCalls += 1;
+    const state = this.accountsById.get(account.externalId);
+    if (!state) {
+      throw new ConnectorError("permanent", "account_missing", "Account missing");
+    }
+    if (!this.smtpConfigured) {
+      throw new ConnectorError("permanent", "mail_not_configured", "SMTP is not configured");
+    }
+    state.emailsSent += 1;
+  }
+
+  async disableAccount(account: { externalId: string; login?: string }) {
+    this.disableCalls += 1;
+    if (account.login && this.protectedLogins.has(account.login)) {
+      throw new ConnectorError("permanent", "protected_account", "Protected account");
+    }
+    const state = this.accountsById.get(account.externalId);
+    if (!state) {
+      throw new ConnectorError("permanent", "account_missing", "Account missing");
+    }
+    if (this.protectedLogins.has(state.login)) {
+      throw new ConnectorError("permanent", "protected_account", "Protected account");
+    }
+    if (!state.enabled) {
+      return { result: "already" as const };
+    }
+    state.enabled = false;
+    return { result: "changed" as const };
+  }
+}
+
+async function waitForTaskDoneOrFailed(tdb: TestDatabase, taskId: string, timeoutMs = 10_000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const row = await tdb.appDb
+      .selectFrom("outbox_task")
+      .select(["status", "attempts", "last_error", "result"])
+      .where("id", "=", taskId)
+      .executeTakeFirstOrThrow();
+    if (row.status === "done" || row.status === "failed") {
+      return row;
+    }
+    await Bun.sleep(50);
+  }
+  throw new Error(`Timed out waiting for outbox_task ${taskId}`);
+}
+
+describe("worker ensure_account and disable_account handlers", () => {
+  let tdb: TestDatabase;
+  let idpSystemId: string;
+  let secondarySystemId: string;
+  let gitlabSystemId: string;
+  let apiBoss: ReturnType<typeof createApiBoss>;
+  let worker: ReturnType<typeof createWorker>;
+  let clock: ManualClock;
+  let idpConnector: StubAccountConnector;
+  let secondaryConnector: StubAccountConnector;
+  let gitlabStub: GitLabStub;
+  let resolveSystemConnector: (systemCode: string) => Connector;
+  const gitlabSecretToken = "glpat-worker-test-secret-12345"; // gitleaks:allow
+
+  beforeAll(async () => {
+    tdb = await createTestDatabase();
+    await migratePgBoss(tdb.url);
+    await grantAppRolePrivileges(tdb.ownerDb);
+
+    const idpSys = await tdb.ownerDb
+      .insertInto("target_system")
+      .values({ code: "keycloak-idp", name: "Keycloak IdP", connector_type: "keycloak", mark: 0 })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    idpSystemId = idpSys.id;
+
+    const secSys = await tdb.ownerDb
+      .insertInto("target_system")
+      .values({
+        code: "keycloak-secondary",
+        name: "Keycloak Secondary",
+        connector_type: "keycloak",
+        mark: 1,
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    secondarySystemId = secSys.id;
+
+    const glSys = await tdb.ownerDb
+      .insertInto("target_system")
+      .values({
+        code: "gitlab-main",
+        name: "GitLab Main",
+        connector_type: "gitlab",
+        mark: 2,
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    gitlabSystemId = glSys.id;
+
+    gitlabStub = createGitLabStub({
+      token: gitlabSecretToken,
+      users: [
+        {
+          id: 1,
+          username: "root",
+          name: "Administrator",
+          state: "active",
+          email: "root@example.com",
+          identities: [],
+        },
+        {
+          id: 50,
+          username: "gitlab-admin-bot",
+          name: "GitLab Admin Bot",
+          state: "active",
+          email: "gitlab-admin-bot@example.com",
+          identities: [],
+        },
+        {
+          id: 51,
+          username: "outside-prefix-user",
+          name: "Outside Prefix",
+          state: "active",
+          email: "outside@example.com",
+          identities: [],
+        },
+      ],
+    });
+
+    idpConnector = new StubAccountConnector();
+    secondaryConnector = new StubAccountConnector();
+    const connectorsByCode: Record<string, Connector> = {
+      "keycloak-idp": idpConnector,
+      "keycloak-secondary": secondaryConnector,
+    };
+
+    const config = loadConfig(
+      {
+        DOPUSK_ENV: "test",
+        DOPUSK_APP_BASE_URL: "https://dopusk.example.com",
+        DOPUSK_AUTH_ISSUER: "https://idp.example.com/realms/main",
+        DOPUSK_AUTH_CLIENT_ID: "dopusk-web",
+        DOPUSK_AUTH_IDENTITY_SYSTEM: "keycloak-idp",
+        DOPUSK_DATABASE_URL: tdb.appUrl,
+        KC_IDP_SECRET: "idp-secret-value",
+        KC_SEC_SECRET: "sec-secret-value",
+        GITLAB_MAIN_TOKEN: gitlabSecretToken,
+      },
+      {
+        profile: "worker",
+        yaml: [
+          "app:",
+          "  baseUrl: https://dopusk.example.com",
+          "auth:",
+          "  issuer: https://idp.example.com/realms/main",
+          "  clientId: dopusk-web",
+          "  identitySystem: keycloak-idp",
+          "systems:",
+          "  - code: keycloak-idp",
+          "    name: Keycloak IdP",
+          "    type: keycloak",
+          "    connection:",
+          "      baseUrl: https://idp.example.com",
+          "      realm: main",
+          "      clientId: dopusk-connector",
+          "    secrets:",
+          "      clientSecretEnv: KC_IDP_SECRET",
+          "  - code: keycloak-secondary",
+          "    name: Keycloak Secondary",
+          "    type: keycloak",
+          "    connection:",
+          "      baseUrl: https://idp2.example.com",
+          "      realm: secondary",
+          "      clientId: dopusk-connector",
+          "    secrets:",
+          "      clientSecretEnv: KC_SEC_SECRET",
+          "  - code: gitlab-main",
+          "    name: GitLab Main",
+          "    type: gitlab",
+          "    connection:",
+          `      baseUrl: ${gitlabStub.url}`,
+          "      oidcProvider: openid_connect",
+          "      createAccounts: true",
+          "      scope:",
+          "        groups:",
+          "          - platform/core",
+          "        usernamePrefix: dopusk-test-",
+          "      protectedAccounts:",
+          "        - gitlab-admin-bot",
+          "    secrets:",
+          "      tokenEnv: GITLAB_MAIN_TOKEN",
+          "",
+        ].join("\n"),
+      },
+    );
+
+    clock = new ManualClock("2026-07-01T10:00:00.000Z");
+    const secretValues = collectConfigSecretValues(config);
+    const defaultResolver = createSystemConnectorResolver(
+      config,
+      createDefaultConnectorRegistry(clock),
+      secretValues,
+    );
+    resolveSystemConnector = (code) => connectorsByCode[code] ?? defaultResolver(code);
+
+    worker = createWorker({
+      config,
+      db: tdb.appDb,
+      clock,
+      resolveConnector: resolveSystemConnector,
+      port: 0,
+      hostname: "127.0.0.1",
+      pollingIntervalSeconds: 0.5,
+    });
+
+    apiBoss = createApiBoss(tdb.appUrl);
+    apiBoss.on("error", () => {});
+    await apiBoss.start();
+    await worker.start();
+  }, 120_000);
+
+  afterAll(async () => {
+    await worker?.stop();
+    await apiBoss?.stop();
+    gitlabStub?.stop();
+    await tdb?.stop();
+  }, 60_000);
+
+  it("ensure_account creates external_account with created_by_dopusk, activates identity person, and supports resend-invite", async () => {
+    const pendingPerson = await tdb.appDb
+      .insertInto("person")
+      .values({
+        login: "petrova",
+        full_name: "Петрова Анна",
+        email: "anna.petrova@example.com",
+        status: "pending",
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+
+    const ensureTask = await tdb.appDb.transaction().execute((trx) =>
+      enqueueOutboxTask(trx, apiBoss, {
+        operation: "ensure_account",
+        personId: pendingPerson.id,
+        systemId: idpSystemId,
+      }),
+    );
+    const ensureResult = await waitForTaskDoneOrFailed(tdb, ensureTask.id);
+    expect(ensureResult.status).toBe("done");
+    expect(ensureResult.result).toMatchObject({ result: "changed", externalId: "kc-1" });
+
+    const updatedPerson = await tdb.appDb
+      .selectFrom("person")
+      .select(["status"])
+      .where("id", "=", pendingPerson.id)
+      .executeTakeFirstOrThrow();
+    expect(updatedPerson.status).toBe("active");
+
+    const createdExt = await tdb.appDb
+      .selectFrom("external_account")
+      .selectAll()
+      .where("system_id", "=", idpSystemId)
+      .where("person_id", "=", pendingPerson.id)
+      .executeTakeFirstOrThrow();
+    expect(createdExt.external_id).toBe("kc-1");
+    expect(createdExt.created_by_dopusk).toBe(true);
+    expect(createdExt.disabled_at).toBeNull();
+
+    const ensureAudit = await tdb.appDb
+      .selectFrom("audit_event")
+      .selectAll()
+      .where("object_type", "=", AUDIT_OBJECT_TYPE.EXTERNAL_ACCOUNT)
+      .where("object_id", "=", createdExt.id)
+      .where("action", "=", AUDIT_ACTION.CONNECTOR_SERVICE_ACCOUNT_OP)
+      .executeTakeFirst();
+    expect(ensureAudit).toBeDefined();
+    expect(ensureAudit?.correlation_id).toBeString();
+    expect(ensureAudit?.details).toMatchObject({
+      operation: "ensure_account",
+      result: "changed",
+      systemCode: "keycloak-idp",
+      personId: pendingPerson.id,
+      externalId: "kc-1",
+      createdByDopusk: true,
+    });
+
+    // Email-only resend variant (payload.resendEmail, key ...:invite)
+    const ensureCallsBefore = idpConnector.ensureCalls;
+    const resendTask = await tdb.appDb.transaction().execute((trx) =>
+      enqueueOutboxTask(trx, apiBoss, {
+        operation: "ensure_account",
+        personId: pendingPerson.id,
+        systemId: idpSystemId,
+        inviteOnly: true,
+        payload: { resendEmail: true },
+      }),
+    );
+    expect(resendTask.idempotencyKey).toBe(
+      `ensure_account:${pendingPerson.id}:${idpSystemId}:invite`,
+    );
+    const resendResult = await waitForTaskDoneOrFailed(tdb, resendTask.id);
+    expect(resendResult.status).toBe("done");
+    expect(resendResult.result).toEqual({ result: "resent", externalId: "kc-1" });
+    expect(idpConnector.ensureCalls).toBe(ensureCallsBefore);
+    expect(idpConnector.resendCalls).toBe(1);
+    expect(idpConnector.accountsById.get("kc-1")?.emailsSent).toBe(2);
+
+    const auditEventsForExt = await tdb.appDb
+      .selectFrom("audit_event")
+      .selectAll()
+      .where("object_type", "=", AUDIT_OBJECT_TYPE.EXTERNAL_ACCOUNT)
+      .where("object_id", "=", createdExt.id)
+      .where("action", "=", AUDIT_ACTION.CONNECTOR_SERVICE_ACCOUNT_OP)
+      .orderBy("id", "asc")
+      .execute();
+    expect(auditEventsForExt).toHaveLength(2);
+    expect(auditEventsForExt[1]?.details).toMatchObject({
+      operation: "resend_invite",
+      systemCode: "keycloak-idp",
+      personId: pendingPerson.id,
+      externalId: "kc-1",
+    });
+  }, 15_000);
+
+  it("ensure_account only activates pending person for auth.identitySystem", async () => {
+    const nonIdpPending = await tdb.appDb
+      .insertInto("person")
+      .values({
+        login: "sidorov",
+        full_name: "Сидоров Олег",
+        email: "oleg.sidorov@example.com",
+        status: "pending",
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+
+    const nonIdpTask = await tdb.appDb.transaction().execute((trx) =>
+      enqueueOutboxTask(trx, apiBoss, {
+        operation: "ensure_account",
+        personId: nonIdpPending.id,
+        systemId: secondarySystemId,
+      }),
+    );
+    const nonIdpResult = await waitForTaskDoneOrFailed(tdb, nonIdpTask.id);
+    expect(nonIdpResult.status).toBe("done");
+
+    const nonIdpPersonAfter = await tdb.appDb
+      .selectFrom("person")
+      .select(["status"])
+      .where("id", "=", nonIdpPending.id)
+      .executeTakeFirstOrThrow();
+    expect(nonIdpPersonAfter.status).toBe("pending");
+  }, 15_000);
+
+  it("ensure_account delivers the first invitation when a retry finds the account already created", async () => {
+    const interruptedPerson = await tdb.appDb
+      .insertInto("person")
+      .values({
+        login: "orlova",
+        full_name: "Орлова Ирина",
+        email: "irina.orlova@example.com",
+        status: "pending",
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    const accountsBefore = idpConnector.accountsByLogin.size;
+    const resendCallsBefore = idpConnector.resendCalls;
+
+    // The first attempt creates the account in Keycloak and stops before the email.
+    idpConnector.interruptBeforeEmail = true;
+    const ensureTask = await tdb.appDb.transaction().execute((trx) =>
+      enqueueOutboxTask(trx, apiBoss, {
+        operation: "ensure_account",
+        personId: interruptedPerson.id,
+        systemId: idpSystemId,
+        retryLimit: 3,
+        retryDelaySeconds: 1,
+      }),
+    );
+    const ensureResult = await waitForTaskDoneOrFailed(tdb, ensureTask.id, 15_000);
+
+    expect(ensureResult.status).toBe("done");
+    expect(ensureResult.attempts).toBe(2);
+    const account = idpConnector.accountsByLogin.get("orlova");
+    if (!account) throw new Error("interrupted account was not created");
+    expect(ensureResult.result).toEqual({ result: "already", externalId: account.externalId });
+    expect(idpConnector.accountsByLogin.size).toBe(accountsBefore + 1);
+    expect(idpConnector.resendCalls).toBe(resendCallsBefore + 1);
+    expect(account.emailsSent).toBe(1);
+
+    const personAfter = await tdb.appDb
+      .selectFrom("person")
+      .select(["status"])
+      .where("id", "=", interruptedPerson.id)
+      .executeTakeFirstOrThrow();
+    expect(personAfter.status).toBe("active");
+    const linked = await tdb.appDb
+      .selectFrom("external_account")
+      .selectAll()
+      .where("system_id", "=", idpSystemId)
+      .where("person_id", "=", interruptedPerson.id)
+      .executeTakeFirstOrThrow();
+    expect(linked.external_id).toBe(account.externalId);
+    const ensureAudit = await tdb.appDb
+      .selectFrom("audit_event")
+      .selectAll()
+      .where("object_type", "=", AUDIT_OBJECT_TYPE.EXTERNAL_ACCOUNT)
+      .where("object_id", "=", linked.id)
+      .where("action", "=", AUDIT_ACTION.CONNECTOR_SERVICE_ACCOUNT_OP)
+      .executeTakeFirstOrThrow();
+    expect(ensureAudit.details).toMatchObject({
+      operation: "ensure_account",
+      result: "already",
+      systemCode: "keycloak-idp",
+      personId: interruptedPerson.id,
+      externalId: account.externalId,
+      inviteSent: true,
+    });
+
+    // The invitation is delivered, so a later ensure_account sends nothing.
+    const repeatTask = await tdb.appDb.transaction().execute((trx) =>
+      enqueueOutboxTask(trx, apiBoss, {
+        operation: "ensure_account",
+        personId: interruptedPerson.id,
+        systemId: idpSystemId,
+      }),
+    );
+    const repeatResult = await waitForTaskDoneOrFailed(tdb, repeatTask.id);
+    expect(repeatResult.status).toBe("done");
+    expect(repeatResult.result).toEqual({ result: "already", externalId: account.externalId });
+    expect(idpConnector.resendCalls).toBe(resendCallsBefore + 1);
+    expect(account.emailsSent).toBe(1);
+    expect(idpConnector.accountsByLogin.size).toBe(accountsBefore + 1);
+  }, 20_000);
+
+  it("ensure_account sends no invitation for an existing account whose password is already set", async () => {
+    const person = await tdb.appDb
+      .insertInto("person")
+      .values({
+        login: "smirnov",
+        full_name: "Смирнов Павел",
+        email: "pavel.smirnov@example.com",
+        status: "pending",
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    const existing = idpConnector.seedAccount("smirnov", "pavel.smirnov@example.com");
+    const resendCallsBefore = idpConnector.resendCalls;
+
+    const ensureTask = await tdb.appDb.transaction().execute((trx) =>
+      enqueueOutboxTask(trx, apiBoss, {
+        operation: "ensure_account",
+        personId: person.id,
+        systemId: idpSystemId,
+      }),
+    );
+    const ensureResult = await waitForTaskDoneOrFailed(tdb, ensureTask.id);
+
+    expect(ensureResult.status).toBe("done");
+    expect(ensureResult.result).toEqual({ result: "already", externalId: existing.externalId });
+    expect(idpConnector.resendCalls).toBe(resendCallsBefore);
+    expect(existing.emailsSent).toBe(0);
+
+    const personAfter = await tdb.appDb
+      .selectFrom("person")
+      .select(["status"])
+      .where("id", "=", person.id)
+      .executeTakeFirstOrThrow();
+    expect(personAfter.status).toBe("active");
+    const linked = await tdb.appDb
+      .selectFrom("external_account")
+      .selectAll()
+      .where("system_id", "=", idpSystemId)
+      .where("person_id", "=", person.id)
+      .executeTakeFirstOrThrow();
+    expect(linked.external_id).toBe(existing.externalId);
+    expect(linked.created_by_dopusk).toBe(false);
+    const ensureAudit = await tdb.appDb
+      .selectFrom("audit_event")
+      .selectAll()
+      .where("object_type", "=", AUDIT_OBJECT_TYPE.EXTERNAL_ACCOUNT)
+      .where("object_id", "=", linked.id)
+      .where("action", "=", AUDIT_ACTION.CONNECTOR_SERVICE_ACCOUNT_OP)
+      .execute();
+    expect(ensureAudit).toHaveLength(1);
+    expect(ensureAudit[0]?.details).toEqual({
+      operation: "ensure_account",
+      result: "already",
+      systemCode: "keycloak-idp",
+      personId: person.id,
+      externalId: existing.externalId,
+      createdByDopusk: false,
+    });
+  }, 15_000);
+
+  it("ensure_account under person row lock skips disabled person when offboarding overtakes onboarding", async () => {
+    const racePerson = await tdb.appDb
+      .insertInto("person")
+      .values({
+        login: "race-user",
+        full_name: "Race User",
+        email: "race@example.com",
+        status: "pending",
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+
+    let releaseOffboardLock!: () => void;
+    const offboardLockHeld = new Promise<void>((resolve) => {
+      releaseOffboardLock = resolve;
+    });
+    let offboardLockedReady!: () => void;
+    const offboardReadyPromise = new Promise<void>((resolve) => {
+      offboardLockedReady = resolve;
+    });
+
+    const offboardTx = tdb.appDb.transaction().execute(async (trx) => {
+      await trx
+        .updateTable("person")
+        .set({ status: "disabled", disabled_at: clock.now() })
+        .where("id", "=", racePerson.id)
+        .execute();
+      offboardLockedReady();
+      await offboardLockHeld;
+    });
+
+    try {
+      await offboardReadyPromise;
+      const ensureCallsBeforeRace = idpConnector.ensureCalls;
+      const raceTask = await tdb.appDb.transaction().execute((trx) =>
+        enqueueOutboxTask(trx, apiBoss, {
+          operation: "ensure_account",
+          personId: racePerson.id,
+          systemId: idpSystemId,
+        }),
+      );
+      await Bun.sleep(700);
+      releaseOffboardLock();
+      await offboardTx;
+
+      const raceResult = await waitForTaskDoneOrFailed(tdb, raceTask.id);
+      expect(raceResult.status).toBe("done");
+      expect(raceResult.result).toEqual({ result: "skipped" });
+      expect(idpConnector.ensureCalls).toBe(ensureCallsBeforeRace);
+
+      const raceExt = await tdb.appDb
+        .selectFrom("external_account")
+        .select("id")
+        .where("person_id", "=", racePerson.id)
+        .executeTakeFirst();
+      expect(raceExt).toBeUndefined();
+    } finally {
+      releaseOffboardLock();
+      await offboardTx.catch(() => {});
+    }
+  }, 15_000);
+
+  it("ensure_account fails permanently on attempt 1 when person has no email", async () => {
+    const noEmailPerson = await tdb.appDb
+      .insertInto("person")
+      .values({
+        login: "no-email-person",
+        full_name: "No Email",
+        email: null,
+        status: "pending",
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+
+    const noEmailTask = await tdb.appDb.transaction().execute((trx) =>
+      enqueueOutboxTask(trx, apiBoss, {
+        operation: "ensure_account",
+        personId: noEmailPerson.id,
+        systemId: idpSystemId,
+        retryLimit: 3,
+        retryDelaySeconds: 1,
+      }),
+    );
+    const noEmailResult = await waitForTaskDoneOrFailed(tdb, noEmailTask.id);
+    expect(noEmailResult.status).toBe("failed");
+    expect(noEmailResult.attempts).toBe(1);
+    expect(noEmailResult.last_error).toContain("no email");
+  }, 15_000);
+
+  it("disable_account sets external_account.disabled_at, audits, repeats as already, and rejects protected accounts", async () => {
+    const person = await tdb.appDb
+      .insertInto("person")
+      .values({
+        login: "offboard-target",
+        full_name: "Offboard Target",
+        email: "offboard-target@example.com",
+        status: "pending",
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+
+    const ensureTask = await tdb.appDb.transaction().execute((trx) =>
+      enqueueOutboxTask(trx, apiBoss, {
+        operation: "ensure_account",
+        personId: person.id,
+        systemId: idpSystemId,
+      }),
+    );
+    const ensureResult = await waitForTaskDoneOrFailed(tdb, ensureTask.id);
+    expect(ensureResult.status).toBe("done");
+    const ensuredExtId = (ensureResult.result as { externalId: string }).externalId;
+
+    const extRow = await tdb.appDb
+      .selectFrom("external_account")
+      .select(["id"])
+      .where("system_id", "=", idpSystemId)
+      .where("person_id", "=", person.id)
+      .executeTakeFirstOrThrow();
+
+    clock.advanceBy(60_000);
+    const disableTask = await tdb.appDb.transaction().execute((trx) =>
+      enqueueOutboxTask(trx, apiBoss, {
+        operation: "disable_account",
+        personId: person.id,
+        systemId: idpSystemId,
+      }),
+    );
+    const disableResult = await waitForTaskDoneOrFailed(tdb, disableTask.id);
+    expect(disableResult.status).toBe("done");
+    expect(disableResult.result).toEqual({ result: "changed", externalId: ensuredExtId });
+    expect(idpConnector.accountsById.get(ensuredExtId)?.enabled).toBe(false);
+
+    const disabledExt = await tdb.appDb
+      .selectFrom("external_account")
+      .select(["disabled_at"])
+      .where("id", "=", extRow.id)
+      .executeTakeFirstOrThrow();
+    expect(disabledExt.disabled_at?.toISOString()).toBe(clock.now().toISOString());
+
+    const disableAudit = await tdb.appDb
+      .selectFrom("audit_event")
+      .selectAll()
+      .where("object_type", "=", AUDIT_OBJECT_TYPE.EXTERNAL_ACCOUNT)
+      .where("object_id", "=", extRow.id)
+      .where("action", "=", AUDIT_ACTION.CONNECTOR_SERVICE_ACCOUNT_OP)
+      .orderBy("id", "desc")
+      .executeTakeFirst();
+    expect(disableAudit).toBeDefined();
+    expect(disableAudit?.details).toMatchObject({
+      operation: "disable_account",
+      result: "changed",
+      systemCode: "keycloak-idp",
+      personId: person.id,
+      externalId: ensuredExtId,
+    });
+
+    // Repeat disable_account -> already without calling connector again
+    const disableCallsBeforeRepeat = idpConnector.disableCalls;
+    const repeatDisableTask = await tdb.appDb.transaction().execute((trx) =>
+      enqueueOutboxTask(trx, apiBoss, {
+        operation: "disable_account",
+        personId: person.id,
+        systemId: idpSystemId,
+      }),
+    );
+    const repeatDisableResult = await waitForTaskDoneOrFailed(tdb, repeatDisableTask.id);
+    expect(repeatDisableResult.status).toBe("done");
+    expect(repeatDisableResult.result).toEqual({ result: "already", externalId: ensuredExtId });
+    expect(idpConnector.disableCalls).toBe(disableCallsBeforeRepeat);
+
+    // Protected account disable -> permanent failure, disabled_at stays null
+    const protectedPerson = await tdb.appDb
+      .insertInto("person")
+      .values({
+        login: "break-glass",
+        full_name: "Break Glass",
+        email: "break-glass@example.org",
+        status: "active",
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    const protectedExt = await tdb.appDb
+      .insertInto("external_account")
+      .values({
+        system_id: idpSystemId,
+        external_id: "kc-break-glass",
+        login: "break-glass",
+        person_id: protectedPerson.id,
+        created_by_dopusk: false,
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+
+    const protectedDisableTask = await tdb.appDb.transaction().execute((trx) =>
+      enqueueOutboxTask(trx, apiBoss, {
+        operation: "disable_account",
+        personId: protectedPerson.id,
+        systemId: idpSystemId,
+        retryLimit: 3,
+        retryDelaySeconds: 1,
+      }),
+    );
+    const protectedResult = await waitForTaskDoneOrFailed(tdb, protectedDisableTask.id);
+    expect(protectedResult.status).toBe("failed");
+    expect(protectedResult.attempts).toBe(1);
+    expect(protectedResult.last_error).toContain("Protected");
+
+    const protectedExtAfter = await tdb.appDb
+      .selectFrom("external_account")
+      .select(["disabled_at"])
+      .where("id", "=", protectedExt.id)
+      .executeTakeFirstOrThrow();
+    expect(protectedExtAfter.disabled_at).toBeNull();
+  }, 15_000);
+
+  it("gitlab ensure_account retries when identity account is missing, links OIDC identity, audits without secrets, and supports grant + disable_account", async () => {
+    const person = await tdb.appDb
+      .insertInto("person")
+      .values({
+        login: "dopusk-test-elena",
+        full_name: "Соколова Елена",
+        email: "elena.sokolova@example.com",
+        status: "pending",
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+
+    gitlabStub.clearRequests();
+    const ensureTask = await tdb.appDb.transaction().execute((trx) =>
+      enqueueOutboxTask(trx, apiBoss, {
+        operation: "ensure_account",
+        personId: person.id,
+        systemId: gitlabSystemId,
+        retryLimit: 3,
+        retryDelaySeconds: 1,
+      }),
+    );
+
+    // Wait for first retryable attempt before identity account exists
+    const attemptDeadline = Date.now() + 10_000;
+    while (Date.now() < attemptDeadline) {
+      const row = await tdb.appDb
+        .selectFrom("outbox_task")
+        .select(["status", "attempts"])
+        .where("id", "=", ensureTask.id)
+        .executeTakeFirstOrThrow();
+      if (row.attempts >= 1) {
+        expect(row.status).toBe("queued");
+        break;
+      }
+      await Bun.sleep(50);
+    }
+    expect(gitlabStub.requests).toEqual([]);
+
+    // The identity account appears in auth.identitySystem, as after onboarding creates it
+    await tdb.appDb
+      .insertInto("external_account")
+      .values({
+        system_id: idpSystemId,
+        external_id: "kc-sub-elena",
+        login: "dopusk-test-elena",
+        person_id: person.id,
+        created_by_dopusk: true,
+      })
+      .execute();
+
+    const ensureResult = await waitForTaskDoneOrFailed(tdb, ensureTask.id, 15_000);
+    expect(ensureResult.status).toBe("done");
+    const glExternalId = (ensureResult.result as { externalId: string }).externalId;
+    expect(ensureResult.result).toEqual({ result: "changed", externalId: glExternalId });
+
+    // Non-identity system does not activate pending person
+    const personAfterEnsure = await tdb.appDb
+      .selectFrom("person")
+      .select(["status"])
+      .where("id", "=", person.id)
+      .executeTakeFirstOrThrow();
+    expect(personAfterEnsure.status).toBe("pending");
+
+    const glAccount = await tdb.appDb
+      .selectFrom("external_account")
+      .selectAll()
+      .where("system_id", "=", gitlabSystemId)
+      .where("person_id", "=", person.id)
+      .executeTakeFirstOrThrow();
+    expect(glAccount.external_id).toBe(glExternalId);
+    expect(glAccount.created_by_dopusk).toBe(true);
+
+    const stubUser = gitlabStub.state.users.get(Number(glExternalId));
+    expect(stubUser?.identities).toEqual([
+      { provider: "openid_connect", extern_uid: "kc-sub-elena" },
+    ]);
+
+    const ensureAudit = await tdb.appDb
+      .selectFrom("audit_event")
+      .selectAll()
+      .where("object_type", "=", AUDIT_OBJECT_TYPE.EXTERNAL_ACCOUNT)
+      .where("object_id", "=", glAccount.id)
+      .where("action", "=", AUDIT_ACTION.CONNECTOR_SERVICE_ACCOUNT_OP)
+      .orderBy("id", "asc")
+      .executeTakeFirstOrThrow();
+    expect(ensureAudit.details).toMatchObject({
+      operation: "ensure_account",
+      result: "changed",
+      systemCode: "gitlab-main",
+      personId: person.id,
+      externalId: glExternalId,
+      createdByDopusk: true,
+    });
+    expect(JSON.stringify(ensureAudit)).not.toContain(gitlabSecretToken);
+
+    // Repeat ensure_account -> already, no second GitLab user; grant membership after account exists
+    const userCountBeforeRepeat = gitlabStub.state.users.size;
+    const repeatEnsureTask = await tdb.appDb.transaction().execute((trx) =>
+      enqueueOutboxTask(trx, apiBoss, {
+        operation: "ensure_account",
+        personId: person.id,
+        systemId: gitlabSystemId,
+      }),
+    );
+    const repeatEnsureResult = await waitForTaskDoneOrFailed(tdb, repeatEnsureTask.id);
+    expect(repeatEnsureResult.status).toBe("done");
+    expect(repeatEnsureResult.result).toEqual({ result: "already", externalId: glExternalId });
+    expect(gitlabStub.state.users.size).toBe(userCountBeforeRepeat);
+
+    const glConnector = resolveSystemConnector("gitlab-main");
+    const glRef: GitLabExternalRef = { object: "group:platform/core", accessLevel: "developer" };
+    await expect(
+      glConnector.grant(
+        { externalId: glAccount.external_id, login: glAccount.login ?? undefined },
+        glRef,
+      ),
+    ).resolves.toMatchObject({ result: "changed" });
+
+    // Disable GitLab account -> blocks user without deleting, sets disabled_at, audits without token
+    clock.advanceBy(60_000);
+    const disableTask = await tdb.appDb.transaction().execute((trx) =>
+      enqueueOutboxTask(trx, apiBoss, {
+        operation: "disable_account",
+        personId: person.id,
+        systemId: gitlabSystemId,
+      }),
+    );
+    const disableResult = await waitForTaskDoneOrFailed(tdb, disableTask.id);
+    expect(disableResult.status).toBe("done");
+    expect(disableResult.result).toEqual({ result: "changed", externalId: glExternalId });
+    expect(gitlabStub.state.users.get(Number(glExternalId))?.state).toBe("blocked");
+
+    const disabledRow = await tdb.appDb
+      .selectFrom("external_account")
+      .select(["disabled_at"])
+      .where("id", "=", glAccount.id)
+      .executeTakeFirstOrThrow();
+    expect(disabledRow.disabled_at?.toISOString()).toBe(clock.now().toISOString());
+
+    const disableAudit = await tdb.appDb
+      .selectFrom("audit_event")
+      .selectAll()
+      .where("object_type", "=", AUDIT_OBJECT_TYPE.EXTERNAL_ACCOUNT)
+      .where("object_id", "=", glAccount.id)
+      .where("action", "=", AUDIT_ACTION.CONNECTOR_SERVICE_ACCOUNT_OP)
+      .orderBy("id", "desc")
+      .executeTakeFirstOrThrow();
+    expect(disableAudit.details).toMatchObject({
+      operation: "disable_account",
+      result: "changed",
+      systemCode: "gitlab-main",
+      personId: person.id,
+      externalId: glExternalId,
+    });
+    expect(JSON.stringify(disableAudit)).not.toContain(gitlabSecretToken);
+  }, 20_000);
+
+  it("gitlab worker handlers reject out-of-prefix logins with zero requests and refuse protected accounts", async () => {
+    const outOfPrefixPerson = await tdb.appDb
+      .insertInto("person")
+      .values({
+        login: "outside-prefix-user",
+        full_name: "Outside Prefix",
+        email: "outside-prefix@example.com",
+        status: "active",
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+
+    await tdb.appDb
+      .insertInto("external_account")
+      .values({
+        system_id: idpSystemId,
+        external_id: "kc-sub-outside",
+        login: "outside-prefix-user",
+        person_id: outOfPrefixPerson.id,
+        created_by_dopusk: false,
+      })
+      .execute();
+
+    gitlabStub.clearRequests();
+    const ensurePrefixTask = await tdb.appDb.transaction().execute((trx) =>
+      enqueueOutboxTask(trx, apiBoss, {
+        operation: "ensure_account",
+        personId: outOfPrefixPerson.id,
+        systemId: gitlabSystemId,
+        retryLimit: 3,
+        retryDelaySeconds: 1,
+      }),
+    );
+    const ensurePrefixResult = await waitForTaskDoneOrFailed(tdb, ensurePrefixTask.id);
+    expect(ensurePrefixResult.status).toBe("failed");
+    expect(ensurePrefixResult.attempts).toBe(1);
+    expect(ensurePrefixResult.last_error).toContain("usernamePrefix");
+    expect(gitlabStub.requests).toEqual([]);
+
+    const outOfPrefixGlExt = await tdb.appDb
+      .insertInto("external_account")
+      .values({
+        system_id: gitlabSystemId,
+        external_id: "51",
+        login: "outside-prefix-user",
+        person_id: outOfPrefixPerson.id,
+        created_by_dopusk: false,
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+
+    const disablePrefixTask = await tdb.appDb.transaction().execute((trx) =>
+      enqueueOutboxTask(trx, apiBoss, {
+        operation: "disable_account",
+        personId: outOfPrefixPerson.id,
+        systemId: gitlabSystemId,
+        retryLimit: 3,
+        retryDelaySeconds: 1,
+      }),
+    );
+    const disablePrefixResult = await waitForTaskDoneOrFailed(tdb, disablePrefixTask.id);
+    expect(disablePrefixResult.status).toBe("failed");
+    expect(disablePrefixResult.attempts).toBe(1);
+    expect(gitlabStub.requests).toEqual([]);
+
+    const outOfPrefixGlAfter = await tdb.appDb
+      .selectFrom("external_account")
+      .select(["disabled_at"])
+      .where("id", "=", outOfPrefixGlExt.id)
+      .executeTakeFirstOrThrow();
+    expect(outOfPrefixGlAfter.disabled_at).toBeNull();
+
+    // Protected account (configured `gitlab-admin-bot`) -> permanent failure
+    const protectedPerson = await tdb.appDb
+      .insertInto("person")
+      .values({
+        login: "gitlab-admin-bot",
+        full_name: "GitLab Admin Bot",
+        email: "gitlab-admin-bot@example.com",
+        status: "active",
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    const protectedGlExt = await tdb.appDb
+      .insertInto("external_account")
+      .values({
+        system_id: gitlabSystemId,
+        external_id: "50",
+        login: "gitlab-admin-bot",
+        person_id: protectedPerson.id,
+        created_by_dopusk: false,
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+
+    const protectedDisableTask = await tdb.appDb.transaction().execute((trx) =>
+      enqueueOutboxTask(trx, apiBoss, {
+        operation: "disable_account",
+        personId: protectedPerson.id,
+        systemId: gitlabSystemId,
+        retryLimit: 3,
+        retryDelaySeconds: 1,
+      }),
+    );
+    const protectedResult = await waitForTaskDoneOrFailed(tdb, protectedDisableTask.id);
+    expect(protectedResult.status).toBe("failed");
+    expect(protectedResult.attempts).toBe(1);
+    expect(protectedResult.last_error).toContain("protected");
+    expect(gitlabStub.requests).toEqual([]);
+
+    const protectedGlAfter = await tdb.appDb
+      .selectFrom("external_account")
+      .select(["disabled_at"])
+      .where("id", "=", protectedGlExt.id)
+      .executeTakeFirstOrThrow();
+    expect(protectedGlAfter.disabled_at).toBeNull();
+  }, 15_000);
+
+  it("gitlab ensure_account retries no earlier than Retry-After after 429, while a plain failure retries on the queue delay", async () => {
+    const ensureGitLabAccount = async (login: string, fullName: string, email: string) => {
+      const person = await tdb.appDb
+        .insertInto("person")
+        .values({ login, full_name: fullName, email, status: "pending" })
+        .returning("id")
+        .executeTakeFirstOrThrow();
+      await tdb.appDb
+        .insertInto("external_account")
+        .values({
+          system_id: idpSystemId,
+          external_id: `kc-sub-${login}`,
+          login,
+          person_id: person.id,
+          created_by_dopusk: true,
+        })
+        .execute();
+      const task = await tdb.appDb.transaction().execute((trx) =>
+        enqueueOutboxTask(trx, apiBoss, {
+          operation: "ensure_account",
+          personId: person.id,
+          systemId: gitlabSystemId,
+          retryLimit: 3,
+          retryDelaySeconds: 1,
+        }),
+      );
+      return task;
+    };
+    const createUserRequests = () =>
+      gitlabStub.requests.filter(
+        (request) => request.method === "POST" && request.path === "/api/v4/users",
+      );
+
+    gitlabStub.clearRequests();
+    gitlabStub.queueFault({
+      method: "POST",
+      pathPrefix: "/api/v4/users",
+      status: 429,
+      headers: { "retry-after": "5" },
+      body: { message: "Retry later" },
+    });
+    const rateLimitedTask = await ensureGitLabAccount(
+      "dopusk-test-marina",
+      "Морская Марина",
+      "marina.morskaya@example.com",
+    );
+    const rateLimitedResult = await waitForTaskDoneOrFailed(tdb, rateLimitedTask.id, 20_000);
+
+    expect(rateLimitedResult.status).toBe("done");
+    expect(rateLimitedResult.attempts).toBe(2);
+    expect(rateLimitedResult.last_error).toBeNull();
+    const rateLimitedRequests = createUserRequests();
+    expect(rateLimitedRequests).toHaveLength(2);
+    const rateLimitedGap =
+      (rateLimitedRequests[1]?.receivedAt ?? 0) - (rateLimitedRequests[0]?.receivedAt ?? 0);
+    expect(rateLimitedGap).toBeGreaterThanOrEqual(4_800);
+    expect(
+      [...gitlabStub.state.users.values()].filter((user) => user.username === "dopusk-test-marina"),
+    ).toHaveLength(1);
+
+    gitlabStub.clearRequests();
+    gitlabStub.queueFault({
+      method: "POST",
+      pathPrefix: "/api/v4/users",
+      status: 503,
+      body: { message: "Internal Server Error" },
+    });
+    const plainTask = await ensureGitLabAccount(
+      "dopusk-test-oleg",
+      "Олегов Олег",
+      "oleg.olegov@example.com",
+    );
+    const plainResult = await waitForTaskDoneOrFailed(tdb, plainTask.id, 20_000);
+
+    expect(plainResult.status).toBe("done");
+    expect(plainResult.attempts).toBe(2);
+    const plainRequests = createUserRequests();
+    expect(plainRequests).toHaveLength(2);
+    const plainGap = (plainRequests[1]?.receivedAt ?? 0) - (plainRequests[0]?.receivedAt ?? 0);
+    expect(plainGap).toBeGreaterThanOrEqual(800);
+    expect(plainGap).toBeLessThan(rateLimitedGap);
+  }, 45_000);
+});

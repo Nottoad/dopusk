@@ -1,0 +1,33 @@
+{
+  "name": "@dopusk/db",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "codegen": "bun run scripts/generate-types.ts",
+    "schema:check": "bun run scripts/schema-check.ts",
+    "schema:dump": "bun run scripts/schema-check.ts --update"
+  },
+  "dependencies": {
+    "@dopusk/config": "workspace:*",
+    "@dopusk/observability": "workspace:*",
+    "kysely": "catalog:",
+    "kysely-ctl": "catalog:",
+    "pg": "catalog:",
+    "pg-boss": "catalog:"
+  },
+  "devDependencies": {
+    "@dopusk/testing": "workspace:*",
+    "@testcontainers/postgresql": "catalog:",
+    "@types/bun": "catalog:",
+    "@types/pg": "catalog:",
+    "kysely-codegen": "catalog:",
+    "testcontainers": "catalog:",
+    "typescript": "catalog:"
+  }
+}

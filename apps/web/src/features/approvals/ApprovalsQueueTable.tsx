@@ -1,0 +1,386 @@
+import type { ApprovalQueueItem, MeResponse } from "@dopusk/contract";
+import { formatDate } from "@dopusk/i18n";
+import { Avatar, Button, SystemMark, TableCheckbox, Tag, TwoApprovals } from "@dopusk/ui";
+import { Link } from "@tanstack/react-router";
+import { createColumnHelper, tableFeatures, useTable } from "@tanstack/react-table";
+import { Fragment, useMemo } from "react";
+import { useI18n } from "../../lib/i18n";
+import {
+  formatElapsedDuration,
+  formatRequestNumber,
+  groupItemsByRequest,
+  isOwnApprovalItem,
+  mapPersonKindToAvatar,
+} from "./utils";
+
+const queueFeatures = tableFeatures({});
+const columnHelper = createColumnHelper<typeof queueFeatures, ApprovalQueueItem>();
+
+export interface ApprovalsQueueTableProps {
+  items: readonly ApprovalQueueItem[];
+  me?: MeResponse;
+  selectedIds: ReadonlySet<number>;
+  pendingItemIds: ReadonlySet<number>;
+  bulkBusy: boolean;
+  onToggleItem: (itemId: number, checked: boolean) => void;
+  onToggleGroup: (itemIds: readonly number[], checked: boolean) => void;
+  onToggleAll: (checked: boolean) => void;
+  onApprove: (item: ApprovalQueueItem) => void;
+  onReject: (item: ApprovalQueueItem) => void;
+}
+
+export function ApprovalsQueueTable({
+  items,
+  me,
+  selectedIds,
+  pendingItemIds,
+  bulkBusy,
+  onToggleItem,
+  onToggleGroup,
+  onToggleAll,
+  onApprove,
+  onReject,
+}: ApprovalsQueueTableProps) {
+  const { t, locale } = useI18n();
+
+  const actionableItems = items.filter((item) => !isOwnApprovalItem(item, me));
+  const selectedActionableCount = actionableItems.filter((item) =>
+    selectedIds.has(item.itemId),
+  ).length;
+  const allSelected =
+    actionableItems.length > 0 && selectedActionableCount === actionableItems.length;
+  const someSelected = selectedActionableCount > 0 && !allSelected;
+  const selectionMode = selectedIds.size > 0;
+
+  const groups = useMemo(() => groupItemsByRequest(items, me), [items, me]);
+
+  const columns = useMemo(
+    () => [
+      columnHelper.display({
+        id: "select",
+        header: () => (
+          <TableCheckbox
+            ariaLabel={t("approvals.selectAll")}
+            checked={allSelected}
+            indeterminate={someSelected}
+            disabled={actionableItems.length === 0 || bulkBusy}
+            onCheckedChange={onToggleAll}
+          />
+        ),
+        cell: ({ row }) => {
+          const item = row.original;
+          if (isOwnApprovalItem(item, me)) {
+            return null;
+          }
+          return (
+            <TableCheckbox
+              ariaLabel={t("approvals.selectItem", { resource: item.entitlement.name })}
+              checked={selectedIds.has(item.itemId)}
+              disabled={bulkBusy || pendingItemIds.has(item.itemId)}
+              className="w-14 h-14 -m-4 md:w-auto md:h-auto md:m-0"
+              onCheckedChange={(checked) => onToggleItem(item.itemId, checked)}
+            />
+          );
+        },
+      }),
+      columnHelper.display({
+        id: "access",
+        header: () => t("approvals.colAccess"),
+        cell: ({ row }) => {
+          const item = row.original;
+          const own = isOwnApprovalItem(item, me);
+          const { entitlement } = item;
+          const subtitleParts = [entitlement.system.name, entitlement.code];
+          if (item.kind === "extension") {
+            subtitleParts.push(t("approvals.kindExtension"));
+          }
+          const subtitle = subtitleParts.join(" · ");
+
+          return (
+            <div className="row" style={{ gap: 12 }}>
+              <SystemMark
+                name={entitlement.system.name}
+                code={entitlement.system.code}
+                mark={entitlement.system.mark}
+                iconAt={entitlement.system.iconAt}
+                size={32}
+              />
+              <div className="col" style={{ minWidth: 0 }}>
+                <div className="row" style={{ gap: 8 }}>
+                  <span className={own ? "b mu cut" : "b cut"} title={entitlement.name}>
+                    {entitlement.name}
+                  </span>
+                  {entitlement.approvalClass === "privileged" ? (
+                    <Tag>{t("common.privileged")}</Tag>
+                  ) : null}
+                </div>
+                <span className="sm mu cut" title={subtitle}>
+                  {subtitle}
+                </span>
+              </div>
+            </div>
+          );
+        },
+      }),
+      columnHelper.display({
+        id: "duration",
+        header: () => t("approvals.colDuration"),
+        cell: ({ row }) => {
+          const item = row.original;
+          const own = isOwnApprovalItem(item, me);
+          if (!item.requestedUntil) {
+            return <span className={own ? "mu" : undefined}>{t("common.noExpiry")}</span>;
+          }
+          return (
+            <span className={own ? "sm mu" : undefined}>
+              {t("approvals.untilPrefix")}
+              {locale === "ru" ? "\u00a0" : " "}
+              <span className="mono">{formatDate(item.requestedUntil, locale, "short")}</span>
+            </span>
+          );
+        },
+      }),
+      columnHelper.display({
+        id: "approval",
+        header: () => t("approvals.colApproval"),
+        cell: ({ row }) => {
+          const item = row.original;
+          const own = isOwnApprovalItem(item, me);
+          const waiting = formatElapsedDuration(item.requestCreatedAt, locale, t);
+          return (
+            <div className="col" style={{ gap: 4 }}>
+              {item.stepsTotal === 2 ? (
+                <div className="row" style={{ gap: 8 }}>
+                  <TwoApprovals
+                    ariaLabel={t("approvals.twoApprovalsAria", {
+                      step: item.step,
+                      total: item.stepsTotal,
+                    })}
+                    steps={
+                      item.step === 2
+                        ? [{ approved: true }, { approved: false }]
+                        : [{ approved: false }, { approved: false }]
+                    }
+                  />
+                  <span className={own ? "sm mu" : "sm"}>
+                    {t("status.approvalStep", { step: item.step, total: item.stepsTotal })}
+                  </span>
+                </div>
+              ) : null}
+              <span className="sm mu">{t("approvals.waitingDuration", { duration: waiting })}</span>
+            </div>
+          );
+        },
+      }),
+      columnHelper.display({
+        id: "actions",
+        header: () => t("approvals.colActions"),
+        cell: ({ row }) => {
+          const item = row.original;
+          const own = isOwnApprovalItem(item, me);
+          if (own) {
+            return (
+              <span className="sm mu">
+                {item.entitlement.approvalClass === "privileged"
+                  ? t("approvals.ownItemPrivileged")
+                  : t("approvals.ownItemStandard")}
+              </span>
+            );
+          }
+          const isApproving = pendingItemIds.has(item.itemId);
+          const disabled = selectionMode || bulkBusy || isApproving;
+
+          return (
+            <span style={{ gap: 8 }}>
+              <Button
+                variant="tertiary"
+                size="sm"
+                disabled={disabled}
+                onClick={() => onReject(item)}
+              >
+                {t("common.reject")}
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={disabled && !isApproving}
+                busy={isApproving}
+                busyLabel={t("approvals.approving")}
+                onClick={() => onApprove(item)}
+              >
+                {t("common.approve")}
+              </Button>
+            </span>
+          );
+        },
+      }),
+    ],
+    [
+      t,
+      locale,
+      me,
+      allSelected,
+      someSelected,
+      actionableItems.length,
+      bulkBusy,
+      selectedIds,
+      pendingItemIds,
+      selectionMode,
+      onToggleAll,
+      onToggleItem,
+      onApprove,
+      onReject,
+    ],
+  );
+
+  const table = useTable({
+    features: queueFeatures,
+    columns,
+    data: items as ApprovalQueueItem[],
+    getRowId: (row) => String(row.itemId),
+  });
+
+  const rowsByItemId = new Map(
+    table.getCoreRowModel().rows.map((row) => [row.original.itemId, row]),
+  );
+
+  return (
+    <table className="tbl">
+      <thead>
+        {table.getHeaderGroups().map((headerGroup) => (
+          <tr key={headerGroup.id}>
+            {headerGroup.headers.map((header) => (
+              <th key={header.id}>
+                {header.isPlaceholder ? null : <table.FlexRender header={header} />}
+              </th>
+            ))}
+          </tr>
+        ))}
+      </thead>
+      <tbody>
+        {groups.map((group) => {
+          const isSelfRequest = group.author.id === group.beneficiary.id;
+          const groupSelectedCount = group.selectableIds.filter((id) => selectedIds.has(id)).length;
+          const groupAllSelected =
+            group.selectableIds.length > 0 && groupSelectedCount === group.selectableIds.length;
+          const groupSomeSelected = groupSelectedCount > 0 && !groupAllSelected;
+          const isOwnGroup =
+            group.hasOwn &&
+            group.selectableIds.length === 0 &&
+            me &&
+            group.author.id === me.person.id;
+
+          const selfPhrase = isOwnGroup
+            ? `${t("approvals.requestedForSelf", { author: group.author.fullName })} · ${t("approvals.thisIsYou")}`
+            : t("approvals.requestedForSelf", { author: group.author.fullName });
+
+          const requestNo = formatRequestNumber(group.requestId);
+
+          return (
+            <Fragment key={group.requestId}>
+              <tr className="grp-row">
+                <td colSpan={columns.length}>
+                  <div className="grp req first">
+                    <div className="gr-top flex-wrap md:flex-nowrap">
+                      {group.selectableIds.length > 0 ? (
+                        <TableCheckbox
+                          ariaLabel={t("approvals.selectRequest")}
+                          checked={groupAllSelected}
+                          indeterminate={groupSomeSelected}
+                          disabled={bulkBusy}
+                          className="w-14 h-14 -m-4 md:w-auto md:h-auto md:m-0"
+                          onCheckedChange={(checked) => onToggleGroup(group.selectableIds, checked)}
+                        />
+                      ) : null}
+                      {isSelfRequest ? (
+                        <div className="row flex-1 min-w-0" style={{ gap: 8 }}>
+                          <Avatar
+                            seed={group.author.login}
+                            kind={mapPersonKindToAvatar(group.author.kind)}
+                            size={24}
+                          />
+                          <span className="b">{selfPhrase}</span>
+                        </div>
+                      ) : (
+                        <div
+                          className="row flex-1 min-w-0 flex-wrap"
+                          style={{ columnGap: 8, rowGap: 4 }}
+                        >
+                          <span className="row" style={{ gap: 8 }}>
+                            <Avatar
+                              seed={group.author.login}
+                              kind={mapPersonKindToAvatar(group.author.kind)}
+                              size={24}
+                            />
+                            <span className="b">{group.author.fullName}</span>
+                          </span>
+                          <span>{t("approvals.requestedForConnector")}</span>
+                          <span className="row" style={{ gap: 8 }}>
+                            <Avatar
+                              seed={group.beneficiary.login}
+                              kind={mapPersonKindToAvatar(group.beneficiary.kind)}
+                              size={24}
+                            />
+                            <span className="b">{group.beneficiary.fullName}</span>
+                          </span>
+                          {isOwnGroup ? (
+                            <span className="sm mu">· {t("approvals.thisIsYou")}</span>
+                          ) : null}
+                        </div>
+                      )}
+                      <div
+                        className="row basis-full md:basis-auto md:flex-none whitespace-nowrap"
+                        style={{ gap: 8 }}
+                      >
+                        <Link
+                          to={`/requests/${group.requestId}` as "/"}
+                          className="nom"
+                          aria-label={`${t("approvals.requestLinkAria")} ${requestNo}`}
+                        >
+                          {locale === "ru" ? "№\u00a0" : "#"}
+                          <span className="mono">{requestNo}</span>
+                        </Link>
+                        <span className="sm mu mono">
+                          {formatDate(group.requestCreatedAt, locale, "short")}
+                        </span>
+                      </div>
+                    </div>
+                    {group.justification.trim().length > 0 ? (
+                      <div className="gr-note">{group.justification}</div>
+                    ) : null}
+                  </div>
+                </td>
+              </tr>
+              {group.items.map((item) => {
+                const tableRow = rowsByItemId.get(item.itemId);
+                if (!tableRow) return null;
+                const own = isOwnApprovalItem(item, me);
+                return (
+                  <tr
+                    key={tableRow.id}
+                    data-item-id={item.itemId}
+                    tabIndex={-1}
+                    className={own ? "mu" : undefined}
+                  >
+                    {tableRow.getAllCells().map((cell) => (
+                      <td
+                        key={cell.id}
+                        className={
+                          cell.column.id === "actions" && !own
+                            ? "act md:h-18 md:py-2.5"
+                            : "md:h-18 md:py-2.5"
+                        }
+                      >
+                        <table.FlexRender cell={cell} />
+                      </td>
+                    ))}
+                  </tr>
+                );
+              })}
+            </Fragment>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+}

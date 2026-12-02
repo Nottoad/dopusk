@@ -1,0 +1,36 @@
+@layer components {
+  .menu-popup.menu-popup-bounded {
+    max-width: min(320px, calc(100vw - 32px));
+  }
+
+  .menu-item[data-disabled],
+  .menu-item.off {
+    color: var(--faint);
+    cursor: default;
+  }
+
+  .menu-item[data-disabled][data-highlighted],
+  .menu-item.off[data-highlighted] {
+    background: transparent;
+  }
+
+  .menu-item.has-desc {
+    padding-top: 8px;
+    padding-bottom: 8px;
+    align-items: flex-start;
+    white-space: normal;
+  }
+
+  .menu-item-text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .menu-item-desc {
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--muted);
+    white-space: normal;
+  }
+}

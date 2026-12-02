@@ -1,0 +1,80 @@
+import type {
+  OffboardBody,
+  OnboardingCheckQuery,
+  OnboardingCreateBody,
+  PeopleListQuery,
+  UpdatePersonBody,
+} from "@dopusk/contract";
+import { mutationOptions, queryOptions } from "@tanstack/react-query";
+import { api } from "../lib/api";
+import { unwrapEden } from "../lib/errors";
+
+export const peopleKeys = {
+  all: ["people"] as const,
+  list: (query?: PeopleListQuery) => ["people", "list", query ?? {}] as const,
+  detail: (id: number) => ["people", "detail", id] as const,
+  onboardingCheck: (query: OnboardingCheckQuery) => ["people", "onboardingCheck", query] as const,
+};
+
+export function peopleListQueryOptions(query?: PeopleListQuery) {
+  return queryOptions({
+    queryKey: peopleKeys.list(query),
+    queryFn: async () => unwrapEden(await api.api.people.get({ query: query ?? {} })),
+  });
+}
+
+export function personDetailQueryOptions(id: number) {
+  return queryOptions({
+    queryKey: peopleKeys.detail(id),
+    queryFn: async () => unwrapEden(await api.api.people({ id }).get()),
+  });
+}
+
+export function updatePersonMutationOptions() {
+  return mutationOptions({
+    mutationFn: async ({ id, body }: { id: number; body: UpdatePersonBody }) =>
+      unwrapEden(await api.api.admin.people({ id }).patch(body)),
+  });
+}
+
+export function onboardingCheckQueryOptions(query: OnboardingCheckQuery) {
+  return queryOptions({
+    queryKey: peopleKeys.onboardingCheck(query),
+    queryFn: async () => unwrapEden(await api.api.onboarding.check.get({ query })),
+  });
+}
+
+export function createOnboardingMutationOptions() {
+  return mutationOptions({
+    mutationFn: async (body: OnboardingCreateBody) =>
+      unwrapEden(await api.api.onboarding.post(body)),
+  });
+}
+
+export function retryOnboardingAccountMutationOptions() {
+  return mutationOptions({
+    mutationFn: async (requestId: number) =>
+      unwrapEden(await api.api.onboarding({ requestId })["retry-account"].post()),
+  });
+}
+
+export function resendInviteMutationOptions() {
+  return mutationOptions({
+    mutationFn: async (id: number) =>
+      unwrapEden(await api.api.people({ id })["resend-invite"].post()),
+  });
+}
+
+export function offboardPersonMutationOptions() {
+  return mutationOptions({
+    mutationFn: async ({ id, body }: { id: number; body: OffboardBody }) =>
+      unwrapEden(await api.api.people({ id }).offboard.post(body)),
+  });
+}
+
+export function retryOffboardMutationOptions() {
+  return mutationOptions({
+    mutationFn: async (id: number) =>
+      unwrapEden(await api.api.people({ id }).offboard.retry.post()),
+  });
+}

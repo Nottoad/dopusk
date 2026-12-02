@@ -1,0 +1,66 @@
+import { type AppConfig, redactSecrets } from "@dopusk/config";
+import { createGitLabConnector, GITLAB_CONNECTOR_TYPE } from "@dopusk/connector-gitlab";
+import { createKeycloakConnector, KEYCLOAK_CONNECTOR_TYPE } from "@dopusk/connector-keycloak";
+import {
+  type Connector,
+  type ConnectorContext,
+  type ConnectorRegistry,
+  createConnector,
+  UnknownConnectorTypeError,
+} from "@dopusk/connector-kit";
+import type { Clock } from "@dopusk/core";
+
+export function createDefaultConnectorRegistry(clock?: Clock): ConnectorRegistry {
+  return {
+    [KEYCLOAK_CONNECTOR_TYPE]: (context: ConnectorContext) =>
+      createKeycloakConnector(context, clock ? { clock } : undefined),
+    [GITLAB_CONNECTOR_TYPE]: (context: ConnectorContext) => createGitLabConnector(context),
+  };
+}
+
+export function validateConfiguredConnectorTypes(
+  config: AppConfig,
+  registry: ConnectorRegistry,
+): void {
+  for (const system of config.systems) {
+    if (!Object.hasOwn(registry, system.type)) {
+      throw new UnknownConnectorTypeError(system.type);
+    }
+  }
+}
+
+export function createSystemConnectorResolver(
+  config: AppConfig,
+  registry: ConnectorRegistry,
+  secretValues: readonly string[] = [],
+): (systemCode: string) => Connector {
+  const systemsByCode = new Map(config.systems.map((system) => [system.code, system]));
+  const cache = new Map<string, Connector>();
+
+  return (systemCode: string): Connector => {
+    const cached = cache.get(systemCode);
+    if (cached) {
+      return cached;
+    }
+
+    const system = systemsByCode.get(systemCode);
+    if (!system) {
+      throw new Error(`System "${systemCode}" is not configured`);
+    }
+
+    const secrets = config.secrets.connectors[system.code] ?? {};
+    try {
+      const connector = createConnector(registry, system.type, {
+        connection: system.connection,
+        secrets,
+      });
+      cache.set(systemCode, connector);
+      return connector;
+    } catch (error) {
+      if (error instanceof Error) {
+        error.message = redactSecrets(error.message, secretValues);
+      }
+      throw error;
+    }
+  };
+}

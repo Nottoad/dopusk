@@ -1,0 +1,27 @@
+{
+  "name": "@dopusk/contract",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./testing": "./testing/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "contract:check": "bun run scripts/contract-check.ts",
+    "openapi:update": "bun run scripts/contract-check.ts --update"
+  },
+  "dependencies": {
+    "@elysiajs/openapi": "catalog:",
+    "elysia": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@elysiajs/eden": "catalog:",
+    "@types/bun": "catalog:",
+    "msw": "catalog:",
+    "typescript": "catalog:"
+  }
+}

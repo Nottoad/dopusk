@@ -1,0 +1,494 @@
+import type {
+  AccessVisibility,
+  AdminSettings,
+  ClassTermPatch,
+  ClassTermSetting,
+  JustificationPolicy,
+  Locale,
+  RegistrationMode,
+  RequestForOthersPolicy,
+  RequestVisibility,
+  StandardApproverMode,
+  UpdateAdminSettingsBody,
+} from "@dopusk/contract";
+import {
+  emailDomainSchema,
+  MAX_ALLOWED_DOMAINS,
+  MAX_EXTENSION_WINDOW_DAYS,
+} from "@dopusk/contract";
+import { z } from "zod";
+
+export interface ClassTermFormValues {
+  perpetualDefault: boolean;
+  defaultDays: string;
+  maxDays: string;
+  reminderDays: string;
+}
+
+export interface SettingsFormValues {
+  accessVisibility: AccessVisibility;
+  requestVisibility: RequestVisibility;
+  standardMode: StandardApproverMode;
+  privilegedRequired: "1" | "2";
+  justification: JustificationPolicy;
+  standardTerm: ClassTermFormValues;
+  privilegedTerm: ClassTermFormValues;
+  requestForOthers: RequestForOthersPolicy;
+  autoCancelDays: string;
+  registrationMode: RegistrationMode;
+  allowedDomains: string[];
+  extensionWindowDays: string;
+  defaultLanguage: Locale;
+}
+
+export const DEFAULT_ADMIN_SETTINGS: AdminSettings = {
+  accessVisibility: "all",
+  requestVisibility: "all",
+  approvals: {
+    standardMode: "owner_or_admin",
+    privilegedRequired: 1,
+  },
+  justification: "always",
+  terms: {
+    standard: {
+      perpetualDefault: true,
+      reminderDays: [14, 7, 1],
+    },
+    privileged: {
+      perpetualDefault: false,
+      defaultDays: 30,
+      maxDays: 90,
+      reminderDays: [14, 7, 1],
+    },
+  },
+  requestForOthers: "all",
+  autoCancelDays: 14,
+  registration: {
+    mode: "closed",
+    allowedDomains: [],
+  },
+  extensionWindowDays: 14,
+  defaultLanguage: "ru",
+};
+
+const positiveIntStringSchema = z
+  .string()
+  .trim()
+  .regex(/^[1-9]\d*$/);
+
+const nonNegativeIntStringSchema = z.string().trim().regex(/^\d+$/);
+
+export function parsePositiveInt(raw: string): number | null {
+  const parsed = positiveIntStringSchema.safeParse(raw);
+  if (!parsed.success) return null;
+  const num = Number(parsed.data);
+  return Number.isSafeInteger(num) && num > 0 ? num : null;
+}
+
+export function parseNonNegativeInt(raw: string): number | null {
+  const parsed = nonNegativeIntStringSchema.safeParse(raw);
+  if (!parsed.success) return null;
+  const num = Number(parsed.data);
+  return Number.isSafeInteger(num) && num >= 0 ? num : null;
+}
+
+export function parseReminderDays(raw: string): number[] | null {
+  const trimmed = raw.trim();
+  if (trimmed.length === 0) return [];
+  const parts = trimmed.split(",").map((part) => part.trim());
+  const result: number[] = [];
+  for (const part of parts) {
+    const val = parsePositiveInt(part);
+    if (val === null) return null;
+    if (!result.includes(val)) {
+      result.push(val);
+    }
+  }
+  return result.sort((a, b) => b - a);
+}
+
+export interface SettingsValidationErrors {
+  "standardTerm.defaultDays"?: "positiveInt" | "defaultExceedsMax";
+  "standardTerm.maxDays"?: "positiveInt";
+  "standardTerm.reminderDays"?: "remindersInvalid";
+  "privilegedTerm.defaultDays"?: "positiveInt" | "defaultExceedsMax";
+  "privilegedTerm.maxDays"?: "positiveInt";
+  "privilegedTerm.reminderDays"?: "remindersInvalid";
+  autoCancelDays?: "nonNegativeInt";
+  allowedDomains?: "domainRequired";
+  extensionWindowDays?: "windowRange";
+}
+
+function validateClassTerm(
+  term: ClassTermFormValues,
+  prefix: "standardTerm" | "privilegedTerm",
+  errors: SettingsValidationErrors,
+): void {
+  let defaultNum: number | null = null;
+  if (!term.perpetualDefault) {
+    defaultNum = parsePositiveInt(term.defaultDays);
+    if (defaultNum === null) {
+      errors[`${prefix}.defaultDays`] = "positiveInt";
+    }
+  }
+
+  let maxNum: number | null = null;
+  if (term.maxDays.trim().length > 0) {
+    maxNum = parsePositiveInt(term.maxDays);
+    if (maxNum === null) {
+      errors[`${prefix}.maxDays`] = "positiveInt";
+    }
+  }
+
+  if (defaultNum !== null && maxNum !== null && defaultNum > maxNum) {
+    errors[`${prefix}.defaultDays`] = "defaultExceedsMax";
+  }
+
+  if (parseReminderDays(term.reminderDays) === null) {
+    errors[`${prefix}.reminderDays`] = "remindersInvalid";
+  }
+}
+
+export function validateSettingsForm(values: SettingsFormValues): SettingsValidationErrors {
+  const errors: SettingsValidationErrors = {};
+  validateClassTerm(values.standardTerm, "standardTerm", errors);
+  validateClassTerm(values.privilegedTerm, "privilegedTerm", errors);
+  if (parseNonNegativeInt(values.autoCancelDays) === null) {
+    errors.autoCancelDays = "nonNegativeInt";
+  }
+  if (values.registrationMode === "domain" && values.allowedDomains.length === 0) {
+    errors.allowedDomains = "domainRequired";
+  }
+  const windowDays = parsePositiveInt(values.extensionWindowDays);
+  if (windowDays === null || windowDays > MAX_EXTENSION_WINDOW_DAYS) {
+    errors.extensionWindowDays = "windowRange";
+  }
+  return errors;
+}
+
+export type DomainDraftResult =
+  | { ok: true; domain: string }
+  | { ok: false; error: "domainInvalid" | "domainDuplicate" | "domainTooMany" };
+
+export function parseDomainDraft(raw: string, current: readonly string[]): DomainDraftResult {
+  const parsed = emailDomainSchema.safeParse(raw);
+  if (!parsed.success) return { ok: false, error: "domainInvalid" };
+  if (current.includes(parsed.data)) return { ok: false, error: "domainDuplicate" };
+  if (current.length >= MAX_ALLOWED_DOMAINS) return { ok: false, error: "domainTooMany" };
+  return { ok: true, domain: parsed.data };
+}
+
+function classTermToFormValues(term: ClassTermSetting): ClassTermFormValues {
+  return {
+    perpetualDefault: term.perpetualDefault,
+    defaultDays: term.defaultDays !== undefined ? String(term.defaultDays) : "30",
+    maxDays: term.maxDays !== undefined ? String(term.maxDays) : "",
+    reminderDays: term.reminderDays.join(", "),
+  };
+}
+
+export function adminSettingsToFormValues(settings: AdminSettings): SettingsFormValues {
+  return {
+    accessVisibility: settings.accessVisibility,
+    requestVisibility: settings.requestVisibility,
+    standardMode: settings.approvals.standardMode,
+    privilegedRequired: settings.approvals.privilegedRequired === 2 ? "2" : "1",
+    justification: settings.justification,
+    standardTerm: classTermToFormValues(settings.terms.standard),
+    privilegedTerm: classTermToFormValues(settings.terms.privileged),
+    requestForOthers: settings.requestForOthers,
+    autoCancelDays: String(settings.autoCancelDays),
+    registrationMode: settings.registration.mode,
+    allowedDomains: [...settings.registration.allowedDomains],
+    extensionWindowDays: String(settings.extensionWindowDays),
+    defaultLanguage: settings.defaultLanguage,
+  };
+}
+
+export type SettingsFieldId =
+  | "accessVisibility"
+  | "requestVisibility"
+  | "privilegedRequired"
+  | "standardMode"
+  | "justification"
+  | "standardTerm.perpetualDefault"
+  | "standardTerm.defaultDays"
+  | "standardTerm.maxDays"
+  | "standardTerm.reminderDays"
+  | "privilegedTerm.perpetualDefault"
+  | "privilegedTerm.defaultDays"
+  | "privilegedTerm.maxDays"
+  | "privilegedTerm.reminderDays"
+  | "requestForOthers"
+  | "autoCancelDays"
+  | "registrationMode"
+  | "allowedDomains"
+  | "extensionWindowDays"
+  | "defaultLanguage";
+
+export interface SettingsDiffEntry {
+  field: SettingsFieldId;
+  was: string;
+  willBe: string;
+}
+
+export type SettingsWarningKey =
+  | "accessVisibilityTightened"
+  | "requestVisibilityTightened"
+  | "twoApprovalsEnabled"
+  | "registrationDomainsAdded"
+  | "registrationOpen"
+  | "registrationTightened";
+
+export interface SettingsWarning {
+  key: SettingsWarningKey;
+  domains?: string;
+}
+
+const ACCESS_VISIBILITY_RANK: Record<AccessVisibility, number> = {
+  all: 0,
+  owners_admins: 1,
+  admins: 2,
+};
+
+function arraysEqual(a: readonly number[], b: readonly number[]): boolean {
+  if (a.length !== b.length) return false;
+  return a.every((val, idx) => val === b[idx]);
+}
+
+function sameDomains(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length !== b.length) return false;
+  const sortedB = [...b].sort();
+  return [...a].sort().every((domain, idx) => domain === sortedB[idx]);
+}
+
+function normalizeReminders(days: readonly number[]): number[] {
+  return [...new Set(days)].sort((a, b) => b - a);
+}
+
+export function getModifiedFieldSet(
+  baseline: AdminSettings,
+  values: SettingsFormValues,
+): Set<SettingsFieldId> {
+  const modified = new Set<SettingsFieldId>();
+
+  if (values.accessVisibility !== baseline.accessVisibility) {
+    modified.add("accessVisibility");
+  }
+  if (values.requestVisibility !== baseline.requestVisibility) {
+    modified.add("requestVisibility");
+  }
+  if (Number(values.privilegedRequired) !== baseline.approvals.privilegedRequired) {
+    modified.add("privilegedRequired");
+  }
+  if (values.standardMode !== baseline.approvals.standardMode) {
+    modified.add("standardMode");
+  }
+  if (values.justification !== baseline.justification) {
+    modified.add("justification");
+  }
+
+  const checkClassTerm = (
+    baseTerm: ClassTermSetting,
+    formTerm: ClassTermFormValues,
+    prefix: "standardTerm" | "privilegedTerm",
+  ) => {
+    if (formTerm.perpetualDefault !== baseTerm.perpetualDefault) {
+      modified.add(`${prefix}.perpetualDefault`);
+    }
+    if (!formTerm.perpetualDefault) {
+      const nextDefault = parsePositiveInt(formTerm.defaultDays);
+      if (baseTerm.perpetualDefault || nextDefault !== (baseTerm.defaultDays ?? null)) {
+        modified.add(`${prefix}.defaultDays`);
+      }
+    }
+    const nextMax =
+      formTerm.maxDays.trim().length === 0 ? null : parsePositiveInt(formTerm.maxDays);
+    if (nextMax !== (baseTerm.maxDays ?? null)) {
+      modified.add(`${prefix}.maxDays`);
+    }
+    const nextReminders = parseReminderDays(formTerm.reminderDays);
+    if (
+      nextReminders === null ||
+      !arraysEqual(nextReminders, normalizeReminders(baseTerm.reminderDays))
+    ) {
+      modified.add(`${prefix}.reminderDays`);
+    }
+  };
+
+  checkClassTerm(baseline.terms.standard, values.standardTerm, "standardTerm");
+  checkClassTerm(baseline.terms.privileged, values.privilegedTerm, "privilegedTerm");
+
+  if (values.requestForOthers !== baseline.requestForOthers) {
+    modified.add("requestForOthers");
+  }
+
+  const nextAutoCancel = parseNonNegativeInt(values.autoCancelDays);
+  if (nextAutoCancel !== baseline.autoCancelDays) {
+    modified.add("autoCancelDays");
+  }
+
+  if (values.registrationMode !== baseline.registration.mode) {
+    modified.add("registrationMode");
+  }
+  if (!sameDomains(values.allowedDomains, baseline.registration.allowedDomains)) {
+    modified.add("allowedDomains");
+  }
+  if (parsePositiveInt(values.extensionWindowDays) !== baseline.extensionWindowDays) {
+    modified.add("extensionWindowDays");
+  }
+  if (values.defaultLanguage !== baseline.defaultLanguage) {
+    modified.add("defaultLanguage");
+  }
+
+  return modified;
+}
+
+export function getTighteningWarnings(
+  baseline: AdminSettings,
+  values: SettingsFormValues,
+): SettingsWarning[] {
+  const warnings: SettingsWarning[] = [];
+
+  if (
+    ACCESS_VISIBILITY_RANK[values.accessVisibility] >
+    ACCESS_VISIBILITY_RANK[baseline.accessVisibility]
+  ) {
+    warnings.push({ key: "accessVisibilityTightened" });
+  }
+  if (baseline.requestVisibility === "all" && values.requestVisibility === "participants") {
+    warnings.push({ key: "requestVisibilityTightened" });
+  }
+  if (baseline.approvals.privilegedRequired === 1 && values.privilegedRequired === "2") {
+    warnings.push({ key: "twoApprovalsEnabled" });
+  }
+
+  const before = baseline.registration;
+  const nextMode = values.registrationMode;
+  if (nextMode === "open" && before.mode !== "open") {
+    warnings.push({ key: "registrationOpen" });
+  }
+  if (nextMode === "domain" && before.mode !== "open") {
+    const known = before.mode === "domain" ? before.allowedDomains : [];
+    const added = values.allowedDomains.filter((domain) => !known.includes(domain));
+    if (added.length > 0) {
+      warnings.push({
+        key: "registrationDomainsAdded",
+        domains: added.map((domain) => `@${domain}`).join(", "),
+      });
+    }
+  }
+  const tightened =
+    (before.mode === "open" && nextMode !== "open") ||
+    (before.mode === "domain" && nextMode === "closed") ||
+    (before.mode === "domain" &&
+      nextMode === "domain" &&
+      before.allowedDomains.some((domain) => !values.allowedDomains.includes(domain)));
+  if (tightened) {
+    warnings.push({ key: "registrationTightened" });
+  }
+
+  return warnings;
+}
+
+export function buildUpdateSettingsBody(
+  baseline: AdminSettings,
+  values: SettingsFormValues,
+  revision: number,
+): UpdateAdminSettingsBody {
+  const modified = getModifiedFieldSet(baseline, values);
+  const settings: UpdateAdminSettingsBody["settings"] = {};
+
+  if (modified.has("accessVisibility")) {
+    settings.accessVisibility = values.accessVisibility;
+  }
+  if (modified.has("requestVisibility")) {
+    settings.requestVisibility = values.requestVisibility;
+  }
+
+  const approvalsPatch: NonNullable<UpdateAdminSettingsBody["settings"]["approvals"]> = {};
+  if (modified.has("standardMode")) {
+    approvalsPatch.standardMode = values.standardMode;
+  }
+  if (modified.has("privilegedRequired")) {
+    approvalsPatch.privilegedRequired = values.privilegedRequired === "2" ? 2 : 1;
+  }
+  if (Object.keys(approvalsPatch).length > 0) {
+    settings.approvals = approvalsPatch;
+  }
+
+  if (modified.has("justification")) {
+    settings.justification = values.justification;
+  }
+
+  const buildClassPatch = (
+    formTerm: ClassTermFormValues,
+    prefix: "standardTerm" | "privilegedTerm",
+  ): ClassTermPatch | undefined => {
+    const patch: ClassTermPatch = {};
+    if (modified.has(`${prefix}.perpetualDefault`)) {
+      patch.perpetualDefault = formTerm.perpetualDefault;
+    }
+    if (modified.has(`${prefix}.defaultDays`) && !formTerm.perpetualDefault) {
+      const val = parsePositiveInt(formTerm.defaultDays);
+      if (val !== null) patch.defaultDays = val;
+    }
+    if (modified.has(`${prefix}.maxDays`)) {
+      if (formTerm.maxDays.trim().length === 0) {
+        patch.maxDays = null;
+      } else {
+        const val = parsePositiveInt(formTerm.maxDays);
+        if (val !== null) patch.maxDays = val;
+      }
+    }
+    if (modified.has(`${prefix}.reminderDays`)) {
+      const parsed = parseReminderDays(formTerm.reminderDays);
+      if (parsed !== null) patch.reminderDays = parsed;
+    }
+    return Object.keys(patch).length > 0 ? patch : undefined;
+  };
+
+  const stdPatch = buildClassPatch(values.standardTerm, "standardTerm");
+  const privPatch = buildClassPatch(values.privilegedTerm, "privilegedTerm");
+  if (stdPatch || privPatch) {
+    settings.terms = {
+      ...(stdPatch ? { standard: stdPatch } : {}),
+      ...(privPatch ? { privileged: privPatch } : {}),
+    };
+  }
+
+  if (modified.has("requestForOthers")) {
+    settings.requestForOthers = values.requestForOthers;
+  }
+  if (modified.has("autoCancelDays")) {
+    const val = parseNonNegativeInt(values.autoCancelDays);
+    if (val !== null) {
+      settings.autoCancelDays = val;
+    }
+  }
+
+  const registrationPatch: NonNullable<UpdateAdminSettingsBody["settings"]["registration"]> = {};
+  if (modified.has("registrationMode")) {
+    registrationPatch.mode = values.registrationMode;
+  }
+  if (modified.has("allowedDomains")) {
+    registrationPatch.allowedDomains = [...values.allowedDomains];
+  }
+  if (Object.keys(registrationPatch).length > 0) {
+    settings.registration = registrationPatch;
+  }
+  if (modified.has("extensionWindowDays")) {
+    const val = parsePositiveInt(values.extensionWindowDays);
+    if (val !== null) {
+      settings.extensionWindowDays = val;
+    }
+  }
+  if (modified.has("defaultLanguage")) {
+    settings.defaultLanguage = values.defaultLanguage;
+  }
+
+  return {
+    settings,
+    revision,
+  };
+}

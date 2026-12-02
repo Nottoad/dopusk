@@ -1,0 +1,931 @@
+import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import { type AppConfig, loadConfig } from "@dopusk/config";
+import {
+  entitlementHoldersResponseSchema,
+  errorEnvelopeSchema,
+  peopleListResponseSchema,
+  personCardSchema,
+  personDirectoryItemSchema,
+} from "@dopusk/contract";
+import { type Actor, AUDIT_ACTION } from "@dopusk/core";
+import {
+  createApiBoss,
+  type DopuskDatabase,
+  grantAppRolePrivileges,
+  migratePgBoss,
+  syncTargetSystems,
+} from "@dopusk/db";
+import { createTestDatabase, ManualClock, type TestDatabase } from "@dopusk/testing";
+import { sql } from "kysely";
+import type { PgBoss } from "pg-boss";
+import { type ApiApp, createApp } from "../src/index";
+import { createPeopleReadHandlers } from "../src/people";
+import { blockOutboundNetwork } from "./offline";
+
+blockOutboundNetwork();
+
+const TEST_ENV: Record<string, string> = {
+  DOPUSK_ENV: "test",
+  DOPUSK_APP_BASE_URL: "https://dopusk.example.com",
+  DOPUSK_AUTH_ISSUER: "https://idp.example.com/realms/main",
+  DOPUSK_AUTH_CLIENT_ID: "dopusk-web",
+  DOPUSK_AUTH_IDENTITY_SYSTEM: "keycloak",
+  DOPUSK_DATABASE_URL: "postgres://user:pass@127.0.0.1:5432/dopusk",
+  DOPUSK_AUTH_SECRET: "api-people-read-session-secret-32b",
+  DOPUSK_OIDC_CLIENT_SECRET: "api-people-read-oidc-secret-value",
+};
+
+const TEST_YAML = `
+env: test
+app:
+  baseUrl: https://dopusk.example.com
+auth:
+  issuer: https://idp.example.com/realms/main
+  clientId: dopusk-web
+  identitySystem: keycloak
+systems:
+  - code: keycloak
+    name: Keycloak
+    type: keycloak
+    connection:
+      baseUrl: https://idp.example.com
+      realm: main
+    secrets:
+      clientSecret: KC_PEOPLE_TEST_SECRET
+    reconcileCeiling: enforce
+  - code: gitlab
+    name: GitLab
+    type: gitlab
+    connection:
+      baseUrl: https://git.example.com
+    secrets:
+      token: GL_PEOPLE_TEST_SECRET
+    reconcileCeiling: observe
+notify:
+  channels: []
+`;
+
+function makeTestConfig(): AppConfig {
+  return loadConfig(TEST_ENV, { profile: "api", yaml: TEST_YAML });
+}
+
+describe("People directory, person cards and access holders API", () => {
+  let testDb: TestDatabase;
+  let db: DopuskDatabase;
+  let boss: PgBoss;
+  let app: ApiApp;
+  const clock = new ManualClock("2026-06-25T10:00:00.000Z");
+
+  const people = {} as {
+    admin: number;
+    sysowner: number;
+    entowner: number;
+    alice: number;
+    bob: number;
+    carol: number;
+    svc: number;
+  };
+  const actors: Record<string, Actor> = {};
+  const entitlements = {} as {
+    kcOps: number;
+    kcDev: number;
+    glCore: number;
+  };
+  const grants = {} as {
+    aliceKcOps: number;
+    aliceGlCore: number;
+    aliceRevokedKcDev: number;
+    bobGlCore: number;
+  };
+  const requests = {} as {
+    aliceReq: number;
+  };
+
+  beforeAll(async () => {
+    testDb = await createTestDatabase();
+    db = testDb.appDb;
+    await migratePgBoss(testDb.url);
+    await grantAppRolePrivileges(testDb.ownerDb);
+
+    const config = makeTestConfig();
+    await syncTargetSystems(db, config.systems);
+    const systemId = async (code: string) =>
+      (
+        await db
+          .selectFrom("target_system")
+          .select("id")
+          .where("code", "=", code)
+          .executeTakeFirstOrThrow()
+      ).id;
+    const kcId = await systemId("keycloak");
+    const glId = await systemId("gitlab");
+
+    const insertPerson = async (values: {
+      login: string;
+      fullName: string;
+      email: string | null;
+      kind?: "employee" | "guest" | "legacy" | "service";
+      status?: "pending" | "active" | "disabled";
+      title?: string;
+      team?: string;
+    }) =>
+      Number(
+        (
+          await db
+            .insertInto("person")
+            .values({
+              login: values.login,
+              full_name: values.fullName,
+              email: values.email,
+              kind: values.kind ?? "employee",
+              status: values.status ?? "active",
+              title: values.title ?? null,
+              team: values.team ?? null,
+              ...(values.status === "disabled"
+                ? { disabled_at: new Date("2026-06-20T09:00:00.000Z") }
+                : {}),
+            })
+            .returning("id")
+            .executeTakeFirstOrThrow()
+        ).id,
+      );
+
+    people.admin = await insertPerson({
+      login: "dir.admin",
+      fullName: "Admin Petrov",
+      email: "admin.petrov@example.com",
+      title: "Security Admin",
+      team: "Security",
+    });
+    people.sysowner = await insertPerson({
+      login: "dir.sysowner",
+      fullName: "System Owner",
+      email: "sys.owner@example.com",
+      title: "Platform Lead",
+      team: "Platform",
+    });
+    people.entowner = await insertPerson({
+      login: "dir.entowner",
+      fullName: "Entitlement Owner",
+      email: "ent.owner@example.com",
+      title: "Repo Maintainer",
+      team: "Core",
+    });
+    people.alice = await insertPerson({
+      login: "alice.sokolova",
+      fullName: "Alice Sokolova",
+      email: "alice.sokolova@example.com",
+      title: "Staff Engineer",
+      team: "Platform",
+    });
+    people.bob = await insertPerson({
+      login: "bob.contractor",
+      fullName: "Bob Miller",
+      email: "bob.miller@example.com",
+      kind: "guest",
+      status: "active",
+      title: "Consultant",
+      team: "External",
+    });
+    people.carol = await insertPerson({
+      login: "carol.disabled",
+      fullName: "Carol Disabled",
+      email: "carol.disabled@example.com",
+      status: "disabled",
+    });
+    people.svc = await insertPerson({
+      login: "svc-ci",
+      fullName: "CI Service Account",
+      email: null,
+      kind: "service",
+      status: "pending",
+      team: "Infra",
+    });
+
+    for (const [key, login, role] of [
+      ["admin", "dir.admin", "admin"],
+      ["sysowner", "dir.sysowner", "user"],
+      ["entowner", "dir.entowner", "user"],
+      ["alice", "alice.sokolova", "user"],
+      ["bob", "bob.contractor", "user"],
+    ] as const) {
+      actors[key] = {
+        kind: "user",
+        userId: `auth-${key}`,
+        personId: people[key] ?? 0,
+        login,
+        role,
+        locale: "en",
+      };
+    }
+
+    // auth_user rows for admin card view
+    await db
+      .insertInto("auth_user")
+      .values([
+        {
+          id: "auth-alice",
+          name: "Alice Sokolova",
+          email: "alice.sokolova@example.com",
+          role: "user",
+          banned: false,
+          person_id: String(people.alice),
+          locale: "en",
+        },
+        {
+          id: "auth-carol",
+          name: "Carol Disabled",
+          email: "carol.disabled@example.com",
+          role: "user",
+          banned: true,
+          ban_reason: "Offboarded",
+          person_id: String(people.carol),
+          locale: "en",
+        },
+      ])
+      .execute();
+
+    // external_account + snapshot object for Alice
+    await db
+      .insertInto("external_account")
+      .values([
+        {
+          system_id: kcId,
+          external_id: "kc-alice-sub",
+          login: "alice.sokolova",
+          person_id: String(people.alice),
+          created_by_dopusk: true,
+          created_at: new Date("2026-06-01T08:00:00.000Z"),
+        },
+        {
+          system_id: glId,
+          external_id: "gl-alice-42",
+          login: "alice.sokolova",
+          person_id: String(people.alice),
+          created_by_dopusk: false,
+          created_at: new Date("2026-06-02T08:00:00.000Z"),
+        },
+      ])
+      .execute();
+
+    await db
+      .insertInto("external_object")
+      .values({
+        system_id: kcId,
+        kind: "account",
+        parent_external_id: "",
+        external_id: "kc-alice-sub",
+        name: "Alice Sokolova",
+        attrs: JSON.stringify({ email: "alice.kc@example.com" }),
+        seen_at: clock.now(),
+      })
+      .execute();
+
+    const insertEntitlement = async (
+      systemIdValue: string,
+      code: string,
+      name: string,
+      object: string,
+    ) =>
+      Number(
+        (
+          await db
+            .insertInto("entitlement")
+            .values({
+              system_id: systemIdValue,
+              code,
+              name,
+              external_ref: { object },
+            })
+            .returning("id")
+            .executeTakeFirstOrThrow()
+        ).id,
+      );
+
+    entitlements.kcOps = await insertEntitlement(kcId, "kc-ops", "KC Operations", "/ops");
+    entitlements.kcDev = await insertEntitlement(kcId, "kc-dev", "KC Developers", "/dev");
+    entitlements.glCore = await insertEntitlement(glId, "gl-core", "GL Core Repo", "group:core");
+
+    // sysowner owns keycloak system; alice owns kcOps directly too (so alice has both inherited=true and false? Actually sysowner owns keycloak, alice owns glCore directly and kcOps via entitlement_owner)
+    await db
+      .insertInto("system_owner")
+      .values({ system_id: kcId, person_id: String(people.sysowner) })
+      .execute();
+    await db
+      .insertInto("entitlement_owner")
+      .values([
+        { entitlement_id: String(entitlements.glCore), person_id: String(people.entowner) },
+        // sysowner is also added directly to kcOps to verify deduplication (inherited: true wins)
+        { entitlement_id: String(entitlements.kcOps), person_id: String(people.sysowner) },
+        { entitlement_id: String(entitlements.kcDev), person_id: String(people.alice) },
+      ])
+      .execute();
+
+    // Create requests, items, approvals, grants for Alice
+    const req1 = await db
+      .insertInto("request")
+      .values({
+        kind: "access",
+        author_id: String(people.alice),
+        beneficiary_id: String(people.alice),
+        justification: "Need KC ops",
+        status: "completed",
+        created_at: new Date("2026-06-10T09:00:00.000Z"),
+        closed_at: new Date("2026-06-10T10:00:00.000Z"),
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    requests.aliceReq = Number(req1.id);
+
+    const item1 = await db
+      .insertInto("request_item")
+      .values({
+        request_id: req1.id,
+        entitlement_id: String(entitlements.kcOps),
+        kind: "grant",
+        status: "provisioned",
+        requested_until: new Date("2026-09-10T00:00:00.000Z"),
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+
+    await db
+      .insertInto("approval")
+      .values({
+        request_item_id: item1.id,
+        step: 1,
+        approver_id: String(people.sysowner),
+        decision: "approved",
+        decided_at: new Date("2026-06-10T09:30:00.000Z"),
+      })
+      .execute();
+
+    grants.aliceKcOps = Number(
+      (
+        await db
+          .insertInto("access_grant")
+          .values({
+            person_id: String(people.alice),
+            entitlement_id: String(entitlements.kcOps),
+            request_item_id: item1.id,
+            origin: "request",
+            status: "active",
+            valid_from: new Date("2026-06-10T10:00:00.000Z"),
+            expires_at: new Date("2026-09-10T00:00:00.000Z"),
+          })
+          .returning("id")
+          .executeTakeFirstOrThrow()
+      ).id,
+    );
+
+    // Extension request on aliceKcOps
+    const extReq = await db
+      .insertInto("request")
+      .values({
+        kind: "access",
+        author_id: String(people.alice),
+        beneficiary_id: String(people.alice),
+        justification: "Extend KC ops",
+        status: "pending",
+        created_at: new Date("2026-06-15T12:00:00.000Z"),
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+
+    await db
+      .insertInto("request_item")
+      .values({
+        request_id: extReq.id,
+        entitlement_id: String(entitlements.kcOps),
+        kind: "extension",
+        grant_id: String(grants.aliceKcOps),
+        status: "pending",
+        requested_until: new Date("2026-12-10T00:00:00.000Z"),
+      })
+      .execute();
+
+    // Active imported grant for Alice on glCore (perpetual)
+    grants.aliceGlCore = Number(
+      (
+        await db
+          .insertInto("access_grant")
+          .values({
+            person_id: String(people.alice),
+            entitlement_id: String(entitlements.glCore),
+            origin: "import",
+            status: "active",
+            valid_from: new Date("2026-06-05T08:00:00.000Z"),
+          })
+          .returning("id")
+          .executeTakeFirstOrThrow()
+      ).id,
+    );
+
+    // Revoked grant for Alice on kcDev (should NOT appear in active grants or holders, SHOULD appear in history)
+    grants.aliceRevokedKcDev = Number(
+      (
+        await db
+          .insertInto("access_grant")
+          .values({
+            person_id: String(people.alice),
+            entitlement_id: String(entitlements.kcDev),
+            origin: "bootstrap",
+            status: "revoked",
+            valid_from: new Date("2026-06-01T08:00:00.000Z"),
+            revoked_at: new Date("2026-06-12T15:00:00.000Z"),
+            revoke_reason: "given_up",
+          })
+          .returning("id")
+          .executeTakeFirstOrThrow()
+      ).id,
+    );
+
+    // Bob also holds glCore so holders pagination/list has multiple holders
+    grants.bobGlCore = Number(
+      (
+        await db
+          .insertInto("access_grant")
+          .values({
+            person_id: String(people.bob),
+            entitlement_id: String(entitlements.glCore),
+            origin: "import",
+            status: "active",
+            valid_from: new Date("2026-06-06T08:00:00.000Z"),
+          })
+          .returning("id")
+          .executeTakeFirstOrThrow()
+      ).id,
+    );
+
+    const resolveActor = async (request: Request) =>
+      actors[request.headers.get("x-test-actor") ?? ""] ?? null;
+
+    boss = createApiBoss(testDb.appUrl);
+    app = createApp({
+      config,
+      db,
+      clock,
+      boss,
+      resolveActor,
+      handlers: {
+        ...createPeopleReadHandlers({
+          db,
+          clock,
+          resolveRequestActor: resolveActor,
+        }),
+      },
+    });
+  }, 120_000);
+
+  afterAll(async () => {
+    await app?.stop().catch(() => {});
+    await testDb?.stop();
+  }, 60_000);
+
+  async function call(
+    method: string,
+    path: string,
+    actor?: string,
+    body?: unknown,
+    headers?: Record<string, string>,
+  ): Promise<{ status: number; body: unknown }> {
+    const res = await app.handle(
+      new Request(`http://localhost${path}`, {
+        method,
+        headers: {
+          ...(actor ? { "x-test-actor": actor } : {}),
+          ...(body !== undefined ? { "content-type": "application/json" } : {}),
+          ...headers,
+        },
+        ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+      }),
+    );
+    const text = await res.text();
+    return { status: res.status, body: text ? JSON.parse(text) : null };
+  }
+
+  async function setVisibility(opts: {
+    accessVisibility?: "all" | "owners_admins" | "admins";
+    requestVisibility?: "all" | "participants";
+  }) {
+    const current = await call("GET", "/api/admin/settings", "admin");
+    expect(current.status).toBe(200);
+    const updated = await call("PUT", "/api/admin/settings", "admin", {
+      settings: opts,
+      revision: (current.body as { revision: number }).revision,
+    });
+    expect(updated.status).toBe(200);
+  }
+
+  it("rejects unauthenticated requests across all people endpoints", async () => {
+    for (const [method, path] of [
+      ["GET", "/api/people"],
+      ["GET", `/api/people/${people.alice}`],
+      ["GET", `/api/entitlements/${entitlements.kcOps}/holders`],
+      ["PATCH", `/api/admin/people/${people.alice}`],
+    ] as const) {
+      const res = await call(method, path);
+      expect(res.status).toBe(401);
+      expect(errorEnvelopeSchema.parse(res.body).code).toBe("unauthenticated");
+    }
+  });
+
+  it("searches and filters people directory with admin-only email and cursor pagination", async () => {
+    // Regular user searches by part of fullName
+    const byName = peopleListResponseSchema.parse(
+      (await call("GET", "/api/people?q=sokol", "bob")).body,
+    );
+    expect(byName.items).toHaveLength(1);
+    expect(byName.items[0]).toEqual({
+      id: people.alice,
+      login: "alice.sokolova",
+      fullName: "Alice Sokolova",
+      kind: "employee",
+      status: "active",
+      title: "Staff Engineer",
+      team: "Platform",
+    });
+    expect(byName.items[0]).not.toHaveProperty("email");
+
+    // Non-admin cannot search by email via q= or filter by email=
+    const searchByEmailAsUser = peopleListResponseSchema.parse(
+      (await call("GET", "/api/people?q=alice.sokolova@example.com", "bob")).body,
+    );
+    expect(searchByEmailAsUser.items).toHaveLength(0);
+
+    const filterEmailAsUser = await call(
+      "GET",
+      "/api/people?email=alice.sokolova@example.com",
+      "bob",
+    );
+    expect(filterEmailAsUser.status).toBe(403);
+    expect(errorEnvelopeSchema.parse(filterEmailAsUser.body)).toMatchObject({
+      code: "forbidden",
+      details: { reason: "visibility" },
+    });
+
+    // Admin sees emails and can search/filter by email
+    const byEmailAdmin = peopleListResponseSchema.parse(
+      (await call("GET", "/api/people?email=ALICE.SOKOLOVA@example.com", "admin")).body,
+    );
+    expect(byEmailAdmin.items).toHaveLength(1);
+    expect(byEmailAdmin.items[0]?.email).toBe("alice.sokolova@example.com");
+
+    // Filter by status & kind
+    const guests = peopleListResponseSchema.parse(
+      (await call("GET", "/api/people?kind=guest&status=active", "bob")).body,
+    );
+    expect(guests.items.map((p) => p.login)).toEqual(["bob.contractor"]);
+
+    // Cursor pagination covers every person without duplicates or skips
+    const logins: string[] = [];
+    let cursor: string | null = null;
+    do {
+      const page = peopleListResponseSchema.parse(
+        (
+          await call(
+            "GET",
+            `/api/people?limit=3${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`,
+            "bob",
+          )
+        ).body,
+      );
+      logins.push(...page.items.map((p) => p.login));
+      cursor = page.nextCursor;
+    } while (cursor !== null);
+
+    expect(logins).toHaveLength(7);
+    expect(new Set(logins).size).toBe(7);
+
+    // Invalid cursor yields 422 validation
+    const invalidCursor = await call("GET", "/api/people?cursor=bad-cursor", "bob");
+    expect(invalidCursor.status).toBe(422);
+  });
+
+  it("enforces independent accessVisibility and requestVisibility on person cards and self always sees own", async () => {
+    await setVisibility({ accessVisibility: "all", requestVisibility: "all" });
+
+    // Default settings: regular user sees Alice's active grants & history, no admin fields
+    const aliceAsBobDefault = personCardSchema.parse(
+      (await call("GET", `/api/people/${people.alice}`, "bob")).body,
+    );
+    expect(aliceAsBobDefault.person).not.toHaveProperty("email");
+    expect(aliceAsBobDefault.authUser).toBeUndefined();
+    expect(aliceAsBobDefault.accounts).toBeUndefined();
+    expect(aliceAsBobDefault.accessVisible).toBe(true);
+    expect(aliceAsBobDefault.historyVisible).toBe(true);
+    expect(aliceAsBobDefault.grants.map((g) => g.entitlement.code)).toEqual(["gl-core", "kc-ops"]);
+    expect(aliceAsBobDefault.grants.find((g) => g.entitlement.code === "kc-ops")).toMatchObject({
+      origin: "request",
+      expiresAt: "2026-09-10T00:00:00.000Z",
+      approvedBy: [{ login: "dir.sysowner" }],
+    });
+    expect(aliceAsBobDefault.history.map((h) => h.kind)).toEqual([
+      "extension",
+      "revocation",
+      "grant",
+      "request",
+      "grant",
+      "grant",
+    ]);
+    expect(aliceAsBobDefault.history.find((h) => h.kind === "revocation")).toMatchObject({
+      revokeReason: "given_up",
+      actor: { login: "alice.sokolova" },
+    });
+
+    // sysowner owns kcOps both via system_owner and entitlement_owner -> deduplicated with inherited: true
+    const sysownerCard = personCardSchema.parse(
+      (await call("GET", `/api/people/${people.sysowner}`, "bob")).body,
+    );
+    expect(sysownerCard.owns).toEqual([
+      {
+        id: entitlements.kcDev,
+        code: "kc-dev",
+        name: "KC Developers",
+        system: { code: "keycloak", name: "Keycloak", mark: expect.any(Number) },
+        inherited: true,
+      },
+      {
+        id: entitlements.kcOps,
+        code: "kc-ops",
+        name: "KC Operations",
+        system: { code: "keycloak", name: "Keycloak", mark: expect.any(Number) },
+        inherited: true,
+      },
+    ]);
+
+    // Independence: accessVisibility = all, requestVisibility = participants -> Bob sees grants but NOT history
+    await setVisibility({ accessVisibility: "all", requestVisibility: "participants" });
+    const accessYesHistoryNo = personCardSchema.parse(
+      (await call("GET", `/api/people/${people.alice}`, "bob")).body,
+    );
+    expect(accessYesHistoryNo.accessVisible).toBe(true);
+    expect(accessYesHistoryNo.grants).toHaveLength(2);
+    expect(accessYesHistoryNo.historyVisible).toBe(false);
+    expect(accessYesHistoryNo.history).toEqual([]);
+
+    // Independence: accessVisibility = admins, requestVisibility = all -> Bob sees history but NOT grants
+    await setVisibility({ accessVisibility: "admins", requestVisibility: "all" });
+    const accessNoHistoryYes = personCardSchema.parse(
+      (await call("GET", `/api/people/${people.alice}`, "bob")).body,
+    );
+    expect(accessNoHistoryYes.accessVisible).toBe(false);
+    expect(accessNoHistoryYes.grants).toEqual([]);
+    expect(accessNoHistoryYes.historyVisible).toBe(true);
+    expect(accessNoHistoryYes.history.length).toBeGreaterThan(0);
+
+    // owners_admins: entowner sees only gl-core grant on Alice; sysowner sees only kc-ops grant on Alice; Bob sees none
+    await setVisibility({ accessVisibility: "owners_admins", requestVisibility: "participants" });
+    const asEntOwner = personCardSchema.parse(
+      (await call("GET", `/api/people/${people.alice}`, "entowner")).body,
+    );
+    expect(asEntOwner.accessVisible).toBe(true);
+    expect(asEntOwner.grants.map((g) => g.entitlement.code)).toEqual(["gl-core"]);
+    expect(asEntOwner.historyVisible).toBe(false);
+    expect(asEntOwner.history).toEqual([]);
+
+    const asSysOwner = personCardSchema.parse(
+      (await call("GET", `/api/people/${people.alice}`, "sysowner")).body,
+    );
+    expect(asSysOwner.accessVisible).toBe(true);
+    expect(asSysOwner.grants.map((g) => g.entitlement.code)).toEqual(["kc-ops"]);
+
+    const asRegular = personCardSchema.parse(
+      (await call("GET", `/api/people/${people.alice}`, "bob")).body,
+    );
+    expect(asRegular.accessVisible).toBe(false);
+    expect(asRegular.grants).toEqual([]);
+
+    // Strictest settings (admins + participants): Alice ALWAYS sees her own grants & history, but NOT admin-only fields
+    await setVisibility({ accessVisibility: "admins", requestVisibility: "participants" });
+    const aliceSelf = personCardSchema.parse(
+      (await call("GET", `/api/people/${people.alice}`, "alice")).body,
+    );
+    expect(aliceSelf.accessVisible).toBe(true);
+    expect(aliceSelf.grants).toHaveLength(2);
+    expect(aliceSelf.historyVisible).toBe(true);
+    expect(aliceSelf.history.length).toBeGreaterThan(0);
+    expect(aliceSelf.person).not.toHaveProperty("email");
+    expect(aliceSelf.authUser).toBeUndefined();
+    expect(aliceSelf.accounts).toBeUndefined();
+
+    // Admin sees email, authUser, accounts (with snapshot email), grants, and history
+    const aliceAdmin = personCardSchema.parse(
+      (await call("GET", `/api/people/${people.alice}`, "admin")).body,
+    );
+    expect(aliceAdmin.person.email).toBe("alice.sokolova@example.com");
+    expect(aliceAdmin.authUser).toEqual({ id: "auth-alice", role: "user", banned: false });
+    expect(aliceAdmin.accounts).toEqual([
+      {
+        id: expect.any(Number),
+        system: { code: "gitlab", name: "GitLab", mark: expect.any(Number) },
+        externalId: "gl-alice-42",
+        login: "alice.sokolova",
+        personId: people.alice,
+        createdByDopusk: false,
+        createdAt: "2026-06-02T08:00:00.000Z",
+      },
+      {
+        id: expect.any(Number),
+        system: { code: "keycloak", name: "Keycloak", mark: expect.any(Number) },
+        externalId: "kc-alice-sub",
+        login: "alice.sokolova",
+        email: "alice.kc@example.com",
+        personId: people.alice,
+        createdByDopusk: true,
+        createdAt: "2026-06-01T08:00:00.000Z",
+      },
+    ]);
+    expect(aliceAdmin.accessVisible).toBe(true);
+    expect(aliceAdmin.historyVisible).toBe(true);
+
+    const carolAdmin = personCardSchema.parse(
+      (await call("GET", `/api/people/${people.carol}`, "admin")).body,
+    );
+    expect(carolAdmin.authUser).toEqual({
+      id: "auth-carol",
+      role: "user",
+      banned: true,
+      banReason: "Offboarded",
+    });
+
+    expect((await call("GET", "/api/people/999999", "admin")).status).toBe(404);
+  });
+
+  it("enforces accessVisibility on GET /api/entitlements/:id/holders", async () => {
+    await setVisibility({ accessVisibility: "all" });
+
+    const allHolders = entitlementHoldersResponseSchema.parse(
+      (await call("GET", `/api/entitlements/${entitlements.glCore}/holders`, "bob")).body,
+    );
+    expect(allHolders.items.map((h) => h.person.login)).toEqual([
+      "alice.sokolova",
+      "bob.contractor",
+    ]);
+
+    // Cursor pagination on holders
+    const page1 = entitlementHoldersResponseSchema.parse(
+      (await call("GET", `/api/entitlements/${entitlements.glCore}/holders?limit=1`, "bob")).body,
+    );
+    expect(page1.items.map((h) => h.person.login)).toEqual(["alice.sokolova"]);
+    expect(page1.nextCursor).not.toBeNull();
+    const page2 = entitlementHoldersResponseSchema.parse(
+      (
+        await call(
+          "GET",
+          `/api/entitlements/${entitlements.glCore}/holders?limit=1&cursor=${encodeURIComponent(page1.nextCursor ?? "")}`,
+          "bob",
+        )
+      ).body,
+    );
+    expect(page2.items.map((h) => h.person.login)).toEqual(["bob.contractor"]);
+    expect(page2.nextCursor).toBeNull();
+
+    // owners_admins: owner sees holders ONLY of their own resources; regular user gets forbidden
+    await setVisibility({ accessVisibility: "owners_admins" });
+
+    const regularHolders = await call(
+      "GET",
+      `/api/entitlements/${entitlements.glCore}/holders`,
+      "bob",
+    );
+    expect(regularHolders.status).toBe(403);
+    expect(errorEnvelopeSchema.parse(regularHolders.body)).toMatchObject({
+      code: "forbidden",
+      details: { reason: "visibility" },
+    });
+
+    const entOwnerOwnHolders = entitlementHoldersResponseSchema.parse(
+      (await call("GET", `/api/entitlements/${entitlements.glCore}/holders`, "entowner")).body,
+    );
+    expect(entOwnerOwnHolders.items).toHaveLength(2);
+
+    const entOwnerOtherHolders = await call(
+      "GET",
+      `/api/entitlements/${entitlements.kcOps}/holders`,
+      "entowner",
+    );
+    expect(entOwnerOtherHolders.status).toBe(403);
+
+    const sysOwnerKcHolders = entitlementHoldersResponseSchema.parse(
+      (await call("GET", `/api/entitlements/${entitlements.kcOps}/holders`, "sysowner")).body,
+    );
+    expect(sysOwnerKcHolders.items.map((h) => h.person.login)).toEqual(["alice.sokolova"]);
+
+    // admins: only admin sees holders; owners and regular users get forbidden
+    await setVisibility({ accessVisibility: "admins" });
+
+    const ownerBlocked = await call(
+      "GET",
+      `/api/entitlements/${entitlements.glCore}/holders`,
+      "entowner",
+    );
+    expect(ownerBlocked.status).toBe(403);
+    expect(errorEnvelopeSchema.parse(ownerBlocked.body)).toMatchObject({
+      code: "forbidden",
+      details: { reason: "visibility" },
+    });
+
+    const adminHolders = entitlementHoldersResponseSchema.parse(
+      (await call("GET", `/api/entitlements/${entitlements.glCore}/holders`, "admin")).body,
+    );
+    expect(adminHolders.items).toHaveLength(2);
+
+    expect((await call("GET", "/api/entitlements/999999/holders", "admin")).status).toBe(404);
+  });
+
+  it("reads without mutating data, restricts PATCH /api/admin/people/:id to admins and audits updates", async () => {
+    const beforeAuditCount = Number(
+      (
+        await sql<{
+          count: string;
+        }>`SELECT count(*)::text AS count FROM audit_event WHERE object_type = 'person'`.execute(db)
+      ).rows[0]?.count ?? 0,
+    );
+
+    await call("GET", "/api/people", "bob");
+    await call("GET", `/api/people/${people.alice}`, "bob");
+    await call("GET", `/api/entitlements/${entitlements.glCore}/holders`, "admin");
+
+    const afterReadAuditCount = Number(
+      (
+        await sql<{
+          count: string;
+        }>`SELECT count(*)::text AS count FROM audit_event WHERE object_type = 'person'`.execute(db)
+      ).rows[0]?.count ?? 0,
+    );
+    expect(afterReadAuditCount).toBe(beforeAuditCount);
+
+    // Non-admin cannot PATCH
+    const forbidden = await call("PATCH", `/api/admin/people/${people.bob}`, "bob", {
+      title: "Hacked",
+    });
+    expect(forbidden.status).toBe(403);
+
+    const ownerForbidden = await call("PATCH", `/api/admin/people/${people.bob}`, "entowner", {
+      title: "Hacked",
+    });
+    expect(ownerForbidden.status).toBe(403);
+
+    // Validation on empty fullName
+    const blankName = await call("PATCH", `/api/admin/people/${people.bob}`, "admin", {
+      fullName: "   ",
+    });
+    expect(blankName.status).toBe(422);
+
+    expect(
+      (await call("PATCH", "/api/admin/people/999999", "admin", { title: "Lead" })).status,
+    ).toBe(404);
+
+    const correlationId = "77777777-7777-4777-8777-777777777777";
+    const updatedRes = await call(
+      "PATCH",
+      `/api/admin/people/${people.bob}`,
+      "admin",
+      {
+        fullName: "Robert Miller",
+        title: "Principal Consultant",
+        team: null,
+      },
+      { "x-correlation-id": correlationId },
+    );
+    expect(updatedRes.status).toBe(200);
+    const updated = personDirectoryItemSchema.parse(updatedRes.body);
+    expect(updated).toEqual({
+      id: people.bob,
+      login: "bob.contractor",
+      fullName: "Robert Miller",
+      kind: "guest",
+      status: "active",
+      title: "Principal Consultant",
+      email: "bob.miller@example.com",
+    });
+
+    const events = await db
+      .selectFrom("audit_event")
+      .selectAll()
+      .where("correlation_id", "=", correlationId)
+      .execute();
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      action: AUDIT_ACTION.PERSON_UPDATED,
+      object_type: "person",
+      object_id: String(people.bob),
+      actor_kind: "user",
+      actor_login: "dir.admin",
+      details: {
+        login: "bob.contractor",
+        before: {
+          fullName: "Bob Miller",
+          title: "Consultant",
+          team: "External",
+        },
+        after: {
+          fullName: "Robert Miller",
+          title: "Principal Consultant",
+          team: null,
+        },
+      },
+    });
+  });
+});

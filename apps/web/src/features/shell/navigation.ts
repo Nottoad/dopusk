@@ -1,0 +1,192 @@
+import type { MeResponse } from "@dopusk/contract";
+import type { TranslationKey } from "@dopusk/i18n";
+
+export type NavIconName =
+  | "key"
+  | "catalog"
+  | "requests"
+  | "people"
+  | "approvals"
+  | "onboarding"
+  | "reconciliation"
+  | "audit"
+  | "catalogAdmin"
+  | "users"
+  | "systems"
+  | "settings"
+  | "setup";
+
+export interface NavItem {
+  id: string;
+  to: string;
+  labelKey: TranslationKey;
+  icon: NavIconName;
+  badgeCount?: number;
+  badgeTone?: "me" | "warn";
+}
+
+export interface NavGroup {
+  id: "primary" | "owners" | "admin";
+  labelKey?: TranslationKey;
+  items: readonly NavItem[];
+}
+
+export type RequiredRouteAccess = "authenticated" | "owner_or_admin" | "admin";
+
+const PRIMARY_ITEMS: readonly NavItem[] = [
+  { id: "my-access", to: "/", labelKey: "nav.myAccess", icon: "key" },
+  { id: "catalog", to: "/catalog", labelKey: "nav.catalog", icon: "catalog" },
+  { id: "requests", to: "/requests", labelKey: "nav.requests", icon: "requests" },
+  { id: "people", to: "/people", labelKey: "nav.people", icon: "people" },
+];
+
+const SETUP_ITEM: NavItem = {
+  id: "setup",
+  to: "/admin/setup",
+  labelKey: "nav.setup",
+  icon: "setup",
+};
+
+const ADMIN_ITEMS: readonly NavItem[] = [
+  { id: "onboarding", to: "/onboarding", labelKey: "nav.onboarding", icon: "onboarding" },
+  { id: "reconciliation", to: "/drift", labelKey: "nav.reconciliation", icon: "reconciliation" },
+  { id: "audit-log", to: "/audit", labelKey: "nav.auditLog", icon: "audit" },
+  { id: "catalog-admin", to: "/admin/catalog", labelKey: "nav.catalogAdmin", icon: "catalogAdmin" },
+  { id: "users-roles", to: "/admin/users", labelKey: "nav.usersRoles", icon: "users" },
+  { id: "systems", to: "/admin/systems", labelKey: "nav.systems", icon: "systems" },
+  { id: "settings", to: "/admin/settings", labelKey: "nav.settings", icon: "settings" },
+];
+
+export function isOwnerOrAdmin(me: MeResponse): boolean {
+  return me.role === "admin" || me.owns.length > 0;
+}
+
+// setupOpenSteps is defined only while initial setup is not finished; 0 hides the counter.
+export function getNavGroups(
+  me: MeResponse,
+  approvalsCount = 0,
+  setupOpenSteps?: number,
+): NavGroup[] {
+  const groups: NavGroup[] = [
+    {
+      id: "primary",
+      items: PRIMARY_ITEMS,
+    },
+  ];
+
+  if (isOwnerOrAdmin(me)) {
+    const ownerItems: NavItem[] = [
+      {
+        id: "approvals",
+        to: "/approvals",
+        labelKey: "nav.approvals",
+        icon: "approvals",
+        badgeCount: approvalsCount > 0 ? approvalsCount : undefined,
+      },
+    ];
+    if (me.role !== "admin") {
+      ownerItems.push({
+        id: "my-resources",
+        to: "/admin/catalog",
+        labelKey: "nav.myResources",
+        icon: "catalogAdmin",
+      });
+    }
+    groups.push({
+      id: "owners",
+      labelKey: "nav.group.owners",
+      items: ownerItems,
+    });
+  }
+
+  if (me.role === "admin") {
+    groups.push({
+      id: "admin",
+      labelKey: "nav.group.admin",
+      items:
+        setupOpenSteps === undefined
+          ? ADMIN_ITEMS
+          : [
+              {
+                ...SETUP_ITEM,
+                badgeCount: setupOpenSteps > 0 ? setupOpenSteps : undefined,
+                badgeTone: "warn",
+              },
+              ...ADMIN_ITEMS,
+            ],
+    });
+  }
+
+  return groups;
+}
+
+export function getRequiredRouteAccess(pathname: string): RequiredRouteAccess {
+  if (pathname === "/admin/catalog" || pathname === "/admin/catalog/") {
+    return "owner_or_admin";
+  }
+
+  if (
+    pathname === "/onboarding" ||
+    pathname.startsWith("/onboarding/") ||
+    pathname === "/drift" ||
+    pathname.startsWith("/drift/") ||
+    pathname === "/audit" ||
+    pathname.startsWith("/audit/") ||
+    pathname === "/admin" ||
+    pathname.startsWith("/admin/") ||
+    pathname.startsWith("/systems/")
+  ) {
+    return "admin";
+  }
+
+  if (pathname === "/approvals" || pathname.startsWith("/approvals/")) {
+    return "owner_or_admin";
+  }
+
+  return "authenticated";
+}
+
+export function canAccessRoute(me: MeResponse, pathname: string): boolean {
+  const required = getRequiredRouteAccess(pathname);
+  if (required === "admin") {
+    return me.role === "admin";
+  }
+  if (required === "owner_or_admin") {
+    return isOwnerOrAdmin(me);
+  }
+  return true;
+}
+
+export function isNavItemActive(pathname: string, itemTo: string): boolean {
+  if (itemTo === "/") {
+    return pathname === "/";
+  }
+  return pathname === itemTo || pathname.startsWith(`${itemTo}/`);
+}
+
+export function findNavItemByPath(pathname: string): NavItem | undefined {
+  for (const item of [...PRIMARY_ITEMS, SETUP_ITEM, ...ADMIN_ITEMS]) {
+    if (isNavItemActive(pathname, item.to)) {
+      return item;
+    }
+  }
+  if (isNavItemActive(pathname, "/approvals")) {
+    return {
+      id: "approvals",
+      to: "/approvals",
+      labelKey: "nav.approvals",
+      icon: "approvals",
+    };
+  }
+  return undefined;
+}
+
+export function getRoleLabelKey(me: MeResponse): TranslationKey {
+  if (me.role === "admin") {
+    return "shell.role.admin";
+  }
+  if (me.owns.length > 0) {
+    return "shell.role.owner";
+  }
+  return "shell.role.employee";
+}

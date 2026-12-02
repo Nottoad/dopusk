@@ -1,0 +1,236 @@
+# dopusk Architecture
+
+`dopusk` is a self-hosted access lifecycle service with a single container image, a single CLI entry point (`dopusk <command>`), and a single PostgreSQL 18 database. It tracks who should hold which access, until when, and who approved it, then reconciles target systems to that state.
+
+Core design principles:
+
+- **Single source of truth.** Catalog items, resource owners, grants, durations, approval rules, and managed IdP groups and roles live in `dopusk` (PostgreSQL with append-only audit), not in Git or Terraform. See [ADOPTION.md](ADOPTION.md) for the boundary with infrastructure-as-code.
+- **Out of the sign-in path.** `dopusk` never sits in the authentication path of target tools. If `dopusk` is down, already-granted access keeps working.
+- **No installation-specific code.** System connections, domains, notification channels, and thresholds live in configuration; operational rules live in database settings; secrets live in environment variables.
+- **Simplicity.** Avoid speculative abstractions or extra gates beyond the core lifecycle.
+
+---
+
+## 1. Processes, Layers, and Trust Boundaries
+
+One image (`dopusk`) runs five subcommands:
+
+| Process | Responsibility | Secrets received | Replicas |
+|---|---|---|---|
+| `dopusk api` | HTTP API, OIDC sign-in (`better-auth`), serves the React SPA | DB URL (`dopusk_app`), session secret, OIDC sign-in client secret | 1–2 |
+| `dopusk worker` | Job queue (`pg-boss`), schedules, snapshots, reconciler, notifications, email, connector calls | DB URL (`dopusk_app`), connector secrets, messenger webhooks, SMTP password | 1 |
+| `dopusk migrate` | Schema migrations, `pgboss` schema/queues, `target_system` sync from config, bootstrap admin grant | DB URL (schema owner role) | 1 (one-shot job) |
+| `dopusk admin` | Break-glass CLI commands (`set-role`, `reactivate`, `list`) | DB URL (`dopusk_app`) | On demand |
+| `dopusk keycloak-setup` | Sets up the fine-grained permissions of the service client in the Keycloak realm (`--protect-only` re-syncs the protected accounts) and verifies them with denial probes ([ADR-0002](adr/0002-keycloak-service-client.md)); reads neither the configuration nor the database of dopusk | Credentials of the Keycloak setup administrator | On demand (one-shot job) |
+
+```text
+Browser ──HTTPS──> api ──SQL──> PostgreSQL <──SQL── worker ──> Keycloak (groups, roles, accounts)
+                    │          (state, sessions,      ├──────> GitLab (members, accounts)
+                    │           outbox, pg-boss,      └──────> Messenger / SMTP
+                    └─OIDC──> IdP   snapshot, audit)
+                    (sign-in only)
+```
+
+### Trust and Isolation Boundaries
+
+- **Process communication.** `api` and `worker` never call each other directly; all coordination goes through PostgreSQL.
+- **Secret isolation.** Only `worker` receives connector tokens, client secrets, notification webhooks, and SMTP passwords. `api` calls no external systems except the OIDC IdP for sign-in, and reads external object data (groups, roles, existing logins) from the local snapshot in PostgreSQL.
+- **Zero secrets in PostgreSQL.** User passwords and IdP tokens are never stored. The `auth_account` columns populated by `better-auth` are cleared in `account.create.before` / `account.update.before` hooks (`updateAccountOnSignIn: false`) and enforced empty by a database `CHECK` constraint (`num_nonnulls(access_token, refresh_token, id_token, password) = 0`).
+- **Database roles.** `api` and `worker` share the least-privilege `dopusk_app` role; the `api` zero-secrets boundary protects connector credentials rather than row-level isolation between `api` and `worker`. `dopusk migrate` connects as the schema owner and grants `dopusk_app` privileges (including `INSERT, SELECT` only on `audit_event` and usage on `pgboss`).
+- **Authentication and authorization.** Sign-in uses OIDC only (`better-auth` + `admin` plugin); password login, impersonation, and implicit email account linking are disabled. Mutating admin plugin paths (`/admin/*`) are disabled via `disabledPaths`; role changes (`admin` / `user`), sign-in blocking, and session revocation run through custom `api` routes inside Kysely transactions with audit logging and server-side `FOR UPDATE` guards (cannot change own role, block self, or remove/block the last admin). Cookie role caching is disabled so role revocation takes effect on the next request.
+- **First-admin bootstrap and registration modes.** `bootstrapAdmin` (`DOPUSK_BOOTSTRAP_ADMIN`) grants `admin` on sign-in with a verified email only while zero admins exist. Otherwise, sign-in matching runs in order: `(provider, sub)` -> `dopusk`-managed `external_account` -> verified email matching `person.email` -> admin setting `registration` (`closed` default, `domain` exact domain match, or `open`). Rejection runs in `user.validateUserInfo` before creating `auth_user` or `auth_account` rows.
+- **Cross-origin request guard.** Before parsing request bodies or reading sessions, `api` enforces cross-origin rules against `app.baseUrl`: `OPTIONS` requests carrying `Origin` are rejected on every path (including `/api/auth/*` and SPA pages); paths outside `/api` or under `/api/auth/*` bypass the remaining checks (`better-auth` handles its own origin validation); safe methods (`GET`, `HEAD`, `OPTIONS` without `Origin`) pass; unsafe `/api/*` methods require `Sec-Fetch-Site` in `{"same-origin", "none"}` or (when `Sec-Fetch-Site` is absent) an exact `Origin` match; requests omitting both headers pass (non-browser clients). Failures return `403 forbidden` (`cross_origin_request`) with no `Access-Control-Allow-*` headers.
+- **Visibility controls.** `accessVisibility` (`all`, `owners_admins`, `admins`) and `requestVisibility` (`all`, `participants`) restrict read views and catalog duplicate/pending markers independently; conflict responses mask hidden items behind `request_unavailable` and block non-admin requests for others with `request_for_others_closed` when `requestVisibility` is `participants`.
+
+### Package Layering
+
+Dependency direction is enforced bottom-up by `bun run layers:check` ([`scripts/check-layers.ts`](../scripts/check-layers.ts), [`scripts/package-layers.json`](../scripts/package-layers.json)):
+
+1. **Tier 0:** `@dopusk/config`, `@dopusk/i18n` (only `@dopusk/config` reads `process.env` / `Bun.env`, alongside `apps/*/src/main.ts` composition roots).
+2. **Tier 1:** `@dopusk/observability`, `@dopusk/connector-kit`, `@dopusk/contract` (`createApp(handlers)`, zod DTOs, OpenAPI, `App` type for Eden Treaty).
+3. **Tier 2:** `@dopusk/db` (Kysely client, migrations, `pg-boss` setup, role grants).
+4. **Tier 3:** `@dopusk/core` (domain use cases and state machines; pure runtime: forbids `Bun.*`, runtime `node:*`, `fetch`, and `elysia`; uses `Clock` rather than `Date.now()`).
+5. **Tier 4:** `@dopusk/connector-keycloak`, `@dopusk/connector-gitlab`, `@dopusk/notify`, `@dopusk/ui`.
+6. **Apps:** `apps/api`, `apps/worker`, `apps/cli`, `apps/web` (thin adapters over `core` and `contract`).
+
+`core` and `api` may import from `connector-*` only the `/schema` subpath (zod schemas and metadata, zero network code).
+
+---
+
+## 2. Data Model
+
+The canonical PostgreSQL 18 schema is defined by the TypeScript migrations in [`packages/db/src/migrations/`](../packages/db/src/migrations/) and verified against [`packages/db/schema.dump.sql`](../packages/db/schema.dump.sql) via `bun run db:schema:check`:
+
+- [`001_domain_schema.ts`](../packages/db/src/migrations/001_domain_schema.ts) — 17 domain tables, constraints, indexes, and append-only audit triggers.
+- [`002_auth_schema.ts`](../packages/db/src/migrations/002_auth_schema.ts) — 4 `better-auth` tables (`auth_*`).
+- [`003_app_role_grants.ts`](../packages/db/src/migrations/003_app_role_grants.ts) — least-privilege grants for `dopusk_app`.
+
+### Entities
+
+| Group | Tables | Purpose and key invariants |
+|---|---|---|
+| **People & Auth** | `person`, `external_account`, `auth_user`, `auth_session`, `auth_account`, `auth_verification` | `person` holds `login`, `kind` (`employee`, `guest`, `legacy`, `service`), and `status` (`pending`, `active`, `disabled`); email is case-insensitively unique for `employee` and `guest`. `external_account` maps `(system_id, external_id)` and at most one account per `(system_id, person_id)`. `auth_user` links `person_id UNIQUE` and `locale` (`ru`, `en`). `auth_account` enforces zero stored tokens/passwords. |
+| **Catalog & Settings** | `target_system`, `entitlement`, `system_owner`, `entitlement_owner`, `setting` | `target_system` rows are synced from `systems[]` config by `dopusk migrate` and store system `mark` (0–11) and cached favicon (`<= 64 KiB` PNG/ICO). `entitlement` enforces one item per `(system_id, external_ref->>'object')`, `approval_class` (`standard`, `privileged`), `term_policy` (`class`, `fixed`, `perpetual`), `reconcile_mode`, `revision`, and `retired_at`. Owners on `system_owner` inherit to all system entitlements; `entitlement_owner` adds item-level owners. `setting` stores admin working rules in `jsonb` with optimistic `revision`. |
+| **Requests & Grants** | `request`, `request_item`, `approval`, `access_grant` | `request` (`access`, `onboarding`, `offboarding`) status is derived by `core`, never set manually. `request_item` (`grant`, `extension`) enforces unique `(request_id, entitlement_id)` and `cancel_reason`. `approval` enforces one decision per `(request_item_id, step)` (`1` or `2`) and one per `(request_item_id, approver_id)` (distinct approvers). `access_grant` (`request`, `import`, `bootstrap`) enforces at most one open grant (`pending`, `active`, `revoking`) per `(person_id, entitlement_id)` via `access_grant_open_uq`, and `revoke_reason` (`expired`, `manual`, `given_up`, `offboarding`). |
+| **Snapshot, Drift & Outbox** | `external_object`, `reconcile_run`, `drift_event`, `notification`, `outbox_task` | `external_object` caches `group`, `role`, `account`, and `membership` snapshots. `reconcile_run` records effective system `ceiling` and counts. `drift_event` enforces at most one open `extra` per `(entitlement_id, external_account_id)` and one open `missing` per `grant_id`, storing `details` and `last_error`. `notification` enforces unique `dedupe_key`. `outbox_task` logs 8 operation types (`sync_grant`, `ensure_account`, `disable_account`, `apply_entitlement`, `refresh_snapshot`, `check_connection`, `notify`, `resolve_drift`) with partial uniqueness on `idempotency_key` where `status = 'queued'`. |
+| **Audit** | `audit_event` | Append-only log (`actor_kind`: `user`, `system`, `agent`, `action`, `object_type`, `object_id`, `correlation_id`, `details`). No foreign keys so history outlives deleted rows. |
+
+---
+
+## 3. State Machines
+
+### Request (`request.status`)
+
+`request.status` is computed by `core`, never set manually:
+
+- For `access` and `onboarding`: `recalculateRequestStatuses` ([`packages/core/src/catalog/request-status.ts`](../packages/core/src/catalog/request-status.ts)) derives status from item statuses (`pending` -> `in_progress` -> `completed` / `rejected` / `cancelled` / `failed`, or directly `pending` -> `completed` when all decided items provision immediately such as an approved extension), except `onboarding` stays `in_progress` (or enters `failed`) until `ensure_account` completes and `person.status` becomes `active`.
+- For `offboarding`: `recalculateOffboardingStatus` ([`packages/core/src/offboarding/service.ts`](../packages/core/src/offboarding/service.ts)) tracks requests without items. An `offboarding` request starts in `in_progress` (or `completed` directly if there are no open grants to revoke and no `disable_account` tasks to run), remains `in_progress` while any grant is in `revoking` or any `disable_account` task is not `done`, enters `failed` when no queued tasks remain (`queuedCount === 0`) and at least one `disable_account` or revocation `sync_grant` task has `failed`, and becomes `completed` once all revocations and `disable_account` tasks finish.
+
+```mermaid
+stateDiagram-v2
+    [*] --> pending : access or onboarding submitted
+    [*] --> in_progress : offboarding submitted (with revocations or disable_account tasks)
+    [*] --> completed : offboarding submitted (no revocations or accounts to disable)
+    pending --> in_progress : all items decided, >=1 approved
+    pending --> completed : all decided items provisioned immediately (e.g. extension)
+    pending --> rejected : all items rejected
+    pending --> cancelled : author cancelled or auto-cancel timeout
+    in_progress --> completed : all approved items provisioned (and account active for onboarding), or offboarding finished
+    in_progress --> cancelled : approved grant revoked before provisioning, 0 provisioned items
+    in_progress --> failed : item, onboarding ensure_account, or offboarding disable_account/sync_grant failed
+    failed --> in_progress : admin retry
+    failed --> cancelled : offboarding cancelled remaining items, 0 provisioned items
+    completed --> [*]
+    rejected --> [*]
+    cancelled --> [*]
+```
+
+### Request Item (`request_item.status`)
+
+An `extension` item targets an existing `active` grant; final approval shifts that grant's `expires_at` and marks the item `provisioned` directly without creating a new grant.
+
+```mermaid
+stateDiagram-v2
+    [*] --> pending
+    pending --> approved : final approval step passed / create pending grant + sync_grant
+    pending --> provisioned : extension approved / extend active grant expires_at
+    pending --> rejected : approver rejected (comment required)
+    pending --> cancelled : author_cancelled, retired, auto_cancel_timeout, offboarding, term_passed, already_granted, or grant_revoked
+    approved --> provisioned : worker sync_grant succeeded
+    approved --> cancelled : grant revoked before sync (grant_revoked, offboarding, term_passed)
+    approved --> failed : sync_grant retries exhausted or permanent error
+    failed --> approved : admin retry
+    failed --> cancelled : offboarding
+    provisioned --> [*]
+    rejected --> [*]
+    cancelled --> [*]
+```
+
+### Access Grant (`access_grant.status`)
+
+At most one grant per `(person_id, entitlement_id)` can be in `pending`, `active`, or `revoking` at any time.
+
+```mermaid
+stateDiagram-v2
+    [*] --> pending : item approved / enqueue sync_grant
+    [*] --> active : imported or bootstrapped
+
+    pending --> active : sync_grant provisioned membership
+    pending --> failed : retries exhausted or permanent error
+    pending --> revoking : early revoke, offboarding, or expired before sync / enqueue revoke
+
+    failed --> pending : admin retry / enqueue sync_grant
+    failed --> revoking : admin close or offboarding / enqueue revoke
+
+    active --> active : extension approved (expires_at updated), expiry reminder, or missing-drift re-grant
+    active --> revoking : expired, manual revoke, holder giveUp, or offboarding / enqueue revoke
+
+    revoking --> revoking : connector retryable error / retry with backoff
+    revoking --> revoked : connector revoked membership or account absent
+
+    revoked --> [*]
+```
+
+---
+
+## 4. Reliability Guarantees
+
+- **Transactional outbox.** State mutations, `audit_event`, `notification`, and `pg-boss` job enqueue (`apiBoss.send(name, data, { db: fromKysely(trx) })`) execute in one Kysely transaction ([ADR-0001](adr/0001-better-auth-and-pg-boss.md)). `outbox_task` is the durable log and result table for `202 { taskId }` -> `GET /api/tasks/:id` polling. Uniqueness on `idempotency_key` applies only while `status = 'queued'`, so completed or failed tasks can be retried cleanly.
+- **Convergent `sync_grant` and lock-guarded `ensure_account`.** `sync_grant` locks the `access_grant` row (`FOR UPDATE`) and converges external state to the DB status (`pending` -> grant; `active` -> re-grant / update expiry; `revoking` -> revoke, or mark `revoked` if the external account does not exist). If the holder is disabled, `pending`/`active` grants switch to `revoking` (`offboarding`) instead of granting; if a `pending` grant's `expires_at` passed before execution, it switches to `revoking` (`expired`) and cancels the item (`term_passed`). `ensure_account` checks `person.status` under lock so an in-flight onboarding never creates an account after offboarding.
+- **Retries and error classification.** `retryable` connector errors retry with exponential backoff (up to 10 retries, `outbox.retryLimit`; delay from 30s to 10m, `outbox.retryDelay` and `outbox.retryDelayMax`) before marking `failed` and notifying admins; `permanent` errors fail immediately without retries.
+- **Strict expiry.** Scheduled expiry checks run every 5 minutes (configurable) and revoke expired grants without confirmation. Perpetual grants (`expires_at IS NULL`) are revoked only manually, by holder `giveUp`, or by offboarding (reconciliation never revokes grants in `dopusk`).
+- **At-least-once email and deduped notifications.** `notification.dedupe_key` prevents duplicate notifications after restarts. When `notify.email.enabled` is true, participant emails are written in the same transaction as the domain change and sent by `worker`: people without an email or not `active` receive none, shared lowercase mailboxes collapse to one email, panel visibility (`canPersonSee`) is re-checked at send time, and SMTP delivery is at-least-once (preserving `Message-ID` on crash recovery). SMTP `4xx`/network/timeout errors retry; `5xx`/auth errors fail as `permanent`, recording only the error class and reply code (never raw server responses).
+  - `request.submitted` -> `author` only (email-only event; never sent to a channel)
+  - `request.for_recipient` -> `beneficiary` (when submitted for another person)
+  - `request.awaiting_approval` -> eligible approvers of the current step (excluding author, beneficiary, and previous-step approver; one email per item)
+  - `item.approved` / `item.rejected` -> `author` and `beneficiary` (`beneficiary` for approved extensions)
+  - `grant.active` -> `holder` and `author` (holder first for shared-mailbox locale)
+  - `grant.expiry_reminder` / `grant.revoked` -> `holder`
+  - `item.cancelled_by_requester` -> `beneficiary` only when `author != beneficiary`
+  - `request.auto_cancelled`, `item.cancelled_retired`, `extension.cancelled_retired`, `extension.cancelled_grant_revoked` -> `author`
+  - Admin/operational events (`grant.failed`, `revoke.failed`, `drift.*`, `secret.*`, `role.*`, `settings.changed`, `offboarding.completed`, `account.*`, `entitlement.*`, `cli.*`) -> notification channel only (no participant emails)
+- **Reconciliation guarantees.** Effective mode for an entitlement is `min(entitlement.reconcile_mode, system.reconcileCeiling, global DOPUSK_RECONCILE_CEILING)`. Setting `DOPUSK_RECONCILE_CEILING=enforce` is rejected at startup; valid overrides are `observe` and `off` (logged as an audit event on worker start and surfaced as a banner in the panel). `enforce` has no circuit breaker or batch threshold: it removes all `extra` access and re-grants all `missing` access. Incomplete connector responses fail as errors rather than empty snapshots. Pairs with an open `pending` or `revoking` grant are excluded from drift comparison; `resolve_drift` re-checks grant state under lock (`disappeared` if an open grant appeared). Failed missing-drift re-grants leave the grant `active` and record `last_error`; automatic re-grant pauses while `last_error` is set and snapshot `details` remain unchanged.
+- **Append-only audit log.** `dopusk_app` holds only `INSERT` and `SELECT` on `audit_event`, backed by `BEFORE UPDATE OR DELETE` and `BEFORE TRUNCATE` triggers that raise an exception for all roles. Every event is also emitted to structured logs.
+- **Backup restore and clock safety.** Restores follow the backup-restore runbook: start with `DOPUSK_RECONCILE_CEILING=observe` and `worker` at `0` replicas, inspect queued tasks and expired grants, then start `worker` and resolve drift before removing the ceiling override. `DOPUSK_CLOCK_FILE` is rejected at startup when `DOPUSK_ENV=production`.
+
+---
+
+## 5. Connectors and the Connector Kit
+
+[`@dopusk/connector-kit`](../packages/connector-kit/src/index.ts) defines the shared contract between `core`/`worker` and external systems:
+
+- **Interface (`Connector`):**
+  - Required: `describe`, `check`, `listObjects`, `listMembers`, `grant`, `revoke`.
+  - Optional capabilities: `ensureAccount`, `disableAccount`, `ensureEntitlement`.
+  - Idempotent outcomes: `changed` or `already` (plus `passwordSetupPending` on `ensureAccount` `already` when an invite email is still pending).
+  - Error model: `ConnectorError` with `kind` (`retryable` | `permanent`), a closed `ConnectorErrorReason` code (`account_missing`, `group_missing`, `role_missing`, `system_denied`, `protected_account`, `email_missing`, `email_mismatch`, `mail_not_configured`, `system_unavailable`, `unknown`), optional `retryAfterMs`, and technical text kept out of UI responses.
+- **Split `/schema` entry.** Each connector exposes `@dopusk/connector-<type>/schema` containing `ConnectorSchema` (`type`, `capabilities`, and `externalRef` zod schema with canonical `object: string`) with zero network dependencies, allowing `core` and `api` to validate catalog entries without importing connector runtime code.
+- **Registry and extensibility.** `createConnector(registry, type, context)` wires `connection` config and resolved `secrets` (the kit never reads environment variables directly). Adding a new system type requires a connector package implementing `Connector` and `/schema`, a registry entry, and passing the shared connector contract test suite — without changing the database schema or request workflow.
+
+### MVP Connectors
+
+- **Keycloak (`@dopusk/connector-keycloak`, Keycloak >= 26.8.2).** Manages groups, realm/client role mappings, group membership, account creation (`UPDATE_PASSWORD` action email), and account disable + session logout via a confidential service client under FGAP v2 ([ADR-0002](adr/0002-keycloak-service-client.md)). Enforces built-in and configured `forbiddenRoles` using whitespace-trimmed canonical role names (`canonicalRoleName`), both at catalog validation time and against transitive composite role closures marked during snapshot refresh.
+- **GitLab (`@dopusk/connector-gitlab`).** Manages `group:<path>` and `project:<path>` memberships with `expires_at` and a single `accessLevel` (`guest`..`owner`) per entitlement (**one object — one level**), plus optional OIDC-linked account creation and user blocking. Uses a dedicated admin PAT (`api`, plus `admin_mode` when enabled) with defense-in-depth `connection.scope` (`groups`, `projects`, `usernamePrefix`) and `protectedAccounts` (`root`, the account of the token and active dopusk administrators are always protected) ([ADR-0003](adr/0003-gitlab-admin-token.md)).
+
+---
+
+## 6. Sizing Targets and Operational Defaults
+
+- **Scale target:** ~100 managed users on a single PostgreSQL 18 instance with 1–2 `api` replicas and 1 `worker` replica.
+- **Latency targets:** entitlement provisioning within 2 minutes of final approval (when the target system is reachable); web page render within 2 seconds.
+- **Database connection budget:** `db.maxConnections` (default `10`) plus `pg-boss`'s internal pool (default `10`) per `api` and `worker` replica (plus transient `migrate` pools during rollouts). Use direct connections or session-mode pooling (not transaction-mode pooling) because `pg-boss` and advisory locks use session state.
+- **Default intervals and limits:**
+  - Expiry sweep: `5m` (`lifecycle.expiryEvery`)
+  - Snapshot & reconciliation: `15m` (`snapshot.interval`)
+  - Expiry reminders: daily at `06:00` UTC (default class schedule `14, 7, 1` days)
+  - Secret expiry check: daily at `03:00` UTC (`30`, `7`, and `0` day warnings via `secretExpiresAt`)
+  - Outbox retries: up to `10` (`outbox.retryLimit`), `30s` initial delay, `10m` max delay (`outbox.retryDelay`, `outbox.retryDelayMax`)
+  - Session lifetime: `12h` (`auth.sessionLifetime`)
+  - Default DB settings: `autoCancelDays = 14`, `extensionWindowDays = 14`, `registration.mode = closed`, `defaultLanguage = ru`
+  - System favicon cache: `PNG` or `ICO` up to `64 KiB` (no SVG, no JS execution, no cross-host redirects)
+
+---
+
+## 7. Known Limitations and Residual Risks
+
+1. **Keycloak 26.8.2 FGAP v2 `Users:manage` and `Groups:manage` granularity.** FGAP v2 does not separate disabling users (`PUT /users/{id}`) from editing email / triggering `execute-actions-email` or resetting passwords (`PUT /users/{id}/reset-password`) on unprotected accounts, and `Groups:manage` allows deleting any realm group ([ADR-0002](adr/0002-keycloak-service-client.md)). Mitigations: explicit negative overrides (`dopusk-users-deny-protected`) for `dopusk` admins and break-glass accounts, read-only user-profile `email`, secret isolation in `worker`, audit logging, and `observe` ceiling before `enforce`. Revisit when upgrading Keycloak.
+2. **Keycloak server version invisibility.** Realm-scoped service clients receive no `systemInfo.version` on `GET /admin/serverinfo`; `check()` emits a version-unknown warning and operators verify `>= 26.8.2` during installation/upgrades.
+3. **Static composite-role closure in Keycloak FGAP.** `dopusk-roles-deny-forbidden` stores a setup-time snapshot of forbidden composite role IDs, and snapshot-based catalog rejection catches new wrappers only after the next successful snapshot refresh. Re-run `bun run keycloak:setup` after any role-hierarchy change ([ADR-0002](adr/0002-keycloak-service-client.md)).
+4. **Instance-wide GitLab admin token.** GitLab PATs cannot scope user creation or blocking to specific groups ([ADR-0003](adr/0003-gitlab-admin-token.md)). Mitigations: dedicated service admin account, 1-year expiry with 30/7-day alerts, `connection.scope` guards in the connector, `protectedAccounts`, `redirect: "manual"`, and secret isolation in `worker`.
+5. **Shared DB role (`dopusk_app`) between `api` and `worker`.** Isolates connector secrets from `api` rather than preventing DB-level tampering if `api` were compromised.
+6. **Non-instantaneous revocation in target tools.** Existing OIDC sessions or PATs in external systems remain valid until their own TTL expires even after membership revocation or account disablement.
+7. **Manual offboarding trigger.** There is no HRIS integration in MVP; an administrator initiates offboarding manually.
+8. **Cross-origin guard scope.** Browsers that send neither `Sec-Fetch-Site` nor `Origin` on unsafe requests pass the cross-origin guard alongside non-browser clients.
+
+---
+
+## Related Documentation
+
+- [ADOPTION.md](ADOPTION.md) — IaC boundary (`removed` blocks) and `import` -> `observe` -> `enforce` rollout.
+- [API.md](API.md) — canonical HTTP route table and error envelope.
+- [ADMIN.md](ADMIN.md) — operational guide for settings, catalog, import, reconciliation, and secret rotation.
+- [INSTALL.md](INSTALL.md) — Kubernetes/Helm deployment, secrets, and connector setup.
+- [USER.md](USER.md) — end-user guide.
+- [STACK.md](STACK.md) — pinned runtime and library versions.
+- [runbooks/](runbooks/) — incident, restore, role-change, and compromise runbooks.
+- [adr/](adr/) — architecture decision records ([ADR-0001](adr/0001-better-auth-and-pg-boss.md), [ADR-0002](adr/0002-keycloak-service-client.md), [ADR-0003](adr/0003-gitlab-admin-token.md)).

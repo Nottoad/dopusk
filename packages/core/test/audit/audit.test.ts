@@ -1,0 +1,421 @@
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
+import { loadConfig } from "@dopusk/config";
+import {
+  AUDIT_ACTIONS as CONTRACT_AUDIT_ACTIONS,
+  AUDIT_OBJECT_TYPES as CONTRACT_AUDIT_OBJECT_TYPES,
+} from "@dopusk/contract";
+import { initObservability, type ObservabilityRuntime } from "@dopusk/observability";
+import { createTestDatabase, ManualClock, type TestDatabase } from "@dopusk/testing";
+import {
+  type Actor,
+  AppError,
+  AUDIT_ACTION,
+  AUDIT_ACTIONS,
+  AUDIT_OBJECT_TYPE,
+  AUDIT_OBJECT_TYPES,
+  type AuditReceipt,
+  audit,
+  auditedTransaction,
+  listAuditEvents,
+  validateAuditDetails,
+} from "../../src/index";
+
+const TEST_ENV: Record<string, string> = {
+  DOPUSK_ENV: "test",
+  DOPUSK_APP_BASE_URL: "https://dopusk.example.com",
+  DOPUSK_AUTH_ISSUER: "https://idp.example.com/realms/main",
+  DOPUSK_AUTH_CLIENT_ID: "dopusk-web",
+  DOPUSK_AUTH_IDENTITY_SYSTEM: "keycloak",
+  DOPUSK_DATABASE_URL: "postgres://user:pass@127.0.0.1:5432/dopusk",
+  DOPUSK_AUTH_SECRET: "test-session-secret-value",
+  DOPUSK_OIDC_CLIENT_SECRET: "test-oidc-secret-value",
+};
+
+describe("core audit log", () => {
+  let db: TestDatabase;
+  let activeRuntime: ObservabilityRuntime | undefined;
+
+  beforeAll(async () => {
+    db = await createTestDatabase();
+  }, 120_000);
+
+  afterEach(async () => {
+    await activeRuntime?.shutdown();
+    activeRuntime = undefined;
+  });
+
+  afterAll(async () => {
+    await db?.stop();
+  }, 60_000);
+
+  it("validates details against secrets, tokens, and unknown reason codes", () => {
+    expect(
+      validateAuditDetails({
+        reason: "manual",
+        comment: "Revoked on request",
+        before: { role: "user" },
+        after: { role: "admin" },
+      }),
+    ).toEqual({
+      reason: "manual",
+      comment: "Revoked on request",
+      before: { role: "user" },
+      after: { role: "admin" },
+    });
+
+    const forbiddenPayloads: unknown[] = [
+      { password: "not-allowed-password" },
+      { nested: { accessToken: "tok" } },
+      { before: [{ clientSecret: "sec" }] },
+      { authorization: "Bearer abcdef123456" },
+      { note: "Bearer raw-bearer-token-1234" },
+      { note: "glpat-abcdef1234567890" },
+      { note: "postgres://user:secretpass@example.com/app" },
+      { reason: "not_in_writing_catalog" },
+      { comment: 123 },
+    ];
+
+    for (const payload of forbiddenPayloads) {
+      expect(() => validateAuditDetails(payload, ["runtime-secret-xyz"])).toThrow(AppError);
+    }
+
+    expect(() =>
+      validateAuditDetails({ note: "contains runtime-secret-xyz here" }, ["runtime-secret-xyz"]),
+    ).toThrow(AppError);
+  });
+
+  it("enforces transactional audit recording at compile time", () => {
+    const actor: Actor = { kind: "system", login: "system" };
+    const compileCheck = async () => {
+      // @ts-expect-error audit() requires Transaction<DB>, not DopuskDatabase
+      await audit(db.appDb, actor, {
+        action: AUDIT_ACTION.CLI_COMMAND_EXECUTED,
+        objectType: AUDIT_OBJECT_TYPE.CLI,
+      });
+
+      // @ts-expect-error auditedTransaction requires an AuditReceipt from audit()
+      await auditedTransaction(db.appDb, { actor }, async ({ trx }) => {
+        await trx
+          .insertInto("person")
+          .values({ login: "missing.audit", full_name: "Missing Audit" })
+          .execute();
+        return { result: "ok" };
+      });
+
+      const fakeReceipt = {
+        event: {
+          id: 1,
+          occurredAt: "2026-11-29T10:00:00.000Z",
+          actorKind: "system" as const,
+          actorLogin: "system",
+          action: AUDIT_ACTION.CLI_COMMAND_EXECUTED,
+          objectType: AUDIT_OBJECT_TYPE.CLI,
+          details: {},
+        },
+      };
+      await auditedTransaction(db.appDb, { actor }, async () => {
+        // @ts-expect-error AuditReceipt cannot be forged without calling audit()
+        const typedReceipt: AuditReceipt = fakeReceipt;
+        return { result: "ok", audit: typedReceipt };
+      });
+    };
+    expect(typeof compileCheck).toBe("function");
+  });
+
+  it("rejects an AuditReceipt belonging to a different transaction", async () => {
+    const actor: Actor = { kind: "system", login: "system" };
+    let capturedReceipt: AuditReceipt | undefined;
+
+    await auditedTransaction(db.appDb, { actor }, async ({ audit: record }) => {
+      const receipt = await record({
+        action: AUDIT_ACTION.CLI_COMMAND_EXECUTED,
+        objectType: AUDIT_OBJECT_TYPE.CLI,
+      });
+      capturedReceipt = receipt;
+      return { result: "first", audit: receipt };
+    });
+
+    expect(capturedReceipt).toBeDefined();
+    if (!capturedReceipt) {
+      throw new Error("Expected receipt from first transaction");
+    }
+    const foreignReceipt = capturedReceipt;
+
+    await expect(
+      auditedTransaction(db.appDb, { actor }, async () => ({
+        result: "second",
+        audit: foreignReceipt,
+      })),
+    ).rejects.toThrow(AppError);
+  });
+
+  it("does not fail the committed use case if post-commit audit logging throws", async () => {
+    const actor: Actor = { kind: "system", login: "system" };
+    const correlationId = "44444444-5555-4666-8777-888888888888";
+
+    const result = await auditedTransaction(
+      db.appDb,
+      {
+        actor,
+        correlationId,
+        logger: {
+          info: () => {
+            throw new Error("sink down");
+          },
+        },
+      },
+      async ({ trx, audit: record }) => {
+        const inserted = await trx
+          .insertInto("person")
+          .values({
+            login: "logfail.user",
+            full_name: "Logfail User",
+            kind: "employee",
+            status: "active",
+          })
+          .returning("id")
+          .executeTakeFirstOrThrow();
+
+        const personId = Number(inserted.id);
+        const receipt = await record({
+          action: AUDIT_ACTION.PERSON_ONBOARDED,
+          objectType: AUDIT_OBJECT_TYPE.PERSON,
+          objectId: personId,
+        });
+        return { result: personId, audit: receipt };
+      },
+    );
+
+    expect(result).toBeGreaterThan(0);
+
+    const auditRows = await db.appDb
+      .selectFrom("audit_event")
+      .select("id")
+      .where("correlation_id", "=", correlationId)
+      .execute();
+    expect(auditRows).toHaveLength(1);
+  });
+
+  it("rolls back both data and audit event on failure without writing LogTape logs", async () => {
+    const lines: string[] = [];
+    const config = loadConfig(TEST_ENV, { profile: "api" });
+    activeRuntime = await initObservability({
+      component: "core-audit-test",
+      config,
+      metricsHost: "127.0.0.1",
+      metricsPort: 0,
+      writeLogLine: (line) => lines.push(line),
+    });
+
+    const clock = new ManualClock("2026-11-29T10:00:00.000Z");
+    const actor: Actor = { kind: "system", login: "system" };
+    const correlationId = "11111111-2222-4333-8444-555555555555";
+
+    await expect(
+      auditedTransaction(
+        db.appDb,
+        { actor, clock, correlationId },
+        async ({ trx, audit: record }) => {
+          const inserted = await trx
+            .insertInto("person")
+            .values({
+              login: "rollback.user",
+              full_name: "Rollback User",
+              kind: "employee",
+              status: "active",
+            })
+            .returning("id")
+            .executeTakeFirstOrThrow();
+
+          await record({
+            action: AUDIT_ACTION.PERSON_ONBOARDED,
+            objectType: AUDIT_OBJECT_TYPE.PERSON,
+            objectId: Number(inserted.id),
+            details: { login: "rollback.user" },
+          });
+
+          throw new Error("Simulated failure after audit insert");
+        },
+      ),
+    ).rejects.toThrow("Simulated failure after audit insert");
+
+    const personRow = await db.appDb
+      .selectFrom("person")
+      .select("id")
+      .where("login", "=", "rollback.user")
+      .executeTakeFirst();
+    expect(personRow).toBeUndefined();
+
+    const auditRows = await db.appDb
+      .selectFrom("audit_event")
+      .select("id")
+      .where("correlation_id", "=", correlationId)
+      .execute();
+    expect(auditRows).toHaveLength(0);
+
+    const auditLogLines = lines
+      .map((line) => JSON.parse(line) as Record<string, unknown>)
+      .filter((entry) => entry.category === "dopusk.audit");
+    expect(auditLogLines).toHaveLength(0);
+  });
+
+  it("commits audit event and duplicates it as a LogTape line with matching correlation_id", async () => {
+    const lines: string[] = [];
+    const config = loadConfig(TEST_ENV, { profile: "api" });
+    activeRuntime = await initObservability({
+      component: "core-audit-test",
+      config,
+      metricsHost: "127.0.0.1",
+      metricsPort: 0,
+      writeLogLine: (line) => lines.push(line),
+    });
+
+    const clock = new ManualClock("2026-11-29T10:15:00.000Z");
+    const agentActor: Actor = {
+      kind: "agent",
+      agentId: "mcp-1",
+      login: "automation.agent",
+    };
+    const correlationId = "22222222-3333-4444-8555-666666666666";
+
+    const createdPersonId = await auditedTransaction(
+      db.appDb,
+      { actor: agentActor, clock, correlationId },
+      async ({ trx, audit: record }) => {
+        const inserted = await trx
+          .insertInto("person")
+          .values({
+            login: "committed.user",
+            full_name: "Committed User",
+            kind: "employee",
+            status: "active",
+          })
+          .returning("id")
+          .executeTakeFirstOrThrow();
+
+        const personId = Number(inserted.id);
+        const receipt = await record({
+          action: AUDIT_ACTION.PERSON_ONBOARDED,
+          objectType: AUDIT_OBJECT_TYPE.PERSON,
+          objectId: personId,
+          details: { after: { login: "committed.user" } },
+        });
+        return { result: personId, audit: receipt };
+      },
+    );
+
+    const dbRow = await db.appDb
+      .selectFrom("audit_event")
+      .selectAll()
+      .where("correlation_id", "=", correlationId)
+      .executeTakeFirstOrThrow();
+
+    expect(dbRow.actor_kind).toBe("agent");
+    expect(dbRow.actor_id).toBeNull();
+    expect(dbRow.actor_login).toBe("automation.agent");
+    expect(dbRow.action).toBe(AUDIT_ACTION.PERSON_ONBOARDED);
+    expect(dbRow.object_type).toBe(AUDIT_OBJECT_TYPE.PERSON);
+    expect(Number(dbRow.object_id)).toBe(createdPersonId);
+
+    const auditLogEntry = lines
+      .map((line) => JSON.parse(line) as Record<string, unknown>)
+      .find((entry) => entry.category === "dopusk.audit");
+    expect(auditLogEntry).toBeDefined();
+    expect(auditLogEntry?.correlation_id).toBe(correlationId);
+    expect(auditLogEntry?.action).toBe(AUDIT_ACTION.PERSON_ONBOARDED);
+    expect(auditLogEntry?.object_type).toBe(AUDIT_OBJECT_TYPE.PERSON);
+    expect(auditLogEntry?.object_id).toBe(createdPersonId);
+    expect(auditLogEntry?.actor).toEqual({
+      kind: "agent",
+      login: "automation.agent",
+    });
+  });
+
+  it("persists audit events after the actor person is renamed and offboarded", async () => {
+    const clock = new ManualClock("2026-11-29T10:30:00.000Z");
+    const person = await db.appDb
+      .insertInto("person")
+      .values({
+        login: "elena.original",
+        full_name: "Elena Original",
+        email: "elena.original@example.com",
+        kind: "employee",
+        status: "active",
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+
+    const personId = Number(person.id);
+    const adminActor: Actor = {
+      kind: "user",
+      userId: "auth-elena",
+      personId,
+      login: "elena.original",
+      role: "admin",
+      locale: "en",
+    };
+    const correlationId = "33333333-4444-4555-8666-777777777777";
+
+    await auditedTransaction(
+      db.appDb,
+      { actor: adminActor, clock, correlationId },
+      async ({ audit: record }) => {
+        const receipt = await record({
+          action: AUDIT_ACTION.CATALOG_CHANGED,
+          objectType: AUDIT_OBJECT_TYPE.ENTITLEMENT,
+          objectId: 99,
+          details: { before: { name: "Old" }, after: { name: "New" } },
+        });
+        return { result: receipt.event.id, audit: receipt };
+      },
+    );
+
+    await db.appDb
+      .updateTable("person")
+      .set({
+        login: "elena.renamed",
+        status: "disabled",
+        disabled_at: clock.now(),
+      })
+      .where("id", "=", person.id)
+      .execute();
+
+    const page = await listAuditEvents(db.appDb, adminActor, { correlationId });
+    expect(page.items).toHaveLength(1);
+    expect(page.items[0]).toMatchObject({
+      actorKind: "user",
+      actorId: personId,
+      actorLogin: "elena.original",
+      action: AUDIT_ACTION.CATALOG_CHANGED,
+      objectType: AUDIT_OBJECT_TYPE.ENTITLEMENT,
+      objectId: 99,
+      correlationId,
+    });
+  });
+
+  it("shares the closed audit action and object type lists with @dopusk/contract and rejects unknown values", async () => {
+    expect([...AUDIT_ACTIONS]).toEqual([...CONTRACT_AUDIT_ACTIONS]);
+    expect([...AUDIT_OBJECT_TYPES]).toEqual([...CONTRACT_AUDIT_OBJECT_TYPES]);
+    expect(AUDIT_ACTIONS as readonly string[]).not.toContain("drift.detected");
+    for (const removed of [
+      "auth_session",
+      "approval",
+      "reconcile_run",
+      "outbox_task",
+      "notification",
+    ]) {
+      expect(AUDIT_OBJECT_TYPES as readonly string[]).not.toContain(removed);
+    }
+
+    const actor: Actor = { kind: "system", login: "system" };
+    await expect(
+      auditedTransaction(db.appDb, { actor }, async ({ audit: record }) => {
+        const receipt = await record({
+          action: AUDIT_ACTION.CLI_COMMAND_EXECUTED,
+          objectType: "reconcile_run" as never,
+        });
+        return { result: "bad", audit: receipt };
+      }),
+    ).rejects.toThrow(AppError);
+  });
+});

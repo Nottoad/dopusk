@@ -1,0 +1,413 @@
+import type { MeResponse } from "@dopusk/contract";
+import { createMeResponse } from "@dopusk/contract/testing";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { HttpResponse, http } from "msw";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { buildSignInUrl } from "../src/lib/authRedirect";
+import { I18nProvider } from "../src/lib/i18n";
+import { createQueryClient } from "../src/lib/query";
+import { resetMockState } from "../src/mocks/controller";
+import { mockServer } from "../src/mocks/server";
+import { routeTree } from "../src/routeTree.gen";
+
+beforeAll(() => {
+  mockServer.listen({ onUnhandledFrame: "error" });
+});
+
+afterEach(() => {
+  cleanup();
+  mockServer.resetHandlers();
+  resetMockState();
+  window.localStorage.clear();
+  window.sessionStorage.clear();
+});
+
+afterAll(() => {
+  mockServer.close();
+});
+
+function renderShellApp(initialPath = "/") {
+  const history = createMemoryHistory({ initialEntries: [initialPath] });
+  const router = createRouter({
+    routeTree,
+    history,
+    context: { productName: "dopusk" },
+  });
+
+  const queryClient = createQueryClient({
+    retry: false,
+    onUnauthenticated: (returnTo) => {
+      const target =
+        returnTo && returnTo !== "/"
+          ? returnTo
+          : history.location.pathname + history.location.search;
+      void router.navigate({
+        href: buildSignInUrl(target),
+      });
+    },
+  });
+
+  const result = render(
+    <QueryClientProvider client={queryClient}>
+      <I18nProvider initialLocale="en">
+        <RouterProvider router={router} />
+      </I18nProvider>
+    </QueryClientProvider>,
+  );
+
+  return { ...result, router, queryClient, history };
+}
+
+function mockMe(me: MeResponse) {
+  mockServer.use(http.get("*/api/me", () => HttpResponse.json(me)));
+}
+
+describe("@dopusk/web shell, role navigation, sign-in, and systems", () => {
+  it("shows navigation matching role and ownership from GET /api/me (three cases)", async () => {
+    // Case 1: Regular user (4 items, no Approvals, no Administration)
+    let approvalsCalled = 0;
+    mockMe(createMeResponse({ role: "user", owns: [], adminCount: undefined }));
+    mockServer.use(
+      http.get("*/api/approvals", () => {
+        approvalsCalled += 1;
+        return HttpResponse.json({ items: [], nextCursor: null });
+      }),
+    );
+
+    renderShellApp("/");
+    const userNav = await screen.findByRole("navigation", { name: "Primary navigation" });
+    await waitFor(() => {
+      expect(within(userNav).getByText("My access")).toBeDefined();
+    });
+    expect(within(userNav).getByText("Catalog")).toBeDefined();
+    expect(within(userNav).getByText("Requests")).toBeDefined();
+    expect(within(userNav).getByText("People")).toBeDefined();
+    expect(within(userNav).queryByText("Approvals")).toBeNull();
+    expect(within(userNav).queryByText("For owners")).toBeNull();
+    expect(within(userNav).queryByText("Administration")).toBeNull();
+    expect(within(userNav).queryByText("Systems")).toBeNull();
+    expect(approvalsCalled).toBe(0);
+
+    // Case 2: Resource owner (adds Approvals with counter, no Administration)
+    cleanup();
+    mockServer.resetHandlers();
+    mockMe(createMeResponse({ role: "user", owns: [10], adminCount: undefined }));
+
+    renderShellApp("/");
+    const ownerNav = await screen.findByRole("navigation", { name: "Primary navigation" });
+    await waitFor(() => {
+      expect(within(ownerNav).getByText("Approvals")).toBeDefined();
+      expect(within(ownerNav).getByText("1")).toBeDefined();
+    });
+    expect(within(ownerNav).getByText("For owners")).toBeDefined();
+    expect(within(ownerNav).getByText("My resources")).toBeDefined();
+    expect(within(ownerNav).queryByText("Administration")).toBeNull();
+    expect(within(ownerNav).queryByText("Catalog management")).toBeNull();
+    expect(within(ownerNav).queryByText("Systems")).toBeNull();
+
+    // Case 3: Admin (full set, Administration heading + 7 admin items)
+    cleanup();
+    mockServer.resetHandlers();
+    mockMe(createMeResponse({ role: "admin", owns: [10, 11], adminCount: 1 }));
+
+    renderShellApp("/");
+    const adminNav = await screen.findByRole("navigation", { name: "Primary navigation" });
+    await waitFor(() => {
+      expect(within(adminNav).getByText("Administration")).toBeDefined();
+    });
+    for (const label of [
+      "My access",
+      "Catalog",
+      "Requests",
+      "People",
+      "Approvals",
+      "Onboarding",
+      "Reconciliation",
+      "Audit log",
+      "Catalog management",
+      "Users and roles",
+      "Systems",
+      "Settings",
+    ]) {
+      expect(within(adminNav).getByText(label)).toBeDefined();
+    }
+    expect(
+      screen.getByText(
+        "There is only one admin. Add a second one so that someone can approve your requests.",
+      ),
+    ).toBeDefined();
+  });
+
+  it("updates navigation and shows No access when admin role is removed during a session", async () => {
+    let currentMe = createMeResponse({ role: "admin", owns: [], adminCount: 2 });
+    let systemsForbidden = false;
+
+    mockServer.use(
+      http.get("*/api/me", () => HttpResponse.json(currentMe)),
+      http.get("*/api/admin/systems", () => {
+        if (systemsForbidden) {
+          return HttpResponse.json(
+            {
+              code: "forbidden",
+              message: "Forbidden",
+              details: { reason: "visibility" },
+            },
+            { status: 403 },
+          );
+        }
+        return HttpResponse.json({ items: [] });
+      }),
+    );
+
+    renderShellApp("/");
+    const nav = await screen.findByRole("navigation", { name: "Primary navigation" });
+    await waitFor(() => {
+      expect(within(nav).getByText("Systems")).toBeDefined();
+    });
+
+    // Server removes admin role mid-session
+    currentMe = createMeResponse({ role: "user", owns: [], adminCount: undefined });
+    systemsForbidden = true;
+
+    fireEvent.click(within(nav).getByText("Systems"));
+
+    await waitFor(() => {
+      expect(screen.getByText("No access")).toBeDefined();
+    });
+    await waitFor(() => {
+      expect(within(nav).queryByText("Systems")).toBeNull();
+      expect(within(nav).queryByText("Administration")).toBeNull();
+    });
+  });
+
+  it("shows No access on direct admin URL navigation by regular user without fetching section data", async () => {
+    let adminSystemsRequests = 0;
+    mockMe(createMeResponse({ role: "user", owns: [], adminCount: undefined }));
+    mockServer.use(
+      http.get("*/api/admin/systems", () => {
+        adminSystemsRequests += 1;
+        return HttpResponse.json({ items: [] });
+      }),
+    );
+
+    renderShellApp("/admin/systems");
+
+    await waitFor(() => {
+      expect(screen.getByText("No access")).toBeDefined();
+      expect(screen.getByText("This section is open to admins only.")).toBeDefined();
+    });
+    expect(adminSystemsRequests).toBe(0);
+  });
+
+  it("displays distinct messages for each sign-in denied reason without navigation", async () => {
+    const cases: Array<[string, string]> = [
+      ["person_disabled", "Account is disabled. Contact an admin."],
+      ["sign_in_blocked", "Sign-in is blocked. Contact an admin."],
+      ["registration_closed", "Sign-in is open only to registered employees. Contact an admin."],
+      ["domain_not_allowed", "Email is not from an allowed domain or is not verified."],
+      [
+        "account_not_linked",
+        "Your sign-in account is not linked to your profile. Contact an admin.",
+      ],
+    ];
+
+    for (const [reason, expectedText] of cases) {
+      renderShellApp(`/login?reason=${reason}`);
+      await waitFor(() => {
+        expect(screen.getByText(expectedText)).toBeDefined();
+      });
+      expect(screen.queryByRole("navigation", { name: "Primary navigation" })).toBeNull();
+      expect(screen.getByRole("button", { name: "Sign in with SSO" })).toBeDefined();
+      cleanup();
+
+      renderShellApp(`/login?error=${reason}`);
+      await waitFor(() => {
+        expect(screen.getByText(expectedText)).toBeDefined();
+      });
+      cleanup();
+    }
+  });
+
+  it("redirects to sign-in on expired session and returns to the original page after sign-in", async () => {
+    let sessionValid = true;
+    let socialSignInCalls = 0;
+    mockServer.use(
+      http.get("*/api/me", () => {
+        if (!sessionValid) {
+          return HttpResponse.json(
+            { code: "unauthenticated", message: "Session expired" },
+            { status: 401 },
+          );
+        }
+        return HttpResponse.json(createMeResponse({ role: "admin", adminCount: 2 }));
+      }),
+      http.get("*/api/admin/systems", () => {
+        if (!sessionValid) {
+          return HttpResponse.json(
+            { code: "unauthenticated", message: "Session expired" },
+            { status: 401 },
+          );
+        }
+        return HttpResponse.json({ items: [] });
+      }),
+      http.post("*/api/auth/sign-in/social", async ({ request }) => {
+        const body = (await request.json()) as {
+          provider?: string;
+          callbackURL?: string;
+          errorCallbackURL?: string;
+        };
+        expect(body.provider).toBe("keycloak");
+        expect(body.callbackURL).toBe("/admin/systems?q=key");
+        expect(body.errorCallbackURL).toBe("/login");
+        socialSignInCalls += 1;
+        sessionValid = true;
+        return HttpResponse.json({ ok: true });
+      }),
+    );
+
+    const onUnauth = vi.fn();
+    const history = createMemoryHistory({ initialEntries: ["/admin/systems?q=key"] });
+    const router = createRouter({
+      routeTree,
+      history,
+      context: { productName: "dopusk" },
+    });
+    const qc = createQueryClient({
+      retry: false,
+      onUnauthenticated: () => {
+        onUnauth();
+        void router.navigate({ href: buildSignInUrl("/admin/systems?q=key") });
+      },
+    });
+    render(
+      <QueryClientProvider client={qc}>
+        <I18nProvider initialLocale="en">
+          <RouterProvider router={router} />
+        </I18nProvider>
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("No systems configured")).toBeDefined();
+    });
+
+    sessionValid = false;
+    void qc.invalidateQueries();
+
+    await waitFor(() => {
+      expect(onUnauth).toHaveBeenCalled();
+      expect(screen.getByText("Session expired")).toBeDefined();
+      expect(screen.getByRole("button", { name: "Sign in with SSO" })).toBeDefined();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Sign in with SSO" }));
+
+    await waitFor(() => {
+      expect(socialSignInCalls).toBe(1);
+      expect(router.state.location.pathname).toBe("/admin/systems");
+      expect(router.state.location.searchStr).toBe("?q=key");
+    });
+  });
+
+  it("saves language choice via PATCH /api/me and updates navigation labels", async () => {
+    let savedLocale: "ru" | "en" = "en";
+    mockServer.use(
+      http.get("*/api/me", () => HttpResponse.json(createMeResponse({ locale: savedLocale }))),
+      http.patch("*/api/me", async ({ request }) => {
+        const body = (await request.json()) as { locale: "ru" | "en" };
+        savedLocale = body.locale;
+        return HttpResponse.json(createMeResponse({ locale: savedLocale }));
+      }),
+    );
+
+    renderShellApp("/");
+    const nav = await screen.findByRole("navigation", { name: "Primary navigation" });
+    await waitFor(() => {
+      expect(within(nav).getByText("My access")).toBeDefined();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Language: English" }));
+
+    await waitFor(() => {
+      expect(savedLocale).toBe("ru");
+      expect(within(nav).getByText("Мои доступы")).toBeDefined();
+      expect(within(nav).getByText("Системы")).toBeDefined();
+    });
+  });
+
+  it("runs Test connection and Refresh snapshot on Systems page via task + poll without reload", async () => {
+    mockMe(createMeResponse({ role: "admin", adminCount: 2 }));
+
+    renderShellApp("/admin/systems");
+
+    await waitFor(() => {
+      expect(screen.getByText("Keycloak")).toBeDefined();
+      expect(screen.getByText("Enforce")).toBeDefined();
+      expect(screen.getByText("Effective: Observe")).toBeDefined();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Test connection" }));
+
+    await waitFor(() => {
+      expect(screen.getAllByText("Checking…").length).toBeGreaterThanOrEqual(1);
+    });
+
+    await waitFor(
+      () => {
+        expect(screen.getByText("Keycloak: connected")).toBeDefined();
+      },
+      { timeout: 5000 },
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Refresh snapshot: Keycloak" }));
+
+    await waitFor(
+      () => {
+        expect(screen.getByText("Keycloak: snapshot updated")).toBeDefined();
+      },
+      { timeout: 5000 },
+    );
+  });
+
+  it("allows resource owners read-only access to /admin/catalog and blocks regular users and /admin/catalog/new", async () => {
+    let adminCatalogRequests = 0;
+    mockMe(createMeResponse({ role: "user", owns: [], adminCount: undefined }));
+    mockServer.use(
+      http.get("*/api/admin/catalog", () => {
+        adminCatalogRequests += 1;
+        return HttpResponse.json({ items: [], nextCursor: null });
+      }),
+    );
+
+    renderShellApp("/admin/catalog");
+    await waitFor(() => {
+      expect(screen.getByText("No access")).toBeDefined();
+    });
+    expect(adminCatalogRequests).toBe(0);
+
+    cleanup();
+    mockServer.resetHandlers();
+    mockMe(createMeResponse({ role: "user", owns: [10], adminCount: undefined }));
+
+    renderShellApp("/admin/catalog");
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "My resources" })).toBeDefined();
+      expect(screen.getByText("Grafana Editor")).toBeDefined();
+    });
+    expect(screen.getByText("Read-only: admins manage the catalog.")).toBeDefined();
+    expect(screen.queryByText("New resource")).toBeNull();
+    expect(screen.queryByText("Edit")).toBeNull();
+
+    cleanup();
+    mockServer.resetHandlers();
+    mockMe(createMeResponse({ role: "user", owns: [10], adminCount: undefined }));
+
+    renderShellApp("/admin/catalog/new");
+    await waitFor(() => {
+      expect(screen.getByText("No access")).toBeDefined();
+      expect(screen.getByText("This section is open to admins only.")).toBeDefined();
+    });
+  });
+});

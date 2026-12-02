@@ -1,0 +1,923 @@
+import { afterEach, describe, expect, it } from "bun:test";
+import { mkdtempSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import {
+  CONTAINER_IMAGE,
+  ConfigError,
+  createClock,
+  createOffsetFileClock,
+  DB_APP_ROLE,
+  DEFAULT_METRICS_PORT,
+  ENV_PREFIX,
+  formatConfigForPrint,
+  getConfigSecretValues,
+  getEffectiveSystemCeiling,
+  IMAGE_NAME,
+  isSecretKeyName,
+  loadConfig,
+  METRICS_PREFIX,
+  PRODUCT_NAME,
+  resolveNotifyChannel,
+} from "../src/index";
+
+const BASE_YAML = `
+app:
+  baseUrl: https://dopusk.example.com
+auth:
+  issuer: https://idp.example.com/realms/main
+  clientId: dopusk-web
+  identitySystem: keycloak
+systems:
+  - code: keycloak
+    name: Keycloak
+    type: keycloak
+    connection:
+      baseUrl: https://idp.example.com
+      realm: main
+      clientId: dopusk-service
+    secrets:
+      clientSecretEnv: DOPUSK_KEYCLOAK_CLIENT_SECRET
+    reconcileCeiling: enforce
+  - code: gitlab
+    name: GitLab
+    type: gitlab
+    connection:
+      baseUrl: https://git.example.com
+    secrets:
+      tokenEnv: GITLAB_ADMIN_TOKEN
+`;
+
+const tempDirs: string[] = [];
+
+function makeTempDir(): string {
+  const dir = mkdtempSync(join(tmpdir(), "dopusk-config-test-"));
+  tempDirs.push(dir);
+  return dir;
+}
+
+afterEach(() => {
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop();
+    if (dir) {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+});
+
+describe("packages/config", () => {
+  it("derives product, metrics, env, DB role, and image names from name.ts", () => {
+    expect(PRODUCT_NAME).toBe("dopusk");
+    expect(ENV_PREFIX).toBe("DOPUSK_");
+    expect(METRICS_PREFIX).toBe("dopusk_");
+    expect(DB_APP_ROLE).toBe("dopusk_app");
+    expect(IMAGE_NAME).toBe("dopusk");
+    expect(CONTAINER_IMAGE).toBe("ghcr.io/nottoad/dopusk");
+  });
+
+  it("validates config.example.yaml and deploy/compose/config.stand.yaml", () => {
+    const examplePath = resolve(import.meta.dir, "../../../config.example.yaml");
+    const cfg = loadConfig({ DOPUSK_CONFIG: examplePath });
+
+    expect(cfg.app.baseUrl).toBe("https://dopusk.example.com");
+    expect(cfg.systems.map((s) => s.code)).toEqual(["keycloak", "gitlab"]);
+    expect(cfg.systems[0]?.reconcileCeiling).toBe("observe");
+
+    const standPath = resolve(import.meta.dir, "../../../deploy/compose/config.stand.yaml");
+    const standCfg = loadConfig({ DOPUSK_CONFIG: standPath });
+    expect(standCfg.env).toBe("stand");
+    expect(standCfg.systems.map((s) => s.code)).toEqual(["keycloak"]);
+  });
+
+  it("applies defaults and rejects invalid values with field paths", () => {
+    const valid = loadConfig({}, { yaml: BASE_YAML });
+    expect(valid.env).toBe("production");
+    expect(valid.auth.sessionLifetime).toBe(12 * 60 * 60 * 1000);
+    expect(valid.systems[1]?.reconcileCeiling).toBe("observe");
+    expect(valid.observability.metricsPort).toBe(DEFAULT_METRICS_PORT);
+    expect(valid.observability.otlpEndpoint).toBeUndefined();
+
+    const withObs = loadConfig(
+      {
+        DOPUSK_OTLP_ENDPOINT: "http://collector.monitoring.svc:4318",
+        DOPUSK_METRICS_PORT: "9500",
+      },
+      { yaml: BASE_YAML },
+    );
+    expect(withObs.observability.otlpEndpoint).toBe("http://collector.monitoring.svc:4318");
+    expect(withObs.observability.metricsPort).toBe(9500);
+
+    expect(() => loadConfig({ DOPUSK_OTLP_ENDPOINT: "not-a-url" }, { yaml: BASE_YAML })).toThrow(
+      /observability\.otlpEndpoint/,
+    );
+
+    expect(() => loadConfig({ DOPUSK_METRICS_PORT: "70000" }, { yaml: BASE_YAML })).toThrow(
+      /observability\.metricsPort/,
+    );
+
+    expect(() =>
+      loadConfig(
+        {},
+        {
+          yaml: BASE_YAML.replace("reconcileCeiling: enforce", "reconcileCeiling: invalid"),
+        },
+      ),
+    ).toThrow(/systems\.0\.reconcileCeiling/);
+  });
+
+  it("computes effective system ceiling and rejects invalid global override", () => {
+    expect(getEffectiveSystemCeiling("enforce", "observe")).toBe("observe");
+    expect(getEffectiveSystemCeiling("off", "observe")).toBe("off");
+    expect(getEffectiveSystemCeiling("enforce", "off")).toBe("off");
+    expect(getEffectiveSystemCeiling("enforce", undefined)).toBe("enforce");
+
+    expect(() => loadConfig({ DOPUSK_RECONCILE_CEILING: "enforce" }, { yaml: BASE_YAML })).toThrow(
+      /reconcileCeiling/,
+    );
+
+    expect(() => loadConfig({ DOPUSK_RECONCILE_CEILING: "unknown" }, { yaml: BASE_YAML })).toThrow(
+      /reconcileCeiling/,
+    );
+
+    const withOverride = loadConfig({ DOPUSK_RECONCILE_CEILING: "observe" }, { yaml: BASE_YAML });
+    expect(withOverride.reconcileCeiling).toBe("observe");
+  });
+
+  it("enforces per-process secret profiles and warns api on connector secrets", () => {
+    const apiWarnings: string[] = [];
+    const apiEnv = {
+      DOPUSK_DATABASE_URL: "postgres://user:db-secret-value@localhost/dopusk",
+      DOPUSK_AUTH_SECRET: "session-secret-value",
+      DOPUSK_OIDC_CLIENT_SECRET: "oidc-secret-value",
+    };
+
+    const apiCfg = loadConfig(apiEnv, {
+      yaml: BASE_YAML,
+      profile: "api",
+      warn: (msg) => apiWarnings.push(msg),
+    });
+    expect(apiCfg.secrets.dbUrl).toBe(apiEnv.DOPUSK_DATABASE_URL);
+    expect(apiCfg.secrets.connectors).toEqual({});
+    expect(apiWarnings).toEqual([]);
+
+    const connectorSecretValue = "glpat-super-secret-connector-token"; // gitleaks:allow
+    const apiWithConnectorEnv = {
+      ...apiEnv,
+      GITLAB_ADMIN_TOKEN: connectorSecretValue,
+    };
+    const apiWarnCfg = loadConfig(apiWithConnectorEnv, {
+      yaml: BASE_YAML,
+      profile: "api",
+      warn: (msg) => apiWarnings.push(msg),
+    });
+    expect(apiWarnCfg.secrets.connectors).toEqual({});
+    expect(apiWarnings.length).toBe(1);
+    expect(apiWarnings[0]).toContain("GITLAB_ADMIN_TOKEN");
+    expect(apiWarnings[0]).not.toContain(connectorSecretValue);
+
+    expect(() =>
+      loadConfig(
+        {
+          DOPUSK_DATABASE_URL: "postgres://user:db-secret-value@localhost/dopusk",
+        },
+        { yaml: BASE_YAML, profile: "worker" },
+      ),
+    ).toThrow(/systems\.0\.secrets\.clientSecretEnv/);
+
+    const workerCfg = loadConfig(
+      {
+        DOPUSK_DATABASE_URL: "postgres://user:db-secret-value@localhost/dopusk",
+        DOPUSK_KEYCLOAK_CLIENT_SECRET: "kc-secret-value",
+        GITLAB_ADMIN_TOKEN: connectorSecretValue,
+      },
+      { yaml: BASE_YAML, profile: "worker" },
+    );
+    expect(workerCfg.secrets.connectors.gitlab?.tokenEnv).toBe(connectorSecretValue);
+    expect(workerCfg.secrets.sessionSecret).toBeUndefined();
+  });
+
+  it("rejects secret-like keys in systems[].connection regardless of casing and allows neutral keys", () => {
+    const forbiddenKeys = [
+      "clientSecret",
+      "client_secret",
+      "client-secret",
+      "CLIENT_SECRET",
+      "adminToken",
+      "admin_token",
+      "admin-token",
+      "accessToken",
+      "access_token",
+      "access-token",
+      "dbPassword",
+      "db_password",
+      "db-password",
+      "passwd",
+      "apiKey",
+      "api_key",
+      "api-key",
+      "privateKey",
+      "private_key",
+      "private-key",
+      "webhook",
+      "webhookUrl",
+      "webhook_url",
+      "webhook-url",
+    ];
+
+    for (const key of forbiddenKeys) {
+      expect(isSecretKeyName(key)).toBe(true);
+      const rawValue = `raw-secret-for-${key}`;
+      const yamlWithForbiddenKey = BASE_YAML.replace(
+        "      clientId: dopusk-service",
+        `      clientId: dopusk-service\n      ${key}: ${rawValue}`,
+      );
+
+      let caught: unknown;
+      try {
+        loadConfig({}, { yaml: yamlWithForbiddenKey });
+      } catch (error) {
+        caught = error;
+      }
+
+      expect(caught).toBeInstanceOf(ConfigError);
+      const message = (caught as Error).message;
+      expect(message).toContain(`systems.0.connection.${key}`);
+      expect(message).not.toContain(rawValue);
+    }
+
+    const nestedYaml = BASE_YAML.replace(
+      "      clientId: dopusk-service",
+      "      clientId: dopusk-service\n      nested:\n        access_token: nested-raw-secret-123",
+    );
+    expect(() => loadConfig({}, { yaml: nestedYaml })).toThrow(
+      /systems\.0\.connection\.nested\.access_token/,
+    );
+
+    const neutralKeys = [
+      "baseUrl",
+      "clientId",
+      "realm",
+      "publicKey",
+      "keycloakUrl",
+      "tokenEnv",
+      "secretExpiresAt",
+    ];
+    for (const key of neutralKeys) {
+      expect(isSecretKeyName(key)).toBe(false);
+    }
+
+    const neutralYaml = BASE_YAML.replace(
+      "      clientId: dopusk-service",
+      "      clientId: dopusk-service\n      publicKey: pk-123\n      keycloakUrl: https://idp.example.com/auth",
+    );
+    const loaded = loadConfig({}, { yaml: neutralYaml });
+    expect(loaded.systems[0]?.connection.publicKey).toBe("pk-123");
+  });
+
+  it("accepts client ids as forbiddenRoles.clients keys and keeps the raw secret check", () => {
+    const withConnection = (lines: string[]) =>
+      BASE_YAML.replace(
+        "      clientId: dopusk-service",
+        `      clientId: dopusk-service\n${lines.join("\n")}`,
+      );
+
+    const loaded = loadConfig(
+      {},
+      {
+        yaml: withConnection([
+          "      forbiddenRoles:",
+          "        realm:",
+          "          - auditor",
+          "        clients:",
+          "          token-service:",
+          "            - admin",
+          "          secret-vault:",
+          "            - manage-keys",
+          "          password-manager:",
+          "            - admin",
+        ]),
+      },
+    );
+    expect(loaded.systems[0]?.connection.forbiddenRoles).toEqual({
+      realm: ["auditor"],
+      clients: {
+        "token-service": ["admin"],
+        "secret-vault": ["manage-keys"],
+        "password-manager": ["admin"],
+      },
+    });
+
+    const stillRejected: Array<[string[], RegExp]> = [
+      [
+        ["      forbiddenRoles:", "        clientSecret: nested-raw-secret-123"],
+        /systems\.0\.connection\.forbiddenRoles\.clientSecret/,
+      ],
+      [
+        [
+          "      forbiddenRoles:",
+          "        clients:",
+          "          token-service:",
+          "            password: nested-raw-secret-123",
+        ],
+        /systems\.0\.connection\.forbiddenRoles\.clients\.token-service\.password/,
+      ],
+      [
+        [
+          "      forbiddenRoles:",
+          "        clients:",
+          "          - password: nested-raw-secret-123",
+        ],
+        /systems\.0\.connection\.forbiddenRoles\.clients\.0\.password/,
+      ],
+      [
+        [
+          "      import:",
+          "        forbiddenRoles:",
+          "          clients:",
+          "            token-service:",
+          "              - admin",
+        ],
+        /systems\.0\.connection\.import\.forbiddenRoles\.clients\.token-service/,
+      ],
+      [
+        ['      "forbiddenRoles.clients":', "        password: nested-raw-secret-123"],
+        /systems\.0\.connection\.forbiddenRoles\.clients\.password/,
+      ],
+      [
+        ["      forbiddenRoles.clients:", "        token: nested-raw-secret-123"],
+        /systems\.0\.connection\.forbiddenRoles\.clients\.token/,
+      ],
+      [
+        [
+          '      "":',
+          "        forbiddenRoles:",
+          "          clients:",
+          "            password: nested-raw-secret-123",
+        ],
+        /systems\.0\.connection\.\.forbiddenRoles\.clients\.password/,
+      ],
+    ];
+    for (const [lines, path] of stillRejected) {
+      expect(() => loadConfig({}, { yaml: withConnection(lines) })).toThrow(path);
+    }
+  });
+
+  it("never exposes secret values in error messages or config:print output", () => {
+    const dbSecret = "super-secret-db-pass-999";
+    const authSecret = "super-secret-auth-key-888";
+    const oidcSecret = "super-secret-oidc-666";
+    const kcSecret = "super-secret-kc-555";
+    const tokenSecret = "super-secret-gitlab-token-777";
+
+    // 1. YAML parse error whose offending line contains a secret from env
+    let yamlErr: unknown;
+    try {
+      loadConfig(
+        {
+          DOPUSK_DATABASE_URL: dbSecret,
+          GITLAB_ADMIN_TOKEN: tokenSecret,
+        },
+        { yaml: `app:\n  baseUrl: [unclosed-${tokenSecret}` },
+      );
+    } catch (error) {
+      yamlErr = error;
+    }
+    expect(yamlErr).toBeInstanceOf(ConfigError);
+    expect((yamlErr as Error).message).toContain("invalid YAML");
+    expect((yamlErr as Error).message).not.toContain(tokenSecret);
+    expect((yamlErr as ConfigError).issues[0]?.message).not.toContain(tokenSecret);
+
+    // 2. Missing DOPUSK_CONFIG file path containing a secret from env
+    let fileErr: unknown;
+    try {
+      loadConfig({
+        DOPUSK_AUTH_SECRET: authSecret,
+        DOPUSK_CONFIG: `/nonexistent/dopusk-${authSecret}.yaml`,
+      });
+    } catch (error) {
+      fileErr = error;
+    }
+    expect(fileErr).toBeInstanceOf(ConfigError);
+    expect((fileErr as Error).message).toContain("cannot read config file");
+    expect((fileErr as Error).message).not.toContain(authSecret);
+    expect((fileErr as ConfigError).issues[0]?.message).not.toContain(authSecret);
+
+    // 3. config:print (profile: "none") shows env var names + set/unset and redacts all env secrets
+    const yamlWithLeakedNotes = BASE_YAML.replace(
+      "      clientId: dopusk-service",
+      `      clientId: dopusk-service\n      note: ${kcSecret}\n      realmNote: ${authSecret}\n      extraNote: ${tokenSecret}`,
+    );
+
+    const noneCfg = loadConfig(
+      {
+        DOPUSK_DATABASE_URL: dbSecret,
+        DOPUSK_AUTH_SECRET: authSecret,
+        DOPUSK_KEYCLOAK_CLIENT_SECRET: kcSecret,
+        GITLAB_ADMIN_TOKEN: tokenSecret,
+      },
+      { yaml: yamlWithLeakedNotes, profile: "none" },
+    );
+    expect(noneCfg.secrets).toEqual({ connectors: {} });
+
+    const nonePrinted = formatConfigForPrint(noneCfg);
+    expect(getConfigSecretValues(noneCfg)).toEqual(
+      expect.arrayContaining([dbSecret, authSecret, kcSecret, tokenSecret]),
+    );
+    expect(nonePrinted).toContain('DOPUSK_DATABASE_URL: "***"');
+    expect(nonePrinted).toContain('DOPUSK_AUTH_SECRET: "***"');
+    expect(nonePrinted).toContain('DOPUSK_KEYCLOAK_CLIENT_SECRET: "***"');
+    expect(nonePrinted).toContain('GITLAB_ADMIN_TOKEN: "***"');
+    expect(nonePrinted).toContain("DOPUSK_OIDC_CLIENT_SECRET: (unset)");
+    expect(nonePrinted).not.toContain(dbSecret);
+    expect(nonePrinted).not.toContain(authSecret);
+    expect(nonePrinted).not.toContain(kcSecret);
+    expect(nonePrinted).not.toContain(tokenSecret);
+
+    // 4. api and worker profiles also redact secrets outside their own profile scope in config:print
+    const apiCfg = loadConfig(
+      {
+        DOPUSK_DATABASE_URL: dbSecret,
+        DOPUSK_AUTH_SECRET: authSecret,
+        DOPUSK_OIDC_CLIENT_SECRET: oidcSecret,
+        GITLAB_ADMIN_TOKEN: tokenSecret,
+      },
+      { yaml: yamlWithLeakedNotes, profile: "api", warn: () => {} },
+    );
+    const apiPrinted = formatConfigForPrint(apiCfg);
+    expect(apiPrinted).not.toContain(tokenSecret);
+    expect(apiPrinted).not.toContain(authSecret);
+
+    const workerCfg = loadConfig(
+      {
+        DOPUSK_DATABASE_URL: dbSecret,
+        DOPUSK_AUTH_SECRET: authSecret,
+        DOPUSK_OIDC_CLIENT_SECRET: oidcSecret,
+        DOPUSK_KEYCLOAK_CLIENT_SECRET: kcSecret,
+        GITLAB_ADMIN_TOKEN: tokenSecret,
+      },
+      { yaml: yamlWithLeakedNotes, profile: "worker" },
+    );
+    const workerPrinted = formatConfigForPrint(workerCfg);
+    expect(workerPrinted).toContain('DOPUSK_DATABASE_URL: "***"');
+    expect(workerPrinted).toContain('GITLAB_ADMIN_TOKEN: "***"');
+    expect(workerPrinted).not.toContain(dbSecret);
+    expect(workerPrinted).not.toContain(authSecret);
+    expect(workerPrinted).not.toContain(oidcSecret);
+    expect(workerPrinted).not.toContain(kcSecret);
+    expect(workerPrinted).not.toContain(tokenSecret);
+  });
+
+  it("forbids DOPUSK_CLOCK_FILE in production and reflects clock file shifts for stand", () => {
+    const dir = makeTempDir();
+    const clockPath = join(dir, "clock-offset");
+    writeFileSync(clockPath, "+2h", "utf8");
+
+    expect(() =>
+      loadConfig(
+        {
+          DOPUSK_ENV: "production",
+          DOPUSK_CLOCK_FILE: clockPath,
+        },
+        { yaml: BASE_YAML },
+      ),
+    ).toThrow(/clockFile/);
+
+    const standCfg = loadConfig(
+      {
+        DOPUSK_ENV: "stand",
+        DOPUSK_CLOCK_FILE: clockPath,
+      },
+      { yaml: BASE_YAML },
+    );
+    const standClock = createClock(standCfg);
+    const realNow = Date.now();
+    const diffMs = standClock.now().getTime() - realNow;
+    expect(diffMs).toBeGreaterThan(2 * 3_600_000 - 5000);
+    expect(diffMs).toBeLessThan(2 * 3_600_000 + 5000);
+
+    let fakeRealNow = 1_700_000_000_000;
+    const apiClock = createOffsetFileClock(clockPath, {
+      cacheTtlMs: 1000,
+      baseNow: () => fakeRealNow,
+    });
+    const workerClock = createOffsetFileClock(clockPath, {
+      cacheTtlMs: 1000,
+      baseNow: () => fakeRealNow,
+    });
+
+    expect(apiClock.now().getTime()).toBe(1_700_000_000_000 + 2 * 3_600_000);
+    expect(workerClock.now().getTime()).toBe(1_700_000_000_000 + 2 * 3_600_000);
+
+    writeFileSync(clockPath, "+30d", "utf8");
+    // Within 1 s cache window, cached value stays
+    fakeRealNow += 500;
+    expect(apiClock.now().getTime()).toBe(1_700_000_000_500 + 2 * 3_600_000);
+
+    // After 1 s cache TTL expires, both api and worker clocks see the shift without restart
+    fakeRealNow += 500;
+    const thirtyDaysMs = 30 * 86_400_000;
+    expect(apiClock.now().getTime()).toBe(fakeRealNow + thirtyDaysMs);
+    expect(workerClock.now().getTime()).toBe(fakeRealNow + thirtyDaysMs);
+
+    // Removing the clock file resets offset back to 0
+    unlinkSync(clockPath);
+    fakeRealNow += 1000;
+    expect(apiClock.now().getTime()).toBe(fakeRealNow);
+    expect(workerClock.now().getTime()).toBe(fakeRealNow);
+  });
+
+  it("validates notify channels, routes, worker-only webhook secrets, redaction, and api warning", () => {
+    const defaultCfg = loadConfig({}, { yaml: BASE_YAML });
+    expect(defaultCfg.notify).toEqual({ channels: [], routes: {} });
+    expect(resolveNotifyChannel(defaultCfg.notify, "grant.active")).toBeUndefined();
+
+    const notifyYaml = `${BASE_YAML}
+notify:
+  channels:
+    - name: access-ops
+      adapter: pachka
+      webhookUrlEnv: OPS_PACHKA_ENDPOINT
+    - name: audit-hook
+      adapter: webhook
+      webhookUrlEnv: AUDIT_WEBHOOK_URL
+    - name: stand-log
+      adapter: log
+    - name: silent
+      adapter: none
+  routes:
+    "*": access-ops
+    grant.failed: audit-hook
+`;
+
+    const parsed = loadConfig({}, { yaml: notifyYaml });
+    expect(resolveNotifyChannel(parsed.notify, "grant.failed")?.name).toBe("audit-hook");
+    expect(resolveNotifyChannel(parsed.notify, "request.awaiting_approval")?.name).toBe(
+      "access-ops",
+    );
+
+    expect(() =>
+      loadConfig(
+        {},
+        {
+          yaml: `${BASE_YAML}
+notify:
+  channels:
+    - name: ops
+      adapter: pachka
+`,
+        },
+      ),
+    ).toThrow(/notify\.channels\.0\.webhookUrlEnv/);
+
+    expect(() =>
+      loadConfig(
+        {},
+        {
+          yaml: `${BASE_YAML}
+notify:
+  channels:
+    - name: ops
+      adapter: log
+    - name: ops
+      adapter: none
+`,
+        },
+      ),
+    ).toThrow(/notify\.channels\.1\.name/);
+
+    expect(() =>
+      loadConfig(
+        {},
+        {
+          yaml: `${BASE_YAML}
+notify:
+  channels:
+    - name: ops
+      adapter: log
+  routes:
+    grant.active: missing-channel
+`,
+        },
+      ),
+    ).toThrow(/notify\.routes\.grant\.active/);
+
+    const rawWebhookUrl = "https://hooks.example.com/raw-secret-path-123";
+    let rawUrlErr: unknown;
+    try {
+      loadConfig(
+        {},
+        {
+          yaml: `${BASE_YAML}
+notify:
+  channels:
+    - name: ops
+      adapter: pachka
+      webhookUrlEnv: OPS_PACHKA_ENDPOINT
+      webhookUrl: ${rawWebhookUrl}
+`,
+        },
+      );
+    } catch (error) {
+      rawUrlErr = error;
+    }
+    expect(rawUrlErr).toBeInstanceOf(ConfigError);
+    expect((rawUrlErr as Error).message).not.toContain(rawWebhookUrl);
+
+    const pachkaSecretUrl = "https://hooks.example.com/services/secret-pachka-url";
+    const auditSecretUrl = "https://hooks.example.com/services/secret-audit-url";
+
+    // API profile never loads notify webhook URLs and warns if env vars are present
+    const apiWarnings: string[] = [];
+    const apiCfg = loadConfig(
+      {
+        DOPUSK_DATABASE_URL: "postgres://user:db-pass@localhost/dopusk",
+        DOPUSK_AUTH_SECRET: "session-secret-value",
+        DOPUSK_OIDC_CLIENT_SECRET: "oidc-secret-value",
+        OPS_PACHKA_ENDPOINT: pachkaSecretUrl,
+      },
+      { yaml: notifyYaml, profile: "api", warn: (msg) => apiWarnings.push(msg) },
+    );
+    expect(apiCfg.secrets.notifyWebhooks).toBeUndefined();
+    expect(apiWarnings.length).toBe(1);
+    expect(apiWarnings[0]).toContain("OPS_PACHKA_ENDPOINT");
+    expect(apiWarnings[0]).not.toContain(pachkaSecretUrl);
+
+    // Worker profile requires and validates webhook URLs
+    expect(() =>
+      loadConfig(
+        {
+          DOPUSK_DATABASE_URL: "postgres://user:db-pass@localhost/dopusk",
+          DOPUSK_KEYCLOAK_CLIENT_SECRET: "kc-secret-value",
+          GITLAB_ADMIN_TOKEN: "gl-token-value",
+          OPS_PACHKA_ENDPOINT: "not-a-url",
+          AUDIT_WEBHOOK_URL: auditSecretUrl,
+        },
+        { yaml: notifyYaml, profile: "worker" },
+      ),
+    ).toThrow(/notify\.channels\.0\.webhookUrlEnv/);
+
+    const workerCfg = loadConfig(
+      {
+        DOPUSK_DATABASE_URL: "postgres://user:db-pass@localhost/dopusk",
+        DOPUSK_KEYCLOAK_CLIENT_SECRET: "kc-secret-value",
+        GITLAB_ADMIN_TOKEN: "gl-token-value",
+        OPS_PACHKA_ENDPOINT: pachkaSecretUrl,
+        AUDIT_WEBHOOK_URL: auditSecretUrl,
+      },
+      { yaml: notifyYaml, profile: "worker" },
+    );
+    expect(workerCfg.secrets.notifyWebhooks).toEqual({
+      "access-ops": pachkaSecretUrl,
+      "audit-hook": auditSecretUrl,
+    });
+    expect(getConfigSecretValues(workerCfg)).toEqual(
+      expect.arrayContaining([pachkaSecretUrl, auditSecretUrl]),
+    );
+    const printed = formatConfigForPrint(workerCfg);
+    expect(printed).toContain('OPS_PACHKA_ENDPOINT: "***"');
+    expect(printed).not.toContain(pachkaSecretUrl);
+    expect(printed).not.toContain(auditSecretUrl);
+  });
+});
+
+describe("notify.email configuration", () => {
+  const emailYaml = (email: string) => `${BASE_YAML}
+notify:
+  email:
+${email}
+`;
+  const workerEnv = {
+    DOPUSK_DATABASE_URL: "postgres://unused.example.com/db",
+    DOPUSK_KEYCLOAK_CLIENT_SECRET: "kc-secret",
+    GITLAB_ADMIN_TOKEN: "gl-token",
+  };
+  const enabledEmail = `    enabled: true
+    from: "dopusk <noreply@example.com>"
+    smtp:
+      host: smtp.example.com
+      user: mailer`;
+
+  it("is off by default and applies SMTP defaults when enabled", () => {
+    expect(loadConfig({}, { yaml: BASE_YAML }).notify.email).toBeUndefined();
+
+    const parsed = loadConfig(
+      {},
+      {
+        yaml: emailYaml(
+          `    enabled: true\n    from: noreply@example.com\n    smtp:\n      host: smtp.example.com`,
+        ),
+      },
+    );
+    expect(parsed.notify.email).toEqual({
+      enabled: true,
+      from: "noreply@example.com",
+      smtp: {
+        host: "smtp.example.com",
+        port: 587,
+        security: "starttls",
+        passwordEnv: "DOPUSK_SMTP_PASSWORD",
+      },
+    });
+    expect(loadConfig({}, { yaml: emailYaml("    enabled: false") }).notify.email?.enabled).toBe(
+      false,
+    );
+  });
+
+  it("rejects incomplete or invalid email settings and the reserved channel name", () => {
+    expect(() => loadConfig({}, { yaml: emailYaml("    enabled: true") })).toThrow(
+      /notify\.email\.from/,
+    );
+    expect(() =>
+      loadConfig({}, { yaml: emailYaml("    enabled: true\n    from: noreply@example.com") }),
+    ).toThrow(/notify\.email\.smtp/);
+    expect(() => loadConfig({}, { yaml: emailYaml("    from: not-an-address") })).toThrow(
+      /notify\.email\.from/,
+    );
+    expect(() =>
+      loadConfig({}, { yaml: emailYaml(`${enabledEmail}\n      security: plain`) }),
+    ).toThrow(/notify\.email\.smtp\.security/);
+    expect(() =>
+      loadConfig(
+        {},
+        {
+          yaml: `${BASE_YAML}
+notify:
+  channels:
+    - name: email
+      adapter: none
+`,
+        },
+      ),
+    ).toThrow(/notify\.channels\.0\.name/);
+  });
+
+  it("resolves the SMTP password for the worker only, warns in api and redacts it", () => {
+    const password = "smtp-secret-5d1e8a";
+    const yaml = emailYaml(enabledEmail);
+
+    expect(() => loadConfig(workerEnv, { yaml, profile: "worker" })).toThrow(
+      /notify\.email\.smtp\.passwordEnv/,
+    );
+
+    const worker = loadConfig(
+      { ...workerEnv, DOPUSK_SMTP_PASSWORD: password },
+      { yaml, profile: "worker" },
+    );
+    expect(worker.secrets.smtpPassword).toBe(password);
+    expect(getConfigSecretValues(worker)).toContain(password);
+    expect(formatConfigForPrint(worker)).not.toContain(password);
+
+    const warnings: string[] = [];
+    const api = loadConfig(
+      {
+        ...workerEnv,
+        DOPUSK_AUTH_SECRET: "session",
+        DOPUSK_OIDC_CLIENT_SECRET: "oidc",
+        DOPUSK_SMTP_PASSWORD: password,
+      },
+      { yaml, profile: "api", warn: (message) => warnings.push(message) },
+    );
+    expect(api.secrets.smtpPassword).toBeUndefined();
+    expect(warnings.some((warning) => warning.includes("DOPUSK_SMTP_PASSWORD"))).toBe(true);
+    expect(warnings.join("\n")).not.toContain(password);
+
+    const withoutUser = loadConfig(workerEnv, {
+      yaml: emailYaml(enabledEmail.replace("\n      user: mailer", "")),
+      profile: "worker",
+    });
+    expect(withoutUser.secrets.smtpPassword).toBeUndefined();
+  });
+});
+
+describe("strict config keys and schedule intervals", () => {
+  it("rejects unknown keys on config root, systems[], and notify sections with field paths", () => {
+    expect(() =>
+      loadConfig(
+        {},
+        {
+          yaml: `${BASE_YAML}\nreconcile:\n  protectedAccounts:\n    - bot\n`,
+        },
+      ),
+    ).toThrow(/reconcile/);
+
+    expect(() =>
+      loadConfig(
+        {},
+        {
+          yaml: `${BASE_YAML}\nreconcileCeilng: observe\n`,
+        },
+      ),
+    ).toThrow(/reconcileCeilng/);
+
+    expect(() =>
+      loadConfig(
+        {},
+        {
+          yaml: BASE_YAML.replace("    reconcileCeiling: enforce", "    reconcileCeilng: enforce"),
+        },
+      ),
+    ).toThrow(/systems\.0.*reconcileCeilng/);
+
+    expect(() =>
+      loadConfig(
+        {},
+        {
+          yaml: `${BASE_YAML}\nnotify:\n  route:\n    "*": log\n`,
+        },
+      ),
+    ).toThrow(/notify.*route/);
+  });
+
+  it("accepts only exact cron schedule intervals for lifecycle.expiryEvery and snapshot.interval", () => {
+    for (const valid of ["1s", "30s", "1m", "5m", "15m", "30m", "1h", "6h", "12h", "1d"]) {
+      const cfg = loadConfig(
+        {
+          DOPUSK_LIFECYCLE_EXPIRY_EVERY: valid,
+          DOPUSK_SNAPSHOT_INTERVAL: valid,
+        },
+        { yaml: BASE_YAML },
+      );
+      expect(cfg.lifecycle.expiryEvery).toBeGreaterThan(0);
+      expect(cfg.snapshot.interval).toBeGreaterThan(0);
+    }
+
+    for (const invalid of ["500ms", "1500ms", "45s", "90s", "45m", "90m", "5h", "2d", "7d"]) {
+      expect(() =>
+        loadConfig({ DOPUSK_LIFECYCLE_EXPIRY_EVERY: invalid }, { yaml: BASE_YAML }),
+      ).toThrow(/lifecycle\.expiryEvery/);
+
+      expect(() => loadConfig({ DOPUSK_SNAPSHOT_INTERVAL: invalid }, { yaml: BASE_YAML })).toThrow(
+        /snapshot\.interval/,
+      );
+    }
+  });
+
+  it("rejects outbox.retryWindow and ignores DOPUSK_OUTBOX_RETRY_WINDOW", () => {
+    expect(() =>
+      loadConfig(
+        {},
+        {
+          yaml: `${BASE_YAML}\noutbox:\n  retryWindow: 1h\n`,
+        },
+      ),
+    ).toThrow(/outbox.*retryWindow/);
+
+    const cfg = loadConfig({ DOPUSK_OUTBOX_RETRY_WINDOW: "6h" }, { yaml: BASE_YAML });
+    expect(cfg.outbox).toEqual({
+      retryLimit: 10,
+      retryDelay: 30 * 1000,
+      retryDelayMax: 10 * 60 * 1000,
+    });
+    expect("retryWindow" in cfg.outbox).toBe(false);
+  });
+
+  it("rejects unknown keys in app and auth sections with field paths", () => {
+    expect(() =>
+      loadConfig(
+        {},
+        {
+          yaml: BASE_YAML.replace(
+            "  baseUrl: https://dopusk.example.com",
+            "  baseUrl: https://dopusk.example.com\n  language: ru",
+          ),
+        },
+      ),
+    ).toThrow(/app.*language/);
+
+    expect(() =>
+      loadConfig(
+        {},
+        {
+          yaml: BASE_YAML.replace(
+            "  identitySystem: keycloak",
+            "  identitySystem: keycloak\n  registration: open",
+          ),
+        },
+      ),
+    ).toThrow(/auth.*registration/);
+
+    expect(() =>
+      loadConfig(
+        {},
+        {
+          yaml: BASE_YAML.replace(
+            "  identitySystem: keycloak",
+            "  identitySystem: keycloak\n  allowedDomains:\n    - example.com",
+          ),
+        },
+      ),
+    ).toThrow(/auth.*allowedDomains/);
+
+    expect(() =>
+      loadConfig(
+        {},
+        {
+          yaml: BASE_YAML.replace(
+            "  identitySystem: keycloak",
+            "  identitySystem: keycloak\n  sessionLifetme: 1h",
+          ),
+        },
+      ),
+    ).toThrow(/auth.*sessionLifetme/);
+  });
+});

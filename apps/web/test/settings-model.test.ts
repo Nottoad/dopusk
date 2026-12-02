@@ -1,0 +1,112 @@
+import { createAdminSettings } from "@dopusk/contract/testing";
+import { describe, expect, it } from "vitest";
+import {
+  adminSettingsToFormValues,
+  buildUpdateSettingsBody,
+  getModifiedFieldSet,
+  getTighteningWarnings,
+  parseDomainDraft,
+  validateSettingsForm,
+} from "../src/features/settings/settingsModel";
+
+const closed = createAdminSettings({ registration: { mode: "closed", allowedDomains: [] } });
+const domain = createAdminSettings({
+  registration: { mode: "domain", allowedDomains: ["example.com"] },
+});
+
+describe("settings model: sign-in, extension window and language", () => {
+  it("normalizes a typed domain and refuses invalid, repeated and surplus ones", () => {
+    expect(parseDomainDraft("  Mail.Example.COM ", [])).toEqual({
+      ok: true,
+      domain: "mail.example.com",
+    });
+    for (const raw of [
+      "a@example.com",
+      "*.example.com",
+      "exa mple.com",
+      "localhost",
+      "example.com.",
+    ]) {
+      expect(parseDomainDraft(raw, [])).toEqual({ ok: false, error: "domainInvalid" });
+    }
+    expect(parseDomainDraft("EXAMPLE.com", ["example.com"])).toEqual({
+      ok: false,
+      error: "domainDuplicate",
+    });
+    const fifty = Array.from({ length: 50 }, (_, idx) => `d${idx}.example.com`);
+    expect(parseDomainDraft("more.example.com", fifty)).toEqual({
+      ok: false,
+      error: "domainTooMany",
+    });
+  });
+
+  it("does not let the domain mode be saved without a domain, nor a window outside 1..365", () => {
+    const values = adminSettingsToFormValues(domain);
+    expect(validateSettingsForm({ ...values, allowedDomains: [] })).toEqual({
+      allowedDomains: "domainRequired",
+    });
+    expect(
+      validateSettingsForm({ ...values, registrationMode: "closed", allowedDomains: [] }),
+    ).toEqual({});
+    expect(validateSettingsForm({ ...values, extensionWindowDays: "0" })).toEqual({
+      extensionWindowDays: "windowRange",
+    });
+    expect(validateSettingsForm({ ...values, extensionWindowDays: "366" })).toEqual({
+      extensionWindowDays: "windowRange",
+    });
+  });
+
+  it("sends only what changed and keeps the list when the mode changes", () => {
+    const values = adminSettingsToFormValues(domain);
+    expect(buildUpdateSettingsBody(domain, values, 4)).toEqual({ settings: {}, revision: 4 });
+
+    const body = buildUpdateSettingsBody(
+      domain,
+      {
+        ...values,
+        registrationMode: "closed",
+        extensionWindowDays: "30",
+        defaultLanguage: "ru",
+      },
+      4,
+    );
+    expect(body.settings).toEqual({
+      registration: { mode: "closed" },
+      extensionWindowDays: 30,
+      defaultLanguage: "ru",
+    });
+
+    const reordered = { ...values, allowedDomains: ["example.org", "example.com"] };
+    expect(getModifiedFieldSet(domain, reordered)).toEqual(new Set(["allowedDomains"]));
+    expect(buildUpdateSettingsBody(domain, reordered, 4).settings.registration).toEqual({
+      allowedDomains: ["example.org", "example.com"],
+    });
+    expect(getModifiedFieldSet(domain, { ...values, allowedDomains: ["example.com"] }).size).toBe(
+      0,
+    );
+  });
+
+  it("warns about what a looser rule lets in and what a tighter one stops", () => {
+    const asDomain = { ...adminSettingsToFormValues(closed), registrationMode: "domain" as const };
+    expect(getTighteningWarnings(closed, { ...asDomain, allowedDomains: ["example.org"] })).toEqual(
+      [{ key: "registrationDomainsAdded", domains: "@example.org" }],
+    );
+
+    expect(getTighteningWarnings(closed, { ...asDomain, registrationMode: "open" })).toEqual([
+      { key: "registrationOpen" },
+    ]);
+
+    const values = adminSettingsToFormValues(domain);
+    expect(
+      getTighteningWarnings(domain, { ...values, allowedDomains: ["example.com", "example.org"] }),
+    ).toEqual([{ key: "registrationDomainsAdded", domains: "@example.org" }]);
+    expect(getTighteningWarnings(domain, { ...values, registrationMode: "closed" })).toEqual([
+      { key: "registrationTightened" },
+    ]);
+    expect(getTighteningWarnings(domain, { ...values, allowedDomains: ["example.org"] })).toEqual([
+      { key: "registrationDomainsAdded", domains: "@example.org" },
+      { key: "registrationTightened" },
+    ]);
+    expect(getTighteningWarnings(domain, values)).toEqual([]);
+  });
+});

@@ -1,0 +1,442 @@
+import { systemClock } from "@dopusk/config";
+import type {
+  AdminSettings,
+  ApprovalClass,
+  CurrentApprovers,
+  PersonSummary,
+  RequestItemStatus,
+} from "@dopusk/contract";
+import type { DB, DopuskDatabase } from "@dopusk/db";
+import type { Transaction } from "kysely";
+import { isUserBanned } from "../auth";
+import { asApprovalClass, asApprovals, resolveApprovalsRequired } from "../catalog/service";
+import type { Clock } from "../clock";
+import { AppError } from "../errors";
+import { PERSON_COLUMNS, type PersonSummaryRow, toPersonSummary } from "../requests/common";
+import { getSettings } from "../settings";
+
+export type ApprovalDb = DopuskDatabase | Transaction<DB>;
+
+export interface ApprovalEntitlementKey {
+  id: string;
+  system_id: string;
+}
+
+export interface PriorApprovalRecord {
+  step: number;
+  approver_id: string;
+  decision: string;
+}
+
+export interface StepApprovers extends CurrentApprovers {
+  noOwner?: boolean;
+}
+
+export interface ItemApprovers {
+  itemId: number;
+  status: RequestItemStatus;
+  step?: 1 | 2;
+  stepsTotal: 1 | 2;
+  approvers?: StepApprovers;
+  eligiblePersonIds: readonly number[];
+}
+
+export async function loadActiveAdmins(db: ApprovalDb, now: Date): Promise<PersonSummaryRow[]> {
+  const rows = await db
+    .selectFrom("auth_user")
+    .innerJoin("person", "person.id", "auth_user.person_id")
+    .select([...PERSON_COLUMNS, "auth_user.banned", "auth_user.ban_expires"])
+    .where("auth_user.role", "=", "admin")
+    .where("person.status", "=", "active")
+    .orderBy("person.login", "asc")
+    .orderBy("person.id", "asc")
+    .execute();
+
+  const active: PersonSummaryRow[] = [];
+  for (const row of rows) {
+    if (isUserBanned(row.banned, row.ban_expires, now)) {
+      continue;
+    }
+    active.push({
+      id: row.id,
+      login: row.login,
+      full_name: row.full_name,
+      kind: row.kind,
+      status: row.status,
+      title: row.title,
+      team: row.team,
+    });
+  }
+  return active;
+}
+
+export async function loadActiveOwnersByEntitlement(
+  db: ApprovalDb,
+  entitlements: readonly ApprovalEntitlementKey[],
+): Promise<Map<string, PersonSummaryRow[]>> {
+  const result = new Map<string, PersonSummaryRow[]>();
+  if (entitlements.length === 0) {
+    return result;
+  }
+
+  const systemIds = [...new Set(entitlements.map((entry) => entry.system_id))];
+  const entitlementIds = [...new Set(entitlements.map((entry) => entry.id))];
+
+  const [systemRows, ownRows] = await Promise.all([
+    db
+      .selectFrom("system_owner")
+      .innerJoin("person", "person.id", "system_owner.person_id")
+      .select(["system_owner.system_id", ...PERSON_COLUMNS])
+      .where("system_owner.system_id", "in", systemIds)
+      .where("person.status", "=", "active")
+      .orderBy("person.login", "asc")
+      .orderBy("person.id", "asc")
+      .execute(),
+    db
+      .selectFrom("entitlement_owner")
+      .innerJoin("person", "person.id", "entitlement_owner.person_id")
+      .select(["entitlement_owner.entitlement_id", ...PERSON_COLUMNS])
+      .where("entitlement_owner.entitlement_id", "in", entitlementIds)
+      .where("person.status", "=", "active")
+      .orderBy("person.login", "asc")
+      .orderBy("person.id", "asc")
+      .execute(),
+  ]);
+
+  const bySystem = new Map<string, PersonSummaryRow[]>();
+  for (const row of systemRows) {
+    const list = bySystem.get(row.system_id) ?? [];
+    list.push({
+      id: row.id,
+      login: row.login,
+      full_name: row.full_name,
+      kind: row.kind,
+      status: row.status,
+      title: row.title,
+      team: row.team,
+    });
+    bySystem.set(row.system_id, list);
+  }
+
+  const byOwn = new Map<string, PersonSummaryRow[]>();
+  for (const row of ownRows) {
+    const list = byOwn.get(row.entitlement_id) ?? [];
+    list.push({
+      id: row.id,
+      login: row.login,
+      full_name: row.full_name,
+      kind: row.kind,
+      status: row.status,
+      title: row.title,
+      team: row.team,
+    });
+    byOwn.set(row.entitlement_id, list);
+  }
+
+  for (const entry of entitlements) {
+    const seen = new Set<string>();
+    const combined: PersonSummaryRow[] = [];
+    for (const owner of [
+      ...(bySystem.get(entry.system_id) ?? []),
+      ...(byOwn.get(entry.id) ?? []),
+    ]) {
+      if (!seen.has(owner.id)) {
+        seen.add(owner.id);
+        combined.push(owner);
+      }
+    }
+    result.set(entry.id, combined);
+  }
+
+  return result;
+}
+
+function mergeUniquePeople(
+  first: readonly PersonSummaryRow[],
+  second: readonly PersonSummaryRow[],
+): PersonSummaryRow[] {
+  const seen = new Set<string>();
+  const merged: PersonSummaryRow[] = [];
+  for (const person of [...first, ...second]) {
+    if (!seen.has(person.id)) {
+      seen.add(person.id);
+      merged.push(person);
+    }
+  }
+  return merged;
+}
+
+function toSummaryList(rows: readonly PersonSummaryRow[]): PersonSummary[] {
+  return rows.map(toPersonSummary);
+}
+
+export interface ResolveStepPoolInput {
+  itemId: number;
+  status: RequestItemStatus;
+  approvalClass: ApprovalClass;
+  approvalsRequired: 1 | 2 | null;
+  settings: AdminSettings;
+  authorId: string;
+  beneficiaryId: string;
+  priorApprovals: readonly PriorApprovalRecord[];
+  owners: readonly PersonSummaryRow[];
+  admins: readonly PersonSummaryRow[];
+}
+
+export function resolveItemStepPool(input: ResolveStepPoolInput): ItemApprovers {
+  const stepsTotal = resolveApprovalsRequired(
+    input.approvalsRequired,
+    input.approvalClass,
+    input.settings,
+  );
+
+  if (input.status !== "pending") {
+    return {
+      itemId: input.itemId,
+      status: input.status,
+      stepsTotal,
+      eligiblePersonIds: [],
+    };
+  }
+
+  const approvedCount = input.priorApprovals.filter((row) => row.decision === "approved").length;
+  const isSteplessAfterShrink =
+    stepsTotal === 1 &&
+    input.priorApprovals.length === 1 &&
+    approvedCount === 1 &&
+    input.priorApprovals[0]?.step === 1;
+
+  let step: 1 | 2 | undefined;
+  if (input.priorApprovals.length === 0) {
+    step = 1;
+  } else if (
+    stepsTotal === 2 &&
+    input.priorApprovals.length === 1 &&
+    approvedCount === 1 &&
+    input.priorApprovals[0]?.step === 1
+  ) {
+    step = 2;
+  }
+
+  const excluded = new Set<string>([
+    input.authorId,
+    input.beneficiaryId,
+    ...input.priorApprovals.map((row) => row.approver_id),
+  ]);
+  const eligibleAdmins = input.admins.filter((admin) => !excluded.has(admin.id));
+
+  if (step === undefined) {
+    if (isSteplessAfterShrink) {
+      return {
+        itemId: input.itemId,
+        status: input.status,
+        stepsTotal,
+        approvers: {
+          kind: "admins",
+          people: toSummaryList(eligibleAdmins),
+          noApprover: true,
+        },
+        eligiblePersonIds: eligibleAdmins.map((admin) => Number(admin.id)),
+      };
+    }
+    return {
+      itemId: input.itemId,
+      status: input.status,
+      stepsTotal,
+      eligiblePersonIds: [],
+    };
+  }
+
+  const eligibleOwners = input.owners.filter((owner) => !excluded.has(owner.id));
+
+  if (input.approvalClass === "privileged") {
+    return {
+      itemId: input.itemId,
+      status: input.status,
+      step,
+      stepsTotal,
+      approvers: {
+        kind: "admins",
+        people: toSummaryList(eligibleAdmins),
+        noApprover: eligibleAdmins.length === 0,
+      },
+      eligiblePersonIds: eligibleAdmins.map((admin) => Number(admin.id)),
+    };
+  }
+
+  const mode = input.settings.approvals.standardMode;
+
+  if (mode === "owner_or_admin") {
+    const eligibleAll = mergeUniquePeople(eligibleOwners, eligibleAdmins);
+    const noApprover = eligibleAll.length === 0;
+    const ownerIds = new Set(eligibleOwners.map((owner) => owner.id));
+    const hasOtherAdmins = eligibleAdmins.some((admin) => !ownerIds.has(admin.id));
+    const kind: CurrentApprovers["kind"] =
+      eligibleOwners.length > 0 && hasOtherAdmins
+        ? "owners_or_admins"
+        : eligibleOwners.length > 0
+          ? "owners"
+          : "admins";
+    const displayPeople = eligibleOwners.length > 0 ? eligibleOwners : eligibleAdmins;
+    return {
+      itemId: input.itemId,
+      status: input.status,
+      step,
+      stepsTotal,
+      approvers: {
+        kind,
+        people: toSummaryList(displayPeople),
+        noApprover,
+      },
+      eligiblePersonIds: eligibleAll.map((person) => Number(person.id)),
+    };
+  }
+
+  if (mode === "owner_only") {
+    // An admin cannot decide while at least one active owner exists on the resource.
+    if (input.owners.length === 0) {
+      return {
+        itemId: input.itemId,
+        status: input.status,
+        step,
+        stepsTotal,
+        approvers: {
+          kind: "admins",
+          people: toSummaryList(eligibleAdmins),
+          noApprover: eligibleAdmins.length === 0,
+          noOwner: true,
+        },
+        eligiblePersonIds: eligibleAdmins.map((admin) => Number(admin.id)),
+      };
+    }
+    return {
+      itemId: input.itemId,
+      status: input.status,
+      step,
+      stepsTotal,
+      approvers: {
+        kind: "owners",
+        people: toSummaryList(eligibleOwners),
+        noApprover: eligibleOwners.length === 0,
+        noOwner: false,
+      },
+      eligiblePersonIds: eligibleOwners.map((owner) => Number(owner.id)),
+    };
+  }
+
+  // owner_then_admin: step 1 is owners only; step 2 (when present) is admins only.
+  if (step === 1) {
+    return {
+      itemId: input.itemId,
+      status: input.status,
+      step,
+      stepsTotal,
+      approvers: {
+        kind: "owners",
+        people: toSummaryList(eligibleOwners),
+        noApprover: eligibleOwners.length === 0,
+        noOwner: input.owners.length === 0,
+      },
+      eligiblePersonIds: eligibleOwners.map((owner) => Number(owner.id)),
+    };
+  }
+
+  return {
+    itemId: input.itemId,
+    status: input.status,
+    step,
+    stepsTotal,
+    approvers: {
+      kind: "admins",
+      people: toSummaryList(eligibleAdmins),
+      noApprover: eligibleAdmins.length === 0,
+    },
+    eligiblePersonIds: eligibleAdmins.map((admin) => Number(admin.id)),
+  };
+}
+
+export async function resolveApproversForItems(
+  db: ApprovalDb,
+  itemIds: readonly number[],
+  options: { clock?: Clock } = {},
+): Promise<Map<number, ItemApprovers>> {
+  const result = new Map<number, ItemApprovers>();
+  const uniqueIds = [...new Set(itemIds.map(String))];
+  if (uniqueIds.length === 0) {
+    return result;
+  }
+
+  const now = (options.clock ?? systemClock).now();
+  const [rows, approvalRows, settings, admins] = await Promise.all([
+    db
+      .selectFrom("request_item")
+      .innerJoin("request", "request.id", "request_item.request_id")
+      .innerJoin("entitlement", "entitlement.id", "request_item.entitlement_id")
+      .select([
+        "request_item.id",
+        "request_item.status",
+        "request_item.entitlement_id",
+        "request.author_id",
+        "request.beneficiary_id",
+        "entitlement.system_id",
+        "entitlement.approval_class",
+        "entitlement.approvals_required",
+      ])
+      .where("request_item.id", "in", uniqueIds)
+      .execute(),
+    db
+      .selectFrom("approval")
+      .select(["request_item_id", "step", "approver_id", "decision"])
+      .where("request_item_id", "in", uniqueIds)
+      .orderBy("step", "asc")
+      .execute(),
+    getSettings(db),
+    loadActiveAdmins(db, now),
+  ]);
+
+  const ownersByEnt = await loadActiveOwnersByEntitlement(
+    db,
+    rows.map((row) => ({ id: row.entitlement_id, system_id: row.system_id })),
+  );
+
+  const approvalsByItem = new Map<string, PriorApprovalRecord[]>();
+  for (const row of approvalRows) {
+    const list = approvalsByItem.get(row.request_item_id) ?? [];
+    list.push({ step: row.step, approver_id: row.approver_id, decision: row.decision });
+    approvalsByItem.set(row.request_item_id, list);
+  }
+
+  for (const row of rows) {
+    const itemId = Number(row.id);
+    result.set(
+      itemId,
+      resolveItemStepPool({
+        itemId,
+        status: row.status as RequestItemStatus,
+        approvalClass: asApprovalClass(row.approval_class),
+        approvalsRequired: asApprovals(row.approvals_required),
+        settings,
+        authorId: row.author_id,
+        beneficiaryId: row.beneficiary_id,
+        priorApprovals: approvalsByItem.get(row.id) ?? [],
+        owners: ownersByEnt.get(row.entitlement_id) ?? [],
+        admins,
+      }),
+    );
+  }
+
+  return result;
+}
+
+export async function approversOf(
+  db: ApprovalDb,
+  itemId: number,
+  options: { clock?: Clock } = {},
+): Promise<ItemApprovers> {
+  const map = await resolveApproversForItems(db, [itemId], options);
+  const found = map.get(itemId);
+  if (!found) {
+    throw new AppError("not_found", "Request item not found");
+  }
+  return found;
+}

@@ -1,0 +1,460 @@
+# dopusk Copy and Terminology Guide
+
+Rules, templates, system reason catalog, and RU → EN term table for all system-generated copy: cancellation/rejection/revocation/failure reasons, notifications, emails, toasts, banners, status lines, audit entries, confirmation dialogs, field hints, and validation errors. User-authored text (justifications, comments, entitlement names and descriptions) is displayed verbatim and never translated.
+
+Related docs: [UI.md](UI.md) (tokens, layout, screen behaviour), [API.md](API.md) (routes and error envelopes), [ARCHITECTURE.md](ARCHITECTURE.md) (notification recipients and visibility rules). Live catalogs live in [`packages/i18n/src/`](../packages/i18n/src/index.ts); any new system string or reason code must update this file and `packages/i18n` in the same PR.
+
+---
+
+## 1. Principles
+
+1. **Fact first, action second.** Sentence one states what happened; sentence two states what the reader can do next (omit sentence two if there is no action).
+2. **Neutral facts without blame or apology.** Never use `"sorry"`, `"please"`, `"oops"`, `"successfully"`, or exclamation marks. State constraints without blaming the user (`"Expiry must be no later than 25 February"`, not `"You entered an invalid date"`).
+3. **Who and when from data.** Substitute `{person}`, `{date}`, `{count}` slots instead of vague words (`"recently"`, `"several"`). Actions without a human actor are labeled `"automatically"`.
+4. **One thesis per line.** Join parts with `" · "`. Single-line copy has no trailing period. Keep regular lines `<= 80` chars and dialog titles / toasts `<= 60` chars.
+5. **Use only glossary terms.** One concept uses one word everywhere (§5). Name the object (`{resource}`) rather than `"this access"`.
+6. **Verb for actions, status for outcomes.** Buttons and confirmation titles use `Verb + object` (`"Revoke access"`). Keep button labels complete on a single line without ellipsis (§3.9). Outcomes use past/participle status words (`"Revoked"`, `"Granted"`); named actors use active voice (`"Elena Sokolova revoked access"`).
+7. **No legalese or filler.** Avoid stop-words (§2).
+8. **Format numbers, dates, and plurals with `Intl`.** Never hardcode plural concatenation or date strings; use `packages/i18n` `Intl` helpers and ICU-style slots.
+9. **Consistent tone.** EN uses lowercase `"you"` (omit pronouns where natural, e.g. `"For: me"`); RU uses formal capitalized second-person pronoun. See §5 for full tone rules.
+10. **Separate codes from copy.** Backend and API transmit reason codes (§4); `packages/i18n` and notification templates resolve user-facing text. HTTP status codes, IDs, table names, stack traces, and secrets never appear in UI copy.
+
+One event uses the same wording across toasts, notifications, request timelines, and audit entries by reading from the same catalog key.
+
+---
+
+## 2. Verification and Stop-Words
+
+- Run `bun run i18n:check` ([`packages/i18n/scripts/check.ts`](../packages/i18n/scripts/check.ts)): verifies no untranslated literals in UI/notify code, RU/EN key parity, placeholder parity, all §4 reason codes present in both catalogs, no stop-words, and RU typography rules.
+- **EN stop-words:** `"please"`, `"sorry"`, `"oops"`, `"successfully"`, `"invalid"`, `"an error occurred"`, `"has been"`, `"in order to"`, `"kindly"`.
+- **RU stop-words and RU typography checks:** enforced in [`packages/i18n/scripts/check.ts`](../packages/i18n/scripts/check.ts) (officialese phrases, non-breaking spaces after 1–2 letter prepositions/particles, between numbers and words, after the number sign, and before em-dashes).
+- **Review checklist:** copy follows §3 templates, words match §5, and every error states an action or makes clear none exists.
+
+---
+
+## 3. Templates
+
+Slots: `{resource}` (entitlement name as configured), `{system}` (system name), `{person}` (display name), `{date}` / `{datetime}` (`Intl`), `{count}` / `{days}` (`Intl`), `{reason}` (text from §4 by code), `{comment}` (user-entered text verbatim), `{request}` (request number), `{link}` (panel URL).
+
+### 3.1. Thesis Line
+
+Used in activity feeds, timelines, and status lines:
+
+```text
+{Event} · {object} · {actor}, {when}
+```
+
+Omit empty parts. `{actor}` is `{person}` or `"automatically"`.
+
+- `Access revoked · Grafana Editor · Elena Sokolova, 27 Nov, 12:40`
+- `Item cancelled · Grafana Editor · automatically, 27 Nov`
+
+Two-part status line (`{Status} · {detail}`): `Granting · GitLab`.
+
+### 3.2. Reason
+
+Every system reason (§4) has a short form and, where needed, a full form:
+
+- **Short:** 2–5 lowercase words, no period, placed after status (`{Status}: {reason}`):
+  - `Cancelled: no decision in 14 days`
+  - `Not granted: group not found in the system`
+- **Full:** fact sentence + optional action sentence:
+  - `Item cancelled: no decision on the request in 14 days. Send the request again.`
+  - `Access not granted: group not found in GitLab. Fix the resource in the catalog, then retry.`
+
+User comments (on rejection, revocation, or cancellation) follow in quotes verbatim: `Rejected · Elena Sokolova: “{comment}”`.
+
+### 3.3. Channel Notification and Email
+
+```text
+{Event}: {object}
+{Fact: who, when, reason}. {Action if any.}
+{Link label}: {link}
+```
+
+Titles are a single line without a trailing period, always `{Event}: {object}` (e.g. `Access granted: {resource}`, `Item rejected: {resource}`, `Request awaits approval: Grafana Editor`). Keep body to 1–2 lines and include one action-labeled link. Channel messages use the installation `defaultLanguage`; emails use the recipient's `auth_user.locale` (or `defaultLanguage` before first sign-in) and share the same `notify.*` keys plus `notify.email.footer`:
+
+```text
+--
+Sent automatically: you take part in a request or hold access in dopusk. No reply is needed.
+```
+
+`request.submitted` is email-only (sent to the requester, never to channels). See [ARCHITECTURE.md](ARCHITECTURE.md) §4 for recipient rules per event.
+
+### 3.4. Toast
+
+Outcome of a completed action only; never use toasts for errors (except queue conflict `"Already decided by {person}"`, which stays open until dismissed):
+
+```text
+{Outcome} · {object or count} [· {action link}]
+```
+
+- `Request #214 sent · Open`
+- `Retired · items cancelled: 2`
+
+### 3.5. Banner
+
+Persistent page-level condition (`warn` or `err`), max two sentences and one action:
+
+```text
+{Condition}. {Impact for reader}. [{Action}]
+```
+
+- `Reconciliation is limited: all systems are in observe mode. Drift is recorded, nothing is enforced automatically.`
+- `There is only one admin. Add a second one so that someone can approve your requests. · Users`
+
+### 3.6. Field Hint and Error
+
+- **Hint:** one line below the field label explaining what to enter and any limit, without repeating the label (`Why this access is needed. Approvers will see it`).
+- **Error:** below the field, naming the field the same way as the label (`Enter a justification`, `Expiry must be no later than 25 February 2027`). Match the exact text in the top error summary.
+
+### 3.7. Confirmation Dialog
+
+```text
+Title:   {Verb} {object}?
+Body:    {Consequence in one line with counts from data}
+Buttons: [{Verb} {object}]  [Keep | Back]
+```
+
+The primary button repeats the title verb and names the object. Reversible actions need no dialog. Second button rules (never use `"Cancel"` as the second button or add objects like `"Keep request"`):
+
+- **`Keep`** — when the dialog revokes, removes, cancels, deletes, blocks, offboards, or retires (`Revoke 3 access items` / `Keep`, `Retire “Grafana Editor”?` / `Keep`).
+- **`Back`** — all other dialogs (`Approve`, `Reject`, `Extend`, `Accept`, `Grant again`, `Make admin`, `Unblock`, `Enforce`, `Save settings`, leave unsaved page).
+
+### 3.8. Audit Log Entry
+
+Audit events store structured `action`, actor, timestamp, and `details` (`reason` code from §4, `comment`, `before`/`after`). The panel formats rows as:
+
+```text
+{Event} · {object} · {actor}, {datetime} [· reason: {reason}] [· was: {before} → now: {after}]
+```
+
+Always show full date and time with seconds (e.g. `Item cancelled · Grafana Editor, request #214 · automatically, 27/11/2026, 12:40:05 · reason: access retired`).
+
+### 3.9. Buttons, Menu Items, and Tabs
+
+- **No ellipsis on resting labels.** Never add `…` to buttons, menus, tabs, or pills even when they open a dialog (`Extend`, `Reject`, `Remove role`). The only button ellipsis is an in-flight busy label (`Sending…`, `Sending 1 of 3…`).
+- **Complete, single-line labels.** Never abbreviate or truncate UI labels (`Extend both access items`, `End all 3 sessions`, `Max: 180 days`). Omit the object only when the row or dialog title already names it (`Extend` in a grant row, `Remove` in an owner row). Keep buttons `<= 4` words (`<= 28` chars in RU); if a label does not fit, adapt layout ([UI.md](UI.md) §3).
+- **Sentence case.** Capitalize only the first word and proper nouns / GitLab role names (`Request access`, `Audit log`, `My access`).
+- **Data truncation only.** Only data values (resource names, person names, logins, paths) may truncate with `…` via `.cut` and a full `title`.
+
+### 3.10. Typesetting
+
+- **Non-breaking space (`U+00A0`):** place in source strings (`\u00a0` in TS/JSON, `&nbsp;` in HTML) in RU after 1–2 letter prepositions/conjunctions/particles, between numbers and units/words, after the number sign, in spelled-out dates, between initials and surname, and before em-dashes and `" · "` separators.
+- **Dashes and minus:** em-dash `"—"` with spaces (`U+00A0` before it); en-dash `"–"` with no spaces for ranges (`2–3 days`, `1–12 of 87`); minus `"−"` (`U+2212`). Never substitute a hyphen for a dash.
+- **Quotes:** EN uses `“double”` and `‘single’`; RU uses chevron quotes with inner low/high quotes. Never use straight quotes in copy.
+- **RU specifics:** always use `yo` (`U+0451`) in Russian strings. Use single ellipsis character `"…"` (`U+2026`), never three dots.
+
+---
+
+## 4. System Reason Catalog
+
+Codes are closed enumerations stored by the backend and mapped to `reason.<group>.<code>` keys in `packages/i18n` ([`packages/i18n/src/reasons.ts`](../packages/i18n/src/reasons.ts)). Adding a code requires updating this section and both `en`/`ru` catalogs in the same PR. For the Russian catalog, see [`packages/i18n/src/catalog/ru/reason.ts`](../packages/i18n/src/catalog/ru/reason.ts).
+
+### 4.1. Request Item Cancellation
+
+Source: `request_item.cancel_reason` (exposed on `GET /api/requests/:id` `timeline` `cancelled` step and audit `details.reason`). Status: `Cancelled`.
+
+| Code | EN text | Action (EN) | Where shown |
+|---|---|---|---|
+| `author_cancelled` | cancelled by requester | — | Request progress, person activity, audit, recipient/approver notification |
+| `retired` | access retired | — | Request progress, cart, audit, requester notification (§4.2) |
+| `auto_cancel_timeout` | no decision in {days} | Send the request again | Request progress, audit, requester notification |
+| `offboarding` | person offboarded | — | Request progress, audit |
+| `term_passed` | requested expiry date has passed | Send a request with a new expiry date | Request progress, approver reply, audit |
+| `already_granted` | access already granted | — | Request progress, cart, approver reply, audit |
+| `grant_revoked` | access already revoked | Request access again | Request progress (grant revoked before sync or extension), audit, requester notification (extension) |
+
+### 4.2. Access Retirement
+
+Fixed reason `retired` with no admin comment:
+
+| Form | EN text |
+|---|---|
+| Short reason | `access retired` |
+| Full reason (timeline) | `Item cancelled: “{resource}” was retired on {date}. It can no longer be requested.` |
+| Requester notification (grant item) | `Item cancelled: {resource}` / `Access retired on {date}, it can no longer be requested. Request #{request}: other items continue as usual.` |
+| Requester notification (extension) | `Extension cancelled: {resource}` / `Access retired on {date}. The current access stays until {expires} and cannot be extended.` |
+| Resource status | `Retired · {date}` |
+| Cart row | `access retired · Remove` |
+
+### 4.3. Access Revocation
+
+Source: `access_grant.revoke_reason` (API `revokeReason`). Status: `Revoked`.
+
+| Code | EN text | Where shown |
+|---|---|---|
+| `expired` | expired | My access history, person card, audit, holder notification |
+| `manual` | revoked manually | Same + actor (admin or owner) and comment |
+| `given_up` | given up by holder | My access history, person card, audit (+ optional comment). Shown to the holder in second person: `You gave it up` |
+| `offboarding` | person offboarded | Person card, audit |
+
+### 4.4. External System Operation Failure
+
+Source: connector error code (`permanent` or retries exhausted) in `drift_event.last_error` (`lastError`, `lastApplyError`, failed timeline step, task `error`). Technical error text stays in `outbox_task.last_error` and logs.
+
+Prefixed by operation outcome: `Not granted`, `Not revoked`, `Not applied`, `Account not created`, `Account not disabled`. Non-admins see only the outcome and short reason (no admin action).
+
+| Code | EN text | Action (EN) |
+|---|---|---|
+| `account_missing` | no account in the system | Create an account or link an existing one, then retry |
+| `group_missing` | group not found in the system | Fix the resource in the catalog, then retry |
+| `role_missing` | role or client not found in the system | Fix the resource roles in the catalog, then retry |
+| `system_denied` | the system denied the operation | Check the service account permissions, then retry |
+| `protected_account` | account is protected | — |
+| `email_missing` | person has no email | Add the person's email, then retry |
+| `email_mismatch` | account with this login has a different email | Check the login and the email |
+| `mail_not_configured` | email is not set up in the sign-in system | Set up email delivery, then retry |
+| `system_unavailable` | the system is unavailable | Retry later |
+| `unknown` | cause not identified | See the audit log for details |
+
+### 4.5. Reconciliation
+
+Source: `drift_event.kind`, `details`, `resolution`.
+
+| Code | Source | EN text | Where shown |
+|---|---|---|---|
+| `extra` | `kind = extra` | extra access | Reconciliation, summary, run notification |
+| `missing` | `kind = missing` | missing access | Same |
+| `level_differs` | `details.level` | level {actual} → will be restored to {expected} | Drift row, `"Grant again"` dialog |
+| `account_missing`, `group_missing` | `details` | Same as §4.4 | Drift row |
+| `will_remove` | `extra`, `enforce` mode | will be removed on the next run | Drift row |
+| `will_grant` | `missing`, `enforce` mode | will be granted on the next run | Drift row |
+| `reconcile_enforced` | `resolution = enforced`, `extra` | removed by reconciliation | Closed tab, audit, notification |
+| `reconcile_regranted` | `resolution = enforced`, `missing` | granted again | Closed tab, audit |
+| `level_restored` | `resolution = enforced`, `details.level` | level restored to {expected} | Closed tab, audit |
+| `accepted` | `resolution = accepted` | accepted: imported access record created | Closed tab, audit, notification |
+| `disappeared` | `resolution = disappeared` | resolved on its own | Closed tab |
+
+Mode status lines: `Observe: drift is recorded, actions are manual`; `Enforce: extra access is removed, missing access is granted again`; `Reconciliation is off`.
+
+### 4.6. Sign-in Denial and Action Rejection
+
+Source: `details.reason` on `forbidden`, `conflict`, and `unauthenticated` responses ([API.md](API.md)). `message` is for logs/developers only and never shown in the UI. Conflict items that the caller is not allowed to inspect are masked behind `request_unavailable` (and non-admin requests for others under `participants` visibility return `403 request_for_others_closed` before checking items; [ARCHITECTURE.md](ARCHITECTURE.md) §1).
+
+| Code | EN text | Where shown |
+|---|---|---|
+| `person_disabled` | Account is disabled. Contact an admin. | Sign-in denial page |
+| `sign_in_blocked` | Sign-in is blocked. Contact an admin. | Same |
+| `registration_closed` | Sign-in is open only to registered employees. Contact an admin. | Same |
+| `domain_not_allowed` | Email is not from an allowed domain or is not verified. | Same |
+| `account_not_linked` | Your sign-in account is not linked to your profile. Contact an admin. | Same |
+| `own_request` | You cannot approve your own request: another approver decides | Approval queue, request progress |
+| `own_role` | You cannot change your own role | Users and roles |
+| `last_admin` | There is only one admin: add a second one | Users and roles, person card |
+| `own_account` | Your own account: another admin decides | Reconciliation |
+| `author_only` | Only the requester can cancel | Request progress |
+| `already_decided` | Already decided by {person} | Approval queue (toast) |
+| `stale_revision` | Another admin changed this record. Reload and repeat the edit. | Catalog, settings |
+| `visibility` | No access: hidden by the visibility setting | No-access page |
+| `account_missing` | Same as §4.4 | Person card — resend password-setup email |
+| `admin_required` | Available to admins only | No-access page, action toast |
+| `owner_required` | Available to the resource owner only | Same |
+| `owner_or_admin_required` | Available to resource owners and admins only | Same |
+| `session_required` | Available only in a person's session | Same |
+| `previous_step_approver` | You already decided an earlier step: another approver decides | Approval queue, request progress |
+| `not_eligible` | Other approvers decide this item | Same |
+| `holder_only` | Only the holder can extend access | My access (extend) |
+| `revoke_not_allowed` | Only the holder, an owner or an admin can revoke this access | Revoke dialog |
+| `give_up_only` | You can revoke your own access only with “Give up access” | Same |
+| `request_for_others_off` | Requests for someone else are turned off in settings | Request step 3 |
+| `request_for_others_closed` | While requests are visible only to participants, you can request access only for yourself | Request step 3; cart hint |
+| `task_requester_only` | Only an admin or the person who started the action can see its status | Task polling |
+| `item_not_pending` | The item no longer awaits a decision | Approval queue (toast) |
+| `no_pending_step` | The approval step for this item is already closed | Same |
+| `snapshot_missing` | The system has no snapshot yet: refresh it, then retry | Catalog import |
+| `external_object_taken` | Another access item already uses this object | Resource edit, object field |
+| `external_object_locked` | The object cannot be changed once access is granted | Same |
+| `confirmation_required` | Confirm removing the group roles: the access has holders | Resource edit (opens confirmation dialog) |
+| `already_retired` | The access is already retired | Catalog management |
+| `not_retired` | The access is not retired | Same |
+| `has_history` | Cannot delete: the access has grants, requests or drift. Retire it instead. | Delete access dialog |
+| `apply_running` | Cannot delete: changes to the access are still being applied. Retry later. | Same |
+| `already_resolved` | The drift item is already closed | Reconciliation |
+| `missing_not_acceptable` | Only extra access can be accepted | Same |
+| `open_grant_exists` | The person already has this access | Request step 3, reconciliation, retry |
+| `protected_account` | A protected account cannot be changed | Reconciliation |
+| `no_external_account` | The drift item has no account in the system | Same |
+| `grant_not_active` | The access is no longer active | Reconciliation, revoke dialog, extension approval |
+| `account_linked` | The account is already linked to a person | Reconciliation |
+| `email_mismatch` | The account email does not match the person's email | Same |
+| `person_has_account` | The person already has an account in this system | Same |
+| `extension_pending` | An extension is already pending | My access (extend) |
+| `not_retryable` | Only access that failed to be granted or revoked can be retried | Request progress (retry) |
+| `not_failed` | Only access that failed to be granted can be closed | Request progress (close item) |
+| `not_offboarded` | The person is not offboarded | Person card (retry offboarding) |
+| `account_exists` | The person already has an account | Onboarding (retry account creation) |
+| `no_approved_item` | No item is approved yet | Same |
+| `account_not_failed` | Account creation can be retried only after it fails | Same |
+| `already_requested` | This access is already requested for the recipient | Request step 3 |
+| `nothing_to_cancel` | Nothing to cancel: the items no longer await a decision | Request progress (toast) |
+| `login_taken` | The login is already taken | Onboarding form field |
+| `email_taken` | The email is already taken | Same |
+| `enqueue_failed` | Could not queue the action. Retry later. | Action toast |
+| `request_unavailable` | The request cannot be sent for this person | Request step 3 |
+| `cross_origin_request` | The request did not come from the panel. Open the panel at its address and retry. | Action toast, no-access page |
+
+Approver rejections carry user comments verbatim rather than system reason codes (§3.2).
+
+### 4.7. Import
+
+Source: `skipReason` on `GET /api/admin/catalog/import/preview`.
+
+| Code | EN text | Where shown |
+|---|---|---|
+| `forbidden_role` | Not imported: the group has a forbidden role. Remove the role in the system or add the group to the exclusion list. | Import · Groups step |
+
+---
+
+## 5. RU → EN Term Table and Tone
+
+Canonical equivalents for UI, notifications, and docs. Only UI copy is translated; catalog resource names and descriptions are shown verbatim. Internal code/API names (`entitlement`, `beneficiary`, `provisioned`) stay unchanged and are noted below where they differ from UI terms.
+
+### Request and Approval
+
+| RU | EN | Where | Notes |
+|---|---|---|---|
+| заявка | request | API, Request form, Requests | Kinds: access request, onboarding request, offboarding request |
+| позиция (заявки) | item | API `request-items`, Requests | Full: request item; never `"position"` |
+| получатель | recipient | Catalog, Requests | Code/API: `beneficiary` |
+| автор (заявки) | requester | Requests | Code: `author`; `"Requested by"` on cards |
+| «Для кого» | Request for | Catalog cart | Options: `"For me"` / `"For someone else"` |
+| корзина | cart | Catalog | Catalog row button: `"Request"`, in cart: `"In request"` |
+| черновик | draft | Catalog | `"Draft is saved in this browser"` |
+| обоснование | justification | API, Request form, Settings | Field label: `"Justification"`; hint: `"Why is this access needed?"` |
+| согласование | approval | Approvals | Nav section: `"Approvals"` |
+| согласующий | approver | Approvals, Request form | Column: `"Approver"` |
+| согласовать / отклонить | Approve / Reject | Approvals, API `decision` | Statuses: `approved` / `rejected` |
+| ход заявки | request progress | Request detail | API: `timeline` |
+| «Что сейчас» | Now | Request detail, Offboarding | First section on object pages; never `"Current status"` |
+| «Нужно Ваше решение» | Needs your decision | Request detail, Approvals | Tag in `"Now"`; row status: `"Awaits your decision"` |
+| журнал (на странице объекта) | Activity | Object pages | Single-object history; `"Log"` is reserved for audit log |
+| отменить (заявку, позицию) | Cancel request / Cancel item | Request detail | Requester action before decision (`POST /api/request-items/:id/cancel`); dialog second button: `"Keep"` |
+| «Закрыть позицию» | Close item | Request detail | Admin action after grant failure (`POST /api/grants/:id/close`), distinct from `"Cancel item"` |
+| «Повторить выдачу» / «Повторить сейчас» | Retry / Retry now | Request detail, Drift | Admin retry after failure; counter: `"attempt 2 of 5"` |
+| «Подать такую же» | Request again | Request detail | Re-fills cart; variant: `"Request again for someone else"` |
+| «Напомнить» | Send reminder | Request detail | Requester action to re-notify approvers |
+| отклонение | rejection | Approvals | Approver decision (`"reason for rejection"`); `"give up"` is holder revocation |
+| класс согласования | approval class | Catalog admin, Settings | Values: `standard`, `privileged` |
+
+### Access and Duration
+
+| RU | EN | Where | Notes |
+|---|---|---|---|
+| доступ (в каталоге) | access | Catalog, Resource card | Code/API: `entitlement`; plural is uncountable `"access"` or `"3 access items"` |
+| ресурс | resource | Catalog admin, Resource card | Same entity in catalog administration context |
+| каталог | catalog | Catalog, Catalog management | Nav item: `"Catalog management"` |
+| грант | grant | Docs, API | Technical/API term; shown to users as `"access"` |
+| «Мои доступы» / «Заявки» | My access / Requests | Shell, Routes | |
+| держатель | holder | Resource card | `"Holders"` tab/panel |
+| владелец (ресурса, системы) | owner | Catalog admin, Settings | `"Resource owner"`, `"System owner"`, `"inherited from system"` |
+| выдать / выдача | grant / granting | API, UI | `provisioned` item status is shown as `"Granted"` |
+| отозвать / отзыв | Revoke / revocation | My access, Cards | In-progress status: `"Revoking"` |
+| «Отказаться» (от доступа) | Give up access | My access | Holder self-revocation; never `"Refuse"` or `"Decline"` |
+| продлить / продление | Extend / extension | My access | Status: `"Extension pending"` |
+| срок | duration; expiry | Request form, My access, Settings | Input label: `"Duration"`; end date: `"Expires"`; API: `term` |
+| бессрочно | No expiry | Request form, My access | API: `perpetual` |
+| «До даты» | Until date | Request form, My access | Native date field; hint: `"No later than …"` |
+
+### People and Accounts
+
+| RU | EN | Where | Notes |
+|---|---|---|---|
+| сотрудник | employee; person | People | Nav section: `"People"`. Labels/columns/actions use `"person"` (`"Offboard person"`); `"employee"` contrasts with `"guest"` |
+| внешний участник (гость) | guest | Onboarding | |
+| учётная запись, учётка | account | Onboarding, Drift | Always `"account"` in EN |
+| учётка без человека | Unlinked account | Drift, Import | External account without a linked person |
+| не привязан | Not linked | Users and roles | User without a linked person record |
+| ждёт учётку | Awaiting account | Onboarding, People | Status before account creation; step label: `"After the account"` |
+| не создана (учётная запись) | Not created | Onboarding | Full text: `"Account not created"` |
+| участники (группы) | members | Import | Button: `"Import members"` |
+| подразделение | department | People | Column and filter |
+| привязать к сотруднику | Link to person | Drift | |
+| онбординг | onboarding | Onboarding | Button: `"Onboard"` |
+| оффбординг | offboarding | Offboarding | Button: `"Offboard person"`; field: `"reason"` |
+| администратор | admin | Users and roles | `"Make admin"`, `"Remove role"` |
+| заблокировать вход | Block sign-in | Users and roles, API `ban` | Reverse: `"Unblock sign-in"`; status: `"Blocked"` |
+| сессия | session | Users and roles | `"End sessions"` |
+| вход | sign-in | Login, Settings | `"Sign in with SSO"`; never `"login"` as a verb/noun for auth |
+
+### Reconciliation
+
+| RU | EN | Where | Notes |
+|---|---|---|---|
+| сверка | reconciliation | Drift, API `reconcile` | Nav item: `"Reconciliation"`; tabs: `"Drift"`, `"Closed"`, `"Runs"` |
+| расхождение | drift | Drift | Single row: `"drift item"`, plural: `"drift"` / `"drift items"`; column: `"Detected"` |
+| лишнее право | extra access | Drift | API: `extra` |
+| отсутствующее право | missing access | Drift | API: `missing`; `"different level"` |
+| наблюдение | observe mode | Drift, Catalog admin | `observe`: `"Observe: drift is recorded"` |
+| приведение | enforce mode | Drift, Catalog admin | `enforce`; button: `"Enforce"` |
+| потолок режима | mode ceiling | Drift, Settings | `"System ceiling: observe"` |
+| «Принять» (лишнее право) | Accept | Drift | `"Access stays. An imported access record is created"` |
+| «Выдать снова» | Grant again | Drift | After failure: `"Retry"`; outcome: `"granted again"` |
+| снять право | Remove access | Drift | Removes external membership (`"removed"`); `"revoke"` is for dopusk grants |
+| «не выдано: …» | Not granted: … | Drift | Text from §4.4 by code; never expose raw code |
+| прогон | run | Drift, API `reconcile/runs` | `"Last run 12:40"` |
+| снимок | snapshot | Shell, Systems | `"Data as of 12:40"`, `"Refresh"` |
+
+### Administration
+
+| RU | EN | Where | Notes |
+|---|---|---|---|
+| целевая система | system | Shell, Settings | Full: `target system` |
+| вывести из оборота | Retire | Catalog admin | `"Retired"`, `"Restore"`, cancel reason: `"access retired"` (§4.2) |
+| журнал аудита | audit log | Audit | Entry: `event`; never `"journal"` |
+| цепочка событий | event chain | Audit | Events sharing `correlation_id` |
+| «Кто выполнил» | Performed by | Audit | Event detail |
+| черновик импорта | import draft | Import | Status of imported resource |
+| применён / применяется | Applied / Applying | Catalog admin | Failure prefix: `"Not applied"` |
+| перечитать | Reload | Catalog admin, Settings | After `stale_revision` conflict (`"Refresh"` is for snapshots) |
+| импорт (пометка доступа) | imported | My access, Drift | Origin `import` |
+| «Ещё действия» | More actions | Shell, Tables | `aria-label` for `⋯` |
+| пункты меню | Users and roles · My resources · For owners | Shell | Navigation items |
+| настройки | Settings | Settings | `"Rules"`, `"Configuration"`, `"from configuration"`, `"unsaved changes"`, `"Reset"` |
+| видимость | visibility | Settings | `"Request visibility"` |
+| по приглашению | invite only | Settings | `closed` registration mode |
+| домен почты | email domain | Settings | Domain after `@` (list omits `@`) |
+| окно продления | extension window | Settings | Days before expiry when extension opens; dialog title is `"Extend"` |
+| язык по умолчанию | default language | Settings | Default user locale and channel notification language |
+
+### Statuses
+
+| RU | EN | Where | Notes |
+|---|---|---|---|
+| ожидает | Pending | Requests, Approvals | |
+| согласовано / отклонено | Approved / Rejected | Requests, Approvals | |
+| выдаётся / выдано | Granting / Granted | Requests, My access | API `provisioned` |
+| отзывается / отозван | Revoking / Revoked | My access, Offboarding | |
+| отменено | Cancelled | Requests | British spelling matching API `cancelled` |
+
+### System Copy
+
+| RU | EN | Where | Notes |
+|---|---|---|---|
+| причина | reason | §3.2, §4 | Short text after status (`Cancelled: …`) |
+| комментарий | comment | API `comment` | User-entered text shown verbatim |
+| уведомление | notification | Notifications | Channel message; never `"alert"` or `"message"` |
+| автоматически | automatically | §3.1, Audit | Non-human actor; never `"system"` |
+| автоотмена | auto-cancel | Settings | `"no decision in 14 days"` |
+| срок истёк | expired | My access | Revoke reason `expired` |
+| отозван вручную | revoked manually | My access | Revoke reason `manual` (admin or owner revocation) |
+| держатель отказался | given up by holder | My access | Revoke reason `given_up` (`"You gave it up"` to holder) |
+| сотрудник отключён | person offboarded | Requests, My access | Cancel/revoke reason `offboarding` |
+| не отозвано / не применён | Not revoked / Not applied | Catalog admin, Offboarding | Failure prefixes |
+| служебная учётная запись | service account | Connectors | Connector account in target system |
+| аварийный выключатель сверки | reconciliation override | Drift, Settings | `DOPUSK_RECONCILE_CEILING`; banner: `"Reconciliation is limited: …"` |
+
+### Tone Rules
+
+- **EN:** lowercase `"you"`, omit pronouns when redundant (`"For: me"`), imperative verb buttons (`Approve`, `Extend`, `Send request`), active voice without filler (`"Access not granted: group not found in GitLab"`), sentence case everywhere except proper nouns and GitLab role names (`Maintainer`, `Developer`), one word per term (`request`, `access`, `drift`, `sign in`), 1–2 sentence error copy (`problem + action`), no RU slang calques (`"account"`, `"admin"`).
+- **RU:** formal capitalized second-person pronoun, concise factual phrasing without codes or stack traces, exact term from the RU column above.
+
+---
+
+## 6. References
+
+- [GOV.UK Design System · Error message](https://design-system.service.gov.uk/components/error-message/)
+- [GOV.UK · A to Z style guide](https://guidance.publishing.service.gov.uk/writing-to-gov-uk-standards/style-guides/a-to-z-style-guide/)
+- [Atlassian Design · Voice and tone](https://atlassian.design/foundations/content/voice-tone)
+- [Primer · Content](https://primer.style/product/getting-started/foundations/content/)
+- [Nielsen Norman Group · Error-Message Guidelines](https://www.nngroup.com/articles/error-message-guidelines/)

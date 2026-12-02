@@ -1,0 +1,467 @@
+import type {
+  CatalogItem,
+  EntitlementHolder,
+  PersonDirectoryItem,
+  SystemSummaryRef,
+} from "@dopusk/contract";
+import {
+  createCatalogDetail,
+  createCatalogItem,
+  createEntitlementHolder,
+  createGitLabSystemRef,
+  createOwnerPerson,
+  createPersonDirectoryItem,
+  createPersonSummary,
+  createRequestDetail,
+  createRequestItemDetail,
+  createSecondPersonSummary,
+  createSystemSummaryRef,
+} from "@dopusk/contract/testing";
+import { HttpResponse, http } from "msw";
+import { getMockScenario } from "./controller";
+
+const SONAR_SYSTEM: SystemSummaryRef = {
+  code: "sonarqube",
+  name: "SonarQube",
+  mark: 7,
+};
+
+const KEYCLOAK_SYSTEM = createSystemSummaryRef();
+const GITLAB_SYSTEM = createGitLabSystemRef();
+
+export const MOCK_CATALOG_SYSTEMS: readonly SystemSummaryRef[] = [
+  KEYCLOAK_SYSTEM,
+  GITLAB_SYSTEM,
+  SONAR_SYSTEM,
+];
+
+export const MOCK_PEOPLE: readonly PersonDirectoryItem[] = [
+  createPersonDirectoryItem({
+    id: 1,
+    login: "elena.sokolova",
+    fullName: "Elena Sokolova",
+    kind: "employee",
+    status: "active",
+    title: "Staff Engineer",
+    team: "Platform",
+    email: "elena.sokolova@example.com",
+  }),
+  createPersonDirectoryItem({
+    id: 2,
+    login: "oleg.kuznetsov",
+    fullName: "Oleg Kuznetsov",
+    kind: "employee",
+    status: "active",
+    title: "Engineering Manager",
+    team: "Platform",
+    email: "oleg.kuznetsov@example.com",
+  }),
+  createPersonDirectoryItem({
+    id: 3,
+    login: "alex.miller",
+    fullName: "Alex Miller",
+    kind: "employee",
+    status: "active",
+    title: "Backend Developer",
+    team: "Core API",
+    email: "alex.miller@example.com",
+  }),
+  createPersonDirectoryItem({
+    id: 4,
+    login: "maria.orlova",
+    fullName: "Maria Orlova",
+    kind: "employee",
+    status: "active",
+    title: "Security Engineer",
+    team: "Security",
+    email: "maria.orlova@example.com",
+  }),
+  createPersonDirectoryItem({
+    id: 5,
+    login: "timur.akhmetov",
+    fullName: "Timur Akhmetov",
+    kind: "guest",
+    status: "active",
+    title: "External Consultant",
+    team: "Integration",
+    email: "timur.akhmetov@example.net",
+  }),
+  createPersonDirectoryItem({
+    id: 6,
+    login: "dmitry.volkov",
+    fullName: "Dmitry Volkov",
+    kind: "employee",
+    status: "active",
+    title: "SRE Lead",
+    team: "Infrastructure",
+    email: "dmitry.volkov@example.com",
+  }),
+  createPersonDirectoryItem({
+    id: 7,
+    login: "anna.smirnova",
+    fullName: "Anna Smirnova",
+    kind: "employee",
+    status: "disabled",
+    title: "Former Analyst",
+    team: "Analytics",
+    email: "anna.smirnova@example.com",
+  }),
+];
+
+const OWNER_OLEG = createOwnerPerson();
+const OWNER_MARIA = createOwnerPerson({
+  id: 4,
+  login: "maria.orlova",
+  fullName: "Maria Orlova",
+  inherited: true,
+});
+const OWNER_DMITRY = createOwnerPerson({
+  id: 6,
+  login: "dmitry.volkov",
+  fullName: "Dmitry Volkov",
+  inherited: false,
+});
+
+export const BASE_CATALOG_ITEMS: readonly CatalogItem[] = [
+  createCatalogItem({
+    id: 10,
+    system: KEYCLOAK_SYSTEM,
+    code: "grafana-editors",
+    name: "Grafana Editor",
+    description: "Create and edit observability dashboards",
+    owners: [OWNER_OLEG, OWNER_MARIA],
+    term: { perpetual: false, defaultDays: 90, maxDays: 180 },
+    approvalClass: "standard",
+    approvalsRequired: 1,
+    holdersCount: 14,
+  }),
+  createCatalogItem({
+    id: 11,
+    system: GITLAB_SYSTEM,
+    code: "platform-maintainers",
+    name: "Platform Maintainer",
+    description: "Maintainer role in platform repositories and CI settings",
+    owners: [OWNER_DMITRY],
+    term: { perpetual: false, defaultDays: 30, maxDays: 90 },
+    approvalClass: "privileged",
+    approvalsRequired: 2,
+    holdersCount: 4,
+  }),
+  createCatalogItem({
+    id: 12,
+    system: KEYCLOAK_SYSTEM,
+    code: "grafana-viewers",
+    name: "Grafana Viewer",
+    description: "Read-only access to Grafana dashboards",
+    owners: [OWNER_OLEG],
+    term: { perpetual: true },
+    approvalClass: "standard",
+    approvalsRequired: 1,
+    holdersCount: 38,
+  }),
+  createCatalogItem({
+    id: 13,
+    system: GITLAB_SYSTEM,
+    code: "backend-developers",
+    name: "Backend Developer",
+    description: "Developer access to backend services group",
+    owners: [OWNER_DMITRY, OWNER_OLEG],
+    term: { perpetual: false, defaultDays: 90, maxDays: 180 },
+    approvalClass: "standard",
+    approvalsRequired: 1,
+    holdersCount: 19,
+  }),
+  createCatalogItem({
+    id: 14,
+    system: KEYCLOAK_SYSTEM,
+    code: "vpn-operators",
+    name: "VPN Operator",
+    description: "Privileged access to production VPN gateway",
+    owners: [OWNER_MARIA],
+    term: { perpetual: false, defaultDays: 30, maxDays: 90 },
+    approvalClass: "privileged",
+    approvalsRequired: 2,
+    holdersCount: 6,
+  }),
+  createCatalogItem({
+    id: 15,
+    system: SONAR_SYSTEM,
+    code: "sonar-analysts",
+    name: "SonarQube Quality Analyst",
+    description: "Review quality gates and security hotspots",
+    owners: [OWNER_MARIA],
+    term: { perpetual: true },
+    approvalClass: "standard",
+    approvalsRequired: 1,
+    holdersCount: 11,
+  }),
+  createCatalogItem({
+    id: 16,
+    system: GITLAB_SYSTEM,
+    code: "release-approvers",
+    name: "Release Approver",
+    description: "Approve protected release tags and deployments",
+    owners: [],
+    term: { perpetual: false, defaultDays: 30, maxDays: 90 },
+    approvalClass: "privileged",
+    approvalsRequired: 2,
+    holdersCount: 3,
+  }),
+  createCatalogItem({
+    id: 17,
+    system: SONAR_SYSTEM,
+    code: "sonar-admins",
+    name: "SonarQube Project Admin",
+    description: "Configure project rules and webhooks in SonarQube",
+    owners: [OWNER_DMITRY],
+    term: { perpetual: false, defaultDays: 30, maxDays: 90 },
+    approvalClass: "privileged",
+    approvalsRequired: 1,
+    holdersCount: 2,
+  }),
+  createCatalogItem({
+    id: 18,
+    system: KEYCLOAK_SYSTEM,
+    code: "billing-readers",
+    name: "Billing Read-Only",
+    description: "Read-only access to billing reports",
+    owners: [OWNER_OLEG],
+    term: { perpetual: false, defaultDays: 90, maxDays: 180 },
+    approvalClass: "standard",
+    approvalsRequired: 1,
+    holdersCount: 8,
+  }),
+];
+
+const GRANTS_BY_PERSON: Record<number, Record<number, { grantId: number; expiresAt?: string }>> = {
+  1: {
+    12: { grantId: 101 },
+    15: { grantId: 102, expiresAt: "2027-02-25T00:00:00Z" },
+  },
+  2: {
+    10: { grantId: 201, expiresAt: "2027-01-20T00:00:00Z" },
+    12: { grantId: 202 },
+  },
+  3: {
+    10: { grantId: 301, expiresAt: "2027-03-12T00:00:00Z" },
+    13: { grantId: 302, expiresAt: "2027-04-01T00:00:00Z" },
+  },
+  5: {
+    12: { grantId: 501 },
+  },
+};
+
+const PENDING_BY_PERSON: Record<number, Record<number, number>> = {
+  1: { 18: 214 },
+  2: { 11: 215 },
+  3: { 14: 216 },
+  5: { 10: 217 },
+};
+
+function enrichCatalogForPerson(item: CatalogItem, personId: number): CatalogItem {
+  const mine = GRANTS_BY_PERSON[personId]?.[item.id];
+  const pendingItemId = PENDING_BY_PERSON[personId]?.[item.id];
+  return {
+    ...item,
+    ...(mine ? { mine } : {}),
+    ...(pendingItemId ? { pendingItemId } : {}),
+  };
+}
+
+export const catalogMockHandlers = [
+  http.get("*/api/systems", () => {
+    if (getMockScenario() !== "default") return undefined;
+    return HttpResponse.json({
+      items: [...MOCK_CATALOG_SYSTEMS],
+    });
+  }),
+
+  http.get("*/api/catalog", ({ request }) => {
+    if (getMockScenario() !== "default") return undefined;
+    const search = new URL(request.url).searchParams;
+    const systemFilter = search.get("system")?.trim();
+    const queryFilter = search.get("q")?.trim().toLowerCase();
+    const forRaw = search.get("for");
+    const forPersonId =
+      forRaw && Number.isInteger(Number(forRaw)) && Number(forRaw) > 0 ? Number(forRaw) : 1;
+    const limitRaw = Number(search.get("limit") ?? "50");
+    const limit = Number.isInteger(limitRaw) && limitRaw > 0 ? limitRaw : 50;
+    const cursorRaw = Number(search.get("cursor") ?? "0");
+    const offset = Number.isInteger(cursorRaw) && cursorRaw >= 0 ? cursorRaw : 0;
+
+    const filtered = BASE_CATALOG_ITEMS.map((item) =>
+      enrichCatalogForPerson(item, forPersonId),
+    ).filter((item) => {
+      if (systemFilter && item.system.code !== systemFilter) return false;
+      if (queryFilter) {
+        const hay = `${item.name} ${item.code} ${item.description ?? ""}`.toLowerCase();
+        if (!hay.includes(queryFilter)) return false;
+      }
+      return true;
+    });
+
+    const slice = filtered.slice(offset, offset + limit);
+    const nextCursor =
+      offset + slice.length < filtered.length ? String(offset + slice.length) : null;
+
+    return HttpResponse.json({
+      items: slice,
+      nextCursor,
+    });
+  }),
+
+  http.get("*/api/catalog/:id", ({ params }) => {
+    if (getMockScenario() !== "default") return undefined;
+    const id = Number(params.id);
+    const found = BASE_CATALOG_ITEMS.find((item) => item.id === id);
+    if (!found) {
+      return HttpResponse.json(
+        { code: "not_found", message: "Entitlement not found" },
+        { status: 404 },
+      );
+    }
+    return HttpResponse.json(
+      createCatalogDetail({
+        ...found,
+        holdersCount: found.holdersCount ?? 0,
+        holdersVisible: true,
+      }),
+    );
+  }),
+
+  http.get("*/api/entitlements/:id/holders", ({ params }) => {
+    if (getMockScenario() !== "default") return undefined;
+    const id = Number(params.id);
+    if (id === 16) {
+      return HttpResponse.json({ items: [], nextCursor: null });
+    }
+    const items: EntitlementHolder[] = [
+      createEntitlementHolder({
+        person: createPersonSummary(),
+        grantId: 101,
+        origin: "request",
+        expiresAt: "2027-02-25T00:00:00Z",
+      }),
+      createEntitlementHolder({
+        person: createSecondPersonSummary(),
+        grantId: 102,
+        origin: "import",
+        expiresAt: undefined,
+      }),
+      createEntitlementHolder({
+        person: createPersonSummary({
+          id: 3,
+          login: "alex.miller",
+          fullName: "Alex Miller",
+          title: "Backend Developer",
+          team: "Core API",
+        }),
+        grantId: 103,
+        origin: "request",
+        expiresAt: "2027-03-12T00:00:00Z",
+      }),
+    ];
+    return HttpResponse.json({ items, nextCursor: null });
+  }),
+
+  http.get("*/api/people", ({ request }) => {
+    if (getMockScenario() !== "default") return undefined;
+    const search = new URL(request.url).searchParams;
+    const q = search.get("q")?.trim().toLowerCase() ?? "";
+    const status = search.get("status")?.trim();
+    const kind = search.get("kind")?.trim();
+    const limitRaw = Number(search.get("limit") ?? "50");
+    const limit = Number.isInteger(limitRaw) && limitRaw > 0 ? limitRaw : 50;
+
+    const items = MOCK_PEOPLE.filter((person) => {
+      if (status && person.status !== status) return false;
+      if (kind && person.kind !== kind) return false;
+      if (q) {
+        const hay = `${person.fullName} ${person.login}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    }).slice(0, limit);
+
+    return HttpResponse.json({ items, nextCursor: null });
+  }),
+
+  http.post("*/api/requests", async ({ request }) => {
+    if (getMockScenario() !== "default") return undefined;
+    const body = (await request.json().catch(() => ({}))) as {
+      beneficiaryId?: number;
+      justification?: string;
+      items?: Array<{ entitlementId: number; requestedUntil?: string; perpetual?: boolean }>;
+    };
+
+    const items = Array.isArray(body.items) ? body.items : [];
+    const beneficiaryId = typeof body.beneficiaryId === "number" ? body.beneficiaryId : 1;
+    const beneficiary =
+      MOCK_PEOPLE.find((p) => p.id === beneficiaryId) ?? createPersonSummary({ id: beneficiaryId });
+
+    for (let idx = 0; idx < items.length; idx += 1) {
+      const item = items[idx];
+      if (!item) continue;
+      if (GRANTS_BY_PERSON[beneficiaryId]?.[item.entitlementId]) {
+        return HttpResponse.json(
+          {
+            code: "conflict",
+            message: "Access already granted",
+            details: {
+              reason: "open_grant_exists",
+              issues: [{ path: `items.${idx}`, message: "open_grant_exists" }],
+            },
+          },
+          { status: 409 },
+        );
+      }
+      const entitlement = BASE_CATALOG_ITEMS.find((e) => e.id === item.entitlementId);
+      if (entitlement?.term.maxDays && item.requestedUntil) {
+        const maxDate = new Date();
+        maxDate.setDate(maxDate.getDate() + entitlement.term.maxDays + 1);
+        if (new Date(item.requestedUntil).getTime() > maxDate.getTime()) {
+          return HttpResponse.json(
+            {
+              code: "validation",
+              message: "Duration exceeds maximum",
+              details: {
+                reason: "term_passed",
+                issues: [{ path: `items.${idx}.requestedUntil`, message: "term_passed" }],
+              },
+            },
+            { status: 422 },
+          );
+        }
+      }
+    }
+
+    const requestItems = items.map((input, idx) => {
+      const ent = BASE_CATALOG_ITEMS.find((e) => e.id === input.entitlementId);
+      return createRequestItemDetail({
+        id: 501 + idx,
+        requestedUntil: input.perpetual ? undefined : input.requestedUntil,
+        entitlement: ent
+          ? {
+              id: ent.id,
+              code: ent.code,
+              name: ent.name,
+              system: ent.system,
+              approvalClass: ent.approvalClass,
+              approvalsRequired: ent.approvalsRequired,
+            }
+          : undefined,
+      });
+    });
+
+    return HttpResponse.json(
+      createRequestDetail({
+        id: 214,
+        author: createPersonSummary(),
+        beneficiary,
+        justification: typeof body.justification === "string" ? body.justification : "",
+        items: requestItems,
+      }),
+      { status: 201 },
+    );
+  }),
+];

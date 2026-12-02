@@ -1,0 +1,1623 @@
+import { type ClockLike, systemClock } from "@dopusk/config";
+import {
+  type AccountResult,
+  type ConnectionCheck,
+  type Connector,
+  type ConnectorAccount,
+  type ConnectorContext,
+  ConnectorError,
+  type ConnectorErrorReason,
+  type ConnectorFactory,
+  type ConnectorPerson,
+  type ConnectorSchema,
+  type ExternalMember,
+  type ExternalObject,
+  type GrantOptions,
+  type MutationResult,
+} from "@dopusk/connector-kit";
+import { scrubString } from "@dopusk/observability";
+import {
+  canonicalRoleName,
+  createKeycloakConnectorSchema,
+  DEFAULT_ACTION_LIFESPAN_SECONDS,
+  DEFAULT_PERSON_ATTRIBUTES,
+  isKeycloakRoleForbidden,
+  type KeycloakClientRoleRef,
+  type KeycloakConnectionConfig,
+  type KeycloakExternalRef,
+  type KeycloakNameFormat,
+  type KeycloakRoleTarget,
+  keycloakConnectionSchema,
+  type ParsedKeycloakForbiddenRoles,
+  type ParsedKeycloakPersonAttributes,
+  parseFullName,
+} from "./schema";
+
+const DEFAULT_PAGE_SIZE = 100;
+const DEFAULT_TIMEOUT_MS = 15_000;
+const MIN_SUPPORTED_VERSION: readonly [number, number, number] = [26, 8, 2];
+
+export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
+
+export interface KeycloakConnectorOptions {
+  readonly pageSize?: number;
+  readonly timeoutMs?: number;
+  readonly clock?: ClockLike;
+  readonly fetch?: FetchLike;
+  readonly protectedAccounts?: readonly string[];
+}
+
+// Tells the worker a rejected client secret apart from other `system_denied` errors.
+export class KeycloakSecretRejectedError extends ConnectorError {
+  constructor(technical: string) {
+    super("permanent", "system_denied", technical);
+    this.name = "KeycloakSecretRejectedError";
+  }
+}
+
+interface TokenCacheEntry {
+  readonly token: string;
+  readonly refreshAtMs: number;
+}
+
+interface KeycloakTokenResponse {
+  readonly access_token?: string;
+  readonly expires_in?: number;
+}
+
+interface KeycloakRealmRep {
+  readonly adminPermissionsEnabled?: boolean;
+  readonly smtpServer?: Readonly<Record<string, string>>;
+}
+
+interface KeycloakServerInfoRep {
+  readonly systemInfo?: {
+    readonly version?: string;
+  };
+  readonly features?: ReadonlyArray<{
+    readonly name?: string;
+    readonly enabled?: boolean;
+  }>;
+}
+
+interface KeycloakGroupRep {
+  readonly id: string;
+  readonly name: string;
+  readonly path: string;
+  readonly subGroupCount?: number;
+  readonly subGroups?: readonly KeycloakGroupRep[];
+  readonly realmRoles?: readonly string[];
+  readonly clientRoles?: Readonly<Record<string, readonly string[]>>;
+  readonly access?: {
+    readonly view?: boolean;
+    readonly viewMembers?: boolean;
+    readonly manageMembership?: boolean;
+  };
+}
+
+interface KeycloakRoleRep {
+  readonly id: string;
+  readonly name: string;
+  readonly description?: string;
+  readonly composite?: boolean;
+  readonly clientRole?: boolean;
+  readonly containerId?: string;
+}
+
+interface ListedRole {
+  readonly rep: KeycloakRoleRep;
+  readonly key: string;
+  readonly target: KeycloakRoleTarget;
+}
+
+interface KeycloakClientRep {
+  readonly id: string;
+  readonly clientId: string;
+}
+
+interface KeycloakClientMappingsRep {
+  readonly id: string;
+  readonly client: string;
+  readonly mappings?: readonly KeycloakRoleRep[];
+}
+
+interface KeycloakRoleMappingsRep {
+  readonly realmMappings?: readonly KeycloakRoleRep[];
+  readonly clientMappings?: Readonly<Record<string, KeycloakClientMappingsRep>>;
+}
+
+interface KeycloakUserRep {
+  readonly id: string;
+  readonly username: string;
+  readonly email?: string;
+  readonly emailVerified?: boolean;
+  readonly enabled?: boolean;
+  readonly firstName?: string;
+  readonly lastName?: string;
+  readonly attributes?: Readonly<Record<string, unknown>>;
+  readonly requiredActions?: readonly string[];
+}
+
+function parseVersionTuple(raw: string): readonly [number, number, number] | null {
+  const match = /^(\d+)\.(\d+)\.(\d+)/.exec(raw.trim());
+  if (!match) {
+    return null;
+  }
+  return [Number(match[1]), Number(match[2]), Number(match[3])];
+}
+
+function isVersionBelow(version: string, minimum: readonly [number, number, number]): boolean {
+  const parsed = parseVersionTuple(version);
+  if (!parsed) {
+    return false;
+  }
+  for (let i = 0; i < 3; i += 1) {
+    const actual = parsed[i] ?? 0;
+    const min = minimum[i] ?? 0;
+    if (actual < min) return true;
+    if (actual > min) return false;
+  }
+  return false;
+}
+
+function roleKey(role: KeycloakRoleTarget): string {
+  const name = canonicalRoleName(role.name);
+  return role.kind === "realm"
+    ? `realm:${name}`
+    : `client:${canonicalRoleName(role.client)}:${name}`;
+}
+
+function encodeGroupPath(groupPath: string): string {
+  const trimmed = groupPath.trim();
+  if (!trimmed.startsWith("/") || trimmed.endsWith("/") || trimmed.length < 2) {
+    throw new ConnectorError(
+      "permanent",
+      "group_missing",
+      `Invalid Keycloak group path "${groupPath}"`,
+    );
+  }
+  const segments = trimmed.slice(1).split("/");
+  if (segments.some((segment) => segment === "" || segment === "." || segment === "..")) {
+    throw new ConnectorError(
+      "permanent",
+      "group_missing",
+      `Invalid Keycloak group path "${groupPath}"`,
+    );
+  }
+  return segments.map((segment) => encodeURIComponent(segment)).join("/");
+}
+
+function withPagination(path: string, first: number, max: number): string {
+  const separator = path.includes("?") ? "&" : "?";
+  return `${path}${separator}first=${first}&max=${max}`;
+}
+
+function normalizeGroupRealmRoles(realmRoles: readonly string[] | undefined): string[] {
+  return [...new Set((realmRoles ?? []).map(canonicalRoleName))];
+}
+
+function normalizeGroupClientRoles(
+  clientRoles: Readonly<Record<string, readonly string[]>> | undefined,
+): KeycloakClientRoleRef[] {
+  const rolesByClient = new Map<string, Set<string>>();
+  for (const [client, roles] of Object.entries(clientRoles ?? {})) {
+    const canonicalClient = canonicalRoleName(client);
+    const names = rolesByClient.get(canonicalClient) ?? new Set<string>();
+    for (const role of roles) {
+      names.add(canonicalRoleName(role));
+    }
+    rolesByClient.set(canonicalClient, names);
+  }
+  const out: KeycloakClientRoleRef[] = [];
+  for (const client of [...rolesByClient.keys()].sort()) {
+    for (const role of [...(rolesByClient.get(client) ?? [])].sort()) {
+      out.push({ client, role });
+    }
+  }
+  return out;
+}
+
+function readUserAttribute(
+  attributes: Readonly<Record<string, unknown>> | undefined,
+  attrName: string,
+): string | undefined {
+  if (!attributes || !Object.hasOwn(attributes, attrName)) {
+    return undefined;
+  }
+  const raw = attributes[attrName];
+  if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    return trimmed.length > 0 ? trimmed : undefined;
+  }
+  if (Array.isArray(raw)) {
+    for (const item of raw) {
+      if (typeof item === "string" && item.trim().length > 0) {
+        return item.trim();
+      }
+    }
+  }
+  return undefined;
+}
+
+function extractClientSecret(secrets: Readonly<Record<string, string>>): string {
+  const raw = secrets.clientSecretEnv ?? secrets.clientSecret;
+  if (!raw || raw.trim() === "") {
+    throw new ConnectorError(
+      "permanent",
+      "system_denied",
+      "Keycloak connector client secret is missing",
+    );
+  }
+  return raw;
+}
+
+export class KeycloakConnector implements Connector<KeycloakExternalRef> {
+  private readonly baseUrl: string;
+  private readonly realm: string;
+  private readonly clientId: string;
+  private readonly clientSecret: string;
+  private readonly forbiddenRoles: ParsedKeycloakForbiddenRoles;
+  private readonly personAttributes: ParsedKeycloakPersonAttributes;
+  private readonly protectedAccounts: ReadonlySet<string>;
+  private readonly actionLifespanSeconds: number;
+  private readonly nameFormat: KeycloakNameFormat;
+  private readonly schema: ConnectorSchema<KeycloakExternalRef>;
+  private readonly pageSize: number;
+  private readonly timeoutMs: number;
+  private readonly clock: ClockLike;
+  private readonly fetchImpl: FetchLike;
+  private readonly sensitiveSecrets: readonly string[];
+
+  private currentToken: string | null = null;
+  private cachedToken: TokenCacheEntry | null = null;
+  private inFlightToken: Promise<string> | null = null;
+
+  constructor(context: ConnectorContext, options: KeycloakConnectorOptions = {}) {
+    this.clientSecret = extractClientSecret(context.secrets);
+    const secrets = new Set<string>([this.clientSecret]);
+    for (const value of Object.values(context.secrets)) {
+      if (value.trim() !== "") {
+        secrets.add(value);
+      }
+    }
+    this.sensitiveSecrets = [...secrets];
+
+    const parsedConn = keycloakConnectionSchema.safeParse(context.connection);
+    if (!parsedConn.success) {
+      const summary = parsedConn.error.issues
+        .map((issue) => `${issue.path.join(".") || "(root)"}: ${issue.message}`)
+        .join("; ");
+      throw new ConnectorError(
+        "permanent",
+        "unknown",
+        this.scrub(`Invalid Keycloak connection configuration: ${summary}`),
+      );
+    }
+
+    const conn: KeycloakConnectionConfig = parsedConn.data;
+    this.baseUrl = conn.baseUrl.replace(/\/+$/, "");
+    this.realm = conn.realm;
+    this.clientId = conn.clientId;
+    this.forbiddenRoles = conn.forbiddenRoles ?? { realm: [], clients: {} };
+    this.personAttributes = conn.personAttributes ?? { ...DEFAULT_PERSON_ATTRIBUTES };
+    const protectedSet = new Set<string>();
+    for (const account of [
+      ...(conn.protectedAccounts ?? []),
+      ...(options.protectedAccounts ?? []),
+    ]) {
+      const normalized = account.trim().toLowerCase();
+      if (normalized.length > 0) {
+        protectedSet.add(normalized);
+      }
+    }
+    this.protectedAccounts = protectedSet;
+    this.actionLifespanSeconds = conn.actionLifespanSeconds ?? DEFAULT_ACTION_LIFESPAN_SECONDS;
+    this.nameFormat = conn.nameFormat ?? "lastFirst";
+    this.schema = createKeycloakConnectorSchema(conn);
+    this.pageSize = options.pageSize ?? DEFAULT_PAGE_SIZE;
+    this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    this.clock = options.clock ?? systemClock;
+    this.fetchImpl = options.fetch ?? fetch;
+  }
+
+  describe(): ConnectorSchema<KeycloakExternalRef> {
+    return this.schema;
+  }
+
+  async check(): Promise<ConnectionCheck> {
+    const warnings: string[] = [];
+    const missingPermissions: string[] = [];
+    let version: string | undefined;
+    let reachable = true;
+
+    const handleProbeFailure = async (
+      res: Response,
+      label: string,
+      permission?: string,
+    ): Promise<ConnectionCheck | null> => {
+      await res.body?.cancel().catch(() => {});
+      if (res.status >= 500 || res.status === 429) {
+        return {
+          reachable: false,
+          version,
+          missingPermissions,
+          warnings: [...warnings, `Keycloak ${label} returned HTTP ${res.status}`],
+        };
+      }
+      if (res.status === 403) {
+        if (permission) {
+          missingPermissions.push(permission);
+        } else {
+          warnings.push(`Keycloak ${label} returned HTTP 403`);
+        }
+        return null;
+      }
+      if (res.status === 401) {
+        reachable = false;
+        if (permission) {
+          missingPermissions.push(permission);
+        }
+        warnings.push(`Keycloak ${label} returned HTTP 401 (unauthorized after token refresh)`);
+        return null;
+      }
+      warnings.push(`Keycloak ${label} returned unexpected HTTP ${res.status}`);
+      return null;
+    };
+
+    try {
+      await this.getAccessToken();
+    } catch (error) {
+      return {
+        reachable: false,
+        missingPermissions,
+        warnings: [this.scrub(error instanceof Error ? error.message : String(error))],
+      };
+    }
+
+    try {
+      const serverInfoRes = await this.rawFetch(`${this.baseUrl}/admin/serverinfo`, {
+        method: "GET",
+      });
+      if (serverInfoRes.ok) {
+        const info = (await serverInfoRes.json()) as KeycloakServerInfoRep;
+        if (info.systemInfo?.version) {
+          version = info.systemInfo.version;
+          if (isVersionBelow(version, MIN_SUPPORTED_VERSION)) {
+            warnings.push(
+              `Keycloak version ${version} is below the minimum supported version ${MIN_SUPPORTED_VERSION.join(".")}`,
+            );
+          }
+        } else {
+          warnings.push(
+            "Keycloak version unknown: /admin/serverinfo did not include systemInfo.version",
+          );
+        }
+        const fgapV2 = info.features?.find((f) => f.name === "ADMIN_FINE_GRAINED_AUTHZ_V2");
+        if (fgapV2 && fgapV2.enabled === false) {
+          warnings.push("Keycloak feature ADMIN_FINE_GRAINED_AUTHZ_V2 is disabled");
+        }
+      } else {
+        const abort = await handleProbeFailure(serverInfoRes, "serverinfo");
+        if (abort) {
+          return abort;
+        }
+      }
+
+      const realmRes = await this.realmFetch("", { method: "GET" });
+      if (realmRes.status === 404) {
+        await realmRes.body?.cancel().catch(() => {});
+        return {
+          reachable: false,
+          version,
+          missingPermissions,
+          warnings: [...warnings, `Keycloak realm "${this.realm}" not found`],
+        };
+      }
+      if (realmRes.ok) {
+        const realmRep = (await realmRes.json()) as KeycloakRealmRep;
+        if (realmRep.adminPermissionsEnabled !== true) {
+          warnings.push("Keycloak adminPermissionsEnabled is not enabled on realm");
+        }
+      } else {
+        const abort = await handleProbeFailure(realmRes, "realm metadata", "realm:view");
+        if (abort) {
+          return abort;
+        }
+      }
+
+      const groupsRes = await this.realmFetch("/groups?first=0&max=1", { method: "GET" });
+      if (groupsRes.ok) {
+        const groups = (await groupsRes.json()) as KeycloakGroupRep[];
+        const sampleGroup = groups[0];
+        if (sampleGroup) {
+          if (sampleGroup.access?.viewMembers === false) {
+            missingPermissions.push("groups:view-members");
+          } else {
+            const membersRes = await this.realmFetch(
+              `/groups/${encodeURIComponent(sampleGroup.id)}/members?first=0&max=1`,
+              { method: "GET" },
+            );
+            if (!membersRes.ok) {
+              const abort = await handleProbeFailure(
+                membersRes,
+                "group members probe",
+                "groups:view-members",
+              );
+              if (abort) {
+                return abort;
+              }
+            } else {
+              await membersRes.body?.cancel().catch(() => {});
+            }
+          }
+          if (sampleGroup.access?.manageMembership === false) {
+            missingPermissions.push("groups:manage-membership");
+          }
+        }
+      } else {
+        const abort = await handleProbeFailure(groupsRes, "groups probe", "groups:view");
+        if (abort) {
+          return abort;
+        }
+      }
+
+      for (const probe of [
+        { path: "/roles?first=0&max=1", label: "roles probe", permission: "roles:view" },
+        { path: "/clients?first=0&max=1", label: "clients probe", permission: "clients:view" },
+        { path: "/users?first=0&max=1", label: "users probe", permission: "users:view" },
+      ]) {
+        const res = await this.realmFetch(probe.path, { method: "GET" });
+        if (!res.ok) {
+          const abort = await handleProbeFailure(res, probe.label, probe.permission);
+          if (abort) {
+            return abort;
+          }
+        } else {
+          await res.body?.cancel().catch(() => {});
+        }
+      }
+    } catch (error) {
+      return {
+        reachable: false,
+        version,
+        missingPermissions,
+        warnings: [...warnings, this.scrub(error instanceof Error ? error.message : String(error))],
+      };
+    }
+
+    return {
+      reachable,
+      ...(version !== undefined ? { version } : {}),
+      missingPermissions,
+      warnings,
+    };
+  }
+
+  async listObjects(): Promise<readonly ExternalObject[]> {
+    const objects: ExternalObject[] = [];
+
+    const groups = await this.listAllGroups();
+    for (const group of groups) {
+      objects.push({
+        kind: "group",
+        externalId: group.path,
+        name: group.name,
+        attrs: {
+          id: group.id,
+          path: group.path,
+          realmRoles: normalizeGroupRealmRoles(group.realmRoles),
+          clientRoles: normalizeGroupClientRoles(group.clientRoles),
+        },
+      });
+    }
+
+    const realmRoles = await this.paginate<KeycloakRoleRep>("/roles");
+    const listedRoles: ListedRole[] = realmRoles.map((rep) => ({
+      rep,
+      key: roleKey({ kind: "realm", name: rep.name }),
+      target: { kind: "realm", name: rep.name },
+    }));
+
+    const clients = await this.paginate<KeycloakClientRep>("/clients");
+    for (const client of clients) {
+      const clientRoles = await this.paginate<KeycloakRoleRep>(
+        `/clients/${encodeURIComponent(client.id)}/roles`,
+      );
+      for (const rep of clientRoles) {
+        const target: KeycloakRoleTarget = {
+          kind: "client",
+          client: client.clientId,
+          name: rep.name,
+        };
+        listedRoles.push({ rep, key: roleKey(target), target });
+      }
+    }
+
+    const forbiddenRoleKeys = await this.resolveForbiddenRoleKeys(listedRoles, clients);
+    // Roles whose names differ only by surrounding spaces share one canonical key and become one
+    // snapshot role, forbidden if any of them is; its details come from the role spelled exactly
+    // like the canonical name, which is the one a grant of that name reaches.
+    const rolesByKey = new Map<string, ListedRole[]>();
+    for (const listed of listedRoles) {
+      rolesByKey.set(listed.key, [...(rolesByKey.get(listed.key) ?? []), listed]);
+    }
+    for (const [key, sameKey] of rolesByKey) {
+      const listed =
+        sameKey.find(({ rep }) => rep.name === canonicalRoleName(rep.name)) ?? sameKey[0];
+      if (!listed) {
+        continue;
+      }
+      const { rep: role, target } = listed;
+      const roleName = canonicalRoleName(role.name);
+      const client = target.kind === "client" ? canonicalRoleName(target.client) : undefined;
+      objects.push({
+        kind: "role",
+        externalId: key,
+        name: client === undefined ? roleName : `${client}:${roleName}`,
+        attrs: {
+          id: role.id,
+          ...(client === undefined ? { scope: "realm" } : { scope: "client", client }),
+          role: roleName,
+          composite: Boolean(role.composite),
+          forbidden: forbiddenRoleKeys.has(key),
+          ...(role.description ? { description: role.description } : {}),
+        },
+      });
+    }
+
+    const users = await this.paginate<KeycloakUserRep>("/users?briefRepresentation=false");
+    for (const user of users) {
+      const title = readUserAttribute(user.attributes, this.personAttributes.title);
+      const team = readUserAttribute(user.attributes, this.personAttributes.team);
+      objects.push({
+        kind: "account",
+        externalId: user.id,
+        name: user.username,
+        attrs: {
+          login: user.username,
+          enabled: Boolean(user.enabled),
+          emailVerified: Boolean(user.emailVerified),
+          ...(user.email !== undefined ? { email: user.email } : {}),
+          ...(user.firstName !== undefined ? { firstName: user.firstName } : {}),
+          ...(user.lastName !== undefined ? { lastName: user.lastName } : {}),
+          ...(title !== undefined ? { title } : {}),
+          ...(team !== undefined ? { team } : {}),
+        },
+      });
+    }
+
+    return objects;
+  }
+
+  // A composite role grants everything inside it, so a role containing a forbidden role,
+  // however deep, is forbidden too. Children are read here because the API has no network.
+  private async resolveForbiddenRoleKeys(
+    listedRoles: readonly ListedRole[],
+    clients: readonly KeycloakClientRep[],
+  ): Promise<ReadonlySet<string>> {
+    const forbidden = new Set<string>();
+    for (const { key, target } of listedRoles) {
+      if (isKeycloakRoleForbidden(target, this.forbiddenRoles)) {
+        forbidden.add(key);
+      }
+    }
+    const clientIdByUuid = new Map(clients.map((client) => [client.id, client.clientId]));
+    const childKeys = new Map<string, string[]>();
+    for (const { rep, key } of listedRoles) {
+      if (!rep.composite || forbidden.has(key)) {
+        continue;
+      }
+      const children = await this.realmRequestJson<KeycloakRoleRep[]>(
+        `/roles-by-id/${encodeURIComponent(rep.id)}/composites`,
+        { method: "GET" },
+      );
+      if (!Array.isArray(children)) {
+        throw new ConnectorError(
+          "retryable",
+          "unknown",
+          this.scrub(`Unexpected non-array response from Keycloak for composites of ${key}`),
+        );
+      }
+      childKeys.set(key, [
+        ...(childKeys.get(key) ?? []),
+        ...children.map((child) =>
+          child.clientRole
+            ? roleKey({
+                kind: "client",
+                client: clientIdByUuid.get(child.containerId ?? "") ?? child.containerId ?? "",
+                name: child.name,
+              })
+            : roleKey({ kind: "realm", name: child.name }),
+        ),
+      ]);
+    }
+    for (let changed = true; changed; ) {
+      changed = false;
+      for (const [key, children] of childKeys) {
+        if (!forbidden.has(key) && children.some((child) => forbidden.has(child))) {
+          forbidden.add(key);
+          changed = true;
+        }
+      }
+    }
+    return forbidden;
+  }
+
+  async listMembers(object: string): Promise<readonly ExternalMember[]> {
+    const group = await this.resolveGroupByPath(object);
+    const members = await this.paginate<KeycloakUserRep>(
+      `/groups/${encodeURIComponent(group.id)}/members`,
+    );
+    return members.map((member) => ({
+      account: {
+        externalId: member.id,
+        login: member.username,
+      },
+      attrs: {},
+    }));
+  }
+
+  async grant(
+    account: ConnectorAccount,
+    ref: KeycloakExternalRef,
+    _options?: GrantOptions,
+  ): Promise<MutationResult> {
+    if (!account.externalId || account.externalId.trim() === "") {
+      throw new ConnectorError("permanent", "account_missing", "Keycloak user ID is required");
+    }
+    const group = await this.resolveGroupByPath(ref.object);
+    const alreadyMember = await this.isUserMemberOfGroup(account.externalId, group.id);
+    if (alreadyMember) {
+      return { result: "already" };
+    }
+    await this.realmRequestVoid(
+      `/users/${encodeURIComponent(account.externalId)}/groups/${encodeURIComponent(group.id)}`,
+      { method: "PUT" },
+    );
+    return { result: "changed" };
+  }
+
+  async revoke(account: ConnectorAccount, ref: KeycloakExternalRef): Promise<MutationResult> {
+    if (!account.externalId || account.externalId.trim() === "") {
+      throw new ConnectorError("permanent", "account_missing", "Keycloak user ID is required");
+    }
+    try {
+      const group = await this.resolveGroupByPath(ref.object);
+      const isMember = await this.isUserMemberOfGroup(account.externalId, group.id);
+      if (!isMember) {
+        return { result: "already" };
+      }
+      await this.realmRequestVoid(
+        `/users/${encodeURIComponent(account.externalId)}/groups/${encodeURIComponent(group.id)}`,
+        { method: "DELETE" },
+      );
+      return { result: "changed" };
+    } catch (error) {
+      // A group or account that is gone holds no membership, like GitLab's 404 on revoke.
+      if (
+        error instanceof ConnectorError &&
+        (error.reason === "group_missing" || error.reason === "account_missing")
+      ) {
+        return { result: "already" };
+      }
+      throw error;
+    }
+  }
+
+  async ensureAccount(person: ConnectorPerson): Promise<AccountResult> {
+    const login = person.login.trim();
+    if (login.length === 0) {
+      throw new ConnectorError("permanent", "unknown", "Person login is required");
+    }
+
+    const email = person.email?.trim();
+    if (!email) {
+      throw new ConnectorError(
+        "permanent",
+        "email_missing",
+        `Person "${login}" has no email address`,
+      );
+    }
+
+    const existing = await this.findUserByLogin(login);
+    if (existing) {
+      return this.adoptExistingAccount(existing, login, email);
+    }
+
+    await this.assertSmtpConfigured();
+
+    const { firstName, lastName } = parseFullName(person.fullName, this.nameFormat);
+    const createRes = await this.realmFetch("/users", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        username: login,
+        email,
+        emailVerified: true,
+        enabled: true,
+        ...(firstName ? { firstName } : {}),
+        ...(lastName ? { lastName } : {}),
+        requiredActions: ["UPDATE_PASSWORD"],
+      }),
+    });
+
+    if (createRes.status === 409) {
+      await createRes.body?.cancel().catch(() => {});
+      const concurrent = await this.findUserByLogin(login);
+      if (concurrent) {
+        return this.adoptExistingAccount(concurrent, login, email);
+      }
+      throw new ConnectorError(
+        "permanent",
+        "email_mismatch",
+        `Keycloak account "${login}" conflicts with an existing user or email`,
+      );
+    }
+
+    if (!createRes.ok) {
+      const rawBody = await createRes.text().catch(() => "");
+      this.throwForHttpError("POST", "/users", createRes.status, rawBody);
+    }
+
+    const location = createRes.headers.get("location");
+    await createRes.body?.cancel().catch(() => {});
+
+    let userId = extractUserIdFromLocation(location);
+    let createdLogin = login;
+    if (!userId) {
+      const created = await this.findUserByLogin(login);
+      if (!created) {
+        throw new ConnectorError(
+          "retryable",
+          "unknown",
+          `Keycloak user "${login}" was created but could not be retrieved`,
+        );
+      }
+      userId = created.id;
+      createdLogin = created.username;
+    }
+
+    try {
+      await this.sendUpdatePasswordActionsEmail(userId);
+    } catch (error) {
+      await this.rollbackCreatedUser(userId);
+      throw error;
+    }
+    return {
+      result: "changed",
+      account: { externalId: userId, login: createdLogin },
+    };
+  }
+
+  async resendUpdatePasswordEmail(account: ConnectorAccount): Promise<void> {
+    if (!account.externalId || account.externalId.trim() === "") {
+      throw new ConnectorError("permanent", "account_missing", "Keycloak user ID is required");
+    }
+    this.assertNotProtected(
+      [account.externalId, account.login],
+      account.login ?? account.externalId,
+    );
+
+    await this.assertSmtpConfigured();
+
+    const user = await this.realmRequestJson<KeycloakUserRep>(
+      `/users/${encodeURIComponent(account.externalId)}`,
+      { method: "GET", notFoundReason: "account_missing" },
+    );
+    this.assertNotProtected([user.id, user.username, user.email], user.username);
+    if (!user.email?.trim()) {
+      throw new ConnectorError(
+        "permanent",
+        "email_missing",
+        `Keycloak user "${user.username}" has no email address`,
+      );
+    }
+
+    await this.sendUpdatePasswordActionsEmail(user.id);
+  }
+
+  async disableAccount(account: ConnectorAccount): Promise<MutationResult> {
+    if (!account.externalId || account.externalId.trim() === "") {
+      throw new ConnectorError("permanent", "account_missing", "Keycloak user ID is required");
+    }
+    this.assertNotProtected(
+      [account.externalId, account.login],
+      account.login ?? account.externalId,
+    );
+
+    const user = await this.realmRequestJson<KeycloakUserRep>(
+      `/users/${encodeURIComponent(account.externalId)}`,
+      { method: "GET", notFoundReason: "account_missing" },
+    );
+    this.assertNotProtected([user.id, user.username, user.email], user.username);
+    if (user.enabled === false) {
+      return { result: "already" };
+    }
+
+    const encodedId = encodeURIComponent(user.id);
+    await this.realmRequestVoid(`/users/${encodedId}`, {
+      method: "PUT",
+      body: { enabled: false },
+      notFoundReason: "account_missing",
+    });
+    await this.realmRequestVoid(`/users/${encodedId}/logout`, {
+      method: "POST",
+      notFoundReason: "account_missing",
+    });
+    return { result: "changed" };
+  }
+
+  async ensureEntitlement(ref: KeycloakExternalRef): Promise<MutationResult> {
+    const validated = this.validateEntitlementRef(ref);
+    const desired = await this.resolveDesiredRoles(validated);
+    const { group, groupCreated, createdGroups } = await this.resolveOrCreateGroup(
+      validated.object,
+    );
+
+    const mappings = await this.realmRequestJson<KeycloakRoleMappingsRep>(
+      `/groups/${encodeURIComponent(group.id)}/role-mappings`,
+      { method: "GET", notFoundReason: "group_missing" },
+    );
+
+    const currentRealm = mappings.realmMappings ?? [];
+    const currentRealmNames = new Set(currentRealm.map((role) => role.name));
+    const desiredRealmNames = new Set(desired.realmRoles.map((role) => role.name));
+    const realmToAdd = desired.realmRoles.filter((role) => !currentRealmNames.has(role.name));
+    const realmToRemove = currentRealm.filter((role) => !desiredRealmNames.has(role.name));
+
+    if (realmToAdd.length > 0) {
+      await this.realmRequestVoid(`/groups/${encodeURIComponent(group.id)}/role-mappings/realm`, {
+        method: "POST",
+        body: realmToAdd.map((role) => ({ id: role.id, name: role.name })),
+        notFoundReason: "role_missing",
+      });
+    }
+    if (realmToRemove.length > 0) {
+      await this.realmRequestVoid(`/groups/${encodeURIComponent(group.id)}/role-mappings/realm`, {
+        method: "DELETE",
+        body: realmToRemove.map((role) => ({ id: role.id, name: role.name })),
+        notFoundReason: "role_missing",
+      });
+    }
+
+    const currentClientMappings = mappings.clientMappings ?? {};
+    const allClientIds = [
+      ...new Set([...desired.clientRoles.keys(), ...Object.keys(currentClientMappings)]),
+    ].sort();
+    const addedClientRoles: KeycloakClientRoleRef[] = [];
+    const removedClientRoles: KeycloakClientRoleRef[] = [];
+
+    for (const clientId of allClientIds) {
+      const currentEntry = Object.hasOwn(currentClientMappings, clientId)
+        ? currentClientMappings[clientId]
+        : undefined;
+      const currentRoles = currentEntry?.mappings ?? [];
+      const desiredEntry = desired.clientRoles.get(clientId);
+      const desiredRoles = desiredEntry?.roles ?? [];
+      const clientUuid = desiredEntry?.clientUuid ?? currentEntry?.id;
+
+      const currentRoleNames = new Set(currentRoles.map((role) => role.name));
+      const desiredRoleNames = new Set(desiredRoles.map((role) => role.name));
+      const toAdd = desiredRoles.filter((role) => !currentRoleNames.has(role.name));
+      const toRemove = currentRoles.filter((role) => !desiredRoleNames.has(role.name));
+
+      if ((toAdd.length > 0 || toRemove.length > 0) && !clientUuid) {
+        throw new ConnectorError(
+          "permanent",
+          "role_missing",
+          this.scrub(`Keycloak client "${clientId}" UUID not available for role mapping`),
+        );
+      }
+      if (toAdd.length > 0 && clientUuid) {
+        await this.realmRequestVoid(
+          `/groups/${encodeURIComponent(group.id)}/role-mappings/clients/${encodeURIComponent(clientUuid)}`,
+          {
+            method: "POST",
+            body: toAdd.map((role) => ({ id: role.id, name: role.name })),
+            notFoundReason: "role_missing",
+          },
+        );
+        for (const role of toAdd) {
+          addedClientRoles.push({ client: clientId, role: role.name });
+        }
+      }
+      if (toRemove.length > 0 && clientUuid) {
+        await this.realmRequestVoid(
+          `/groups/${encodeURIComponent(group.id)}/role-mappings/clients/${encodeURIComponent(clientUuid)}`,
+          {
+            method: "DELETE",
+            body: toRemove.map((role) => ({ id: role.id, name: role.name })),
+            notFoundReason: "role_missing",
+          },
+        );
+        for (const role of toRemove) {
+          removedClientRoles.push({ client: clientId, role: role.name });
+        }
+      }
+    }
+
+    const addedRealmRoles = realmToAdd.map((role) => role.name).sort();
+    const removedRealmRoles = realmToRemove.map((role) => role.name).sort();
+
+    if (
+      !groupCreated &&
+      addedRealmRoles.length === 0 &&
+      removedRealmRoles.length === 0 &&
+      addedClientRoles.length === 0 &&
+      removedClientRoles.length === 0
+    ) {
+      return { result: "already" };
+    }
+
+    return {
+      result: "changed",
+      details: {
+        object: validated.object,
+        groupId: group.id,
+        groupCreated,
+        createdGroups,
+        added: {
+          realmRoles: addedRealmRoles,
+          clientRoles: addedClientRoles,
+        },
+        removed: {
+          realmRoles: removedRealmRoles,
+          clientRoles: removedClientRoles,
+        },
+      },
+    };
+  }
+
+  private validateEntitlementRef(ref: KeycloakExternalRef): KeycloakExternalRef {
+    const parsed = this.schema.externalRef.safeParse(ref);
+    if (!parsed.success) {
+      const summary = parsed.error.issues
+        .map((issue) => `${issue.path.join(".") || "(root)"}: ${issue.message}`)
+        .join("; ");
+      const hasObjectIssue = parsed.error.issues.some((issue) => issue.path[0] === "object");
+      const hasRoleIssue = parsed.error.issues.some(
+        (issue) => issue.path[0] === "realmRoles" || issue.path[0] === "clientRoles",
+      );
+      const reason: ConnectorErrorReason = hasObjectIssue
+        ? "group_missing"
+        : hasRoleIssue
+          ? "system_denied"
+          : "unknown";
+      throw new ConnectorError(
+        "permanent",
+        reason,
+        this.scrub(`Invalid Keycloak entitlement reference: ${summary}`),
+      );
+    }
+    return parsed.data;
+  }
+
+  private async resolveDesiredRoles(ref: KeycloakExternalRef): Promise<{
+    realmRoles: KeycloakRoleRep[];
+    clientRoles: Map<string, { clientUuid: string; roles: KeycloakRoleRep[] }>;
+  }> {
+    const uniqueRealmNames = [...new Set(ref.realmRoles ?? [])].sort();
+    const realmRoles: KeycloakRoleRep[] = [];
+    for (const roleName of uniqueRealmNames) {
+      const role = await this.realmRequestJson<KeycloakRoleRep>(
+        `/roles/${encodeURIComponent(roleName)}`,
+        { method: "GET", notFoundReason: "role_missing" },
+      );
+      realmRoles.push(role);
+    }
+
+    const clientRoleNamesByClient = new Map<string, Set<string>>();
+    for (const entry of ref.clientRoles ?? []) {
+      const names = clientRoleNamesByClient.get(entry.client) ?? new Set<string>();
+      names.add(entry.role);
+      clientRoleNamesByClient.set(entry.client, names);
+    }
+
+    const clientRoles = new Map<string, { clientUuid: string; roles: KeycloakRoleRep[] }>();
+    for (const clientId of [...clientRoleNamesByClient.keys()].sort()) {
+      const clients = await this.realmRequestJson<KeycloakClientRep[]>(
+        `/clients?clientId=${encodeURIComponent(clientId)}`,
+        { method: "GET", notFoundReason: "role_missing" },
+      );
+      const client = Array.isArray(clients)
+        ? clients.find((item) => item.clientId === clientId)
+        : undefined;
+      if (!client) {
+        throw new ConnectorError(
+          "permanent",
+          "role_missing",
+          this.scrub(`Keycloak client "${clientId}" not found`),
+        );
+      }
+
+      const desiredNames = [...(clientRoleNamesByClient.get(clientId) ?? [])].sort();
+      const resolvedRoles: KeycloakRoleRep[] = [];
+      for (const roleName of desiredNames) {
+        const role = await this.realmRequestJson<KeycloakRoleRep>(
+          `/clients/${encodeURIComponent(client.id)}/roles/${encodeURIComponent(roleName)}`,
+          { method: "GET", notFoundReason: "role_missing" },
+        );
+        resolvedRoles.push(role);
+      }
+      clientRoles.set(clientId, { clientUuid: client.id, roles: resolvedRoles });
+    }
+
+    return { realmRoles, clientRoles };
+  }
+
+  private async resolveOrCreateGroup(groupPath: string): Promise<{
+    group: KeycloakGroupRep;
+    groupCreated: boolean;
+    createdGroups: string[];
+  }> {
+    const existingRes = await this.realmFetch(`/group-by-path/${encodeGroupPath(groupPath)}`, {
+      method: "GET",
+    });
+    if (existingRes.ok) {
+      const raw = await existingRes.text().catch(() => "");
+      try {
+        const group = JSON.parse(raw) as KeycloakGroupRep;
+        return { group, groupCreated: false, createdGroups: [] };
+      } catch {
+        throw new ConnectorError(
+          "retryable",
+          "unknown",
+          this.scrub(`Keycloak GET /group-by-path/${groupPath} returned malformed JSON`),
+        );
+      }
+    }
+    if (existingRes.status !== 404) {
+      const rawBody = await existingRes.text().catch(() => "");
+      this.throwForHttpError(
+        "GET",
+        `/group-by-path/${encodeGroupPath(groupPath)}`,
+        existingRes.status,
+        rawBody,
+        "group_missing",
+      );
+    }
+    await existingRes.body?.cancel().catch(() => {});
+
+    const segments = groupPath.trim().slice(1).split("/");
+    let parentId: string | undefined;
+    let currentGroup: KeycloakGroupRep | undefined;
+    let lastCreated = false;
+    const createdGroups: string[] = [];
+
+    for (let i = 0; i < segments.length; i += 1) {
+      const segment = segments[i] ?? "";
+      const currentPath = `/${segments.slice(0, i + 1).join("/")}`;
+      const encodedCurrent = encodeGroupPath(currentPath);
+
+      if (i < segments.length - 1) {
+        const checkRes = await this.realmFetch(`/group-by-path/${encodedCurrent}`, {
+          method: "GET",
+        });
+        if (checkRes.ok) {
+          const raw = await checkRes.text().catch(() => "");
+          try {
+            currentGroup = JSON.parse(raw) as KeycloakGroupRep;
+          } catch {
+            throw new ConnectorError(
+              "retryable",
+              "unknown",
+              this.scrub(`Keycloak GET /group-by-path/${currentPath} returned malformed JSON`),
+            );
+          }
+          parentId = currentGroup.id;
+          lastCreated = false;
+          continue;
+        }
+        if (checkRes.status !== 404) {
+          const rawBody = await checkRes.text().catch(() => "");
+          this.throwForHttpError(
+            "GET",
+            `/group-by-path/${encodedCurrent}`,
+            checkRes.status,
+            rawBody,
+            "group_missing",
+          );
+        }
+        await checkRes.body?.cancel().catch(() => {});
+      }
+
+      const createPath = parentId ? `/groups/${encodeURIComponent(parentId)}/children` : "/groups";
+      const createRes = await this.realmFetch(createPath, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name: segment }),
+      });
+
+      if (createRes.status === 409) {
+        await createRes.body?.cancel().catch(() => {});
+        currentGroup = await this.resolveGroupByPath(currentPath);
+        parentId = currentGroup.id;
+        lastCreated = false;
+        continue;
+      }
+
+      if (!createRes.ok) {
+        const rawBody = await createRes.text().catch(() => "");
+        this.throwForHttpError("POST", createPath, createRes.status, rawBody);
+      }
+
+      const location = createRes.headers.get("location");
+      await createRes.body?.cancel().catch(() => {});
+      const extractedId = extractGroupIdFromLocation(location);
+      currentGroup = extractedId
+        ? { id: extractedId, name: segment, path: currentPath }
+        : await this.resolveGroupByPath(currentPath);
+      parentId = currentGroup.id;
+      createdGroups.push(currentPath);
+      lastCreated = true;
+    }
+
+    if (!currentGroup) {
+      throw new ConnectorError(
+        "permanent",
+        "group_missing",
+        this.scrub(`Unable to resolve or create Keycloak group "${groupPath}"`),
+      );
+    }
+
+    return { group: currentGroup, groupCreated: lastCreated, createdGroups };
+  }
+
+  private assertNotProtected(
+    identifiers: readonly (string | undefined)[],
+    accountLabel: string,
+  ): void {
+    if (this.isProtectedAccount(identifiers)) {
+      throw new ConnectorError(
+        "permanent",
+        "protected_account",
+        `Keycloak account "${accountLabel}" is protected`,
+      );
+    }
+  }
+
+  private isProtectedAccount(identifiers: readonly (string | undefined)[]): boolean {
+    if (this.protectedAccounts.size === 0) {
+      return false;
+    }
+    return identifiers.some((id) => {
+      const normalized = id?.trim().toLowerCase();
+      return normalized ? this.protectedAccounts.has(normalized) : false;
+    });
+  }
+
+  // UPDATE_PASSWORD stays required until the user completes the setup the invitation asks for,
+  // which tells a retry whether the first invitation still has to be delivered.
+  private adoptExistingAccount(
+    existing: KeycloakUserRep,
+    login: string,
+    email: string,
+  ): AccountResult {
+    const existingEmail = existing.email?.trim().toLowerCase();
+    if (existingEmail !== email.toLowerCase()) {
+      throw new ConnectorError(
+        "permanent",
+        "email_mismatch",
+        `Keycloak account "${login}" already exists with a different email`,
+      );
+    }
+    if (existing.emailVerified !== true) {
+      throw new ConnectorError(
+        "permanent",
+        "email_mismatch",
+        `Keycloak account "${login}" already exists with an unverified email`,
+      );
+    }
+    return this.existingAccountResult(existing);
+  }
+
+  private existingAccountResult(user: KeycloakUserRep): AccountResult {
+    return {
+      result: "already",
+      account: { externalId: user.id, login: user.username },
+      ...(user.requiredActions?.includes("UPDATE_PASSWORD") ? { passwordSetupPending: true } : {}),
+    };
+  }
+
+  private async findUserByLogin(login: string): Promise<KeycloakUserRep | undefined> {
+    const users = await this.realmRequestJson<KeycloakUserRep[]>(
+      `/users?username=${encodeURIComponent(login)}&exact=true`,
+      { method: "GET" },
+    );
+    const lowerLogin = login.toLowerCase();
+    return users.find((user) => user.username.toLowerCase() === lowerLogin);
+  }
+
+  private async assertSmtpConfigured(): Promise<void> {
+    const realm = await this.realmRequestJson<KeycloakRealmRep>("", { method: "GET" });
+    const host = realm.smtpServer?.host;
+    if (!host || host.trim() === "") {
+      throw new ConnectorError(
+        "permanent",
+        "mail_not_configured",
+        `SMTP is not configured in Keycloak realm "${this.realm}"`,
+      );
+    }
+  }
+
+  private async sendUpdatePasswordActionsEmail(userId: string): Promise<void> {
+    await this.realmRequestVoid(
+      `/users/${encodeURIComponent(userId)}/execute-actions-email?lifespan=${this.actionLifespanSeconds}`,
+      {
+        method: "PUT",
+        body: ["UPDATE_PASSWORD"],
+        notFoundReason: "account_missing",
+      },
+    );
+  }
+
+  private async rollbackCreatedUser(userId: string): Promise<void> {
+    try {
+      await this.realmRequestVoid(`/users/${encodeURIComponent(userId)}`, {
+        method: "DELETE",
+        notFoundReason: "account_missing",
+      });
+    } catch {
+      // Best-effort cleanup so a retry can recreate the account and deliver the setup email.
+    }
+  }
+
+  private async listAllGroups(): Promise<KeycloakGroupRep[]> {
+    const topGroups = await this.paginate<KeycloakGroupRep>("/groups?briefRepresentation=false");
+    const out: KeycloakGroupRep[] = [];
+    const seenPaths = new Set<string>();
+
+    const visit = async (group: KeycloakGroupRep): Promise<void> => {
+      if (!seenPaths.has(group.path)) {
+        seenPaths.add(group.path);
+        out.push(group);
+      }
+      const inlineChildren = group.subGroups ?? [];
+      const expectedCount = group.subGroupCount ?? inlineChildren.length;
+      if (expectedCount === 0 && inlineChildren.length === 0) {
+        return;
+      }
+      // Keycloak 26 leaves `subGroups` empty on `/groups` even when `subGroupCount > 0`.
+      const children =
+        inlineChildren.length >= expectedCount && inlineChildren.length > 0
+          ? inlineChildren
+          : await this.paginate<KeycloakGroupRep>(
+              `/groups/${encodeURIComponent(group.id)}/children?briefRepresentation=false`,
+            );
+      for (const child of children) {
+        await visit(child);
+      }
+    };
+
+    for (const group of topGroups) {
+      await visit(group);
+    }
+    return out;
+  }
+
+  private async resolveGroupByPath(groupPath: string): Promise<KeycloakGroupRep> {
+    const encodedPath = encodeGroupPath(groupPath);
+    return this.realmRequestJson<KeycloakGroupRep>(`/group-by-path/${encodedPath}`, {
+      method: "GET",
+      notFoundReason: "group_missing",
+    });
+  }
+
+  private async isUserMemberOfGroup(userId: string, groupId: string): Promise<boolean> {
+    let first = 0;
+    const encodedUserId = encodeURIComponent(userId);
+    while (true) {
+      const page = await this.realmRequestJson<KeycloakGroupRep[]>(
+        `/users/${encodedUserId}/groups?briefRepresentation=true&first=${first}&max=${this.pageSize}`,
+        {
+          method: "GET",
+          notFoundReason: "account_missing",
+        },
+      );
+      if (!Array.isArray(page)) {
+        throw new ConnectorError(
+          "retryable",
+          "unknown",
+          "Unexpected non-array response from Keycloak user groups endpoint",
+        );
+      }
+      if (page.some((group) => group.id === groupId)) {
+        return true;
+      }
+      if (page.length < this.pageSize) {
+        return false;
+      }
+      first += page.length;
+    }
+  }
+
+  private async paginate<T>(path: string): Promise<T[]> {
+    const all: T[] = [];
+    let first = 0;
+    while (true) {
+      const page = await this.realmRequestJson<T[]>(withPagination(path, first, this.pageSize), {
+        method: "GET",
+      });
+      if (!Array.isArray(page)) {
+        throw new ConnectorError(
+          "retryable",
+          "unknown",
+          this.scrub(`Unexpected non-array response from Keycloak for ${path}`),
+        );
+      }
+      all.push(...page);
+      if (page.length < this.pageSize) {
+        return all;
+      }
+      first += page.length;
+    }
+  }
+
+  private scrub(text: string): string {
+    const secrets = this.currentToken
+      ? [...this.sensitiveSecrets, this.currentToken]
+      : this.sensitiveSecrets;
+    return scrubString(text, secrets);
+  }
+
+  private async rejectIfRedirect(res: Response, context: string): Promise<void> {
+    if (res.type === "opaqueredirect" || (res.status >= 300 && res.status < 400)) {
+      await res.body?.cancel().catch(() => {});
+      throw new ConnectorError(
+        "permanent",
+        "system_unavailable",
+        this.scrub(
+          `${context} responded with redirect HTTP ${res.status}; redirects are not allowed`,
+        ),
+      );
+    }
+  }
+
+  private async getAccessToken(forceRefresh = false): Promise<string> {
+    if (!forceRefresh && this.cachedToken) {
+      if (this.clock.now().getTime() < this.cachedToken.refreshAtMs) {
+        return this.cachedToken.token;
+      }
+    }
+    if (this.inFlightToken && !forceRefresh) {
+      return this.inFlightToken;
+    }
+
+    const promise = this.fetchAccessToken().finally(() => {
+      if (this.inFlightToken === promise) {
+        this.inFlightToken = null;
+      }
+    });
+    this.inFlightToken = promise;
+    return promise;
+  }
+
+  private async fetchAccessToken(): Promise<string> {
+    const tokenUrl = `${this.baseUrl}/realms/${encodeURIComponent(this.realm)}/protocol/openid-connect/token`;
+    let res: Response;
+    try {
+      res = await this.fetchImpl(tokenUrl, {
+        method: "POST",
+        redirect: "manual",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          grant_type: "client_credentials",
+          client_id: this.clientId,
+          client_secret: this.clientSecret,
+        }),
+        signal: AbortSignal.timeout(this.timeoutMs),
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      throw new ConnectorError(
+        "retryable",
+        "system_unavailable",
+        this.scrub(`Keycloak token request failed: ${message}`),
+      );
+    }
+
+    await this.rejectIfRedirect(res, "Keycloak token endpoint");
+    const rawBody = await res.text().catch(() => "");
+    if (!res.ok) {
+      const safeBody = this.scrub(rawBody);
+      if (res.status === 429 || res.status >= 500) {
+        throw new ConnectorError(
+          "retryable",
+          "system_unavailable",
+          `Keycloak token request failed with HTTP ${res.status}: ${safeBody}`,
+        );
+      }
+      const technical = `Keycloak token request rejected with HTTP ${res.status}: ${safeBody}`;
+      if (res.status === 401) {
+        throw new KeycloakSecretRejectedError(technical);
+      }
+      throw new ConnectorError("permanent", "system_denied", technical);
+    }
+
+    let parsed: KeycloakTokenResponse;
+    try {
+      parsed = JSON.parse(rawBody) as KeycloakTokenResponse;
+    } catch {
+      throw new ConnectorError(
+        "retryable",
+        "unknown",
+        "Keycloak token response was not valid JSON",
+      );
+    }
+
+    if (!parsed.access_token || parsed.access_token.trim() === "") {
+      throw new ConnectorError(
+        "retryable",
+        "unknown",
+        "Keycloak token response did not contain access_token",
+      );
+    }
+
+    this.currentToken = parsed.access_token;
+    const expiresInMs =
+      typeof parsed.expires_in === "number" && parsed.expires_in > 0
+        ? parsed.expires_in * 1000
+        : 60_000;
+    const marginMs = Math.min(10_000, Math.floor(expiresInMs * 0.1));
+    this.cachedToken = {
+      token: parsed.access_token,
+      refreshAtMs: this.clock.now().getTime() + Math.max(0, expiresInMs - marginMs),
+    };
+    return parsed.access_token;
+  }
+
+  private async rawFetch(url: string, init: RequestInit): Promise<Response> {
+    const execute = async (forceRefresh: boolean): Promise<Response> => {
+      const token = await this.getAccessToken(forceRefresh);
+      let res: Response;
+      try {
+        res = await this.fetchImpl(url, {
+          ...init,
+          redirect: "manual",
+          headers: {
+            accept: "application/json",
+            ...(init.headers ?? {}),
+            authorization: `Bearer ${token}`,
+          },
+          signal: AbortSignal.timeout(this.timeoutMs),
+        });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        throw new ConnectorError(
+          "retryable",
+          "system_unavailable",
+          this.scrub(`Keycloak request ${init.method ?? "GET"} ${url} failed: ${message}`),
+        );
+      }
+      await this.rejectIfRedirect(res, `Keycloak request ${init.method ?? "GET"} ${url}`);
+      return res;
+    };
+
+    const first = await execute(false);
+    if (first.status === 401) {
+      this.cachedToken = null;
+      return execute(true);
+    }
+    return first;
+  }
+
+  private async realmFetch(path: string, init: RequestInit): Promise<Response> {
+    const url = `${this.baseUrl}/admin/realms/${encodeURIComponent(this.realm)}${path}`;
+    return this.rawFetch(url, init);
+  }
+
+  private async realmRequestRaw(
+    path: string,
+    options: { method: string; body?: unknown; notFoundReason?: ConnectorErrorReason },
+  ): Promise<string> {
+    const init: RequestInit = { method: options.method };
+    if (options.body !== undefined) {
+      init.headers = { "content-type": "application/json" };
+      init.body = JSON.stringify(options.body);
+    }
+    const res = await this.realmFetch(path, init);
+    const rawBody = await res.text().catch(() => "");
+    if (res.ok) {
+      return rawBody;
+    }
+
+    this.throwForHttpError(options.method, path, res.status, rawBody, options.notFoundReason);
+  }
+
+  private throwForHttpError(
+    method: string,
+    path: string,
+    status: number,
+    rawBody: string,
+    notFoundReason?: ConnectorErrorReason,
+  ): never {
+    const safeBody = this.scrub(rawBody);
+    const technical = `Keycloak ${method} ${path} denied with HTTP ${status}: ${safeBody}`;
+    if (status === 401) {
+      throw new KeycloakSecretRejectedError(technical);
+    }
+    if (status === 403) {
+      throw new ConnectorError("permanent", "system_denied", technical);
+    }
+    if (status === 404) {
+      const reason = notFoundReason ?? inferNotFoundReason(safeBody);
+      throw new ConnectorError(
+        "permanent",
+        reason,
+        `Keycloak ${method} ${path} returned HTTP 404: ${safeBody}`,
+      );
+    }
+    if (status === 429 || status >= 500) {
+      throw new ConnectorError(
+        "retryable",
+        "system_unavailable",
+        `Keycloak ${method} ${path} failed with HTTP ${status}: ${safeBody}`,
+      );
+    }
+    throw new ConnectorError(
+      "permanent",
+      "unknown",
+      `Keycloak ${method} ${path} failed with HTTP ${status}: ${safeBody}`,
+    );
+  }
+
+  private async realmRequestJson<T>(
+    path: string,
+    options: { method: string; body?: unknown; notFoundReason?: ConnectorErrorReason },
+  ): Promise<T> {
+    const text = await this.realmRequestRaw(path, options);
+    try {
+      return JSON.parse(text) as T;
+    } catch {
+      throw new ConnectorError(
+        "retryable",
+        "unknown",
+        this.scrub(`Keycloak ${options.method} ${path} returned malformed JSON`),
+      );
+    }
+  }
+
+  private async realmRequestVoid(
+    path: string,
+    options: { method: string; body?: unknown; notFoundReason?: ConnectorErrorReason },
+  ): Promise<void> {
+    await this.realmRequestRaw(path, options);
+  }
+}
+
+function extractUserIdFromLocation(location: string | null): string | undefined {
+  if (!location) {
+    return undefined;
+  }
+  const match = /\/users\/([^/?#]+)$/.exec(location.trim());
+  return match?.[1] ? decodeURIComponent(match[1]) : undefined;
+}
+
+function extractGroupIdFromLocation(location: string | null): string | undefined {
+  if (!location) {
+    return undefined;
+  }
+  const match = /\/groups\/([^/?#]+)$/.exec(location.trim());
+  return match?.[1] ? decodeURIComponent(match[1]) : undefined;
+}
+
+function inferNotFoundReason(body: string): ConnectorErrorReason {
+  const lower = body.toLowerCase();
+  if (lower.includes("group")) {
+    return "group_missing";
+  }
+  if (lower.includes("user")) {
+    return "account_missing";
+  }
+  return "unknown";
+}
+
+export function createKeycloakConnector(
+  context: ConnectorContext,
+  options?: KeycloakConnectorOptions,
+): KeycloakConnector {
+  return new KeycloakConnector(context, options);
+}
+
+export const keycloakConnectorFactory: ConnectorFactory = (context) =>
+  createKeycloakConnector(context);

@@ -1,0 +1,756 @@
+import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import { loadConfig } from "@dopusk/config";
+import type { ExternalMember, ExternalObject } from "@dopusk/connector-kit";
+import { FakeConnector } from "@dopusk/connector-kit/testing";
+import { grantAppRolePrivileges, migratePgBoss } from "@dopusk/db";
+import { createTestDatabase, ManualClock, type TestDatabase } from "@dopusk/testing";
+import {
+  type Actor,
+  AppError,
+  applySystemSnapshot,
+  getSystemIcon,
+  getSystemSnapshotMeta,
+  listAdminSystems,
+  listSnapshotObjects,
+  saveSystemFavicon,
+} from "../../src/index";
+
+const ADMIN_ACTOR: Actor = {
+  kind: "user",
+  userId: "u-admin",
+  personId: 1,
+  login: "admin",
+  role: "admin",
+  locale: "en",
+};
+
+const REGULAR_ACTOR: Actor = {
+  kind: "user",
+  userId: "u-user",
+  personId: 2,
+  login: "alice",
+  role: "user",
+  locale: "en",
+};
+
+describe("core snapshot storage, reconciliation, and queries", () => {
+  let tdb: TestDatabase;
+  let idpSystemId: string;
+  let gitlabSystemId: string;
+
+  beforeAll(async () => {
+    tdb = await createTestDatabase();
+    await migratePgBoss(tdb.url);
+    await grantAppRolePrivileges(tdb.ownerDb);
+
+    const idp = await tdb.ownerDb
+      .insertInto("target_system")
+      .values({ code: "keycloak-idp", name: "Keycloak IdP", connector_type: "keycloak", mark: 0 })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    idpSystemId = idp.id;
+
+    const gl = await tdb.ownerDb
+      .insertInto("target_system")
+      .values({ code: "gitlab-main", name: "GitLab Main", connector_type: "gitlab", mark: 3 })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    gitlabSystemId = gl.id;
+  }, 120_000);
+
+  afterAll(async () => {
+    await tdb?.stop();
+  }, 60_000);
+
+  it("returns snapshotMissing before any snapshot, stores fake connector snapshot, deduplicates repeats, and removes disappeared objects", async () => {
+    const config = loadConfig(
+      {
+        DOPUSK_ENV: "test",
+        DOPUSK_APP_BASE_URL: "https://dopusk.example.com",
+        DOPUSK_AUTH_ISSUER: "https://idp.example.com/realms/main",
+        DOPUSK_AUTH_CLIENT_ID: "dopusk-web",
+        DOPUSK_AUTH_IDENTITY_SYSTEM: "keycloak-idp",
+        DOPUSK_AUTH_SECRET: "test-session-secret-value",
+        DOPUSK_OIDC_CLIENT_SECRET: "test-oidc-client-secret",
+        DOPUSK_DATABASE_URL: tdb.appUrl,
+      },
+      {
+        profile: "api",
+        yaml: [
+          "app:",
+          "  baseUrl: https://dopusk.example.com",
+          "auth:",
+          "  issuer: https://idp.example.com/realms/main",
+          "  clientId: dopusk-web",
+          "  identitySystem: keycloak-idp",
+          "systems:",
+          "  - code: keycloak-idp",
+          "    name: Keycloak IdP",
+          "    type: keycloak",
+          "    connection:",
+          "      baseUrl: https://idp.example.com",
+          "      realm: main",
+          "      clientId: dopusk",
+          "      forbiddenRoles:",
+          "        realm: [custom-forbidden]",
+          "  - code: gitlab-main",
+          "    name: GitLab Main",
+          "    type: gitlab",
+          "    connection:",
+          "      baseUrl: https://gitlab.example.com",
+          "",
+        ].join("\n"),
+      },
+    );
+
+    const beforeMeta = await getSystemSnapshotMeta(tdb.appDb, idpSystemId);
+    expect(beforeMeta).toEqual({ snapshotAt: null, snapshotMissing: true });
+
+    const beforeQuery = await listSnapshotObjects(
+      tdb.appDb,
+      ADMIN_ACTOR,
+      "keycloak-idp",
+      {},
+      config,
+    );
+    expect(beforeQuery).toEqual({
+      items: [],
+      nextCursor: null,
+      snapshotAt: null,
+      snapshotMissing: true,
+    });
+
+    const fake = new FakeConnector({
+      accounts: [
+        { externalId: "u-1", login: "alice" },
+        { externalId: "u-2", login: "bob" },
+      ],
+      groups: { "/alpha": "Alpha", "/beta": "Beta" },
+      roles: ["reader", "admin", "custom-forbidden"],
+      members: { "/alpha": ["u-1", "u-2"] },
+    });
+
+    const clock = new ManualClock("2026-08-01T10:00:00.000Z");
+    const objects1 = await fake.listObjects();
+    const members1 = new Map<string, readonly ExternalMember[]>();
+    for (const obj of objects1) {
+      if (obj.kind === "group") {
+        members1.set(obj.externalId, await fake.listMembers(obj.externalId));
+      }
+    }
+
+    const res1 = await applySystemSnapshot(tdb.appDb, {
+      systemId: idpSystemId,
+      systemCode: "keycloak-idp",
+      identitySystemCode: "keycloak-idp",
+      objects: objects1,
+      membersByGroup: members1,
+      clock,
+    });
+    expect(res1.counts.groups).toBe(2);
+    expect(res1.counts.roles).toBe(3);
+    expect(res1.counts.accounts).toBe(2);
+    expect(res1.counts.memberships).toBe(2);
+
+    // Repeat with same connector state -> no duplicates, updated seen_at
+    clock.advanceBy(60_000);
+    await applySystemSnapshot(tdb.appDb, {
+      systemId: idpSystemId,
+      systemCode: "keycloak-idp",
+      identitySystemCode: "keycloak-idp",
+      objects: objects1,
+      membersByGroup: members1,
+      clock,
+    });
+
+    const rowsAfterRepeat = await tdb.appDb
+      .selectFrom("external_object")
+      .select(["kind", "external_id", "parent_external_id", "seen_at"])
+      .where("system_id", "=", idpSystemId)
+      .execute();
+    expect(rowsAfterRepeat).toHaveLength(9);
+    for (const row of rowsAfterRepeat) {
+      expect(row.seen_at.toISOString()).toBe("2026-08-01T10:01:00.000Z");
+    }
+
+    // Remove /beta and u-2 -> disappeared objects leave the snapshot
+    fake.groups.delete("/beta");
+    fake.accounts.delete("u-2");
+    fake.memberships.get("/alpha")?.delete("u-2");
+
+    clock.advanceBy(60_000);
+    const objects2 = await fake.listObjects();
+    const members2 = new Map<string, readonly ExternalMember[]>();
+    for (const obj of objects2) {
+      if (obj.kind === "group") {
+        members2.set(obj.externalId, await fake.listMembers(obj.externalId));
+      }
+    }
+    await applySystemSnapshot(tdb.appDb, {
+      systemId: idpSystemId,
+      systemCode: "keycloak-idp",
+      identitySystemCode: "keycloak-idp",
+      objects: objects2,
+      membersByGroup: members2,
+      clock,
+    });
+
+    const groupsAfterDelete = await listSnapshotObjects(
+      tdb.appDb,
+      ADMIN_ACTOR,
+      "keycloak-idp",
+      { kind: "group" },
+      config,
+    );
+    expect(groupsAfterDelete.snapshotMissing).toBe(false);
+    expect(groupsAfterDelete.snapshotAt).toBe("2026-08-01T10:02:00.000Z");
+    expect(groupsAfterDelete.items.map((item) => item.externalId)).toEqual(["/alpha"]);
+
+    // Verify role pagination and access control
+    const page1 = await listSnapshotObjects(
+      tdb.appDb,
+      ADMIN_ACTOR,
+      "keycloak-idp",
+      { kind: "role", limit: 2 },
+      config,
+    );
+    expect(page1.items).toHaveLength(2);
+    expect(page1.nextCursor).not.toBeNull();
+
+    const page2 = await listSnapshotObjects(
+      tdb.appDb,
+      ADMIN_ACTOR,
+      "keycloak-idp",
+      { kind: "role", limit: 2, cursor: page1.nextCursor ?? undefined },
+      config,
+    );
+    expect(page2.items).toHaveLength(1);
+    expect(page2.nextCursor).toBeNull();
+
+    await expect(
+      listSnapshotObjects(tdb.appDb, REGULAR_ACTOR, "keycloak-idp", {}, config),
+    ).rejects.toThrow(AppError);
+  });
+
+  it("marks forbidden roles in role query (defaults and config forbiddenRoles) and supports q search", async () => {
+    const config = loadConfig(
+      {
+        DOPUSK_ENV: "test",
+        DOPUSK_APP_BASE_URL: "https://dopusk.example.com",
+        DOPUSK_AUTH_ISSUER: "https://idp.example.com/realms/main",
+        DOPUSK_AUTH_CLIENT_ID: "dopusk-web",
+        DOPUSK_AUTH_IDENTITY_SYSTEM: "keycloak-idp",
+        DOPUSK_AUTH_SECRET: "test-session-secret-value",
+        DOPUSK_OIDC_CLIENT_SECRET: "test-oidc-client-secret",
+        DOPUSK_DATABASE_URL: tdb.appUrl,
+      },
+      {
+        profile: "api",
+        yaml: [
+          "app:",
+          "  baseUrl: https://dopusk.example.com",
+          "auth:",
+          "  issuer: https://idp.example.com/realms/main",
+          "  clientId: dopusk-web",
+          "  identitySystem: keycloak-idp",
+          "systems:",
+          "  - code: keycloak-idp",
+          "    name: Keycloak IdP",
+          "    type: keycloak",
+          "    connection:",
+          "      baseUrl: https://idp.example.com",
+          "      realm: main",
+          "      clientId: dopusk",
+          "      forbiddenRoles:",
+          "        realm: [custom-forbidden]",
+          "        clients:",
+          "          app-client: [super-admin]",
+          "",
+        ].join("\n"),
+      },
+    );
+    const clock = new ManualClock("2026-08-01T11:00:00.000Z");
+    const roleObjects: ExternalObject[] = [
+      {
+        kind: "role",
+        externalId: "realm:reader",
+        name: "reader",
+        attrs: { scope: "realm", role: "reader", forbidden: false },
+      },
+      {
+        kind: "role",
+        externalId: "realm:admin",
+        name: "admin",
+        attrs: { scope: "realm", role: "admin", forbidden: true },
+      },
+      {
+        kind: "role",
+        externalId: "realm:custom-forbidden",
+        name: "custom-forbidden",
+        attrs: { scope: "realm", role: "custom-forbidden" },
+      },
+      {
+        kind: "role",
+        externalId: "client:realm-management:manage-users",
+        name: "realm-management:manage-users",
+        attrs: { scope: "client", client: "realm-management", role: "manage-users" },
+      },
+      {
+        kind: "role",
+        externalId: "client:app-client:super-admin",
+        name: "app-client:super-admin",
+        attrs: { scope: "client", client: "app-client", role: "super-admin" },
+      },
+    ];
+
+    await applySystemSnapshot(tdb.appDb, {
+      systemId: idpSystemId,
+      systemCode: "keycloak-idp",
+      identitySystemCode: "keycloak-idp",
+      objects: roleObjects,
+      membersByGroup: new Map(),
+      clock,
+    });
+
+    const rolesRes = await listSnapshotObjects(
+      tdb.appDb,
+      ADMIN_ACTOR,
+      "keycloak-idp",
+      {
+        kind: "role",
+      },
+      config,
+    );
+    expect(
+      rolesRes.items.map((item) => ({ id: item.externalId, forbidden: item.forbidden })),
+    ).toEqual([
+      { id: "realm:reader", forbidden: false },
+      { id: "realm:admin", forbidden: true },
+      { id: "realm:custom-forbidden", forbidden: true },
+      { id: "client:realm-management:manage-users", forbidden: true },
+      { id: "client:app-client:super-admin", forbidden: true },
+    ]);
+
+    const searchRes = await listSnapshotObjects(
+      tdb.appDb,
+      ADMIN_ACTOR,
+      "keycloak-idp",
+      {
+        kind: "role",
+        q: "manage-users",
+      },
+      config,
+    );
+    expect(searchRes.items.map((item) => item.externalId)).toEqual([
+      "client:realm-management:manage-users",
+    ]);
+  });
+
+  it("reconciles external_account by sub or unique email, leaves ambiguous or login-only unlinked, and fills empty person title/team", async () => {
+    const subPerson = await tdb.ownerDb
+      .insertInto("person")
+      .values({
+        login: "sub-person",
+        full_name: "Sub Person",
+        email: "sub.person@example.com",
+        title: "Existing Title",
+        team: null,
+        status: "active",
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+
+    await tdb.ownerDb
+      .insertInto("auth_user")
+      .values({
+        id: "auth-sub-user",
+        name: "Sub Person",
+        email: "sub.person@example.com",
+        person_id: subPerson.id,
+        locale: "en",
+      })
+      .execute();
+
+    await tdb.ownerDb
+      .insertInto("auth_account")
+      .values({
+        id: "auth-acc-sub",
+        user_id: "auth-sub-user",
+        provider_id: "keycloak",
+        account_id: "kc-sub-100",
+      })
+      .execute();
+
+    const uniqueEmailPerson = await tdb.ownerDb
+      .insertInto("person")
+      .values({
+        login: "email-person",
+        full_name: "Email Person",
+        email: "unique.email@example.com",
+        title: null,
+        team: null,
+        status: "active",
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+
+    const unverifiedEmailPerson = await tdb.ownerDb
+      .insertInto("person")
+      .values({
+        login: "unverified-snap-person",
+        full_name: "Unverified Snap Person",
+        email: "unverified.snap@example.com",
+        status: "active",
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+
+    await tdb.ownerDb
+      .insertInto("person")
+      .values({
+        login: "omitted-snap-person",
+        full_name: "Omitted Snap Person",
+        email: "omitted.snap@example.com",
+        status: "active",
+      })
+      .execute();
+
+    // Two people sharing the same email (employee + legacy) -> ambiguous
+    await tdb.ownerDb
+      .insertInto("person")
+      .values([
+        {
+          login: "ambig-emp",
+          full_name: "Ambiguous Employee",
+          email: "shared@example.com",
+          kind: "employee",
+          status: "active",
+        },
+        {
+          login: "ambig-legacy",
+          full_name: "Ambiguous Legacy",
+          email: "shared@example.com",
+          kind: "legacy",
+          status: "active",
+        },
+      ])
+      .execute();
+
+    // Two unlinked accounts in the same snapshot sharing one email -> leave both unlinked
+    await tdb.ownerDb
+      .insertInto("person")
+      .values({
+        login: "dup-snap-person",
+        full_name: "Dup Snapshot Person",
+        email: "dup.snapshot@example.com",
+        status: "active",
+      })
+      .execute();
+
+    // Person matching ONLY by login (different email)
+    await tdb.ownerDb
+      .insertInto("person")
+      .values({
+        login: "login-only-user",
+        full_name: "Login Only",
+        email: "real.login.only@example.com",
+        status: "active",
+      })
+      .execute();
+
+    const clock = new ManualClock("2026-08-01T12:00:00.000Z");
+    const idpAccounts: ExternalObject[] = [
+      {
+        kind: "account",
+        externalId: "kc-sub-100",
+        name: "different-login",
+        attrs: {
+          login: "different-login",
+          email: "other@example.com",
+          title: "Should Not Overwrite",
+          team: "Platform",
+        },
+      },
+      {
+        kind: "account",
+        externalId: "kc-email-200",
+        name: "not-matching-login",
+        attrs: {
+          login: "not-matching-login",
+          email: "UNIQUE.EMAIL@EXAMPLE.COM",
+          emailVerified: true,
+          title: "Backend Engineer",
+          team: "Core",
+        },
+      },
+      {
+        kind: "account",
+        externalId: "kc-unverified-201",
+        name: "unverified-snap",
+        attrs: {
+          login: "unverified-snap",
+          email: "unverified.snap@example.com",
+          emailVerified: false,
+        },
+      },
+      {
+        kind: "account",
+        externalId: "kc-omitted-202",
+        name: "omitted-snap",
+        attrs: {
+          login: "omitted-snap",
+          email: "omitted.snap@example.com",
+        },
+      },
+      {
+        kind: "account",
+        externalId: "kc-ambig-300",
+        name: "ambig",
+        attrs: {
+          login: "ambig",
+          email: "shared@example.com",
+        },
+      },
+      {
+        kind: "account",
+        externalId: "kc-login-400",
+        name: "login-only-user",
+        attrs: {
+          login: "login-only-user",
+          email: "mismatch@example.com",
+        },
+      },
+      {
+        kind: "account",
+        externalId: "kc-dup-email-501",
+        name: "dup-email-1",
+        attrs: {
+          login: "dup-email-1",
+          email: "dup.snapshot@example.com",
+        },
+      },
+      {
+        kind: "account",
+        externalId: "kc-dup-email-502",
+        name: "dup-email-2",
+        attrs: {
+          login: "dup-email-2",
+          email: "DUP.SNAPSHOT@EXAMPLE.COM",
+        },
+      },
+    ];
+
+    await applySystemSnapshot(tdb.appDb, {
+      systemId: idpSystemId,
+      systemCode: "keycloak-idp",
+      identitySystemCode: "keycloak-idp",
+      objects: idpAccounts,
+      membersByGroup: new Map(),
+      clock,
+    });
+
+    const idpExtAccounts = await tdb.appDb
+      .selectFrom("external_account")
+      .select(["external_id", "person_id", "login"])
+      .where("system_id", "=", idpSystemId)
+      .execute();
+    const byExtId = new Map(idpExtAccounts.map((row) => [row.external_id, row]));
+
+    expect(byExtId.get("kc-sub-100")?.person_id).toBe(subPerson.id);
+    expect(byExtId.get("kc-email-200")?.person_id).toBe(uniqueEmailPerson.id);
+    expect(byExtId.get("kc-unverified-201")?.person_id).toBeNull();
+    expect(byExtId.get("kc-omitted-202")?.person_id).toBeNull();
+    expect(byExtId.get("kc-ambig-300")?.person_id).toBeNull();
+    expect(byExtId.get("kc-login-400")?.person_id).toBeNull();
+    expect(byExtId.get("kc-dup-email-501")?.person_id).toBeNull();
+    expect(byExtId.get("kc-dup-email-502")?.person_id).toBeNull();
+
+    // Check title/team enrichment on identity system
+    const refreshedSubPerson = await tdb.appDb
+      .selectFrom("person")
+      .select(["title", "team"])
+      .where("id", "=", subPerson.id)
+      .executeTakeFirstOrThrow();
+    expect(refreshedSubPerson.title).toBe("Existing Title");
+    expect(refreshedSubPerson.team).toBe("Platform");
+
+    const refreshedEmailPerson = await tdb.appDb
+      .selectFrom("person")
+      .select(["title", "team"])
+      .where("id", "=", uniqueEmailPerson.id)
+      .executeTakeFirstOrThrow();
+    expect(refreshedEmailPerson.title).toBe("Backend Engineer");
+    expect(refreshedEmailPerson.team).toBe("Core");
+
+    // Now test secondary system (GitLab) matching by identity system sub (externUid) and storing membership attrs
+    const glObjects: ExternalObject[] = [
+      {
+        kind: "group",
+        externalId: "group:platform/core",
+        name: "Core",
+        attrs: { gitlabKind: "group", fullPath: "platform/core" },
+      },
+      {
+        kind: "account",
+        externalId: "9001",
+        name: "gl-sub-alias",
+        attrs: {
+          login: "gl-sub-alias",
+          email: "wrong@example.com",
+          externUid: "kc-sub-100",
+        },
+      },
+      {
+        kind: "account",
+        externalId: "9002",
+        name: "login-only-user",
+        attrs: {
+          login: "login-only-user",
+        },
+      },
+      {
+        kind: "account",
+        externalId: "9003",
+        name: "gl-email-only",
+        attrs: {
+          login: "gl-email-only",
+          email: "unverified.snap@example.com",
+        },
+      },
+    ];
+    const glMembers = new Map<string, readonly ExternalMember[]>([
+      [
+        "group:platform/core",
+        [
+          {
+            account: { externalId: "9001", login: "gl-sub-alias" },
+            attrs: { accessLevel: "maintainer", accessLevelCode: 40 },
+          },
+        ],
+      ],
+    ]);
+
+    await applySystemSnapshot(tdb.appDb, {
+      systemId: gitlabSystemId,
+      systemCode: "gitlab-main",
+      identitySystemCode: "keycloak-idp",
+      objects: glObjects,
+      membersByGroup: glMembers,
+      clock,
+    });
+
+    const glExtAccounts = await tdb.appDb
+      .selectFrom("external_account")
+      .select(["external_id", "person_id"])
+      .where("system_id", "=", gitlabSystemId)
+      .execute();
+    const glByExtId = new Map(glExtAccounts.map((row) => [row.external_id, row]));
+    expect(glByExtId.get("9001")?.person_id).toBe(subPerson.id);
+    expect(glByExtId.get("9002")?.person_id).toBeNull();
+    expect(glByExtId.get("9003")?.person_id).toBe(unverifiedEmailPerson.id);
+
+    const membershipRow = await tdb.appDb
+      .selectFrom("external_object")
+      .select(["attrs", "parent_external_id", "external_id"])
+      .where("system_id", "=", gitlabSystemId)
+      .where("kind", "=", "membership")
+      .executeTakeFirstOrThrow();
+    expect(membershipRow.parent_external_id).toBe("group:platform/core");
+    expect(membershipRow.external_id).toBe("9001");
+    expect(membershipRow.attrs).toEqual({ accessLevel: "maintainer", accessLevelCode: 40 });
+  });
+
+  it("saves and retrieves system favicon and exposes admin system summary without secrets", async () => {
+    const config = loadConfig(
+      {
+        DOPUSK_ENV: "test",
+        DOPUSK_APP_BASE_URL: "https://dopusk.example.com",
+        DOPUSK_AUTH_ISSUER: "https://idp.example.com/realms/main",
+        DOPUSK_AUTH_CLIENT_ID: "dopusk-web",
+        DOPUSK_AUTH_IDENTITY_SYSTEM: "keycloak-idp",
+        DOPUSK_AUTH_SECRET: "test-session-secret-value",
+        DOPUSK_OIDC_CLIENT_SECRET: "test-oidc-client-secret",
+        DOPUSK_DATABASE_URL: tdb.appUrl,
+        KC_TEST_SECRET: "super-secret-kc-value",
+      },
+      {
+        profile: "worker",
+        yaml: [
+          "app:",
+          "  baseUrl: https://dopusk.example.com",
+          "auth:",
+          "  issuer: https://idp.example.com/realms/main",
+          "  clientId: dopusk-web",
+          "  identitySystem: keycloak-idp",
+          "systems:",
+          "  - code: keycloak-idp",
+          "    name: Keycloak IdP",
+          "    type: keycloak",
+          "    connection:",
+          "      baseUrl: https://idp.example.com",
+          "      realm: main",
+          "      clientId: dopusk",
+          "    secrets:",
+          "      clientSecretEnv: KC_TEST_SECRET",
+          "",
+        ].join("\n"),
+      },
+    );
+
+    await expect(getSystemIcon(tdb.appDb, REGULAR_ACTOR, "keycloak-idp")).rejects.toThrow(AppError);
+
+    const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x01, 0x02]);
+    const iconAt = new Date("2026-08-01T13:00:00.000Z");
+    await saveSystemFavicon(tdb.appDb, {
+      systemId: idpSystemId,
+      icon: pngBytes,
+      iconType: "image/png",
+      iconAt,
+    });
+
+    const icon = await getSystemIcon(tdb.appDb, REGULAR_ACTOR, "keycloak-idp");
+    expect(icon.iconType).toBe("image/png");
+    expect(icon.iconAt.toISOString()).toBe("2026-08-01T13:00:00.000Z");
+    expect(Array.from(icon.icon)).toEqual(Array.from(pngBytes));
+
+    await tdb.ownerDb
+      .insertInto("outbox_task")
+      .values([
+        {
+          operation: "check_connection",
+          system_id: idpSystemId,
+          idempotency_key: "hist-check-1",
+          status: "done",
+          attempts: 1,
+          result: JSON.stringify({
+            ok: true,
+            checkedAt: "2026-08-01T12:00:00.000Z",
+          }),
+          finished_at: new Date("2026-08-01T12:00:00.000Z"),
+        },
+        {
+          operation: "check_connection",
+          system_id: idpSystemId,
+          idempotency_key: "hist-check-2",
+          status: "failed",
+          attempts: 1,
+          last_error: "Connection failed with super-secret-kc-value",
+          finished_at: new Date("2026-08-01T12:30:00.000Z"),
+        },
+      ])
+      .execute();
+
+    const adminList = await listAdminSystems(tdb.appDb, ADMIN_ACTOR, config, [
+      "super-secret-kc-value",
+    ]);
+    expect(adminList.items).toHaveLength(1);
+    expect(adminList.items[0]?.code).toBe("keycloak-idp");
+    expect(adminList.items[0]?.iconAt).toBe("2026-08-01T13:00:00.000Z");
+    expect(adminList.items[0]?.lastCheck).toEqual({
+      ok: false,
+      checkedAt: "2026-08-01T12:30:00.000Z",
+      message: "Connection failed with ***",
+    });
+    expect(JSON.stringify(adminList)).not.toContain("super-secret-kc-value");
+  });
+});

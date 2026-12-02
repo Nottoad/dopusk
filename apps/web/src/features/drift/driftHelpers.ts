@@ -1,0 +1,126 @@
+import type {
+  DriftItem,
+  DriftKind,
+  DriftResolution,
+  ReconcileCeilingOverride,
+  ReconcileMode,
+  ReconcileRun,
+  ReconcileSummaryResponse,
+} from "@dopusk/contract";
+import { getCatalog, getReasonText, type Locale, type TranslationKey } from "@dopusk/i18n";
+
+export type DriftTab = "drift" | "closed" | "runs";
+export type DriftKindFilter = "all" | DriftKind;
+
+export interface DriftFilters {
+  tab: DriftTab;
+  system?: string;
+  kind?: DriftKind;
+  entitlement?: number;
+  q?: string;
+}
+
+export function toIsoStringOrNull(value: string | Date | null | undefined): string | null {
+  if (value === null || value === undefined) return null;
+  if (value instanceof Date) return value.toISOString();
+  return value;
+}
+
+export function getModeLabelKey(mode: ReconcileMode): TranslationKey {
+  switch (mode) {
+    case "off":
+      return "systems.mode.off";
+    case "observe":
+      return "systems.mode.observe";
+    case "enforce":
+      return "systems.mode.enforce";
+  }
+}
+
+export function getEffectiveSystemCeiling(
+  systemCeiling: ReconcileMode,
+  globalCeiling?: ReconcileCeilingOverride,
+): ReconcileMode {
+  if (globalCeiling === "off") return "off";
+  if (globalCeiling === "observe" && systemCeiling === "enforce") return "observe";
+  return systemCeiling;
+}
+
+export function shouldShowNextRunLabel(
+  item: DriftItem,
+  summary: ReconcileSummaryResponse | undefined,
+  isInProgress: boolean,
+): boolean {
+  if (item.resolution || isInProgress) return false;
+  if (summary?.globalCeiling) return false;
+  const sysSummary = summary?.systems.find((s) => s.system.code === item.entitlement.system.code);
+  if (sysSummary && sysSummary.ceiling !== "enforce") return false;
+  if (item.effectiveMode !== "enforce") return false;
+  if (item.kind === "missing" && item.lastError) return false;
+  return true;
+}
+
+export function getAccountLabel(item: DriftItem): string {
+  return (
+    item.account?.login ??
+    item.account?.email ??
+    item.account?.externalId ??
+    item.person?.login ??
+    "—"
+  );
+}
+
+export function getTargetDisplayName(item: DriftItem): string {
+  return item.person?.fullName ?? getAccountLabel(item);
+}
+
+export function matchesDriftQuery(item: DriftItem, normalizedQuery: string): boolean {
+  if (!normalizedQuery) return true;
+  const haystacks = [
+    item.entitlement.name,
+    item.entitlement.code,
+    item.entitlement.system.name,
+    item.entitlement.system.code,
+    item.account?.login,
+    item.account?.email,
+    item.account?.externalId,
+    item.person?.fullName,
+    item.person?.login,
+  ];
+  return haystacks.some((val) => val?.toLowerCase().includes(normalizedQuery));
+}
+
+export function matchesRunQuery(run: ReconcileRun, normalizedQuery: string): boolean {
+  if (!normalizedQuery) return true;
+  const haystacks = [run.system.name, run.system.code, run.error];
+  return haystacks.some((val) => val?.toLowerCase().includes(normalizedQuery));
+}
+
+export function getClosedResolutionText(
+  item: DriftItem,
+  locale: Locale,
+  resolution: DriftResolution,
+): string {
+  if (resolution === "accepted") {
+    return getReasonText(locale, "drift", "accepted");
+  }
+  if (resolution === "disappeared") {
+    return getReasonText(locale, "drift", "disappeared");
+  }
+  if (item.kind === "extra") {
+    return getReasonText(locale, "drift", "reconcile_enforced");
+  }
+  if (item.level) {
+    return getReasonText(locale, "drift", "level_restored", { expected: item.level.expected });
+  }
+  return getReasonText(locale, "drift", "reconcile_regranted");
+}
+
+export function getConnectorActionHint(locale: Locale, code: string): string | null {
+  const catalog = getCatalog(locale);
+  const key = `reason.connector.${code}.action`;
+  if (Object.hasOwn(catalog, key)) {
+    return catalog[key as TranslationKey];
+  }
+  return null;
+}

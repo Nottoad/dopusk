@@ -1,0 +1,196 @@
+import { z } from "zod";
+import {
+  connectorErrorReasonSchema,
+  createListQuerySchema,
+  createListResponseSchema,
+  grantOriginSchema,
+  grantStatusSchema,
+  isoDatetimeSchema,
+  optionalQueryString,
+  outboxStatusSchema,
+  paramIdSchema,
+  personKindSchema,
+  personStatusSchema,
+  personSummarySchema,
+  positiveIdSchema,
+  requestKindSchema,
+  requestStatusSchema,
+  revokeReasonSchema,
+  systemSummaryRefSchema,
+  userRoleSchema,
+} from "../common";
+import { createRequestItemInputSchema } from "./requests";
+
+export const peopleListQuerySchema = createListQuerySchema({
+  filters: {
+    q: optionalQueryString,
+    status: personStatusSchema.optional(),
+    kind: personKindSchema.optional(),
+    email: optionalQueryString,
+  },
+});
+export type PeopleListQuery = z.infer<typeof peopleListQuerySchema>;
+
+export const personDirectoryItemSchema = personSummarySchema.extend({
+  email: z.string().optional(),
+});
+export type PersonDirectoryItem = z.infer<typeof personDirectoryItemSchema>;
+
+export const peopleListResponseSchema = createListResponseSchema(personDirectoryItemSchema);
+export type PeopleListResponse = z.infer<typeof peopleListResponseSchema>;
+
+export const personIdParamsSchema = z.object({
+  id: paramIdSchema,
+});
+
+export const updatePersonBodySchema = z.object({
+  title: z.string().nullable().optional(),
+  team: z.string().nullable().optional(),
+  fullName: z.string().min(1).optional(),
+});
+export type UpdatePersonBody = z.infer<typeof updatePersonBodySchema>;
+
+export const externalAccountSchema = z.object({
+  id: positiveIdSchema,
+  system: systemSummaryRefSchema,
+  externalId: z.string().min(1),
+  login: z.string().optional(),
+  email: z.string().optional(),
+  personId: positiveIdSchema.optional(),
+  createdByDopusk: z.boolean(),
+  createdAt: isoDatetimeSchema,
+  disabledAt: isoDatetimeSchema.optional(),
+});
+export type ExternalAccount = z.infer<typeof externalAccountSchema>;
+
+export const personGrantSchema = z.object({
+  id: positiveIdSchema,
+  entitlement: z.object({
+    id: positiveIdSchema,
+    code: z.string().min(1),
+    name: z.string().min(1),
+    system: systemSummaryRefSchema,
+  }),
+  status: grantStatusSchema,
+  origin: grantOriginSchema,
+  validFrom: isoDatetimeSchema,
+  expiresAt: isoDatetimeSchema.optional(),
+  approvedBy: z.array(personSummarySchema),
+});
+export type PersonGrant = z.infer<typeof personGrantSchema>;
+
+export const personHistoryEntrySchema = z.object({
+  id: positiveIdSchema,
+  kind: z.enum(["request", "grant", "extension", "revocation"]),
+  at: isoDatetimeSchema,
+  requestId: positiveIdSchema.optional(),
+  requestKind: requestKindSchema.optional(),
+  entitlement: z
+    .object({
+      id: positiveIdSchema,
+      code: z.string().min(1),
+      name: z.string().min(1),
+      system: systemSummaryRefSchema,
+    })
+    .optional(),
+  actor: personSummarySchema.optional(),
+  approvedBy: z.array(personSummarySchema).optional(),
+  revokeReason: revokeReasonSchema.optional(),
+  status: z.string().optional(),
+});
+export type PersonHistoryEntry = z.infer<typeof personHistoryEntrySchema>;
+
+export const offboardingProgressSchema = z.object({
+  requestId: positiveIdSchema,
+  status: requestStatusSchema,
+  startedAt: isoDatetimeSchema,
+  closedAt: isoDatetimeSchema.optional(),
+  accounts: z.array(
+    z.object({
+      accountId: positiveIdSchema,
+      system: systemSummaryRefSchema,
+      login: z.string().optional(),
+      status: outboxStatusSchema,
+      error: connectorErrorReasonSchema.optional(),
+    }),
+  ),
+  grants: z.array(
+    z.object({
+      grantId: positiveIdSchema,
+      entitlementName: z.string(),
+      system: systemSummaryRefSchema,
+      status: grantStatusSchema,
+      error: connectorErrorReasonSchema.optional(),
+    }),
+  ),
+});
+export type OffboardingProgress = z.infer<typeof offboardingProgressSchema>;
+
+export const personCardSchema = z.object({
+  person: personDirectoryItemSchema.extend({
+    createdAt: isoDatetimeSchema,
+    disabledAt: isoDatetimeSchema.optional(),
+  }),
+  owns: z.array(
+    z.object({
+      id: positiveIdSchema,
+      code: z.string().min(1),
+      name: z.string().min(1),
+      system: systemSummaryRefSchema,
+      inherited: z.boolean(),
+    }),
+  ),
+  accessVisible: z.boolean(),
+  grants: z.array(personGrantSchema),
+  historyVisible: z.boolean(),
+  history: z.array(personHistoryEntrySchema),
+  authUser: z
+    .object({
+      id: z.string().min(1),
+      role: userRoleSchema,
+      banned: z.boolean(),
+      banReason: z.string().optional(),
+    })
+    .optional(),
+  accounts: z.array(externalAccountSchema).optional(),
+  offboarding: offboardingProgressSchema.optional(),
+});
+export type PersonCard = z.infer<typeof personCardSchema>;
+
+export const onboardingCreateBodySchema = z.object({
+  login: z.string().min(1),
+  fullName: z.string().min(1),
+  email: z.email(),
+  kind: z.enum(["employee", "guest"]),
+  justification: z.string().min(1),
+  items: z.array(createRequestItemInputSchema).min(1),
+});
+export type OnboardingCreateBody = z.infer<typeof onboardingCreateBodySchema>;
+
+export const onboardingCheckQuerySchema = z.object({
+  login: optionalQueryString,
+  email: optionalQueryString,
+});
+export type OnboardingCheckQuery = z.infer<typeof onboardingCheckQuerySchema>;
+
+export const onboardingCheckResponseSchema = z.object({
+  takenInDopusk: z.boolean(),
+  takenInSnapshot: z.boolean(),
+  snapshotAt: isoDatetimeSchema.nullable(),
+  snapshotMissing: z.boolean(),
+});
+export type OnboardingCheckResponse = z.infer<typeof onboardingCheckResponseSchema>;
+
+export const onboardingRetryParamsSchema = z.object({
+  requestId: paramIdSchema,
+});
+
+export const offboardBodySchema = z.object({
+  justification: z.string().min(1),
+});
+export type OffboardBody = z.infer<typeof offboardBodySchema>;
+
+export const offboardRetryResponseSchema = z.object({
+  tasks: z.array(positiveIdSchema),
+});
+export type OffboardRetryResponse = z.infer<typeof offboardRetryResponseSchema>;

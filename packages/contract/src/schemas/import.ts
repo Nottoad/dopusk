@@ -1,0 +1,103 @@
+import { z } from "zod";
+import { isoDatetimeSchema, positiveIdSchema } from "../common";
+
+export const importGroupsPreviewQuerySchema = z.object({
+  system: z.string().min(1),
+});
+export type ImportGroupsPreviewQuery = z.infer<typeof importGroupsPreviewQuerySchema>;
+
+export const importGroupSkipReasonSchema = z.enum(["forbidden_role"]);
+export type ImportGroupSkipReason = z.infer<typeof importGroupSkipReasonSchema>;
+
+export const importGroupPreviewItemSchema = z.object({
+  path: z.string().min(1),
+  name: z.string().min(1),
+  state: z.enum(["new", "exists", "excluded"]),
+  roles: z.array(z.string()),
+  members: z.number().int().nonnegative(),
+  // Set when apply skips the group although its state is new.
+  skipReason: importGroupSkipReasonSchema.optional(),
+});
+export type ImportGroupPreviewItem = z.infer<typeof importGroupPreviewItemSchema>;
+
+export const importGroupsPreviewResponseSchema = z.object({
+  system: z.string().min(1),
+  snapshotAt: isoDatetimeSchema.nullable(),
+  snapshotMissing: z.boolean(),
+  groups: z.array(importGroupPreviewItemSchema),
+});
+export type ImportGroupsPreviewResponse = z.infer<typeof importGroupsPreviewResponseSchema>;
+
+export const importGroupsApplyBodySchema = z.object({
+  system: z.string().min(1),
+  paths: z.array(z.string().min(1)).min(1),
+});
+export type ImportGroupsApplyBody = z.infer<typeof importGroupsApplyBodySchema>;
+
+export const importGroupsApplyResponseSchema = z.object({
+  created: z.number().int().nonnegative(),
+  skipped: z.number().int().nonnegative(),
+  disappeared: z.array(z.string()),
+});
+export type ImportGroupsApplyResponse = z.infer<typeof importGroupsApplyResponseSchema>;
+
+export const importMembersPreviewQuerySchema = z.object({
+  entitlement: z.union([
+    z.coerce.number().int().positive(),
+    z.array(z.coerce.number().int().positive()).min(1),
+  ]),
+});
+export type ImportMembersPreviewQuery = z.infer<typeof importMembersPreviewQuerySchema>;
+
+export const importMemberOrphanSchema = z.object({
+  entitlementId: positiveIdSchema,
+  externalId: z.string().min(1),
+  login: z.string().optional(),
+  reason: z.enum(["disabled", "no_email", "different_level"]),
+});
+export type ImportMemberOrphan = z.infer<typeof importMemberOrphanSchema>;
+
+export const importMembersPreviewResponseSchema = z.object({
+  snapshotAt: isoDatetimeSchema.nullable(),
+  snapshotMissing: z.boolean(),
+  grants: z.array(
+    z.object({
+      entitlementId: positiveIdSchema,
+      entitlementName: z.string(),
+      count: z.number().int().nonnegative(),
+      perpetual: z.boolean(),
+      defaultDays: z.number().int().positive().optional(),
+    }),
+  ),
+  orphans: z.array(importMemberOrphanSchema),
+  termRange: z.object({
+    perpetualCount: z.number().int().nonnegative(),
+    minDays: z.number().int().positive().optional(),
+    maxDays: z.number().int().positive().optional(),
+  }),
+});
+export type ImportMembersPreviewResponse = z.infer<typeof importMembersPreviewResponseSchema>;
+
+export const importMembersApplyQuerySchema = z.object({
+  format: z.enum(["json", "csv"]).optional(),
+});
+
+export const importMembersApplyBodySchema = z.object({
+  entitlementIds: z.array(positiveIdSchema).min(1),
+});
+export type ImportMembersApplyBody = z.infer<typeof importMembersApplyBodySchema>;
+
+export const importMembersApplyResponseSchema = z.object({
+  created: z.number().int().nonnegative(),
+  skipped: z.number().int().nonnegative(),
+  byEntitlement: z.array(
+    z.object({
+      entitlementId: positiveIdSchema,
+      created: z.number().int().nonnegative(),
+      skipped: z.number().int().nonnegative(),
+    }),
+  ),
+  orphans: z.array(importMemberOrphanSchema),
+  emptyEntitlements: z.array(positiveIdSchema),
+});
+export type ImportMembersApplyResponse = z.infer<typeof importMembersApplyResponseSchema>;

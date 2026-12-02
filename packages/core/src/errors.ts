@@ -1,0 +1,104 @@
+export const ERROR_CODES = [
+  "unauthenticated",
+  "forbidden",
+  "not_found",
+  "conflict",
+  "validation",
+  "not_implemented",
+  "internal",
+] as const;
+
+export type ErrorCode = (typeof ERROR_CODES)[number];
+
+export const REJECTION_REASONS = [
+  "account_missing",
+  "person_disabled",
+  "sign_in_blocked",
+  "registration_closed",
+  "domain_not_allowed",
+  "account_not_linked",
+  "own_request",
+  "own_role",
+  "last_admin",
+  "own_account",
+  "author_only",
+  "already_decided",
+  "stale_revision",
+  "visibility",
+  "admin_required",
+  "owner_required",
+  "owner_or_admin_required",
+  "session_required",
+  "previous_step_approver",
+  "not_eligible",
+  "holder_only",
+  "revoke_not_allowed",
+  "give_up_only",
+  "request_for_others_off",
+  "request_for_others_closed",
+  "task_requester_only",
+  "item_not_pending",
+  "no_pending_step",
+  "snapshot_missing",
+  "external_object_taken",
+  "external_object_locked",
+  "confirmation_required",
+  "already_retired",
+  "not_retired",
+  "has_history",
+  "apply_running",
+  "already_resolved",
+  "missing_not_acceptable",
+  "open_grant_exists",
+  "protected_account",
+  "no_external_account",
+  "grant_not_active",
+  "account_linked",
+  "email_mismatch",
+  "person_has_account",
+  "extension_pending",
+  "not_retryable",
+  "not_failed",
+  "not_offboarded",
+  "account_exists",
+  "no_approved_item",
+  "account_not_failed",
+  "already_requested",
+  "nothing_to_cancel",
+  "login_taken",
+  "email_taken",
+  "enqueue_failed",
+  "request_unavailable",
+  "cross_origin_request",
+] as const;
+
+export type RejectionReason = (typeof REJECTION_REASONS)[number];
+
+export interface ValidationIssue {
+  path: string;
+  message: string;
+}
+
+export interface ErrorDetails {
+  reason?: RejectionReason;
+  issues?: readonly ValidationIssue[];
+  [key: string]: unknown;
+}
+
+export interface ErrorEnvelope {
+  code: ErrorCode;
+  message: string;
+  details?: ErrorDetails;
+}
+
+export class AppError extends Error {
+  readonly code: ErrorCode;
+  readonly details?: ErrorDetails;
+
+  constructor(code: ErrorCode, message: string, details?: ErrorDetails) {
+    super(message);
+    this.name = "AppError";
+    this.code = code;
+    this.details = details;
+  }
+}
