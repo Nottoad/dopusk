@@ -98,7 +98,10 @@ function createInitialState(): RealmState {
     ["client-svc", []],
     [
       "client-extra-104",
-      [{ id: "role-extra-composite", name: "extra-composite", composite: true }],
+      [
+        { id: "role-extra-composite", name: "extra-composite", composite: true },
+        { id: "role-extra-forbidden", name: "custom-admin" },
+      ],
     ],
   ]);
 
@@ -394,6 +397,39 @@ function startFakeKeycloakServer(state: RealmState) {
         return json(paginate(state.realmRoles, url));
       }
 
+      const roleHolders = path.match(/^\/(?:clients\/[^/]+\/)?roles\/([^/]+)\/(users|groups)$/);
+      if (roleHolders && method === "GET") {
+        const role = decodeURIComponent(roleHolders[1] ?? "");
+        const kind = roleHolders[2];
+        if (role === "realm-admin-custom" && kind === "users") {
+          return json(paginate([state.users[2]], url));
+        }
+        if (role === "manage-users" && kind === "groups") {
+          return json(paginate([{ id: "group-admin" }], url));
+        }
+        return json([]);
+      }
+      if (path === "/groups/group-admin/members" && method === "GET") {
+        return json(paginate([state.users[1]], url));
+      }
+      if (path === "/groups/group-admin/children" && method === "GET") {
+        return json([{ id: "group-child" }]);
+      }
+      if (path === "/group-by-path/fixture-explicit" && method === "GET") {
+        return json({ id: "group-explicit" });
+      }
+      if (
+        [
+          "/groups/group-child/members",
+          "/groups/group-child/children",
+          "/groups/group-explicit/members",
+          "/groups/group-explicit/children",
+        ].includes(path) &&
+        method === "GET"
+      ) {
+        return json([]);
+      }
+
       const compositesMatch = path.match(/^\/roles-by-id\/([^/]+)\/composites$/);
       if (compositesMatch && method === "GET") {
         return json(state.composites.get(compositesMatch[1] ?? "") ?? []);
@@ -529,7 +565,9 @@ describe("Keycloak permission setup parity", () => {
       const options = {
         serviceClientId: "dopusk-connector",
         protectedUsernames: ["dopusk-admin", "break-glass"],
+        protectedGroups: ["/fixture-explicit"],
         forbiddenRealmRoleNames: ["realm-admin-custom"],
+        forbiddenClientRoles: [{ client: "extra-app-104", role: "custom-admin" }],
         smtp: { host: "mailpit", port: 1025, from: "noreply@example.com" },
       };
 

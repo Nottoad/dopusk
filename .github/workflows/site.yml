@@ -66,6 +66,10 @@ jobs:
       - name: Build site
         run: bun run site:build
 
+      # The demo comes from the same commit as the landing page: the release tag when a release publishes.
+      - name: Build demo
+        run: bun run --cwd apps/web build --mode demo --outDir ../site/dist/demo --emptyOutDir
+
       - name: Check links and resources
         run: bun run site:check
 

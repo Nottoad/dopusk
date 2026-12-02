@@ -2,6 +2,7 @@ import type { KeycloakAdminClient } from "./keycloak-http";
 import {
   computeForbiddenRoleIds,
   findCatalogClient,
+  findPrivilegedTargets,
   findProtectedUsers,
   loadRoleCatalog,
   type RoleCatalog,
@@ -148,9 +149,17 @@ export async function verifyKeycloakPermissions(
   const svcClient = findCatalogClient(catalog, options.serviceClientId);
   if (!svcClient) throw serviceClientMissing(options.serviceClientId);
   const protectedUsers = await findProtectedUsers(admin, options.protectedUsernames);
-  const roles = forbiddenRoleTargets(
+  const forbiddenRoleIds = await computeForbiddenRoleIds(admin, catalog, options);
+  const roles = forbiddenRoleTargets(catalog, new Set(forbiddenRoleIds));
+  const svcAccount = await admin.expectOk<UserRepresentation>(
+    `/clients/${svcClient.id}/service-account-user`,
+  );
+  const privileged = await findPrivilegedTargets(
+    admin,
     catalog,
-    new Set(await computeForbiddenRoleIds(admin, catalog, options)),
+    forbiddenRoleIds,
+    options.protectedGroups ?? [],
+    svcAccount.id,
   );
   const realm = await admin.expectOk<{ registrationAllowed?: boolean }>("");
   const secret = await admin.expectOk<{ value?: string }>(`/clients/${svcClient.id}/client-secret`);
@@ -186,14 +195,30 @@ export async function verifyKeycloakPermissions(
       } else notSent(name, 204);
     }
 
+    for (const groupId of privileged.groups) {
+      for (const method of ["DELETE", "PUT"] as const) {
+        const name = `${method === "PUT" ? "add to" : "remove from"} privileged group ${groupId}`;
+        if (account) {
+          const path = `/users/${account.id}/groups/${groupId}`;
+          const response = await service.request(path, { method });
+          results.push({ name, expected: 403, actual: response.status });
+          if (method === "PUT" && response.ok) {
+            await service.request(path, { method: "DELETE" });
+          }
+        } else notSent(name, 403);
+      }
+    }
+
     for (const { action, granted, path, init } of ACCOUNT_PROBES) {
       const name = `probe account: ${action}`;
       if (account) await probe(name, granted, `/users/${account.id}${path}`, init);
       else notSent(name, granted);
     }
     for (const user of protectedUsers) {
-      for (const { action, path, init } of ACCOUNT_PROBES) {
-        await probe(`${user.username}: ${action}`, 403, `/users/${user.id}${path}`, init);
+      for (const { action, granted, path, init } of ACCOUNT_PROBES) {
+        const expected =
+          action === "read the account" || action === "add to a group" ? granted : 403;
+        await probe(`${user.username}: ${action}`, expected, `/users/${user.id}${path}`, init);
       }
     }
 

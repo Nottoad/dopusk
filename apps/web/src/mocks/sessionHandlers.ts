@@ -1,6 +1,7 @@
 import type { Locale, Theme } from "@dopusk/contract";
 import { createMeResponse } from "@dopusk/contract/testing";
 import { HttpResponse, http } from "msw";
+import { readDemoPersona } from "../features/demo/demo";
 import { getMockScenario } from "./controller";
 import { getMockAdminCount } from "./users";
 
@@ -29,10 +30,16 @@ let sessions = [
 
 function isSignedIn(): boolean {
   try {
-    return window.sessionStorage.getItem(SIGNED_IN_KEY) !== "false";
+    const stored = window.sessionStorage.getItem(SIGNED_IN_KEY);
+    // The demo opens on the persona choice.
+    return stored === null ? import.meta.env.MODE !== "demo" : stored !== "false";
   } catch {
-    return true;
+    return import.meta.env.MODE !== "demo";
   }
+}
+
+function getPersonaOwns(): { owns: number[] } | undefined {
+  return readDemoPersona() === "employee" ? { owns: [] } : undefined;
 }
 
 function setSignedIn(next: boolean): void {
@@ -124,6 +131,7 @@ export const sessionDevHandlers = [
         adminCount: getMockAdminCount(),
         ...(storedLocale ? { locale: storedLocale } : {}),
         ...(storedRole ? { role: storedRole } : {}),
+        ...getPersonaOwns(),
       }),
     );
   }),
@@ -149,6 +157,7 @@ export const sessionDevHandlers = [
         theme: mockTheme,
         adminCount: getMockAdminCount(),
         ...(storedRole ? { role: storedRole } : {}),
+        ...getPersonaOwns(),
       }),
     );
   }),

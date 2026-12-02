@@ -294,7 +294,7 @@ describe("worker reconcile enforcement", () => {
     await tdb?.stop();
   }, 60_000);
 
-  it("enforces extra and missing drift in enforce mode, restores levels, leaves observe and protected accounts untouched", async () => {
+  it("enforces extra and missing drift in enforce mode, restores levels, leaves observe untouched and enforces protected accounts", async () => {
     await resetDynamicState();
 
     const alice = await createPersonAndAccount(enforceSysId, "enf.alice", "u-1");
@@ -430,7 +430,7 @@ describe("worker reconcile enforcement", () => {
       });
 
       const alphaMembers = enforceConn.memberships.get("/alpha");
-      expect([...(alphaMembers?.keys() ?? [])].sort()).toEqual(["u-1", "u-3", "u-bg"]);
+      expect([...(alphaMembers?.keys() ?? [])].sort()).toEqual(["u-1", "u-3"]);
       expect(enforceConn.levels["/levels"]?.["u-4"]).toBe("developer");
 
       expect(enforceConn.memberships.get("/obs-same")?.has("u-2")).toBe(true);
@@ -440,7 +440,7 @@ describe("worker reconcile enforcement", () => {
       const enforcedDrifts = allDrifts.filter(
         (d) => d.entitlement_id === alphaId || d.entitlement_id === levelsId,
       );
-      expect(enforcedDrifts).toHaveLength(4);
+      expect(enforcedDrifts).toHaveLength(5);
       expect(
         enforcedDrifts.every((d) => d.resolution === "enforced" && d.resolved_at !== null),
       ).toBe(true);
@@ -454,7 +454,7 @@ describe("worker reconcile enforcement", () => {
         .select(["object_type", "object_id", "details"])
         .where("action", "=", AUDIT_ACTION.DRIFT_RESOLVED)
         .execute();
-      expect(driftResolvedAudits).toHaveLength(2);
+      expect(driftResolvedAudits).toHaveLength(3);
       expect(
         driftResolvedAudits.every(
           (a) =>
@@ -487,7 +487,7 @@ describe("worker reconcile enforcement", () => {
         .select("dedupe_key")
         .where("event", "=", "drift.extra_removed")
         .execute();
-      expect(extraRemovedNotifs).toHaveLength(2);
+      expect(extraRemovedNotifs).toHaveLength(3);
 
       const refreshObs = await requestSystemRefresh(tdb.appDb, apiBoss, adminActor, "fake-observe");
       expect((await waitForTask(tdb, refreshObs.taskId)).status).toBe("done");
@@ -499,7 +499,7 @@ describe("worker reconcile enforcement", () => {
         .select("id")
         .where("operation", "in", ["resolve_drift", "sync_grant"])
         .execute();
-      expect(obsTasks).toHaveLength(4);
+      expect(obsTasks).toHaveLength(5);
     } finally {
       await worker.stop();
     }
@@ -601,7 +601,7 @@ describe("worker reconcile enforcement", () => {
     }
   }, 60_000);
 
-  it("resolve_drift closes as disappeared without revoking when an open grant appeared, and refuses protected accounts", async () => {
+  it("resolve_drift closes as disappeared without revoking when an open grant appeared, and removes protected-account membership", async () => {
     await resetDynamicState();
 
     const user = await createPersonAndAccount(enforceSysId, "race.user", "r-1");
@@ -691,7 +691,6 @@ describe("worker reconcile enforcement", () => {
       const doneRace = await waitForTask(tdb, Number(raceTask.id));
       expect(doneRace.status).toBe("done");
       expect(doneRace.result).toEqual({ status: "disappeared", result: "noop" });
-      expect(conn.revokedCalls).toHaveLength(0);
       expect(conn.memberships.get("/race")?.has("r-1")).toBe(true);
 
       const raceRow = await tdb.appDb
@@ -703,9 +702,9 @@ describe("worker reconcile enforcement", () => {
       expect(raceRow.resolved_at).not.toBeNull();
 
       const failedBg = await waitForTask(tdb, Number(bgTask.id));
-      expect(failedBg.status).toBe("failed");
-      expect(conn.revokedCalls).toHaveLength(0);
-      expect(conn.memberships.get("/race")?.has("r-bg")).toBe(true);
+      expect(failedBg.status).toBe("done");
+      expect(conn.memberships.get("/race")?.has("r-bg")).toBe(false);
+      expect(conn.revokedCalls).toHaveLength(1);
     } finally {
       await worker.stop();
     }
@@ -2007,7 +2006,7 @@ describe("worker reconcile enforcement", () => {
     }
   }, 60_000);
 
-  it("skips GitLab token account (GET /user) and dopusk admins during automatic enforce and disable_account without protectedAccounts", async () => {
+  it("removes dopusk admin membership while protecting GitLab token and disabling accounts without protectedAccounts", async () => {
     await resetDynamicState();
 
     const tokenUser = {
@@ -2207,11 +2206,15 @@ describe("worker reconcile enforcement", () => {
       const refresh = await requestSystemRefresh(tdb.appDb, apiBoss, adminActor, "gitlab-enf");
       expect((await waitForTask(tdb, refresh.taskId)).status).toBe("done");
 
-      // Only regular member 502 produces drift and gets removed; 500 (token) and 501 (admin) stay untouched.
-      await waitUntil(async () => !stub.state.groupMembers.get("platform/core")?.has(502));
+      // Both regular and administrator memberships are removed; the token stays.
+      await waitUntil(
+        async () =>
+          !stub.state.groupMembers.get("platform/core")?.has(502) &&
+          !stub.state.groupMembers.get("platform/core")?.has(501),
+      );
       expect(stub.state.groupMembers.get("platform/core")?.has(500)).toBe(true);
-      expect(stub.state.groupMembers.get("platform/core")?.has(501)).toBe(true);
-      expect(await tdb.appDb.selectFrom("drift_event").select("id").execute()).toHaveLength(1);
+      expect(stub.state.groupMembers.get("platform/core")?.has(501)).toBe(false);
+      expect(await tdb.appDb.selectFrom("drift_event").select("id").execute()).toHaveLength(2);
 
       // disable_account also refuses dopusk admins and the GitLab token account without protectedAccounts.
       const [disableAdminTask, disableTokenTask] = await tdb.appDb
@@ -2242,7 +2245,7 @@ describe("worker reconcile enforcement", () => {
     }
   }, 60_000);
 
-  it("resolve_drift refuses dopusk admins and GitLab token account (via GET /user even without snapshot marker) without protectedAccounts", async () => {
+  it("resolve_drift allows dopusk admins and refuses GitLab token account (via GET /user even without snapshot marker) without protectedAccounts", async () => {
     await resetDynamicState();
 
     const tokenUser = {
@@ -2449,10 +2452,10 @@ describe("worker reconcile enforcement", () => {
       const tokenRes = await waitForTask(tdb, Number(tokenTask.id));
       const adminRes = await waitForTask(tdb, Number(adminTask.id));
       expect(tokenRes.status).toBe("failed");
-      expect(adminRes.status).toBe("failed");
+      expect(adminRes.status).toBe("done");
       expect(stub.state.groupMembers.get("platform/core")?.has(600)).toBe(true);
-      expect(stub.state.groupMembers.get("platform/core")?.has(601)).toBe(true);
-      expect(stub.requests.some((req) => req.method === "DELETE")).toBe(false);
+      expect(stub.state.groupMembers.get("platform/core")?.has(601)).toBe(false);
+      expect(stub.requests.some((req) => req.method === "DELETE")).toBe(true);
     } finally {
       await worker.stop();
       stub.stop();
@@ -2644,7 +2647,7 @@ describe("worker reconcile enforcement", () => {
     }
   }, 60_000);
 
-  it("allows disable_account and reconcile enforcement for an offboarded second admin while keeping remaining active admin protected", async () => {
+  it("allows disable_account and reconcile enforcement for an offboarded second admin while preserving active admin account protection", async () => {
     await resetDynamicState();
 
     const tokenUser = {
@@ -2855,12 +2858,16 @@ describe("worker reconcile enforcement", () => {
       expect(stub.state.users.get(702)?.state).toBe("blocked");
       expect(stub.state.users.get(701)?.state).toBe("active");
 
-      // Reconcile must remove the offboarded admin's lingering group membership while keeping active admin1 and token protected.
+      // Reconcile removes both administrator memberships while keeping the token protected.
       const refresh = await requestSystemRefresh(tdb.appDb, apiBoss, adminActor, "gitlab-offb");
       expect((await waitForTask(tdb, refresh.taskId)).status).toBe("done");
-      await waitUntil(async () => !stub.state.groupMembers.get("platform/core")?.has(702));
+      await waitUntil(
+        async () =>
+          !stub.state.groupMembers.get("platform/core")?.has(702) &&
+          !stub.state.groupMembers.get("platform/core")?.has(701),
+      );
       expect(stub.state.groupMembers.get("platform/core")?.has(700)).toBe(true);
-      expect(stub.state.groupMembers.get("platform/core")?.has(701)).toBe(true);
+      expect(stub.state.groupMembers.get("platform/core")?.has(701)).toBe(false);
     } finally {
       await worker.stop();
       stub.stop();
