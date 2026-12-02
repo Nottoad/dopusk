@@ -61,7 +61,6 @@ export function OwnerPicker({
     onAddOwner(person);
     setQueryText("");
     setDebouncedQuery("");
-    setFocused(false);
   };
 
   return (

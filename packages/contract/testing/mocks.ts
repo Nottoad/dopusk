@@ -1,5 +1,11 @@
 import { type HttpHandler, HttpResponse, http } from "msw";
-import type { OutboxStatus, RejectionReason, RouteKey } from "../src/index";
+import type {
+  CurrentApprovers,
+  OutboxStatus,
+  RejectionReason,
+  RouteKey,
+  TimelineStep,
+} from "../src/index";
 import { ROUTES } from "../src/index";
 import {
   createAdminCatalogItem,
@@ -42,6 +48,7 @@ import {
   createRetireEntitlementResponse,
   createRevokeGrantResponse,
   createRevokeSessionsResponse,
+  createSecondPersonSummary,
   createSetupCompletion,
   createSetupState,
   createSnapshotObject,
@@ -52,6 +59,7 @@ import {
   createTaskResponse,
   createUpdateAdminSettingsResponse,
   createUserSession,
+  MOCK_NOW,
 } from "./factories";
 
 export type MockScenario =
@@ -450,7 +458,15 @@ export function createContractMocks(options: ContractMockOptions = {}): Contract
         return HttpResponse.json({ items: [], nextCursor: null });
       }
       return HttpResponse.json({
-        items: [createRequestListItem()],
+        items: [
+          createRequestListItem({
+            status: "in_progress",
+            itemsCount: 4,
+            grantedCount: 1,
+            systems: [createSystemSummaryRef(), createGitLabSystemRef()],
+            systemsCount: 2,
+          }),
+        ],
         nextCursor: null,
       });
     }),
@@ -459,7 +475,88 @@ export function createContractMocks(options: ContractMockOptions = {}): Contract
       const err = maybeScenarioError("requests.get");
       if (err) return err;
       const id = parsePositiveParam(params.id, 214);
-      return HttpResponse.json(createRequestDetail({ id }));
+      const request = createRequestDetail({ id, status: "in_progress", canCancel: false });
+      const actor = createSecondPersonSummary();
+      const escalation = "no_other_owner";
+      const approvers: CurrentApprovers = {
+        kind: "admins",
+        people: [actor],
+        escalationReason: escalation,
+        escalation,
+      };
+      const submitted: TimelineStep = {
+        stage: "submitted",
+        at: request.createdAt,
+        actor: request.author,
+      };
+      const approval = {
+        step: 1 as const,
+        approver: actor,
+        decidedAt: MOCK_NOW,
+        decision: "approved" as const,
+      };
+      const approved: TimelineStep = {
+        stage: "approved",
+        step: approval.step,
+        at: approval.decidedAt,
+        actor: approval.approver,
+        role: "admin",
+        escalation,
+      };
+      const pending = createRequestItemDetail({
+        currentApprovers: approvers,
+        canCancel: false,
+        timeline: [submitted, { stage: "awaiting_approval", step: 1, stepsTotal: 1, approvers }],
+      });
+      const decided = createRequestItemDetail({
+        currentStep: undefined,
+        currentApprovers: undefined,
+        canCancel: false,
+        canDecide: false,
+        decisions: [approval],
+      });
+      const gitLabItem = { ...decided.entitlement, system: createGitLabSystemRef() };
+      return HttpResponse.json({
+        ...request,
+        items: [
+          pending,
+          {
+            ...decided,
+            id: 502,
+            entitlement: { ...gitLabItem, id: 11, code: "reader", name: "Reader" },
+            status: "provisioned",
+            timeline: [
+              submitted,
+              approved,
+              { stage: "provisioning", at: MOCK_NOW, attempts: 1 },
+              { stage: "provisioned", at: MOCK_NOW, outcome: "already" },
+            ],
+          },
+          {
+            ...decided,
+            id: 503,
+            entitlement: { ...gitLabItem, id: 12, code: "editor", name: "Editor" },
+            status: "failed",
+            timeline: [
+              submitted,
+              approved,
+              { stage: "provisioning", at: MOCK_NOW, attempts: 2 },
+              { stage: "failed", at: MOCK_NOW, attempts: 2, reason: "group_missing" },
+            ],
+          },
+          {
+            ...decided,
+            id: 504,
+            entitlement: { ...gitLabItem, id: 13, code: "reporter", name: "Reporter" },
+            status: "approved",
+            timeline: [
+              submitted,
+              approved,
+              { stage: "provisioning", at: MOCK_NOW, attempts: 2, reason: "account_missing" },
+            ],
+          },
+        ],
+      });
     }),
 
     "requests.cancel": http.post(url("requests.cancel"), ({ params }) => {

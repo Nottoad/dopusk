@@ -27,7 +27,8 @@ keycloak:
   group: dopusk-verify
   role: app-viewer
   checkPerms:
-    protectedUsers: [dopusk-admin, break-glass]
+    protectedUsers: [dopusk-verify-admin, dopusk-verify-break-glass]
+    privilegedGroup: dopusk-verify-privileged
     forbiddenRealmRoles: [realm-admin-custom]
     forbiddenCompositeRoles: [composite-forbidden]
     benignCompositeRoles: [composite-benign]
@@ -104,7 +105,21 @@ function realm(groups: readonly KcGroup[], members: readonly string[] = []): Key
       );
     }
     if (method === "GET" && path === "/roles") return json([KC_ROLE]);
-    if (method === "GET" && (path === "/clients" || path === "/users")) return json([]);
+    if (method === "GET" && path === "/clients") {
+      return json(
+        url.searchParams.get("clientId") === "dopusk-service"
+          ? [{ id: "client-svc", clientId: "dopusk-service" }]
+          : [],
+      );
+    }
+    if (method === "GET" && path === "/clients/client-svc/service-account-user") {
+      return json({
+        id: "service-user",
+        username: "service-account-dopusk-service",
+        enabled: true,
+      });
+    }
+    if (method === "GET" && path === "/users") return json([]);
     if (method === "GET" && path === `/roles/${KC_ROLE.name}`) return json(KC_ROLE);
     if (path.startsWith("/group-by-path/")) {
       const name = decodeURIComponent(path.slice("/group-by-path/".length));
@@ -228,6 +243,20 @@ describe("verify:connectors scope guards", () => {
     await expectRefusal(
       VALID_YAML.replace("  testRealm: true\n", ""),
       "the realm is not marked as a test one",
+    );
+  });
+
+  it("refuses non-fixture accounts and a shared test group before any calls", async () => {
+    await expectRefusal(
+      VALID_YAML.replace("dopusk-verify-admin", "actual-admin"),
+      "verification accounts must use the dopusk-verify- prefix",
+    );
+    await expectRefusal(
+      VALID_YAML.replace(
+        "privilegedGroup: dopusk-verify-privileged",
+        "privilegedGroup: dopusk-verify",
+      ),
+      "invalid verification configuration: keycloak.checkPerms.privilegedGroup must name a distinct top-level group",
     );
   });
 
@@ -399,7 +428,10 @@ describe("verify:connectors Keycloak test group", () => {
 // Stands in for a hardened Keycloak realm including FGAP v2 denial probes (without mocking runCheckPerms).
 function hardenedRealm(): KeycloakDouble {
   const calls: string[] = [];
-  const state = [{ ...KC_GROUP, realmRoles: [KC_ROLE.name] }];
+  const state = [
+    { ...KC_GROUP, realmRoles: [KC_ROLE.name] },
+    { id: "group-privileged", path: "/dopusk-verify-privileged", realmRoles: [] },
+  ];
   const roles = [
     KC_ROLE,
     { id: "role-forbidden", name: "realm-admin-custom" },
@@ -407,8 +439,8 @@ function hardenedRealm(): KeycloakDouble {
     { id: "role-comp-benign", name: "composite-benign" },
   ];
   const protectedUsers = [
-    { id: "user-dopusk-admin", username: "dopusk-admin" },
-    { id: "user-break-glass", username: "break-glass" },
+    { id: "user-dopusk-admin", username: "dopusk-verify-admin", enabled: false },
+    { id: "user-break-glass", username: "dopusk-verify-break-glass", enabled: false },
   ];
   const createdUsers: Array<{
     id: string;
@@ -484,6 +516,13 @@ function hardenedRealm(): KeycloakDouble {
     if (method === "GET" && path === "/clients/client-svc/roles") {
       return json([]);
     }
+    if (method === "GET" && path === "/clients/client-svc/service-account-user") {
+      return json({
+        id: "service-user",
+        username: "service-account-dopusk-service",
+        enabled: true,
+      });
+    }
     if (method === "GET" && path === "/users/user-verify-temp/groups") {
       return json(
         groupMembers.has("user-verify-temp")
@@ -512,6 +551,19 @@ function hardenedRealm(): KeycloakDouble {
       });
     }
     if (path.startsWith("/users/user-dopusk-admin") || path.startsWith("/users/user-break-glass")) {
+      const id = path.split("/")[2] ?? "";
+      if (method === "GET" && path.endsWith("/groups")) {
+        return json([
+          { id: "group-privileged", name: "dopusk-verify-privileged" },
+          ...(groupMembers.has(id) ? [{ id: KC_GROUP.id, name: "dopusk-verify" }] : []),
+        ]);
+      }
+      if (method === "GET") return json(protectedUsers.find((user) => user.id === id));
+      if (path.endsWith(`/groups/${KC_GROUP.id}`)) {
+        if (method === "PUT") groupMembers.add(id);
+        if (method === "DELETE") groupMembers.delete(id);
+        return new Response(null, { status: 204 });
+      }
       return json({ error: "forbidden" }, 403);
     }
     if (path === "/users/user-verify-temp") {
@@ -523,6 +575,12 @@ function hardenedRealm(): KeycloakDouble {
         if (body.enabled !== undefined) user.enabled = body.enabled;
         return new Response(null, { status: 204 });
       }
+    }
+    if (
+      method === "GET" &&
+      path === "/users/user-verify-temp/role-mappings/clients/client-rm/composite"
+    ) {
+      return json([]);
     }
     if (
       path === "/users/user-verify-temp/execute-actions-email" ||
@@ -588,7 +646,23 @@ describe("verify:connectors in-workspace check-perms", () => {
       expect(output).toMatch(
         row(
           "kc:check-perms",
-          "deny-protected-reset-password:dopusk-admin",
+          "deny-protected-reset-password:dopusk-verify-admin",
+          "PASS",
+          "expected=403 actual=403",
+        ),
+      );
+      expect(output).toMatch(
+        row(
+          "kc:check-perms",
+          "allow-protected-group-add:dopusk-verify-admin",
+          "PASS",
+          "expected=204 actual=204",
+        ),
+      );
+      expect(output).toMatch(
+        row(
+          "kc:check-perms",
+          "deny-privileged-group-remove:dopusk-verify-admin",
           "PASS",
           "expected=403 actual=403",
         ),
@@ -601,7 +675,7 @@ describe("verify:connectors in-workspace check-perms", () => {
           "expected=204 actual=204",
         ),
       );
-      expect(output).toContain("Result: 39 passed, 0 failed, 0 skipped.");
+      expect(output).toContain("Result: 45 passed, 0 failed, 0 skipped.");
     } finally {
       stub.state.groups.delete("sandbox/dopusk-verify");
       stub.state.groupMembers.delete("sandbox/dopusk-verify");

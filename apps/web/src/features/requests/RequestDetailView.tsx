@@ -1,5 +1,5 @@
-import type { ConnectorErrorReason, RequestItemDetail } from "@dopusk/contract";
-import { formatDate, formatDateTime, getReasonText } from "@dopusk/i18n";
+import type { ConnectorErrorReason, RequestDetail, RequestItemDetail } from "@dopusk/contract";
+import { formatDateTime, getReasonText } from "@dopusk/i18n";
 import {
   ActivityLog,
   Avatar,
@@ -14,23 +14,22 @@ import {
   PanelFooter,
   PanelHeader,
   PopoverMenu,
-  ProgressSteps,
   SkeletonRows,
   StatusBadge,
   Summary,
   type SummarySegment,
   SystemMark,
   Tag,
-  TwoApprovals,
   UserCogIcon,
   UsersIcon,
   useToast,
 } from "@dopusk/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useRouter } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import { type ReactNode, useMemo, useState } from "react";
 import { ApiError, getErrorDisplay } from "../../lib/errors";
 import { useI18n } from "../../lib/i18n";
+import { SpaHrefLink } from "../../lib/SpaHrefLink";
 import {
   cancelRequestItemMutationOptions,
   cancelRequestMutationOptions,
@@ -51,7 +50,10 @@ import {
 } from "../onboarding/OnboardingRequestSection";
 import { BlockErrorState, LostConnectionBanner } from "../shell/StateScreens";
 import { useJobPoll } from "../tasks/useJobPoll";
+import { ItemStageTimeline } from "./ItemStageTimeline";
+import { buildItemStages } from "./itemStages";
 import {
+  ApproveItemsDialog,
   CancelItemDialog,
   CancelRequestDialog,
   CloseFailedItemDialog,
@@ -67,13 +69,9 @@ import {
   formatRequestNumberPrefix,
   formatSummaryGrantedUnit,
   getAvatarKind,
-  getCancelledCommentFromItem,
-  getCancelReasonText,
   getConnectorReasonDetail,
   getFailedReasonFromItem,
-  getItemProgressModel,
   getItemStatusBadgeProps,
-  getPersonInitials,
   getRequestTypeLabel,
 } from "./requestFormatters";
 
@@ -90,23 +88,13 @@ function CatalogCartLink({
   className?: string;
   children: ReactNode;
 }) {
-  const router = useRouter();
-  const href = `/catalog?panel=cart&items=${encodeURIComponent(itemIds)}`;
-
   return (
-    <a
-      href={href}
+    <SpaHrefLink
+      href={`/catalog?panel=cart&items=${encodeURIComponent(itemIds)}`}
       className={className}
-      onClick={(e) => {
-        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) {
-          return;
-        }
-        e.preventDefault();
-        void router.navigate({ href });
-      }}
     >
       {children}
-    </a>
+    </SpaHrefLink>
   );
 }
 
@@ -202,7 +190,9 @@ export function RequestDetailView({ requestId }: RequestDetailViewProps) {
   const [rejectError, setRejectError] = useState<string | undefined>(undefined);
   const [closeTarget, setCloseTarget] = useState<RequestItemDetail | null>(null);
   const [closeError, setCloseError] = useState<string | undefined>(undefined);
-  const [approvingItemId, setApprovingItemId] = useState<number | null>(null);
+  const [approvalTargets, setApprovalTargets] = useState<RequestItemDetail[]>([]);
+  const [approvalError, setApprovalError] = useState<string | undefined>();
+  const [approving, setApproving] = useState(false);
   const [retryingGrantId, setRetryingGrantId] = useState<number | null>(null);
   const [expandedOverrides, setExpandedOverrides] = useState<Record<number, boolean>>({});
   const [showAllActivity, setShowAllActivity] = useState(false);
@@ -301,36 +291,70 @@ export function RequestDetailView({ requestId }: RequestDetailViewProps) {
     );
   };
 
-  const handleApproveItem = (item: RequestItemDetail) => {
-    if (!detail) return;
-    setApprovingItemId(item.id);
-    clearItemActionError(item.id);
-    decideMutation.mutate(
-      { id: item.id, body: { decision: "approved" } },
-      {
-        onSuccess: () => {
-          setApprovingItemId(null);
-          invalidateRequestQueries();
-          toast.showSuccess(
-            t("requests.toastApproved", {
-              resource: item.entitlement.name,
-              person: detail.beneficiary.fullName,
-            }),
-          );
-        },
-        onError: (err) => {
-          setApprovingItemId(null);
-          const display = getErrorDisplay(err, locale);
-          if (err instanceof ApiError && err.is("conflict")) {
-            toast.showConflict(display.description);
-            invalidateRequestQueries();
-          } else {
-            setItemActionErrors((prev) => ({ ...prev, [item.id]: display.description }));
-            invalidateRequestQueries();
-          }
-        },
-      },
-    );
+  const handleApproveItems = async (comment: string | undefined) => {
+    if (!detail || approving || approvalTargets.length === 0) return;
+    setApproving(true);
+    setApprovalError(undefined);
+    const single = approvalTargets.length === 1 ? approvalTargets[0] : undefined;
+    let singleConflict = false;
+    const errors: Record<number, string> = {};
+    for (const item of approvalTargets) {
+      clearItemActionError(item.id);
+      const current = queryClient
+        .getQueryData<RequestDetail>(requestKeys.detail(requestId))
+        ?.items.find((candidate) => candidate.id === item.id);
+      if (!current?.canDecide || current.currentStep !== item.currentStep) {
+        errors[item.id] = t("requests.approvalChanged");
+        continue;
+      }
+      try {
+        await decideMutation.mutateAsync({
+          id: item.id,
+          body: comment ? { decision: "approved", comment } : { decision: "approved" },
+        });
+      } catch (error) {
+        errors[item.id] = getErrorDisplay(error, locale).description;
+        if (single) {
+          singleConflict = error instanceof ApiError && error.is("conflict");
+        }
+      }
+    }
+    await queryClient.invalidateQueries({ queryKey: requestKeys.all });
+    setApproving(false);
+
+    if (single) {
+      const error = errors[single.id];
+      if (error && !singleConflict) {
+        setApprovalError(error);
+        return;
+      }
+      setApprovalTargets([]);
+      if (error) {
+        toast.showConflict(error);
+      } else {
+        toast.showSuccess(
+          t("requests.toastApproved", {
+            resource: single.entitlement.name,
+            person: detail.beneficiary.fullName,
+          }),
+        );
+      }
+      return;
+    }
+    setApprovalTargets([]);
+    const failed = Object.values(errors);
+    if (failed.length > 0) {
+      setItemActionErrors((prev) => ({ ...prev, ...errors }));
+    }
+    const result = t("approvals.bulkResultApproved", {
+      ok: approvalTargets.length - failed.length,
+      total: approvalTargets.length,
+    });
+    if (failed.length > 0) {
+      toast.showConflict(result);
+    } else {
+      toast.showSuccess(result);
+    }
   };
 
   const handleRejectItem = (comment: string) => {
@@ -424,6 +448,43 @@ export function RequestDetailView({ requestId }: RequestDetailViewProps) {
     });
   };
 
+  const renderGrantActions = (item: RequestItemDetail, primary: boolean) => {
+    if (!isAdmin || item.grantId === undefined) return null;
+    const task = grantTasks[item.grantId];
+    if (task) {
+      return (
+        <StatusBadge
+          label={t(task.mode === "close" ? "status.closing" : "status.granting")}
+          tone="now"
+          shape="progress"
+        />
+      );
+    }
+    return (
+      <div className="acts">
+        <Button
+          variant="secondary"
+          size="sm"
+          onClick={() => {
+            setCloseError(undefined);
+            setCloseTarget(item);
+          }}
+        >
+          {t("requests.closeItem")}
+        </Button>
+        <Button
+          variant={primary ? "primary" : "secondary"}
+          size="sm"
+          busy={retryingGrantId === item.grantId}
+          busyLabel={t("common.sending")}
+          onClick={() => handleRetryGrant(item)}
+        >
+          {t("requests.retryGrant")}
+        </Button>
+      </div>
+    );
+  };
+
   const activityEntries = useMemo(
     () => (detail ? buildRequestActivity(detail, locale, t) : []),
     [detail, locale, t],
@@ -515,9 +576,8 @@ export function RequestDetailView({ requestId }: RequestDetailViewProps) {
   const hasPendingItems = detail.items.some((i) => i.status === "pending");
 
   const grantedCount = detail.items.filter((i) => i.status === "provisioned").length;
-  const needsDecisionCount = detail.items.filter(
-    (i) => i.status === "pending" && i.canDecide,
-  ).length;
+  const approvalItems = detail.items.filter((i) => i.status === "pending" && i.canDecide);
+  const needsDecisionCount = approvalItems.length;
   const awaitingOrGrantingCount = detail.items.filter(
     (i) => (i.status === "pending" && !i.canDecide) || i.status === "approved",
   ).length;
@@ -748,7 +808,21 @@ export function RequestDetailView({ requestId }: RequestDetailViewProps) {
       <div className="cols">
         <div className="stack">
           <Panel>
-            <PanelHeader title={t("requests.nowTitle")} />
+            <PanelHeader
+              title={t("requests.nowTitle")}
+              actions={
+                needsDecisionCount > 1 ? (
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    disabled={approving}
+                    onClick={() => setApprovalTargets(approvalItems)}
+                  >
+                    {t("requests.approveAll")}
+                  </Button>
+                ) : null
+              }
+            />
             <PanelBody>
               <OnboardingNowAccountRow
                 detail={detail}
@@ -780,7 +854,6 @@ export function RequestDetailView({ requestId }: RequestDetailViewProps) {
                   if (item.status === "failed") {
                     const reason = getFailedReasonFromItem(item);
                     const detailReason = getConnectorReasonDetail(reason, locale, isAdmin);
-                    const activeGrantTask = item.grantId ? grantTasks[item.grantId] : undefined;
                     const inlineError =
                       itemActionErrors[item.id] ??
                       (item.grantId ? grantTaskErrors[item.grantId] : undefined);
@@ -820,43 +893,10 @@ export function RequestDetailView({ requestId }: RequestDetailViewProps) {
                             </span>
                           ) : null}
                         </div>
-                        {isAdmin && item.grantId ? (
-                          <div className="acts">
-                            {activeGrantTask ? (
-                              <StatusBadge
-                                label={
-                                  activeGrantTask.mode === "close"
-                                    ? t("status.closing")
-                                    : t("status.granting")
-                                }
-                                tone="now"
-                                shape="progress"
-                              />
-                            ) : (
-                              <>
-                                <Button
-                                  variant="secondary"
-                                  size="sm"
-                                  onClick={() => {
-                                    setCloseError(undefined);
-                                    setCloseTarget(item);
-                                  }}
-                                >
-                                  {t("requests.closeItem")}
-                                </Button>
-                                <Button
-                                  variant={item.id === primaryNowItemId ? "primary" : "secondary"}
-                                  size="sm"
-                                  busy={retryingGrantId === item.grantId}
-                                  busyLabel={t("common.sending")}
-                                  onClick={() => handleRetryGrant(item)}
-                                >
-                                  {t("requests.retryGrant")}
-                                </Button>
-                              </>
-                            )}
-                          </div>
-                        ) : null}
+                        {renderGrantActions(
+                          item,
+                          needsDecisionCount <= 1 && item.id === primaryNowItemId,
+                        )}
                       </div>
                     );
                   }
@@ -939,6 +979,7 @@ export function RequestDetailView({ requestId }: RequestDetailViewProps) {
                           <Button
                             variant="tertiary"
                             size="sm"
+                            disabled={approving}
                             onClick={() => {
                               setRejectError(undefined);
                               setRejectTarget(item);
@@ -947,11 +988,14 @@ export function RequestDetailView({ requestId }: RequestDetailViewProps) {
                             {t("common.reject")}
                           </Button>
                           <Button
-                            variant={item.id === primaryNowItemId ? "primary" : "secondary"}
+                            variant={
+                              needsDecisionCount === 1 && item.id === primaryNowItemId
+                                ? "primary"
+                                : "secondary"
+                            }
                             size="sm"
-                            busy={approvingItemId === item.id}
-                            busyLabel={t("requests.approving")}
-                            onClick={() => handleApproveItem(item)}
+                            disabled={approving}
+                            onClick={() => setApprovalTargets([item])}
                           >
                             {t("common.approve")}
                           </Button>
@@ -987,31 +1031,25 @@ export function RequestDetailView({ requestId }: RequestDetailViewProps) {
             <PanelHeader title={t("requests.itemsTitle")} subtitle={t("requests.itemsSubtitle")} />
             <PanelBody>
               {detail.items.map((item, idx) => {
-                const progress = getItemProgressModel(item, locale, t);
+                const progress = buildItemStages(
+                  item,
+                  detail,
+                  locale,
+                  t,
+                  isRecipient ? "myAccess" : "person",
+                );
                 const badge = getItemStatusBadgeProps(item, t);
-                const isExpanded = expandedOverrides[item.id] ?? item.status === "failed";
+                const isExpanded =
+                  expandedOverrides[item.id] ??
+                  (item.status === "failed" || detail.items.length === 1);
+                const timelineId = `request-item-${item.id}-timeline`;
                 const failedReason =
-                  item.status === "failed" ? getFailedReasonFromItem(item) : null;
-                const cancelledComment =
-                  item.status === "cancelled" ? getCancelledCommentFromItem(item) : undefined;
-                const step1Decision = item.decisions.find((d) => d.step === 1);
-                const step2Decision = item.decisions.find((d) => d.step === 2);
-                const approvedCount = item.decisions.filter(
-                  (d) => d.decision === "approved",
-                ).length;
-                const showTwoApprovals =
-                  item.stepsTotal === 2 &&
-                  item.status !== "rejected" &&
-                  item.status !== "cancelled";
-                const twoApprovalsStep =
-                  item.status === "pending"
-                    ? (item.currentStep ?? Math.min(2, approvedCount + 1))
-                    : Math.min(2, Math.max(1, approvedCount));
+                  item.status === "failed" ? getFailedReasonFromItem(item) : undefined;
                 const inlineItemError = itemActionErrors[item.id];
 
                 return (
                   <div key={item.id} className={idx === 0 ? undefined : "border-t border-line"}>
-                    <div className="li" style={{ flexWrap: "wrap", borderTop: 0 }}>
+                    <div className="li request-item-head">
                       <SystemMark
                         name={item.entitlement.system.name}
                         code={item.entitlement.system.code}
@@ -1033,164 +1071,34 @@ export function RequestDetailView({ requestId }: RequestDetailViewProps) {
                           ) : null}
                         </div>
 
-                        <div className="sm mu row" style={{ gap: 8, flexWrap: "wrap" }}>
+                        <div className="request-item-meta sm mu">
                           <span>{item.entitlement.system.name}</span>
                           <span aria-hidden="true">·</span>
-                          <span className="mono cut" title={item.entitlement.code}>
-                            {item.entitlement.code}
-                          </span>
-                          <span aria-hidden="true">·</span>
-                          <span>
-                            {item.requestedUntil
-                              ? formatDate(item.requestedUntil, locale, "short")
-                              : t("common.noExpiry")}
-                          </span>
+                          <span className="mono">{item.entitlement.code}</span>
                         </div>
-
-                        {showTwoApprovals ? (
-                          <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-                            <TwoApprovals
-                              ariaLabel={t("requests.twoApprovalsAria", {
-                                done: approvedCount,
-                                total: 2,
-                              })}
-                              steps={[
-                                {
-                                  approved: step1Decision?.decision === "approved",
-                                  initials: step1Decision
-                                    ? getPersonInitials(step1Decision.approver)
-                                    : undefined,
-                                },
-                                {
-                                  approved: step2Decision?.decision === "approved",
-                                  initials: step2Decision
-                                    ? getPersonInitials(step2Decision.approver)
-                                    : undefined,
-                                },
-                              ]}
-                            />
-                            <span className="sm mu">
-                              {t("status.approvalStep", {
-                                step: twoApprovalsStep,
-                                total: 2,
-                              })}
-                            </span>
-                          </div>
-                        ) : null}
-
-                        {item.decisions.map((decision) => (
-                          <div
-                            key={`${item.id}-dec-${decision.step}`}
-                            className="row"
-                            style={{ gap: 8, flexWrap: "wrap" }}
-                          >
-                            <Avatar
-                              seed={decision.approver.login}
-                              kind={getAvatarKind(decision.approver)}
-                              size={24}
-                            />
-                            <span className="sm">
-                              {decision.decision === "rejected" && decision.comment
-                                ? t("requests.rejectedBy", {
-                                    person: decision.approver.fullName,
-                                    comment: decision.comment,
-                                  })
-                                : decision.decision === "rejected"
-                                  ? `${t("status.rejected")} · ${decision.approver.fullName}`
-                                  : t("requests.approvedBy", {
-                                      person: decision.approver.fullName,
-                                    })}
-                            </span>
-                            <span className="sm mu mono">
-                              {formatDateTime(decision.decidedAt, locale)}
-                            </span>
-                          </div>
-                        ))}
-
-                        {item.status === "rejected" && !isReadOnlyViewer ? (
-                          <div>
-                            <CatalogCartLink itemIds={String(item.entitlement.id)} className="sm">
-                              {t("requests.requestAgainItem")}
-                            </CatalogCartLink>
-                          </div>
-                        ) : null}
-
-                        {item.status === "cancelled" ? (
-                          <div className="col" style={{ gap: 4 }}>
-                            <span className="sm mu">
-                              {t("requests.cancelledReason", {
-                                reason: getCancelReasonText(item.cancelReason, locale),
-                              })}
-                            </span>
-                            {cancelledComment ? (
-                              <span className="sm">
-                                {t("requests.quotedComment", { comment: cancelledComment })}
-                              </span>
-                            ) : null}
-                          </div>
-                        ) : null}
+                        <div
+                          className={
+                            item.status === "failed" || item.status === "rejected"
+                              ? "sm text-err"
+                              : "sm"
+                          }
+                        >
+                          {progress.summary}
+                        </div>
 
                         {inlineItemError ? (
                           <span className="sm hint err-tx" role="alert">
                             {inlineItemError}
                           </span>
                         ) : null}
-
-                        {failedReason ? (
-                          <div className="col" style={{ gap: 4 }}>
-                            <span className="sm hint err-tx">
-                              {t("requests.notGrantedReason", {
-                                reason: getReasonText(locale, "connector", failedReason),
-                              })}
-                            </span>
-                            {isAdmin ? (
-                              <AdminFailureGuidance
-                                reason={failedReason}
-                                actionText={
-                                  getConnectorReasonDetail(failedReason, locale, true).action
-                                }
-                              />
-                            ) : null}
-                          </div>
-                        ) : null}
-
-                        {item.status === "provisioned" ? (
-                          <div>
-                            {isRecipient ? (
-                              <Link to="/" className="sm">
-                                {t("requests.openInMyAccess")}
-                              </Link>
-                            ) : (
-                              <Link to={"/people" as "/"} className="sm">
-                                {t("requests.openInPerson", {
-                                  person: detail.beneficiary.fullName,
-                                })}
-                              </Link>
-                            )}
-                          </div>
-                        ) : null}
                       </div>
 
-                      <div
-                        className="row"
-                        style={{ gap: 12, flexWrap: "wrap", alignItems: "center" }}
-                      >
-                        <div className="col" style={{ gap: 4, alignItems: "flex-end" }}>
-                          <StatusBadge label={badge.label} tone={badge.tone} shape={badge.shape} />
-                          <div className="row" style={{ gap: 8 }}>
-                            <MiniProgress
-                              states={progress.miniStates}
-                              ariaLabel={t("requests.stagesSummary", {
-                                stage: progress.stageNumber,
-                              })}
-                            />
-                            <span className="sm mu">
-                              {progress.allCompleted
-                                ? t("requests.all4Stages")
-                                : t("requests.stagesOf4", { stage: progress.stageNumber })}
-                            </span>
-                          </div>
-                        </div>
+                      <div className="request-item-controls">
+                        <StatusBadge label={badge.label} tone={badge.tone} shape={badge.shape} />
+                        <MiniProgress
+                          states={progress.miniStates}
+                          ariaLabel={t("requests.stagesSummary", { stage: progress.stageNumber })}
+                        />
 
                         <div className="acts">
                           {item.canDecide ? (
@@ -1198,6 +1106,7 @@ export function RequestDetailView({ requestId }: RequestDetailViewProps) {
                               <Button
                                 variant="tertiary"
                                 size="sm"
+                                disabled={approving}
                                 onClick={() => {
                                   setRejectError(undefined);
                                   setRejectTarget(item);
@@ -1208,9 +1117,8 @@ export function RequestDetailView({ requestId }: RequestDetailViewProps) {
                               <Button
                                 variant="secondary"
                                 size="sm"
-                                busy={approvingItemId === item.id}
-                                busyLabel={t("requests.approving")}
-                                onClick={() => handleApproveItem(item)}
+                                disabled={approving}
+                                onClick={() => setApprovalTargets([item])}
                               >
                                 {t("common.approve")}
                               </Button>
@@ -1241,6 +1149,7 @@ export function RequestDetailView({ requestId }: RequestDetailViewProps) {
                             size="sm"
                             iconOnly
                             aria-expanded={isExpanded}
+                            aria-controls={isExpanded ? timelineId : undefined}
                             aria-label={
                               isExpanded
                                 ? t("requests.collapseItem", { resource: item.entitlement.name })
@@ -1260,25 +1169,41 @@ export function RequestDetailView({ requestId }: RequestDetailViewProps) {
                     </div>
 
                     {isExpanded ? (
-                      <div className="xp col" style={{ gap: 12 }}>
-                        <ProgressSteps ariaLabel={t("kit.stepper.aria")} steps={progress.steps} />
-                        {item.status === "pending" &&
-                        item.currentApprovers?.people &&
-                        item.currentApprovers.people.length > 0 ? (
-                          <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-                            {item.currentApprovers.people.map((person) => (
-                              <div key={person.id} className="row" style={{ gap: 8 }}>
-                                <Avatar
-                                  seed={person.login}
-                                  kind={getAvatarKind(person)}
-                                  size={24}
-                                />
-                                <span className="sm">{person.fullName}</span>
-                              </div>
-                            ))}
-                          </div>
-                        ) : null}
-                      </div>
+                      <ItemStageTimeline
+                        id={timelineId}
+                        stages={progress.stages}
+                        accessLink={
+                          isRecipient ? (
+                            <Link to="/">{t("requests.openInMyAccess")}</Link>
+                          ) : (
+                            <Link to="/people/$id" params={{ id: String(detail.beneficiary.id) }}>
+                              {t("requests.openInPerson")}
+                            </Link>
+                          )
+                        }
+                        rejectedAction={
+                          isReadOnlyViewer ? undefined : (
+                            <CatalogCartLink itemIds={String(item.entitlement.id)}>
+                              {t("requests.requestAgainItem")}
+                            </CatalogCartLink>
+                          )
+                        }
+                        failureAction={
+                          failedReason && isAdmin ? (
+                            <div className="col gap-2">
+                              <AdminFailureGuidance
+                                reason={failedReason}
+                                actionText={
+                                  getConnectorReasonDetail(failedReason, locale, true).action
+                                }
+                              />
+                              {renderGrantActions(item, false)}
+                            </div>
+                          ) : (
+                            <span className="mu">{t("requests.failureNext")}</span>
+                          )
+                        }
+                      />
                     ) : null}
                   </div>
                 );
@@ -1316,19 +1241,21 @@ export function RequestDetailView({ requestId }: RequestDetailViewProps) {
                 <div>
                   <dt>{t("requests.colRequestedBy")}</dt>
                   <dd>
-                    <div className="row" style={{ gap: 8 }}>
+                    <span className="row" style={{ gap: 8, minWidth: 0 }}>
                       <Avatar
                         seed={detail.author.login}
                         kind={getAvatarKind(detail.author)}
                         size={24}
                       />
-                      <span className="cut" title={detail.author.fullName}>
-                        {detail.author.fullName}
+                      <span className="col min-w-0">
+                        <span className="cut" title={detail.author.fullName}>
+                          {detail.author.fullName}
+                        </span>
+                        <span className="sm mu mono cut" title={detail.author.login}>
+                          {detail.author.login}
+                        </span>
                       </span>
-                      <span className="sm mu mono cut" title={detail.author.login}>
-                        {detail.author.login}
-                      </span>
-                    </div>
+                    </span>
                   </dd>
                 </div>
                 <div>
@@ -1337,29 +1264,35 @@ export function RequestDetailView({ requestId }: RequestDetailViewProps) {
                     {isSelfRequest ? (
                       <span className="mu">{t("requests.forThemselves")}</span>
                     ) : (
-                      <div className="row" style={{ gap: 8 }}>
+                      <span className="row" style={{ gap: 8, minWidth: 0 }}>
                         <Avatar
                           seed={detail.beneficiary.login}
                           kind={getAvatarKind(detail.beneficiary)}
                           size={24}
                         />
-                        <span className="cut" title={detail.beneficiary.fullName}>
-                          {detail.beneficiary.fullName}
+                        <span className="col min-w-0">
+                          <span className="cut" title={detail.beneficiary.fullName}>
+                            {detail.beneficiary.fullName}
+                          </span>
+                          <span className="sm mu mono cut" title={detail.beneficiary.login}>
+                            {detail.beneficiary.login}
+                          </span>
                         </span>
-                        <span className="sm mu mono cut" title={detail.beneficiary.login}>
-                          {detail.beneficiary.login}
-                        </span>
-                      </div>
+                      </span>
                     )}
                   </dd>
                 </div>
                 <div>
                   <dt>{t("requests.aboutJustification")}</dt>
-                  <dd>{detail.justification || "—"}</dd>
+                  <dd>
+                    {detail.justification || (
+                      <span className="mu">{t("requestForm.justificationNotProvided")}</span>
+                    )}
+                  </dd>
                 </div>
                 <div>
                   <dt>{t("requests.colSent")}</dt>
-                  <dd className="mono">{formatDateTime(detail.createdAt, locale)}</dd>
+                  <dd>{formatDateTime(detail.createdAt, locale)}</dd>
                 </div>
                 {detail.kind === "onboarding" ? (
                   <div>
@@ -1459,6 +1392,20 @@ export function RequestDetailView({ requestId }: RequestDetailViewProps) {
         busy={decideMutation.isPending}
         error={rejectError}
         onConfirm={handleRejectItem}
+      />
+
+      <ApproveItemsDialog
+        items={approvalTargets}
+        recipientName={detail.beneficiary.fullName}
+        onOpenChange={(open) => {
+          if (!open && !approving) {
+            setApprovalTargets([]);
+            setApprovalError(undefined);
+          }
+        }}
+        busy={approving}
+        error={approvalError}
+        onConfirm={(comment) => void handleApproveItems(comment)}
       />
 
       <CloseFailedItemDialog

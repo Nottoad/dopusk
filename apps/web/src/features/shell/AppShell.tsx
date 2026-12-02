@@ -50,6 +50,7 @@ import {
   updateLocaleMutationOptions,
 } from "../../services";
 import { useRequestDraftCount } from "../catalog/draftStore";
+import { DemoBanner } from "../demo/DemoBanner";
 import { MySessionsPanel } from "../sessions/MySessionsPanel";
 import {
   canAccessRoute,
@@ -555,6 +556,7 @@ export function AppShell({ productName, children }: AppShellProps) {
       </aside>
 
       <div className="app-main">
+        {import.meta.env.MODE === "demo" ? <DemoBanner /> : null}
         <header className="app-top">
           <div className="tb-m">
             <BrandWordmark productName={productName} />

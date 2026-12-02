@@ -8,7 +8,10 @@ import {
   errorEnvelopeSchema,
   NOT_IMPLEMENTED_ENVELOPE,
   ROUTES,
+  requestItemDetailSchema,
+  type TimelineStep,
 } from "../src/index";
+import { createRequestItemDetail, createSecondPersonSummary, MOCK_NOW } from "../testing";
 
 const PKG_DIR = resolve(import.meta.dir, "..");
 const ROOT_DIR = resolve(PKG_DIR, "../..");
@@ -98,6 +101,18 @@ describe("@dopusk/contract", () => {
 
   it("matches committed openapi.json snapshot", () => {
     expect(checkOpenApiSnapshot(resolve(PKG_DIR, "openapi.json"))).toEqual([]);
+  });
+
+  it("preserves explicitly recorded roles on decision stages", () => {
+    const item = createRequestItemDetail();
+    const common = { step: 1 as const, at: MOCK_NOW, actor: createSecondPersonSummary() };
+    const timeline: TimelineStep[] = [
+      { ...common, stage: "approved", role: "systemOwner" },
+      { ...common, stage: "rejected", role: "owner" },
+      { ...common, stage: "rejected", role: "admin" },
+      { ...common, stage: "approved" },
+    ];
+    expect(requestItemDetailSchema.parse({ ...item, timeline }).timeline).toEqual(timeline);
   });
 
   it("responds 501 not_implemented on every contract route by default", async () => {

@@ -25,6 +25,9 @@ import { Fragment, useEffect, useMemo, useState } from "react";
 import { ApiError, getErrorDisplay } from "../../lib/errors";
 import { useI18n } from "../../lib/i18n";
 import { auditListQueryOptions, meQueryOptions } from "../../services";
+import { ShowMoreButton } from "../lists/ShowMoreButton";
+import { TableMeta } from "../lists/TableMeta";
+import "../lists/row-link.css";
 import { BlockErrorState, LostConnectionBanner, NoAccessState } from "../shell/StateScreens";
 import { AuditExpandedDetails } from "./AuditExpandedDetails";
 import { AuditFilterForm } from "./AuditFilterForm";
@@ -128,21 +131,25 @@ export function AuditView({ search, onSearchChange, onReset }: AuditViewProps) {
         }
         if (event.actorKind === "agent") {
           return (
-            <div className="row" style={{ gap: 8, minWidth: 0 }}>
-              <Avatar seed={event.actorLogin} kind="service" size={24} />
-              <span className="mono cut" title={event.actorLogin}>
-                {event.actorLogin}
-              </span>
-              <Tag>{t("audit.actor.agent")}</Tag>
+            <div className="cell-cut">
+              <div className="row" style={{ gap: 8, minWidth: 0 }}>
+                <Avatar seed={event.actorLogin} kind="service" size={24} />
+                <span className="mono cut" title={event.actorLogin}>
+                  {event.actorLogin}
+                </span>
+                <Tag>{t("audit.actor.agent")}</Tag>
+              </div>
             </div>
           );
         }
         return (
-          <div className="row" style={{ gap: 8, minWidth: 0 }}>
-            <Avatar seed={event.actorLogin} kind="person" size={24} />
-            <span className="mono cut" title={event.actorLogin}>
-              {event.actorLogin}
-            </span>
+          <div className="cell-cut">
+            <div className="row" style={{ gap: 8, minWidth: 0 }}>
+              <Avatar seed={event.actorLogin} kind="person" size={24} />
+              <span className="mono cut" title={event.actorLogin}>
+                {event.actorLogin}
+              </span>
+            </div>
           </div>
         );
       },
@@ -151,9 +158,14 @@ export function AuditView({ search, onSearchChange, onReset }: AuditViewProps) {
       id: "action",
       header: () => t("audit.col.action"),
       cell: ({ row }) => (
-        <span className="b whitespace-nowrap">
+        <button
+          type="button"
+          className="b whitespace-nowrap row-link"
+          aria-expanded={Boolean(expandedIds[row.original.id])}
+          onClick={() => toggleExpanded(row.original.id)}
+        >
           {resolveAuditActionLabel(row.original.action, t)}
-        </span>
+        </button>
       ),
     }),
     columnHelper.display({
@@ -164,21 +176,23 @@ export function AuditView({ search, onSearchChange, onReset }: AuditViewProps) {
         const display = resolveAuditObjectDisplay(event, t);
         const href = resolveAuditObjectLink(event);
         return (
-          <div className="col" style={{ minWidth: 0 }}>
-            {href ? (
-              <Link to={href as "/"} className="cut" title={display.title}>
-                {display.title}
-              </Link>
-            ) : (
-              <span className="cut" title={display.title}>
-                {display.title}
-              </span>
-            )}
-            {display.subtitle ? (
-              <span className="sm mu cut" title={display.subtitle}>
-                {display.subtitle}
-              </span>
-            ) : null}
+          <div className="cell-cut">
+            <div className="col" style={{ minWidth: 0 }}>
+              {href ? (
+                <Link to={href as "/"} className="cut" title={display.title}>
+                  {display.title}
+                </Link>
+              ) : (
+                <span className="cut" title={display.title}>
+                  {display.title}
+                </span>
+              )}
+              {display.subtitle ? (
+                <span className="sm mu cut" title={display.subtitle}>
+                  {display.subtitle}
+                </span>
+              ) : null}
+            </div>
           </div>
         );
       },
@@ -190,8 +204,8 @@ export function AuditView({ search, onSearchChange, onReset }: AuditViewProps) {
       cell: ({ row }) => {
         const brief = formatAuditRowBriefDetails(row.original, locale, t);
         return (
-          <div className="col" style={{ minWidth: 0 }}>
-            <span className="sm mu cut contain-inline-size" title={brief || undefined}>
+          <div className="cell-cut">
+            <span className="sm mu cut" title={brief || undefined}>
               {brief || "—"}
             </span>
           </div>
@@ -342,69 +356,106 @@ export function AuditView({ search, onSearchChange, onReset }: AuditViewProps) {
               />
             )
           ) : (
-            <table className="tbl">
-              <thead>
-                {table.getHeaderGroups().map((headerGroup) => (
-                  <tr key={headerGroup.id}>
-                    {headerGroup.headers.map((header) => (
-                      <th
-                        key={header.id}
-                        className={header.column.id === "expand" ? "num" : undefined}
-                      >
-                        {header.isPlaceholder ? null : <table.FlexRender header={header} />}
-                      </th>
-                    ))}
-                  </tr>
-                ))}
-              </thead>
-              <tbody>
-                {table.getCoreRowModel().rows.map((row) => {
-                  const isExpanded = Boolean(expandedIds[row.original.id]);
-                  return (
-                    <Fragment key={row.id}>
-                      <tr>
-                        {row.getAllCells().map((cell) => (
-                          <td
-                            key={cell.id}
-                            className={
-                              cell.column.id === "expand"
-                                ? "act"
-                                : cell.column.id === "details"
-                                  ? "w-full"
-                                  : undefined
-                            }
-                          >
-                            <table.FlexRender cell={cell} />
-                          </td>
-                        ))}
-                      </tr>
-                      {isExpanded ? (
-                        <tr style={{ borderTopWidth: 0 }}>
-                          <td
-                            colSpan={columns.length}
-                            style={{ paddingTop: 0, paddingBottom: 16, borderTopWidth: 0 }}
-                          >
-                            <AuditExpandedDetails
-                              event={row.original}
-                              onShowRelated={(correlationId) => {
-                                onSearchChange({
-                                  correlationId,
-                                  period: "all",
-                                });
-                              }}
-                            />
-                          </td>
+            <div className="tbl-scroll">
+              <table className="tbl">
+                <thead>
+                  {table.getHeaderGroups().map((headerGroup) => (
+                    <tr key={headerGroup.id}>
+                      {headerGroup.headers.map((header) => (
+                        <th
+                          key={header.id}
+                          className={
+                            header.column.id === "expand"
+                              ? "act col-fit"
+                              : header.column.id === "time"
+                                ? "col-fit"
+                                : header.column.id === "actor"
+                                  ? "col-p-med"
+                                  : header.column.id === "details"
+                                    ? "col-p-low"
+                                    : undefined
+                          }
+                        >
+                          {header.isPlaceholder ? null : <table.FlexRender header={header} />}
+                        </th>
+                      ))}
+                    </tr>
+                  ))}
+                </thead>
+                <tbody>
+                  {table.getCoreRowModel().rows.map((row) => {
+                    const isExpanded = Boolean(expandedIds[row.original.id]);
+                    return (
+                      <Fragment key={row.id}>
+                        <tr>
+                          {row.getAllCells().map((cell) => {
+                            const colId = cell.column.id;
+                            const cls =
+                              colId === "expand"
+                                ? "act col-fit"
+                                : colId === "action"
+                                  ? "col-main"
+                                  : colId === "time"
+                                    ? "col-fit"
+                                    : colId === "actor"
+                                      ? "col-p-med"
+                                      : colId === "details"
+                                        ? "col-p-low"
+                                        : undefined;
+                            const label =
+                              colId === "time"
+                                ? t("audit.col.time")
+                                : colId === "actor"
+                                  ? t("audit.col.actor")
+                                  : colId === "object"
+                                    ? t("audit.col.object")
+                                    : colId === "details"
+                                      ? t("audit.col.details")
+                                      : undefined;
+                            return (
+                              <td key={cell.id} className={cls} data-label={label}>
+                                <table.FlexRender cell={cell} />
+                                {colId === "action" ? (
+                                  <TableMeta
+                                    med={[
+                                      row.original.actorKind === "system"
+                                        ? t("audit.actor.automatically")
+                                        : row.original.actorLogin,
+                                    ]}
+                                  />
+                                ) : null}
+                              </td>
+                            );
+                          })}
                         </tr>
-                      ) : null}
-                    </Fragment>
-                  );
-                })}
-              </tbody>
-            </table>
+                        {isExpanded ? (
+                          <tr style={{ borderTopWidth: 0 }}>
+                            <td
+                              colSpan={columns.length}
+                              style={{ paddingTop: 0, paddingBottom: 16, borderTopWidth: 0 }}
+                            >
+                              <AuditExpandedDetails
+                                event={row.original}
+                                onShowRelated={(correlationId) => {
+                                  onSearchChange({
+                                    correlationId,
+                                    period: "all",
+                                  });
+                                }}
+                              />
+                            </td>
+                          </tr>
+                        ) : null}
+                      </Fragment>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           )}
         </PanelBody>
 
-        {events.length > 0 ? (
+        {events.length > 0 || canLoadMore ? (
           <PanelFooter
             count={t("audit.footerCount", { count: events.length })}
             note={
@@ -418,19 +469,15 @@ export function AuditView({ search, onSearchChange, onReset }: AuditViewProps) {
             }
             actions={
               canLoadMore ? (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  busy={auditQuery.isFetchingNextPage}
-                  busyLabel={t("audit.loadingMore")}
-                  onClick={() => {
+                <ShowMoreButton
+                  hasMore={canLoadMore}
+                  isFetchingNextPage={auditQuery.isFetchingNextPage}
+                  isFetchNextPageError={auditQuery.isFetchNextPageError}
+                  label={t("audit.showMore", { count: AUDIT_PAGE_LIMIT })}
+                  onLoadMore={() => {
                     void auditQuery.fetchNextPage();
                   }}
-                >
-                  {auditQuery.isFetchNextPageError
-                    ? t("common.retry")
-                    : t("audit.showMore", { count: AUDIT_PAGE_LIMIT })}
-                </Button>
+                />
               ) : undefined
             }
           />

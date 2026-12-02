@@ -1,10 +1,22 @@
 import type { ApprovalQueueItem, MeResponse } from "@dopusk/contract";
 import { formatDate } from "@dopusk/i18n";
-import { Avatar, Button, SystemMark, TableCheckbox, Tag, TwoApprovals } from "@dopusk/ui";
+import {
+  Avatar,
+  Button,
+  MoreHorizontalIcon,
+  PopoverMenu,
+  SystemMark,
+  TableCheckbox,
+  Tag,
+  TwoApprovals,
+} from "@dopusk/ui";
 import { Link } from "@tanstack/react-router";
 import { createColumnHelper, tableFeatures, useTable } from "@tanstack/react-table";
 import { Fragment, useMemo } from "react";
 import { useI18n } from "../../lib/i18n";
+import { ActionHint } from "../lists/ActionHint";
+import { TableMeta } from "../lists/TableMeta";
+import "../lists/row-link.css";
 import {
   formatElapsedDuration,
   formatRequestNumber,
@@ -77,7 +89,6 @@ export function ApprovalsQueueTable({
               ariaLabel={t("approvals.selectItem", { resource: item.entitlement.name })}
               checked={selectedIds.has(item.itemId)}
               disabled={bulkBusy || pendingItemIds.has(item.itemId)}
-              className="w-14 h-14 -m-4 md:w-auto md:h-auto md:m-0"
               onCheckedChange={(checked) => onToggleItem(item.itemId, checked)}
             />
           );
@@ -97,26 +108,32 @@ export function ApprovalsQueueTable({
           const subtitle = subtitleParts.join(" · ");
 
           return (
-            <div className="row" style={{ gap: 12 }}>
-              <SystemMark
-                name={entitlement.system.name}
-                code={entitlement.system.code}
-                mark={entitlement.system.mark}
-                iconAt={entitlement.system.iconAt}
-                size={32}
-              />
-              <div className="col" style={{ minWidth: 0 }}>
-                <div className="row" style={{ gap: 8 }}>
-                  <span className={own ? "b mu cut" : "b cut"} title={entitlement.name}>
-                    {entitlement.name}
+            <div className="cell-cut">
+              <div className="row" style={{ gap: 12, minWidth: 0 }}>
+                <SystemMark
+                  name={entitlement.system.name}
+                  code={entitlement.system.code}
+                  mark={entitlement.system.mark}
+                  iconAt={entitlement.system.iconAt}
+                  size={32}
+                />
+                <div className="col flex-1 min-w-0">
+                  <div className="row" style={{ gap: 8, minWidth: 0 }}>
+                    <Link
+                      to={`/requests/${item.requestId}` as "/"}
+                      className={own ? "b mu cut row-link" : "b cut row-link"}
+                      title={entitlement.name}
+                    >
+                      {entitlement.name}
+                    </Link>
+                    {entitlement.approvalClass === "privileged" ? (
+                      <Tag>{t("common.privileged")}</Tag>
+                    ) : null}
+                  </div>
+                  <span className="sm mu cut" title={subtitle}>
+                    {subtitle}
                   </span>
-                  {entitlement.approvalClass === "privileged" ? (
-                    <Tag>{t("common.privileged")}</Tag>
-                  ) : null}
                 </div>
-                <span className="sm mu cut" title={subtitle}>
-                  {subtitle}
-                </span>
               </div>
             </div>
           );
@@ -180,10 +197,18 @@ export function ApprovalsQueueTable({
           const own = isOwnApprovalItem(item, me);
           if (own) {
             return (
-              <span className="sm mu">
-                {item.entitlement.approvalClass === "privileged"
-                  ? t("approvals.ownItemPrivileged")
-                  : t("approvals.ownItemStandard")}
+              <span className="row" style={{ gap: 4 }}>
+                <Button variant="secondary" size="sm" disabled>
+                  {t("common.approve")}
+                </Button>
+                <ActionHint
+                  align="end"
+                  text={
+                    item.entitlement.approvalClass === "privileged"
+                      ? t("approvals.ownItemPrivileged")
+                      : t("approvals.ownItemStandard")
+                  }
+                />
               </span>
             );
           }
@@ -192,14 +217,6 @@ export function ApprovalsQueueTable({
 
           return (
             <span style={{ gap: 8 }}>
-              <Button
-                variant="tertiary"
-                size="sm"
-                disabled={disabled}
-                onClick={() => onReject(item)}
-              >
-                {t("common.reject")}
-              </Button>
               <Button
                 variant="secondary"
                 size="sm"
@@ -210,6 +227,19 @@ export function ApprovalsQueueTable({
               >
                 {t("common.approve")}
               </Button>
+              <PopoverMenu
+                trigger={<MoreHorizontalIcon />}
+                triggerClassName="btn t i"
+                triggerLabel={`${t("common.moreActions")}: ${item.entitlement.name}`}
+                items={[
+                  {
+                    id: "reject",
+                    label: t("common.reject"),
+                    disabled,
+                    onSelect: () => onReject(item),
+                  },
+                ]}
+              />
             </span>
           );
         },
@@ -244,143 +274,189 @@ export function ApprovalsQueueTable({
     table.getCoreRowModel().rows.map((row) => [row.original.itemId, row]),
   );
 
+  const columnMeta: Record<string, { label?: string; priorityClass?: string }> = {
+    duration: { label: t("approvals.colDuration"), priorityClass: "col-p-med" },
+    approval: { label: t("approvals.colApproval"), priorityClass: "col-p-low" },
+  };
+
   return (
-    <table className="tbl">
-      <thead>
-        {table.getHeaderGroups().map((headerGroup) => (
-          <tr key={headerGroup.id}>
-            {headerGroup.headers.map((header) => (
-              <th key={header.id}>
-                {header.isPlaceholder ? null : <table.FlexRender header={header} />}
-              </th>
-            ))}
-          </tr>
-        ))}
-      </thead>
-      <tbody>
-        {groups.map((group) => {
-          const isSelfRequest = group.author.id === group.beneficiary.id;
-          const groupSelectedCount = group.selectableIds.filter((id) => selectedIds.has(id)).length;
-          const groupAllSelected =
-            group.selectableIds.length > 0 && groupSelectedCount === group.selectableIds.length;
-          const groupSomeSelected = groupSelectedCount > 0 && !groupAllSelected;
-          const isOwnGroup =
-            group.hasOwn &&
-            group.selectableIds.length === 0 &&
-            me &&
-            group.author.id === me.person.id;
+    <div className="tbl-scroll">
+      <table className="tbl r2">
+        <thead>
+          {table.getHeaderGroups().map((headerGroup) => (
+            <tr key={headerGroup.id}>
+              {headerGroup.headers.map((header) => (
+                <th
+                  key={header.id}
+                  className={
+                    header.column.id === "actions"
+                      ? "act col-fit"
+                      : columnMeta[header.column.id]?.priorityClass
+                  }
+                >
+                  {header.isPlaceholder ? null : <table.FlexRender header={header} />}
+                </th>
+              ))}
+            </tr>
+          ))}
+        </thead>
+        <tbody>
+          {groups.map((group) => {
+            const isSelfRequest = group.author.id === group.beneficiary.id;
+            const groupSelectedCount = group.selectableIds.filter((id) =>
+              selectedIds.has(id),
+            ).length;
+            const groupAllSelected =
+              group.selectableIds.length > 0 && groupSelectedCount === group.selectableIds.length;
+            const groupSomeSelected = groupSelectedCount > 0 && !groupAllSelected;
+            const isOwnGroup =
+              group.hasOwn &&
+              group.selectableIds.length === 0 &&
+              me &&
+              group.author.id === me.person.id;
 
-          const selfPhrase = isOwnGroup
-            ? `${t("approvals.requestedForSelf", { author: group.author.fullName })} · ${t("approvals.thisIsYou")}`
-            : t("approvals.requestedForSelf", { author: group.author.fullName });
+            const selfPhrase = isOwnGroup
+              ? `${t("approvals.requestedForSelf", { author: group.author.fullName })} · ${t("approvals.thisIsYou")}`
+              : t("approvals.requestedForSelf", { author: group.author.fullName });
 
-          const requestNo = formatRequestNumber(group.requestId);
+            const requestNo = formatRequestNumber(group.requestId);
 
-          return (
-            <Fragment key={group.requestId}>
-              <tr className="grp-row">
-                <td colSpan={columns.length}>
-                  <div className="grp req first">
-                    <div className="gr-top flex-wrap md:flex-nowrap">
-                      {group.selectableIds.length > 0 ? (
-                        <TableCheckbox
-                          ariaLabel={t("approvals.selectRequest")}
-                          checked={groupAllSelected}
-                          indeterminate={groupSomeSelected}
-                          disabled={bulkBusy}
-                          className="w-14 h-14 -m-4 md:w-auto md:h-auto md:m-0"
-                          onCheckedChange={(checked) => onToggleGroup(group.selectableIds, checked)}
-                        />
-                      ) : null}
-                      {isSelfRequest ? (
-                        <div className="row flex-1 min-w-0" style={{ gap: 8 }}>
-                          <Avatar
-                            seed={group.author.login}
-                            kind={mapPersonKindToAvatar(group.author.kind)}
-                            size={24}
+            return (
+              <Fragment key={group.requestId}>
+                <tr className="grp-row">
+                  <td colSpan={columns.length}>
+                    <div className="grp req first">
+                      <div className="gr-top">
+                        {group.selectableIds.length > 0 ? (
+                          <TableCheckbox
+                            ariaLabel={t("approvals.selectRequest")}
+                            checked={groupAllSelected}
+                            indeterminate={groupSomeSelected}
+                            disabled={bulkBusy}
+                            onCheckedChange={(checked) =>
+                              onToggleGroup(group.selectableIds, checked)
+                            }
                           />
-                          <span className="b">{selfPhrase}</span>
-                        </div>
-                      ) : (
-                        <div
-                          className="row flex-1 min-w-0 flex-wrap"
-                          style={{ columnGap: 8, rowGap: 4 }}
-                        >
-                          <span className="row" style={{ gap: 8 }}>
+                        ) : null}
+                        {isSelfRequest ? (
+                          <div className="row flex-1 min-w-0" style={{ gap: 8 }}>
                             <Avatar
                               seed={group.author.login}
                               kind={mapPersonKindToAvatar(group.author.kind)}
                               size={24}
                             />
-                            <span className="b">{group.author.fullName}</span>
+                            <span className="b">{selfPhrase}</span>
+                          </div>
+                        ) : (
+                          <div
+                            className="row flex-1 min-w-0 flex-wrap"
+                            style={{ columnGap: 8, rowGap: 4 }}
+                          >
+                            <span className="row" style={{ gap: 8 }}>
+                              <Avatar
+                                seed={group.author.login}
+                                kind={mapPersonKindToAvatar(group.author.kind)}
+                                size={24}
+                              />
+                              <span className="b">{group.author.fullName}</span>
+                            </span>
+                            <span>{t("approvals.requestedForConnector")}</span>
+                            <span className="row" style={{ gap: 8 }}>
+                              <Avatar
+                                seed={group.beneficiary.login}
+                                kind={mapPersonKindToAvatar(group.beneficiary.kind)}
+                                size={24}
+                              />
+                              <span className="b">{group.beneficiary.fullName}</span>
+                            </span>
+                            {isOwnGroup ? (
+                              <span className="sm mu">· {t("approvals.thisIsYou")}</span>
+                            ) : null}
+                          </div>
+                        )}
+                        <div className="row whitespace-nowrap" style={{ gap: 8, flex: "none" }}>
+                          <Link
+                            to={`/requests/${group.requestId}` as "/"}
+                            className="nom"
+                            aria-label={`${t("approvals.requestLinkAria")} ${requestNo}`}
+                          >
+                            {locale === "ru" ? "№\u00a0" : "#"}
+                            <span className="mono">{requestNo}</span>
+                          </Link>
+                          <span className="sm mu mono">
+                            {formatDate(group.requestCreatedAt, locale, "short")}
                           </span>
-                          <span>{t("approvals.requestedForConnector")}</span>
-                          <span className="row" style={{ gap: 8 }}>
-                            <Avatar
-                              seed={group.beneficiary.login}
-                              kind={mapPersonKindToAvatar(group.beneficiary.kind)}
-                              size={24}
-                            />
-                            <span className="b">{group.beneficiary.fullName}</span>
-                          </span>
-                          {isOwnGroup ? (
-                            <span className="sm mu">· {t("approvals.thisIsYou")}</span>
-                          ) : null}
                         </div>
-                      )}
-                      <div
-                        className="row basis-full md:basis-auto md:flex-none whitespace-nowrap"
-                        style={{ gap: 8 }}
-                      >
-                        <Link
-                          to={`/requests/${group.requestId}` as "/"}
-                          className="nom"
-                          aria-label={`${t("approvals.requestLinkAria")} ${requestNo}`}
-                        >
-                          {locale === "ru" ? "№\u00a0" : "#"}
-                          <span className="mono">{requestNo}</span>
-                        </Link>
-                        <span className="sm mu mono">
-                          {formatDate(group.requestCreatedAt, locale, "short")}
-                        </span>
                       </div>
+                      {group.justification.trim().length > 0 ? (
+                        <div className="gr-note">{group.justification}</div>
+                      ) : null}
                     </div>
-                    {group.justification.trim().length > 0 ? (
-                      <div className="gr-note">{group.justification}</div>
-                    ) : null}
-                  </div>
-                </td>
-              </tr>
-              {group.items.map((item) => {
-                const tableRow = rowsByItemId.get(item.itemId);
-                if (!tableRow) return null;
-                const own = isOwnApprovalItem(item, me);
-                return (
-                  <tr
-                    key={tableRow.id}
-                    data-item-id={item.itemId}
-                    tabIndex={-1}
-                    className={own ? "mu" : undefined}
-                  >
-                    {tableRow.getAllCells().map((cell) => (
-                      <td
-                        key={cell.id}
-                        className={
+                  </td>
+                </tr>
+                {group.items.map((item) => {
+                  const tableRow = rowsByItemId.get(item.itemId);
+                  if (!tableRow) return null;
+                  const own = isOwnApprovalItem(item, me);
+                  return (
+                    <tr
+                      key={tableRow.id}
+                      data-item-id={item.itemId}
+                      tabIndex={-1}
+                      className={own ? "mu" : undefined}
+                    >
+                      {tableRow.getAllCells().map((cell) => {
+                        const meta = columnMeta[cell.column.id];
+                        const cls =
                           cell.column.id === "actions" && !own
-                            ? "act md:h-18 md:py-2.5"
-                            : "md:h-18 md:py-2.5"
-                        }
-                      >
-                        <table.FlexRender cell={cell} />
-                      </td>
-                    ))}
-                  </tr>
-                );
-              })}
-            </Fragment>
-          );
-        })}
-      </tbody>
-    </table>
+                            ? "act col-fit"
+                            : meta?.priorityClass
+                              ? meta.priorityClass
+                              : undefined;
+                        return (
+                          <td
+                            key={cell.id}
+                            className={cell.column.id === "access" ? "col-main" : cls}
+                            data-label={meta?.label}
+                          >
+                            <table.FlexRender cell={cell} />
+                            {cell.column.id === "access" ? (
+                              <TableMeta
+                                low={[
+                                  ...(tableRow.original.stepsTotal === 2
+                                    ? [
+                                        t("status.approvalStep", {
+                                          step: tableRow.original.step,
+                                          total: tableRow.original.stepsTotal,
+                                        }),
+                                      ]
+                                    : []),
+                                  t("approvals.waitingDuration", {
+                                    duration: formatElapsedDuration(
+                                      tableRow.original.requestCreatedAt,
+                                      locale,
+                                      t,
+                                    ),
+                                  }),
+                                ]}
+                                med={[
+                                  tableRow.original.requestedUntil
+                                    ? `${t("approvals.untilPrefix")} ${formatDate(tableRow.original.requestedUntil, locale, "short")}`
+                                    : t("common.noExpiry"),
+                                ]}
+                              />
+                            ) : null}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  );
+                })}
+              </Fragment>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
   );
 }

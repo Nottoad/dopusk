@@ -9,6 +9,7 @@ export function startBrowserMocks(): Promise<void> {
   if (!startPromise) {
     startPromise = worker
       .start({
+        serviceWorker: { url: `${import.meta.env.BASE_URL}mockServiceWorker.js` },
         onUnhandledFrame: "bypass",
       })
       .then(() => undefined);

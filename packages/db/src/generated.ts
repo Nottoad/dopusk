@@ -136,6 +136,7 @@ export interface Entitlement {
   code: string;
   default_term_days: number | null;
   description: string | null;
+  details: string | null;
   external_ref: Json;
   id: Generated<Int8>;
   is_requestable: Generated<boolean>;

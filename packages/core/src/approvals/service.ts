@@ -1020,6 +1020,9 @@ export async function decideRequestItem(
             ...(nextApprovers.approvers.noApprover !== undefined
               ? { noApprover: nextApprovers.approvers.noApprover }
               : {}),
+            ...(nextApprovers.approvers.escalationReason !== undefined
+              ? { escalationReason: nextApprovers.approvers.escalationReason }
+              : {}),
           };
         }
       }

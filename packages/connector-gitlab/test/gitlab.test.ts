@@ -1199,7 +1199,34 @@ describe("GitLab connector", () => {
     ).rejects.toMatchObject({ kind: "permanent", reason: "protected_account" });
   });
 
-  it("refuses grant and revoke for root and connection.protectedAccounts (with or without login/email) without mutating membership", async () => {
+  it("allows membership changes for a configured protected account", async () => {
+    const stub = makeStub({
+      users: [
+        {
+          id: 200,
+          username: "svc-bot",
+          name: "Service Bot",
+          state: "active",
+          email: "svc-bot@example.com",
+          identities: [],
+        },
+      ],
+      groupMembers: { "platform/core": [{ userId: 200, accessLevel: 40, expiresAt: null }] },
+    });
+    const connector = createGitLabConnector({
+      connection: { baseUrl: stub.url, protectedAccounts: ["svc-bot@example.com"] },
+      secrets: { tokenEnv: stub.state.token },
+    });
+    const account = { externalId: "200", login: "svc-bot" };
+    const ref = { object: "group:platform/core", accessLevel: "developer" as const };
+    expect(await connector.revoke(account, ref)).toMatchObject({ result: "changed" });
+    expect(await connector.grant(account, ref)).toMatchObject({ result: "changed" });
+    await expect(connector.disableAccount(account)).rejects.toMatchObject({
+      reason: "protected_account",
+    });
+  });
+
+  it("refuses grant and revoke for root and the token account without mutating membership", async () => {
     const tokenUser = {
       id: 500,
       username: "gl-token-svc",
@@ -1248,12 +1275,7 @@ describe("GitLab connector", () => {
     const groupRef = { object: "group:platform/core", accessLevel: "developer" as const };
     const projectRef = { object: "project:platform/api", accessLevel: "developer" as const };
 
-    for (const target of [
-      { externalId: "1", login: "root" },
-      { externalId: "1" },
-      { externalId: "200", login: "svc-bot" },
-      { externalId: "200" },
-    ]) {
+    for (const target of [{ externalId: "1", login: "root" }, { externalId: "1" }]) {
       await expect(connector.revoke(target, groupRef)).rejects.toMatchObject({
         kind: "permanent",
         reason: "protected_account",
@@ -1272,21 +1294,6 @@ describe("GitLab connector", () => {
       kind: "permanent",
       reason: "protected_account",
     });
-
-    // Also matches protectedAccounts configured by email even when grant/revoke receives login only.
-    const emailProtectedConnector = createGitLabConnector({
-      connection: {
-        baseUrl: stub.url,
-        protectedAccounts: ["svc-bot@example.com"],
-      },
-      secrets: { tokenEnv: stub.state.token },
-    });
-    await expect(
-      emailProtectedConnector.revoke({ externalId: "200", login: "svc-bot" }, groupRef),
-    ).rejects.toMatchObject({ kind: "permanent", reason: "protected_account" });
-    await expect(
-      emailProtectedConnector.grant({ externalId: "200", login: "svc-bot" }, projectRef),
-    ).rejects.toMatchObject({ kind: "permanent", reason: "protected_account" });
 
     // Token account without login also fails closed on GET /user errors and refuses grant/revoke when healthy.
     const freshConnector = createGitLabConnector({

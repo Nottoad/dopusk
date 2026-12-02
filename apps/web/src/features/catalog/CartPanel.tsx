@@ -3,6 +3,7 @@ import { formatDate, selectPlural } from "@dopusk/i18n";
 import { Avatar, Button, EmptyState, PillGroup, SystemMark, Tag, XIcon } from "@dopusk/ui";
 import { useState } from "react";
 import { useI18n } from "../../lib/i18n";
+import { ActionHint } from "../lists/ActionHint";
 import { CatalogSidePanel } from "./CatalogSidePanel";
 import type { DraftCatalogItem, DraftPerson, RequestDraft } from "./draftStore";
 import { PersonPicker } from "./PersonPicker";
@@ -42,6 +43,8 @@ export interface CartPanelProps {
   draft: RequestDraft;
   catalogItemsById: ReadonlyMap<number, CatalogItem>;
   catalogLoaded: boolean;
+  catalogError: boolean;
+  onRetryCatalog: () => void;
   onChangeRecipientMode: (mode: "me" | "other") => void;
   onSelectRecipient: (person: DraftPerson) => void;
   onClearRecipient: () => void;
@@ -60,6 +63,8 @@ export function CartPanel({
   draft,
   catalogItemsById,
   catalogLoaded,
+  catalogError,
+  onRetryCatalog,
   onChangeRecipientMode,
   onSelectRecipient,
   onClearRecipient,
@@ -199,11 +204,11 @@ export function CartPanel({
               ) : null}
             </>
           ) : (
-            <div className="col" style={{ gap: 4 }}>
-              <span className="b" title={restrictedHint}>
+            <div className="row" style={{ gap: 4 }}>
+              <span className="b">
                 {t("cart.requestForMeLine", { person: currentUser.fullName })}
               </span>
-              <span className="hint">{restrictedHint}</span>
+              <ActionHint text={restrictedHint} />
             </div>
           )}
         </div>
@@ -213,7 +218,7 @@ export function CartPanel({
           {draft.items.length > 0 ? (
             <div className="row justify-between" style={{ gap: 8 }}>
               <span className="sm b">
-                {excludedCount > 0
+                {catalogLoaded && excludedCount > 0
                   ? t("cart.summaryWillSend", {
                       sendable: sendableCount,
                       total: draft.items.length,
@@ -222,11 +227,31 @@ export function CartPanel({
               </span>
             </div>
           ) : null}
+          {draft.items.length > 0 && !catalogLoaded ? (
+            catalogError ? (
+              <div className="row" style={{ gap: 8 }}>
+                <span className="hint err-tx">{t("common.availabilityCheckFailed")}</span>
+                <Button variant="tertiary" size="sm" onClick={onRetryCatalog}>
+                  {t("common.retry")}
+                </Button>
+              </div>
+            ) : (
+              <span className="hint">{t("common.checkingAvailability")}</span>
+            )
+          ) : null}
           {proceedError ? <p className="hint err-tx">{proceedError}</p> : null}
-          <Button variant="primary" size="md" className="w-full" onClick={handleProceedClick}>
+          <Button
+            variant="primary"
+            size="md"
+            className="w-full"
+            onClick={handleProceedClick}
+            disabled={draft.items.length > 0 && !catalogLoaded}
+          >
             {t("cart.nextStep")}
           </Button>
-          <p className="foot">{t("cart.draftFootnote")}</p>
+          <p className="foot">
+            {t(import.meta.env.MODE === "demo" ? "demo.draftFootnote" : "cart.draftFootnote")}
+          </p>
         </div>
       }
     >

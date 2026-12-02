@@ -133,7 +133,7 @@ export const BASE_CATALOG_ITEMS: readonly CatalogItem[] = [
     term: { perpetual: false, defaultDays: 90, maxDays: 180 },
     approvalClass: "standard",
     approvalsRequired: 1,
-    holdersCount: 14,
+    holdersCount: 56,
   }),
   createCatalogItem({
     id: 11,
@@ -236,7 +236,8 @@ export const BASE_CATALOG_ITEMS: readonly CatalogItem[] = [
 const GRANTS_BY_PERSON: Record<number, Record<number, { grantId: number; expiresAt?: string }>> = {
   1: {
     12: { grantId: 101 },
-    15: { grantId: 102, expiresAt: "2027-02-25T00:00:00Z" },
+    15: { grantId: 102, expiresAt: new Date(Date.now() + 8 * 86_400_000).toISOString() },
+    16: { grantId: 103 },
   },
   2: {
     10: { grantId: 201, expiresAt: "2027-01-20T00:00:00Z" },
@@ -252,7 +253,7 @@ const GRANTS_BY_PERSON: Record<number, Record<number, { grantId: number; expires
 };
 
 const PENDING_BY_PERSON: Record<number, Record<number, number>> = {
-  1: { 18: 214 },
+  1: { 12: 215, 18: 214 },
   2: { 11: 215 },
   3: { 14: 216 },
   5: { 10: 217 },
@@ -264,7 +265,7 @@ function enrichCatalogForPerson(item: CatalogItem, personId: number): CatalogIte
   return {
     ...item,
     ...(mine ? { mine } : {}),
-    ...(pendingItemId ? { pendingItemId } : {}),
+    ...(pendingItemId ? { pendingItemId, pendingRequestId: pendingItemId } : {}),
   };
 }
 
@@ -329,7 +330,7 @@ export const catalogMockHandlers = [
     );
   }),
 
-  http.get("*/api/entitlements/:id/holders", ({ params }) => {
+  http.get("*/api/entitlements/:id/holders", ({ params, request }) => {
     if (getMockScenario() !== "default") return undefined;
     const id = Number(params.id);
     if (id === 16) {
@@ -360,8 +361,30 @@ export const catalogMockHandlers = [
         origin: "request",
         expiresAt: "2027-03-12T00:00:00Z",
       }),
+      ...Array.from({ length: 53 }, (_, index) => {
+        const grantId = 1001 + index;
+        return createEntitlementHolder({
+          person: createPersonSummary({
+            id: 100 + index,
+            login: `holder.${index + 1}`,
+            fullName: `Holder ${index + 1}`,
+            title: "Engineer",
+            team: "Platform",
+          }),
+          grantId,
+          origin: index % 2 === 0 ? "request" : "import",
+          expiresAt: index % 3 === 0 ? undefined : "2027-03-12T00:00:00Z",
+        });
+      }),
     ];
-    return HttpResponse.json({ items, nextCursor: null });
+    const search = new URL(request.url).searchParams;
+    const limitRaw = Number(search.get("limit") ?? "50");
+    const limit = Number.isInteger(limitRaw) && limitRaw > 0 ? Math.min(100, limitRaw) : 50;
+    const cursorRaw = Number(search.get("cursor") ?? "0");
+    const offset = Number.isInteger(cursorRaw) && cursorRaw >= 0 ? cursorRaw : 0;
+    const slice = items.slice(offset, offset + limit);
+    const nextCursor = offset + slice.length < items.length ? String(offset + slice.length) : null;
+    return HttpResponse.json({ items: slice, nextCursor });
   }),
 
   http.get("*/api/people", ({ request }) => {
