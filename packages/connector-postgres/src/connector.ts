@@ -14,10 +14,11 @@ import {
 } from "@dopusk/connector-kit";
 import { escapeIdentifier, Pool, type PoolClient } from "pg";
 import {
+  type AccountMembership,
   findWritableRoles,
-  hasMembershipIn,
   MANAGED_ROLE_COMMENT,
   type Role,
+  readAccountMemberships,
   readMembers,
   readObjects,
   readRoles,
@@ -226,9 +227,17 @@ async function withAccountLock<T>(
 
 interface Revocation {
   result: MutationResult["result"];
-  remaining: readonly ExternalMember[];
   endSessions?: true;
-  signInError?: ConnectorError;
+  error?: ConnectorError;
+}
+
+function outsideMembershipError(memberships: readonly AccountMembership[]): ConnectorError {
+  const detail = memberships.map(({ grantor, group }) => `${grantor} (${group})`).join(", ");
+  return new ConnectorError(
+    "permanent",
+    "system_denied",
+    `PostgreSQL membership granted outside dopusk by ${detail}`,
+  );
 }
 
 class PostgresConnector implements Connector {
@@ -415,7 +424,9 @@ class PostgresConnector implements Connector {
     if (this.config.accounts === "personal") return role.canLogin;
     return (
       role.canAdminister &&
-      (!role.canLogin || (await hasMembershipIn(client, role.name, this.config.roles)))
+      !role.hasOtherMembers &&
+      (!role.canLogin ||
+        (await readAccountMemberships(client, role.name, this.config.roles)).length > 0)
     );
   }
 
@@ -440,7 +451,8 @@ class PostgresConnector implements Connector {
           );
         }
         const jit = this.config.accounts === "jit";
-        const eligible = member.managed || (jit ? this.config.adoptExisting : member.canLogin);
+        const eligible =
+          member.managed || (jit ? await this.canAdoptAccount(client, member) : member.canLogin);
         if (!eligible) {
           throw new ConnectorError(
             "permanent",
@@ -455,7 +467,7 @@ class PostgresConnector implements Connector {
             "PostgreSQL connector cannot manage JIT sign-in",
           );
         }
-        const needsMembership = (await readMembers(client, group, name)).length === 0;
+        const needsMembership = (await readAccountMemberships(client, name, [group])).length === 0;
         const needsLogin = jit && !member.canLogin;
         if (needsMembership) await grantMembership(client, [group], name);
         if (needsLogin) await client.query(`ALTER ROLE ${escapeIdentifier(name)} LOGIN`);
@@ -470,7 +482,8 @@ class PostgresConnector implements Connector {
     this.requireAccountTarget(name);
     return this.withClient(async (client) => {
       const jit = this.config.accounts === "jit";
-      const { result, remaining, signInError } = await withAccountLock<Revocation>(
+      const groups = jit ? this.config.roles : [group];
+      const { result, error } = await withAccountLock<Revocation>(
         client,
         name,
         async () => {
@@ -478,25 +491,33 @@ class PostgresConnector implements Connector {
           requireSupportedServer(server);
           const [member] = await readRoles(client, [name]);
           this.requireAccountTarget(name, member);
-          const memberships = await readMembers(client, group, name);
-          const ownGrant = memberships.some(({ attrs }) => attrs.grantor === server.roleName);
+          let memberships = await readAccountMemberships(client, name, groups);
+          const ownGrant = memberships.some(
+            (membership) => membership.group === group && membership.grantor === server.roleName,
+          );
           if (ownGrant) {
             await client.query(
               `REVOKE ${escapeIdentifier(group)} FROM ${escapeIdentifier(name)} GRANTED BY CURRENT_USER`,
             );
+            memberships = await readAccountMemberships(client, name, groups);
           }
           const revocation: Revocation = {
             result: ownGrant ? "changed" : "already",
-            remaining: ownGrant ? await readMembers(client, group, name) : memberships,
           };
+          const remainingInGroup = memberships.filter((membership) => membership.group === group);
+          if (remainingInGroup.length > 0) {
+            return { ...revocation, error: outsideMembershipError(remainingInGroup) };
+          }
           if (
             !jit ||
             !member ||
             (!member.managed && !this.config.adoptExisting) ||
-            revocation.remaining.length > 0 ||
-            (await hasMembershipIn(client, name, this.config.roles))
+            memberships.some(({ grantor }) => grantor === server.roleName)
           ) {
             return revocation;
+          }
+          if (memberships.length > 0) {
+            return { ...revocation, error: outsideMembershipError(memberships) };
           }
           return this.endJitSignIn(client, member, revocation);
         },
@@ -506,15 +527,7 @@ class PostgresConnector implements Connector {
             }
           : undefined,
       );
-      if (signInError) throw signInError;
-      if (remaining.length > 0) {
-        const grantors = remaining.map(({ attrs }) => attrs.grantor).join(", ");
-        throw new ConnectorError(
-          "permanent",
-          "system_denied",
-          `PostgreSQL membership granted outside dopusk by ${grantors}`,
-        );
-      }
+      if (error) throw error;
       return { result };
     });
   }
@@ -525,12 +538,19 @@ class PostgresConnector implements Connector {
     revocation: Revocation,
   ): Promise<Revocation> {
     if (this.isProtectedAccount(role.name, role)) {
+      if (!role.canLogin) {
+        const { rows } = await client.query<{ active: boolean }>(
+          "SELECT EXISTS (SELECT FROM pg_stat_activity WHERE usename = $1) AS active",
+          [role.name],
+        );
+        if (rows[0]?.active === false) return revocation;
+      }
       return {
         ...revocation,
-        signInError: new ConnectorError(
+        error: new ConnectorError(
           "permanent",
           "protected_account",
-          "PostgreSQL JIT sign-in requires manual disablement for a protected account",
+          "PostgreSQL JIT sign-in requires manual disablement and session termination for a protected account",
         ),
       };
     }
@@ -538,7 +558,7 @@ class PostgresConnector implements Connector {
     if (!role.canAdminister) {
       return {
         ...revocation,
-        signInError: new ConnectorError(
+        error: new ConnectorError(
           "permanent",
           "system_denied",
           "PostgreSQL connector lacks ADMIN OPTION to disable JIT sign-in",

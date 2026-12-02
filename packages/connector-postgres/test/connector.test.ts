@@ -409,6 +409,87 @@ test("JIT retains sign-in while an outside grantor still grants the role", async
   expect(await canSignIn(name)).toBe(false);
 });
 
+test("JIT revoke reports outside-only memberships in other access roles until they are removed", async () => {
+  const jit = createConnector({ accounts: "jit", roles: [role.object, reportsRole.object] });
+  const name = "jit_other_grantor";
+  const { account: member } = await jit.ensureAccount(person(name));
+  await jit.grant(member, role);
+  await admin.query("GRANT reports_ro TO jit_other_grantor");
+
+  await expect(jit.revoke(member, role)).rejects.toMatchObject({
+    ...permanent("system_denied"),
+    message: expect.stringContaining(`${adminRole} (reports_ro)`),
+  });
+  expect(await directGrantors(role.object, name)).toEqual([]);
+  expect(await directGrantors(reportsRole.object, name)).toEqual([adminRole]);
+  expect(await canSignIn(name)).toBe(true);
+
+  await admin.query("REVOKE reports_ro FROM jit_other_grantor");
+  await expect(jit.revoke(member, role)).resolves.toEqual({ result: "changed" });
+  expect(await canSignIn(name)).toBe(false);
+});
+
+test("JIT revoke retry completes after an administrator disables the protected account and ends its sessions", async () => {
+  const jit = createConnector({ accounts: "jit" });
+  const name = "jit_protected_login";
+  const { account: member } = await jit.ensureAccount(person(name));
+  await jit.grant(member, role);
+  await admin.query(`ALTER ROLE jit_protected_login PASSWORD '${FIXTURE_PASSWORD}'`);
+  const protecting = createConnector({ accounts: "jit", protectedAccounts: [name] });
+  const session = new Client({ connectionString: urlFor(name) });
+  session.on("error", () => {});
+  try {
+    await session.connect();
+    await expect(protecting.revoke(member, role)).rejects.toMatchObject(
+      permanent("protected_account"),
+    );
+    expect(await directGrantors(role.object, name)).toEqual([]);
+    expect(await canSignIn(name)).toBe(true);
+
+    await admin.query("ALTER ROLE jit_protected_login NOLOGIN");
+    await expect(protecting.revoke(member, role)).rejects.toMatchObject(
+      permanent("protected_account"),
+    );
+    expect(await sessionCount(name)).toBe(1);
+    await admin.query(
+      "SELECT pg_terminate_backend(pid, 5000) FROM pg_stat_activity WHERE usename = $1",
+      [name],
+    );
+    await expect(protecting.revoke(member, role)).resolves.toEqual({ result: "already" });
+    expect(await sessionCount(name)).toBe(0);
+  } finally {
+    await session.end();
+  }
+});
+
+test("JIT adoption refuses a group with members and accepts a prepared account", async () => {
+  await admin.query(`
+    CREATE ROLE jit_external_group NOLOGIN;
+    CREATE ROLE jit_external_member NOLOGIN;
+    CREATE ROLE jit_prepared_user NOLOGIN;
+    GRANT jit_external_group, jit_prepared_user TO dopusk_conn
+      WITH ADMIN TRUE, INHERIT FALSE, SET FALSE;
+    GRANT jit_external_group TO jit_external_member;
+  `);
+  const adopting = createConnector({ accounts: "jit", adoptExisting: true });
+
+  await expect(adopting.ensureAccount(person("jit_external_group"))).rejects.toMatchObject(
+    permanent("protected_account"),
+  );
+  await expect(adopting.grant(account("jit_external_group"), role)).rejects.toMatchObject(
+    permanent("protected_account"),
+  );
+  expect(await directGrantors(role.object, "jit_external_group")).toEqual([]);
+  expect(await canSignIn("jit_external_group")).toBe(false);
+
+  const adopted = await adopting.ensureAccount(person("jit_prepared_user"));
+  expect(adopted.result).toBe("already");
+  await expect(adopting.grant(adopted.account, role)).resolves.toEqual({ result: "changed" });
+  expect(await canSignIn("jit_prepared_user")).toBe(true);
+  await expect(adopting.revoke(adopted.account, role)).resolves.toEqual({ result: "changed" });
+  expect(await canSignIn("jit_prepared_user")).toBe(false);
+});
+
 test("JIT retry ends a session after a revoke committed but signaling failed", async () => {
   const jit = createConnector({ accounts: "jit" });
   const name = "jit_retry_user";

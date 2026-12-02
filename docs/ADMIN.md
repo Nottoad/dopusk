@@ -215,7 +215,9 @@ Open **Reconciliation** (`/drift`) to inspect system summaries and open drift it
 
 For PostgreSQL, `protectedAccounts` prevents new grants and excludes the accounts from automatic reconciliation. A scheduled or manual revoke can still remove a membership that dopusk issued before an account became protected or privileged. List service roles in `protectedAccounts` before enabling enforcement. The snapshot reports direct memberships, including nested groups as direct members. The connector must be the sole grantor for memberships it manages. If another grantor's membership remains after a revoke, dopusk reports an error and a database administrator must remove the remaining grant at the source. Retire the access item and revoke its outstanding grants before removing its group from `connection.roles`.
 
-If a JIT revoke removes the final managed membership but reports a protection error or insufficient role administration, a database administrator must set that account to `NOLOGIN` and terminate its sessions. Retry the revoke after correcting the target. An outside grant on an access group keeps JIT sign-in enabled until that membership is removed and the revoke is retried.
+If a JIT revoke removes the final dopusk-issued membership and only outside memberships remain in `roles`, the grant stays in `revoking`. The error identifies the remaining roles and grantors. Remove those memberships in PostgreSQL, then retry with `POST /api/grants/:id/retry` to disable sign-in and end the sessions.
+
+If a JIT revoke reports a protection error or insufficient role administration after removing the final membership, a database administrator must set the account to `NOLOGIN` and terminate its sessions. Retry the revoke once both are done. The account can stay on the protected list.
 
 ## Rotating connector secrets
 

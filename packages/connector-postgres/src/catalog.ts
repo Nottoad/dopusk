@@ -48,6 +48,7 @@ export interface Role {
   privileged: boolean;
   canAdminister: boolean;
   connectorHasAccess: boolean;
+  hasOtherMembers: boolean;
 }
 
 export async function readRoles(client: PoolClient, names: readonly string[]): Promise<Role[]> {
@@ -68,7 +69,14 @@ export async function readRoles(client: PoolClient, names: readonly string[]): P
               WHERE m.roleid = r.oid AND m.admin_option AND service.rolname = CURRENT_USER
             ) AS "canAdminister",
             (pg_has_role(CURRENT_USER, r.oid, 'USAGE') OR pg_has_role(CURRENT_USER, r.oid, 'SET'))
-              AS "connectorHasAccess"
+              AS "connectorHasAccess",
+            EXISTS (
+              SELECT FROM pg_auth_members m
+              JOIN pg_roles member ON member.oid = m.member
+              WHERE m.roleid = r.oid
+                AND NOT (member.rolname = CURRENT_USER AND m.admin_option
+                         AND NOT m.inherit_option AND NOT m.set_option)
+            ) AS "hasOtherMembers"
      FROM pg_roles r
      WHERE r.rolname = ANY($1::name[])`,
     [names, PRIVILEGED_ROLES, MANAGED_ROLE_COMMENT],
@@ -150,20 +158,16 @@ export async function readObjects(
   return objects;
 }
 
-export async function readMembers(
-  client: PoolClient,
-  group: string,
-  account?: string,
-): Promise<ExternalMember[]> {
+export async function readMembers(client: PoolClient, group: string): Promise<ExternalMember[]> {
   const { rows } = await client.query<{ name: string; grantor: string; canLogin: boolean }>(
     `SELECT member.rolname AS name, grantor.rolname AS grantor, member.rolcanlogin AS "canLogin"
      FROM pg_auth_members m
      JOIN pg_roles target ON target.oid = m.roleid
      JOIN pg_roles member ON member.oid = m.member
      JOIN pg_roles grantor ON grantor.oid = m.grantor
-     WHERE target.rolname = $1 AND ($2::name IS NULL OR member.rolname = $2)
+     WHERE target.rolname = $1
      ORDER BY member.rolname, grantor.rolname <> CURRENT_USER, grantor.rolname`,
-    [group, account ?? null],
+    [group],
   );
   return rows.map(({ name, grantor, canLogin }) => ({
     account: { externalId: name, login: name },
@@ -171,19 +175,25 @@ export async function readMembers(
   }));
 }
 
-export async function hasMembershipIn(
+export interface AccountMembership {
+  group: string;
+  grantor: string;
+}
+
+export async function readAccountMemberships(
   client: PoolClient,
   name: string,
   groups: readonly string[],
-): Promise<boolean> {
-  const { rows } = await client.query<{ found: boolean }>(
-    `SELECT EXISTS (
-       SELECT FROM pg_auth_members m
-       JOIN pg_roles target ON target.oid = m.roleid
-       JOIN pg_roles member ON member.oid = m.member
-       WHERE member.rolname = $1 AND target.rolname = ANY($2::name[])
-     ) AS found`,
+): Promise<AccountMembership[]> {
+  const { rows } = await client.query<AccountMembership>(
+    `SELECT target.rolname AS "group", grantor.rolname AS grantor
+     FROM pg_auth_members m
+     JOIN pg_roles target ON target.oid = m.roleid
+     JOIN pg_roles member ON member.oid = m.member
+     JOIN pg_roles grantor ON grantor.oid = m.grantor
+     WHERE member.rolname = $1 AND target.rolname = ANY($2::name[])
+     ORDER BY target.rolname, grantor.rolname`,
     [name, groups],
   );
-  return rows[0]?.found === true;
+  return rows;
 }
