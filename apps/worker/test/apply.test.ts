@@ -20,7 +20,9 @@ import {
   createEntitlement,
   createOutbox,
   enqueueOutboxTask,
+  getCatalogItem,
   getEntitlementDetail,
+  listAdminCatalog,
   retryEntitlementApply,
   type UserActor,
   updateEntitlement,
@@ -366,6 +368,61 @@ describe("worker apply_entitlement handler", () => {
     webhookStub?.stop(true);
     await tdb?.stop();
   }, 60_000);
+
+  it("reports a real apply retry reason and clears it after success", async () => {
+    const inserted = await tdb.appDb
+      .insertInto("entitlement")
+      .values({
+        system_id: kcSystemId,
+        code: "retry-status",
+        name: "Retry Status",
+        external_ref: { object: "/eng/retry-status", realmRoles: ["app-viewer"] },
+        approval_class: "standard",
+        term_policy: "perpetual",
+        is_requestable: true,
+        reconcile_mode: "observe",
+      })
+      .returning(["id", "revision"])
+      .executeTakeFirstOrThrow();
+    kcConnector.groups.set("/eng/retry-status", {
+      realmRoles: new Set(["app-viewer"]),
+      clientRoles: new Set(),
+    });
+    kcConnector.nextError = new ConnectorError("retryable", "system_unavailable", "503 temporary");
+    const task = await tdb.appDb.transaction().execute((trx) =>
+      enqueueOutboxTask(trx, apiBoss, {
+        operation: "apply_entitlement",
+        entitlementId: inserted.id,
+        revision: inserted.revision,
+        retryLimit: 2,
+        retryDelaySeconds: 5,
+      }),
+    );
+    await waitUntil(async () => {
+      const row = await tdb.appDb
+        .selectFrom("outbox_task")
+        .select(["status", "last_error"])
+        .where("id", "=", task.id)
+        .executeTakeFirstOrThrow();
+      return row.status === "queued" && row.last_error !== null;
+    });
+    const check = async (state: "retrying" | "applied", error?: "system_unavailable") => {
+      const id = Number(inserted.id);
+      const [card, detail, list] = await Promise.all([
+        getCatalogItem(tdb.appDb, adminActor, id, catalogOptions),
+        getEntitlementDetail(tdb.appDb, adminActor, id, catalogOptions),
+        listAdminCatalog(tdb.appDb, adminActor, { q: "retry-status" }, catalogOptions),
+      ]);
+      expect(list.items).toHaveLength(1);
+      for (const item of [card, detail, list.items[0]]) {
+        expect(item?.applyState).toBe(state);
+        expect(item?.lastApplyError).toBe(error);
+      }
+    };
+    await check("retrying", "system_unavailable");
+    expect((await waitForTaskDoneOrFailed(tdb, task.id)).status).toBe("done");
+    await check("applied");
+  }, 30_000);
 
   it("applies new entitlement, updates roles, audits changes, notifies admins, and handles already on repeat", async () => {
     const webhookCountBefore = receivedNotifications.length;

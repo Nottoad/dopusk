@@ -39,7 +39,8 @@ services:
       KC_HTTP_ENABLED: "true"
       # Issuer and sign-in redirects use the browser-facing URL; token, JWKS and admin calls
       # resolve from the request host, so containers keep reaching http://keycloak:8080.
-      KC_HOSTNAME: http://localhost:${DOPUSK_STAND_KC_PORT:-8080}
+      # scripts/stand.ts sets the *_URL variables to the forwarded addresses inside GitHub Codespaces.
+      KC_HOSTNAME: ${DOPUSK_STAND_KC_URL:-http://localhost:${DOPUSK_STAND_KC_PORT:-8080}}
       KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
     ports:
       - "127.0.0.1:${DOPUSK_STAND_KC_PORT:-8080}:8080"
@@ -118,7 +119,7 @@ services:
       DOPUSK_ENV: stand
       DOPUSK_CONFIG: /etc/dopusk/config.yaml
       DOPUSK_DATABASE_URL: postgres://dopusk_app:dopusk-stand-app-password@postgres:5432/dopusk
-      DOPUSK_APP_BASE_URL: http://localhost:${DOPUSK_STAND_API_PORT:-3000}
+      DOPUSK_APP_BASE_URL: ${DOPUSK_STAND_APP_URL:-http://localhost:${DOPUSK_STAND_API_PORT:-3000}}
       # Discovery is fetched over the compose network; Keycloak answers with the browser-facing issuer.
       DOPUSK_AUTH_ISSUER: http://keycloak:8080/realms/dopusk-test
       DOPUSK_AUTH_SECRET: stand-session-secret-not-for-prod
@@ -160,7 +161,7 @@ services:
       DOPUSK_ENV: stand
       DOPUSK_CONFIG: /etc/dopusk/config.yaml
       DOPUSK_WORKER_PORT: "3001"
-      DOPUSK_APP_BASE_URL: http://localhost:${DOPUSK_STAND_API_PORT:-3000}
+      DOPUSK_APP_BASE_URL: ${DOPUSK_STAND_APP_URL:-http://localhost:${DOPUSK_STAND_API_PORT:-3000}}
       DOPUSK_DATABASE_URL: postgres://dopusk_app:dopusk-stand-app-password@postgres:5432/dopusk
       DOPUSK_KEYCLOAK_CLIENT_SECRET: test-dopusk-connector-secret
       DOPUSK_CLOCK_FILE: /var/lib/dopusk/clock/offset

@@ -380,6 +380,7 @@ export function resolveAuditObjectDisplay(
       title:
         targetLogin ??
         readNonEmptyString(details.userEmail) ??
+        (event.action === AUDIT_ACTION.ADMIN_SIGNED_IN ? event.actorLogin : undefined) ??
         readNonEmptyString(details.userId) ??
         formatNumberedObject(typeLabel, objectId, t),
       subtitle: personName,
@@ -454,6 +455,133 @@ export function formatDetailValue(value: unknown, locale: Locale, withSeconds = 
   return JSON.stringify(value);
 }
 
+type AuditTranslate = (key: TranslationKey, params?: TranslationParams) => string;
+const SECRET_DETAIL_KEY = /secret|token|password|credential|private|apikey|api_key/i;
+const FIELD_LABELS: Readonly<Record<string, TranslationKey>> = {
+  accessVisibility: "settings.accessVisibility.label",
+  requestVisibility: "settings.requestVisibility.label",
+  justification: "settings.justification.label",
+  requestForOthers: "settings.requestForOthers.label",
+  autoCancelDays: "settings.autoCancel.label",
+  extensionWindowDays: "settings.extensionWindow.label",
+  defaultLanguage: "settings.language.label",
+  "registration.mode": "settings.registration.mode.label",
+  "registration.allowedDomains": "settings.registration.domains.label",
+  "approvals.standardMode": "settings.approvals.standardMode.label",
+  "approvals.privilegedRequired": "settings.approvals.privilegedCount.label",
+  perpetualDefault: "settings.terms.perpetualDefault",
+  defaultDays: "settings.terms.colDefault",
+  maxDays: "settings.terms.colMax",
+  reminderDays: "settings.terms.colReminders",
+};
+
+function detailRecord(value: unknown): Record<string, unknown> | undefined {
+  return value !== null &&
+    typeof value === "object" &&
+    !Array.isArray(value) &&
+    !(value instanceof Date)
+    ? Object.fromEntries(Object.entries(value))
+    : undefined;
+}
+
+function detailLabel(path: readonly string[], t: AuditTranslate): string {
+  const field = path[path.length - 1] ?? "";
+  const labelKey = FIELD_LABELS[path.join(".")] ?? FIELD_LABELS[field];
+  const label = labelKey ? t(labelKey) : path.join(".");
+  if (path[0] === "terms" && (path[1] === "standard" || path[1] === "privileged")) {
+    return `${t(path[1] === "standard" ? "common.standard" : "common.privileged")}: ${label}`;
+  }
+  return label;
+}
+
+function detailText(
+  value: unknown,
+  path: readonly string[],
+  locale: Locale,
+  t: AuditTranslate,
+): string {
+  if (value === undefined || value === null) return t("audit.field.empty");
+  if (typeof value === "boolean") return t(value ? "audit.field.yes" : "audit.field.no");
+  if (path.join(".") === "justification" && (value === "always" || value === "privileged")) {
+    return t(
+      value === "always" ? "settings.justification.always" : "settings.justification.privileged",
+    );
+  }
+  const enumKeys: Readonly<Record<string, Readonly<Record<string, TranslationKey>>>> = {
+    accessVisibility: {
+      all: "settings.scope.all",
+      owners_admins: "settings.scope.ownersAdmins",
+      admins: "settings.scope.admins",
+    },
+    requestVisibility: {
+      all: "settings.scope.all",
+      participants: "settings.scope.participants",
+      admins: "settings.scope.admins",
+    },
+    requestForOthers: {
+      all: "settings.scope.all",
+      owners_admins: "settings.scope.ownersAdmins",
+      admins: "settings.scope.admins",
+    },
+    "registration.mode": {
+      closed: "settings.registration.mode.closed",
+      domain: "settings.registration.mode.domain",
+      open: "settings.registration.mode.open",
+    },
+    "approvals.standardMode": {
+      owner_or_admin: "settings.approvals.mode.ownerOrAdmin",
+      owner_only: "settings.approvals.mode.ownerOnly",
+      owner_then_admin: "settings.approvals.mode.ownerThenAdmin",
+    },
+    defaultLanguage: { en: "settings.language.en", ru: "settings.language.ru" },
+  };
+  const enumKey = typeof value === "string" ? enumKeys[path.join(".")]?.[value] : undefined;
+  if (enumKey) return t(enumKey);
+  if (Array.isArray(value)) return value.map((item) => formatDetailValue(item, locale)).join(", ");
+  return formatDetailValue(value, locale);
+}
+
+export function formatAuditFields(
+  before: unknown,
+  after: unknown,
+  locale: Locale,
+  t: AuditTranslate,
+  changes = true,
+): string[] {
+  const lines: string[] = [];
+  const visit = (oldValue: unknown, newValue: unknown, path: string[]) => {
+    if (path.some((part) => SECRET_DETAIL_KEY.test(part))) return;
+    const oldComplex =
+      Array.isArray(oldValue) && oldValue.some((item) => typeof item === "object" && item !== null);
+    const newComplex =
+      Array.isArray(newValue) && newValue.some((item) => typeof item === "object" && item !== null);
+    if (oldComplex || newComplex) {
+      const oldArray = Array.isArray(oldValue) ? oldValue : [];
+      const newArray = Array.isArray(newValue) ? newValue : [];
+      for (let i = 0; i < Math.max(oldArray.length, newArray.length); i++) {
+        visit(oldArray[i], newArray[i], [...path, String(i + 1)]);
+      }
+      return;
+    }
+    const oldRecord = detailRecord(oldValue);
+    const newRecord = detailRecord(newValue);
+    if (oldRecord || newRecord) {
+      const keys = new Set([...Object.keys(oldRecord ?? {}), ...Object.keys(newRecord ?? {})]);
+      for (const key of keys) visit(oldRecord?.[key], newRecord?.[key], [...path, key]);
+      return;
+    }
+    if (changes && JSON.stringify(oldValue) === JSON.stringify(newValue)) return;
+    const field = path[path.length - 1] ?? "";
+    const suffix = /Days$/.test(field) ? ` ${t("audit.field.days")}` : "";
+    const value = changes
+      ? `${detailText(oldValue, path, locale, t)} → ${detailText(newValue, path, locale, t)}`
+      : detailText(newValue, path, locale, t);
+    lines.push(`${detailLabel(path, t)}: ${value}${suffix}`);
+  };
+  visit(before, after, []);
+  return lines;
+}
+
 export function formatAuditRowBriefDetails(
   event: AuditEvent,
   locale: Locale,
@@ -467,15 +595,19 @@ export function formatAuditRowBriefDetails(
     parts.push(t("audit.detail.reasonInline", { reason }));
   }
 
-  const beforeVal = details.before ?? details.previousExpiry;
-  const afterVal = details.after ?? details.newExpiry;
+  const beforeVal = details.before !== undefined ? details.before : details.previousExpiry;
+  const afterVal = details.after !== undefined ? details.after : details.newExpiry;
   if (beforeVal !== undefined && afterVal !== undefined) {
-    parts.push(
-      t("audit.detail.changeInline", {
-        before: formatDetailValue(beforeVal, locale),
-        after: formatDetailValue(afterVal, locale),
-      }),
-    );
+    if (detailRecord(beforeVal) || detailRecord(afterVal)) {
+      parts.push(...formatAuditFields(beforeVal, afterVal, locale, t));
+    } else {
+      parts.push(
+        t("audit.detail.changeInline", {
+          before: formatDetailValue(beforeVal, locale),
+          after: formatDetailValue(afterVal, locale),
+        }),
+      );
+    }
   }
 
   const comment = readNonEmptyString(details.comment);

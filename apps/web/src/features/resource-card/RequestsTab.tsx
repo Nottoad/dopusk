@@ -16,6 +16,8 @@ import { createColumnHelper, tableFeatures, useTable } from "@tanstack/react-tab
 import { useMemo } from "react";
 import { getErrorDisplay } from "../../lib/errors";
 import { useI18n } from "../../lib/i18n";
+import { TableMeta } from "../lists/TableMeta";
+import "../lists/row-link.css";
 import { requestsListQueryOptions } from "../../services";
 import { BlockErrorState } from "../shell/StateScreens";
 
@@ -64,7 +66,7 @@ export function RequestsTab({ entitlementId }: RequestsTabProps) {
           const req = row.original;
           const formattedNum = String(req.id).padStart(4, "0");
           return (
-            <Link to={`/requests/${req.id}` as "/"} className="nom b">
+            <Link to={`/requests/${req.id}` as "/"} className="nom b row-link">
               {t("resourceCard.requests.numberPrefix")}
               <span className="mono">{formattedNum}</span>
             </Link>
@@ -77,19 +79,21 @@ export function RequestsTab({ entitlementId }: RequestsTabProps) {
         cell: ({ row }) => {
           const { beneficiary } = row.original;
           return (
-            <div className="row" style={{ gap: 8 }}>
-              <Avatar seed={beneficiary.login} size={24} />
-              <div className="col" style={{ minWidth: 0 }}>
-                <Link
-                  to={`/people/${beneficiary.id}` as "/"}
-                  className="b cut"
-                  title={beneficiary.fullName}
-                >
-                  {beneficiary.fullName}
-                </Link>
-                <span className="sm mu mono cut" title={beneficiary.login}>
-                  {beneficiary.login}
-                </span>
+            <div className="cell-cut">
+              <div className="row" style={{ gap: 8, minWidth: 0 }}>
+                <Avatar seed={beneficiary.login} size={24} />
+                <div className="col flex-1 min-w-0">
+                  <Link
+                    to={`/people/${beneficiary.id}` as "/"}
+                    className="b cut"
+                    title={beneficiary.fullName}
+                  >
+                    {beneficiary.fullName}
+                  </Link>
+                  <span className="sm mu mono cut" title={beneficiary.login}>
+                    {beneficiary.login}
+                  </span>
+                </div>
               </div>
             </div>
           );
@@ -104,9 +108,11 @@ export function RequestsTab({ entitlementId }: RequestsTabProps) {
             return <span className="mu">{t("resourceCard.requests.forSelf")}</span>;
           }
           return (
-            <Link to={`/people/${author.id}` as "/"} className="cut" title={author.fullName}>
-              {author.fullName}
-            </Link>
+            <div className="cell-cut">
+              <Link to={`/people/${author.id}` as "/"} className="cut" title={author.fullName}>
+                {author.fullName}
+              </Link>
+            </div>
           );
         },
       }),
@@ -133,6 +139,13 @@ export function RequestsTab({ entitlementId }: RequestsTabProps) {
     getRowId: (row) => String(row.id),
   });
 
+  const columnMeta: Record<string, { label?: string; priorityClass?: string }> = {
+    recipient: { label: t("resourceCard.requests.colRecipient") },
+    author: { label: t("resourceCard.requests.colAuthor"), priorityClass: "col-p-low" },
+    status: { label: t("resourceCard.requests.colStatus"), priorityClass: "col-fit" },
+    created: { label: t("resourceCard.requests.colCreated"), priorityClass: "col-p-med" },
+  };
+
   return (
     <Panel>
       <PanelHeader
@@ -150,30 +163,53 @@ export function RequestsTab({ entitlementId }: RequestsTabProps) {
         ) : items.length === 0 ? (
           <EmptyState variant="inline" title={t("resourceCard.requests.empty")} />
         ) : (
-          <table className="tbl">
-            <thead>
-              {table.getHeaderGroups().map((headerGroup) => (
-                <tr key={headerGroup.id}>
-                  {headerGroup.headers.map((header) => (
-                    <th key={header.id}>
-                      {header.isPlaceholder ? null : <table.FlexRender header={header} />}
-                    </th>
-                  ))}
-                </tr>
-              ))}
-            </thead>
-            <tbody>
-              {table.getCoreRowModel().rows.map((row) => (
-                <tr key={row.id}>
-                  {row.getAllCells().map((cell) => (
-                    <td key={cell.id}>
-                      <table.FlexRender cell={cell} />
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <div className="tbl-scroll">
+            <table className="tbl">
+              <thead>
+                {table.getHeaderGroups().map((headerGroup) => (
+                  <tr key={headerGroup.id}>
+                    {headerGroup.headers.map((header) => (
+                      <th key={header.id} className={columnMeta[header.column.id]?.priorityClass}>
+                        {header.isPlaceholder ? null : <table.FlexRender header={header} />}
+                      </th>
+                    ))}
+                  </tr>
+                ))}
+              </thead>
+              <tbody>
+                {table.getCoreRowModel().rows.map((row) => (
+                  <tr key={row.id}>
+                    {row.getAllCells().map((cell) => {
+                      const meta = columnMeta[cell.column.id];
+                      return (
+                        <td
+                          key={cell.id}
+                          className={
+                            cell.column.id === "recipient" ? "col-main" : meta?.priorityClass
+                          }
+                          data-label={meta?.label}
+                        >
+                          <table.FlexRender cell={cell} />
+                          {cell.column.id === "recipient" ? (
+                            <TableMeta
+                              low={[
+                                t("common.requestedByName", { name: row.original.author.fullName }),
+                              ]}
+                              med={[
+                                t("common.createdDate", {
+                                  date: formatDateTime(row.original.createdAt, locale),
+                                }),
+                              ]}
+                            />
+                          ) : null}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </PanelBody>
       {items.length > 0 ? (

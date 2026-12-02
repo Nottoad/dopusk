@@ -19,14 +19,19 @@ import {
   type SummarySegment,
   Tabs,
 } from "@dopusk/ui";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { createColumnHelper, tableFeatures, useTable } from "@tanstack/react-table";
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, useCallback, useMemo } from "react";
 import { ApiError, getErrorDisplay } from "../../lib/errors";
 import { useI18n } from "../../lib/i18n";
 import { meQueryOptions, requestsListQueryOptions, useEffectiveSettings } from "../../services";
+import { formatCountWithMore, ShowMoreButton } from "../lists/ShowMoreButton";
+import { TableMeta } from "../lists/TableMeta";
+import { useInfiniteList } from "../lists/useInfiniteList";
+import "../lists/row-link.css";
 import { BlockErrorState, LostConnectionBanner, NoAccessState } from "../shell/StateScreens";
+import { RequestAnchor } from "./RequestAnchor";
 import {
   formatItemsCountLabel,
   formatRequestNumber,
@@ -78,12 +83,11 @@ function RequestListTable({
         header: () => t("requests.colNumber"),
         cell: ({ row }) => {
           const req = row.original;
-          const anchorPerson = tab === "forMe" ? req.author : req.beneficiary;
           return (
             <div className="row" style={{ gap: 12 }}>
-              <Avatar seed={anchorPerson.login} kind={getAvatarKind(anchorPerson)} size={32} />
+              <RequestAnchor request={req} tab={tab} t={t} />
               <div className="col" style={{ minWidth: 0 }}>
-                <Link to="/requests/$id" params={{ id: String(req.id) }} className="nom b">
+                <Link to="/requests/$id" params={{ id: String(req.id) }} className="nom b row-link">
                   {formatRequestNumberPrefix(locale)}
                   <span className="mono13">{formatRequestNumber(req.id)}</span>
                 </Link>
@@ -108,11 +112,13 @@ function RequestListTable({
           const req = row.original;
           if (tab === "forMe") {
             return (
-              <div className="row" style={{ gap: 8 }}>
-                <Avatar seed={req.author.login} kind={getAvatarKind(req.author)} size={24} />
-                <span className="cut" title={req.author.fullName}>
-                  {req.author.fullName}
-                </span>
+              <div className="cell-cut">
+                <div className="row" style={{ gap: 8, minWidth: 0 }}>
+                  <Avatar seed={req.author.login} kind={getAvatarKind(req.author)} size={24} />
+                  <span className="cut" title={req.author.fullName}>
+                    {req.author.fullName}
+                  </span>
+                </div>
               </div>
             );
           }
@@ -121,26 +127,33 @@ function RequestListTable({
               return <span className="mu">{t("requests.forThemselves")}</span>;
             }
             return (
-              <div className="row" style={{ gap: 8 }}>
-                <Avatar
-                  seed={req.beneficiary.login}
-                  kind={getAvatarKind(req.beneficiary)}
-                  size={24}
-                />
-                <span className="cut" title={req.beneficiary.fullName}>
-                  {req.beneficiary.fullName}
-                </span>
+              <div className="cell-cut">
+                <div className="row" style={{ gap: 8, minWidth: 0 }}>
+                  <Avatar
+                    seed={req.beneficiary.login}
+                    kind={getAvatarKind(req.beneficiary)}
+                    size={24}
+                  />
+                  <span className="cut" title={req.beneficiary.fullName}>
+                    {req.beneficiary.fullName}
+                  </span>
+                </div>
               </div>
             );
           }
           return (
-            <div className="row" style={{ gap: 8 }}>
-              <Avatar seed={req.author.login} kind={getAvatarKind(req.author)} size={24} />
-              <span className="cut" title={`${req.author.fullName} → ${req.beneficiary.fullName}`}>
-                {req.author.id === req.beneficiary.id
-                  ? `${req.author.fullName} (${t("requests.forThemselves")})`
-                  : `${req.author.fullName} → ${req.beneficiary.fullName}`}
-              </span>
+            <div className="cell-cut">
+              <div className="row" style={{ gap: 8, minWidth: 0 }}>
+                <Avatar seed={req.author.login} kind={getAvatarKind(req.author)} size={24} />
+                <span
+                  className="cut"
+                  title={`${req.author.fullName} → ${req.beneficiary.fullName}`}
+                >
+                  {req.author.id === req.beneficiary.id
+                    ? `${req.author.fullName} (${t("requests.forThemselves")})`
+                    : `${req.author.fullName} → ${req.beneficiary.fullName}`}
+                </span>
+              </div>
             </div>
           );
         },
@@ -228,59 +241,117 @@ function RequestListTable({
   }, [coreRows, shouldGroup, t]);
 
   const colCount = columns.length;
+  const columnMeta: Record<string, { label?: string; priorityClass?: string }> = {
+    type: { label: t("requests.colType"), priorityClass: "col-p-med" },
+    person: { label: tab === "forMe" ? t("requests.colRequestedBy") : t("requests.colRecipient") },
+    items: { label: t("requests.colItems"), priorityClass: "col-p-low" },
+    status: { label: t("requests.colStatus"), priorityClass: "col-fit" },
+  };
 
   return (
-    <table className="tbl">
-      <thead>
-        {table.getHeaderGroups().map((headerGroup) => (
-          <tr key={headerGroup.id}>
-            {headerGroup.headers.map((header) => (
-              <th key={header.id}>
-                {header.isPlaceholder ? null : <table.FlexRender header={header} />}
-              </th>
-            ))}
-          </tr>
-        ))}
-      </thead>
-      <tbody>
-        {groupedRows
-          ? groupedRows.map((group, gIdx) => (
-              <Fragment key={group.id}>
-                <tr className="grp-row">
-                  <td colSpan={colCount}>
-                    <GroupHeader
-                      title={group.title}
-                      count={group.rows.length}
-                      note={group.note}
-                      first={gIdx === 0}
-                    />
-                  </td>
-                </tr>
-                {group.rows.map((row) => (
-                  <tr key={row.id}>
-                    {row.getAllCells().map((cell) => (
+    <div className="tbl-scroll">
+      <table className="tbl">
+        <thead>
+          {table.getHeaderGroups().map((headerGroup) => (
+            <tr key={headerGroup.id}>
+              {headerGroup.headers.map((header) => (
+                <th
+                  key={header.id}
+                  className={
+                    header.column.id === "actions"
+                      ? "act col-fit"
+                      : columnMeta[header.column.id]?.priorityClass
+                  }
+                >
+                  {header.isPlaceholder ? null : <table.FlexRender header={header} />}
+                </th>
+              ))}
+            </tr>
+          ))}
+        </thead>
+        <tbody>
+          {groupedRows
+            ? groupedRows.map((group, gIdx) => (
+                <Fragment key={group.id}>
+                  <tr className="grp-row">
+                    <td colSpan={colCount}>
+                      <GroupHeader
+                        title={group.title}
+                        count={group.rows.length}
+                        note={group.note}
+                        first={gIdx === 0}
+                      />
+                    </td>
+                  </tr>
+                  {group.rows.map((row) => (
+                    <tr key={row.id}>
+                      {row.getAllCells().map((cell) => {
+                        const meta = columnMeta[cell.column.id];
+                        const cls =
+                          cell.column.id === "actions"
+                            ? "act col-fit"
+                            : meta?.priorityClass
+                              ? meta.priorityClass
+                              : undefined;
+                        return (
+                          <td
+                            key={cell.id}
+                            className={cell.column.id === "request" ? "col-main" : cls}
+                            data-label={meta?.label}
+                          >
+                            <table.FlexRender cell={cell} />
+                            {cell.column.id === "request" ? (
+                              <TableMeta
+                                low={[formatItemsCountLabel(row.original.itemsCount, locale, t)]}
+                                med={[
+                                  getRequestTypeLabel(
+                                    row.original.kind,
+                                    row.original.hasExtensions,
+                                    t,
+                                  ),
+                                ]}
+                              />
+                            ) : null}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))}
+                </Fragment>
+              ))
+            : coreRows.map((row) => (
+                <tr key={row.id}>
+                  {row.getAllCells().map((cell) => {
+                    const meta = columnMeta[cell.column.id];
+                    const cls =
+                      cell.column.id === "actions"
+                        ? "act col-fit"
+                        : meta?.priorityClass
+                          ? meta.priorityClass
+                          : undefined;
+                    return (
                       <td
                         key={cell.id}
-                        className={cell.column.id === "actions" ? "act" : undefined}
+                        className={cell.column.id === "request" ? "col-main" : cls}
+                        data-label={meta?.label}
                       >
                         <table.FlexRender cell={cell} />
+                        {cell.column.id === "request" ? (
+                          <TableMeta
+                            low={[formatItemsCountLabel(row.original.itemsCount, locale, t)]}
+                            med={[
+                              getRequestTypeLabel(row.original.kind, row.original.hasExtensions, t),
+                            ]}
+                          />
+                        ) : null}
                       </td>
-                    ))}
-                  </tr>
-                ))}
-              </Fragment>
-            ))
-          : coreRows.map((row) => (
-              <tr key={row.id}>
-                {row.getAllCells().map((cell) => (
-                  <td key={cell.id} className={cell.column.id === "actions" ? "act" : undefined}>
-                    <table.FlexRender cell={cell} />
-                  </td>
-                ))}
-              </tr>
-            ))}
-      </tbody>
-    </table>
+                    );
+                  })}
+                </tr>
+              ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
@@ -306,11 +377,7 @@ export function RequestsListView({ search, onSearchChange }: RequestsListViewPro
         : undefined;
   const apiQ = search.q?.trim() ? search.q.trim() : undefined;
 
-  const [cursorHistory, setCursorHistory] = useState<string[]>([]);
-  const currentCursor = cursorHistory[cursorHistory.length - 1];
-
   const handleSearchChange = (next: RequestsSearchState, replace = false) => {
-    setCursorHistory([]);
     onSearchChange(next, replace);
   };
 
@@ -318,16 +385,23 @@ export function RequestsListView({ search, onSearchChange }: RequestsListViewPro
     const query: RequestsListQuery = { scope: apiScope };
     if (apiKind) query.kind = apiKind;
     if (apiQ) query.q = apiQ;
-    if (currentCursor) query.cursor = currentCursor;
     return query;
-  }, [apiKind, apiQ, apiScope, currentCursor]);
+  }, [apiKind, apiQ, apiScope]);
 
-  const requestsQuery = useQuery({
-    ...requestsListQueryOptions(listQuery),
+  const getRequestKey = useCallback((item: RequestListItem) => item.id, []);
+  const locallyFiltered =
+    activeTab !== "all" || search.status !== "all" || search.type === "extension";
+  const {
+    query: requestsQuery,
+    items: allItems,
+    canLoadMore,
+  } = useInfiniteList({
+    getOptions: (cursor) => requestsListQueryOptions({ ...listQuery, cursor }),
+    getItemKey: getRequestKey,
     enabled: Boolean(me) && (activeTab !== "all" || canSeeAll),
-    placeholderData: keepPreviousData,
+    loadAll: locallyFiltered,
     refetchInterval: (q) => {
-      const items = q.state.data?.items;
+      const items = q.state.data?.pages.flatMap((page) => page.items);
       if (!items) return false;
       return items.some((r) => r.status === "pending" || r.status === "in_progress")
         ? 10_000
@@ -341,7 +415,6 @@ export function RequestsListView({ search, onSearchChange }: RequestsListViewPro
     enabled: Boolean(me) && (activeTab !== "all" || canSeeAll),
   });
 
-  const allItems = requestsQuery.data?.items ?? [];
   const summaryAllItems = summaryQuery.data?.items ?? allItems;
 
   const tabItems = useMemo(() => {
@@ -439,14 +512,18 @@ export function RequestsListView({ search, onSearchChange }: RequestsListViewPro
 
     return (
       <Summary
-        figure={summaryTabItems.length}
+        figure={formatCountWithMore(
+          summaryTabItems.length,
+          Boolean(summaryQuery.data?.nextCursor),
+          t,
+        )}
         unit={formatSummaryRequestsUnit(summaryTabItems.length, locale, t)}
         tone={failed > 0 ? "err" : "default"}
-        segments={segments}
+        segments={summaryQuery.data?.nextCursor ? [] : segments}
         ariaLabel={t("requests.title")}
       />
     );
-  }, [locale, summaryTabItems, t]);
+  }, [locale, summaryTabItems, summaryQuery.data?.nextCursor, t]);
 
   const leadText =
     activeTab === "sent"
@@ -562,6 +639,11 @@ export function RequestsListView({ search, onSearchChange }: RequestsListViewPro
                 description={getErrorDisplay(requestsQuery.error, locale).description}
                 onRetry={() => void requestsQuery.refetch()}
               />
+            ) : filteredItems.length === 0 &&
+              locallyFiltered &&
+              canLoadMore &&
+              !requestsQuery.isFetchNextPageError ? (
+              <p>{t("common.searchingMore")}</p>
             ) : filteredItems.length === 0 && hasActiveFilters ? (
               <EmptyState
                 art="search"
@@ -595,38 +677,27 @@ export function RequestsListView({ search, onSearchChange }: RequestsListViewPro
             )}
           </PanelBody>
 
-          {tabItems.length > 0 || cursorHistory.length > 0 ? (
+          {tabItems.length > 0 || canLoadMore ? (
             <PanelFooter
               count={t("requests.footerCount", {
                 shown: filteredItems.length,
-                total: tabItems.length,
+                total: formatCountWithMore(tabItems.length, canLoadMore, t),
               })}
-              note={footerNote}
+              note={
+                requestsQuery.isFetchNextPageError
+                  ? getErrorDisplay(requestsQuery.error, locale).description
+                  : locallyFiltered && canLoadMore
+                    ? t("common.searchingMore")
+                    : footerNote
+              }
               actions={
-                cursorHistory.length > 0 || requestsQuery.data?.nextCursor ? (
-                  <div className="acts">
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      disabled={cursorHistory.length === 0}
-                      onClick={() => setCursorHistory((prev) => prev.slice(0, -1))}
-                    >
-                      {t("common.previousPage")}
-                    </Button>
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      disabled={!requestsQuery.data?.nextCursor}
-                      onClick={() => {
-                        const next = requestsQuery.data?.nextCursor;
-                        if (next) {
-                          setCursorHistory((prev) => [...prev, next]);
-                        }
-                      }}
-                    >
-                      {t("common.nextPage")}
-                    </Button>
-                  </div>
+                canLoadMore ? (
+                  <ShowMoreButton
+                    hasMore={canLoadMore}
+                    isFetchingNextPage={requestsQuery.isFetchingNextPage}
+                    isFetchNextPageError={requestsQuery.isFetchNextPageError}
+                    onLoadMore={() => void requestsQuery.fetchNextPage()}
+                  />
                 ) : undefined
               }
             />

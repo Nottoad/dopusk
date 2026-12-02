@@ -17,13 +17,16 @@ import {
   StatusBadge,
   TermBar,
 } from "@dopusk/ui";
-import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { createColumnHelper, tableFeatures, useTable } from "@tanstack/react-table";
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { ApiError, getErrorDisplay } from "../../lib/errors";
 import { useI18n } from "../../lib/i18n";
 import { entitlementHoldersQueryOptions } from "../../services";
+import { ShowMoreButton } from "../lists/ShowMoreButton";
+import { TableMeta } from "../lists/TableMeta";
+import { useInfiniteList } from "../lists/useInfiniteList";
+import "../lists/row-link.css";
 import {
   computeDaysLeft,
   computeTotalDays,
@@ -63,32 +66,44 @@ function getOriginLabelKey(origin: GrantOrigin) {
 export function HoldersTab({ detail, canRevoke, accessVisibility }: HoldersTabProps) {
   const { t, locale } = useI18n();
   const [revokeTarget, setRevokeTarget] = useState<EntitlementHolder | null>(null);
+  const getHolderKey = useCallback((holder: EntitlementHolder) => holder.grantId, []);
 
-  const holdersQuery = useQuery({
-    ...entitlementHoldersQueryOptions(detail.id),
+  const {
+    query: holdersQuery,
+    items,
+    canLoadMore,
+  } = useInfiniteList({
+    getOptions: (cursor) =>
+      entitlementHoldersQueryOptions(detail.id, cursor ? { cursor } : undefined),
+    getItemKey: getHolderKey,
     enabled: detail.holdersVisible,
   });
 
   const referenceTimeMs = holdersQuery.dataUpdatedAt || Date.now();
-  const items = holdersQuery.data?.items ?? [];
 
   const columns = useMemo(() => {
     const baseCols = [
       columnHelper.display({
         id: "person",
-        header: () => t("resourceCard.holders.colPerson"),
+        header: () => t("audit.detail.holder"),
         cell: ({ row }) => {
           const { person } = row.original;
           return (
-            <div className="row" style={{ gap: 12 }}>
-              <Avatar seed={person.login} kind={getAvatarKind(person.kind)} size={32} />
-              <div className="col" style={{ minWidth: 0 }}>
-                <Link to={`/people/${person.id}` as "/"} className="b cut" title={person.fullName}>
-                  {person.fullName}
-                </Link>
-                <span className="sm mu mono cut" title={person.login}>
-                  {person.login}
-                </span>
+            <div className="cell-cut">
+              <div className="row" style={{ gap: 12, minWidth: 0 }}>
+                <Avatar seed={person.login} kind={getAvatarKind(person.kind)} size={32} />
+                <div className="col flex-1 min-w-0">
+                  <Link
+                    to={`/people/${person.id}` as "/"}
+                    className="b cut row-link"
+                    title={person.fullName}
+                  >
+                    {person.fullName}
+                  </Link>
+                  <span className="sm mu mono cut" title={person.login}>
+                    {person.login}
+                  </span>
+                </div>
               </div>
             </div>
           );
@@ -204,12 +219,21 @@ export function HoldersTab({ detail, canRevoke, accessVisibility }: HoldersTabPr
       ? t("resourceCard.holders.hiddenAdmins")
       : t("resourceCard.holders.hiddenOwnersAdmins");
 
+  const columnMeta: Record<string, { label?: string; priorityClass?: string }> = {
+    origin: { label: t("resourceCard.holders.colOrigin"), priorityClass: "col-p-low" },
+    granted: { label: t("resourceCard.holders.colGranted"), priorityClass: "col-p-low" },
+    expires: { label: t("resourceCard.holders.colExpires"), priorityClass: "col-fit" },
+    status: { label: t("resourceCard.holders.colStatus"), priorityClass: "col-fit" },
+  };
+
   return (
     <>
       <Panel>
         <PanelHeader
           title={t("resourceCard.holders.title")}
-          subtitle={detail.holdersVisible && holdersQuery.data ? String(items.length) : undefined}
+          subtitle={
+            detail.holdersVisible && holdersQuery.data ? String(detail.holdersCount) : undefined
+          }
         />
         <PanelBody>
           {isVisibilityForbidden ? (
@@ -220,7 +244,7 @@ export function HoldersTab({ detail, canRevoke, accessVisibility }: HoldersTabPr
             />
           ) : holdersQuery.isLoading ? (
             <SkeletonRows rows={4} />
-          ) : holdersQuery.isError ? (
+          ) : holdersQuery.isError && !holdersQuery.data ? (
             <BlockErrorState
               description={getErrorDisplay(holdersQuery.error, locale).description}
               onRetry={() => void holdersQuery.refetch()}
@@ -228,37 +252,94 @@ export function HoldersTab({ detail, canRevoke, accessVisibility }: HoldersTabPr
           ) : items.length === 0 ? (
             <EmptyState variant="inline" title={t("resourceCard.holders.empty")} />
           ) : (
-            <table className="tbl">
-              <thead>
-                {table.getHeaderGroups().map((headerGroup) => (
-                  <tr key={headerGroup.id}>
-                    {headerGroup.headers.map((header) => (
-                      <th key={header.id}>
-                        {header.isPlaceholder ? null : <table.FlexRender header={header} />}
-                      </th>
-                    ))}
-                  </tr>
-                ))}
-              </thead>
-              <tbody>
-                {table.getCoreRowModel().rows.map((row) => (
-                  <tr key={row.id}>
-                    {row.getAllCells().map((cell) => (
-                      <td
-                        key={cell.id}
-                        className={cell.column.id === "actions" ? "act" : undefined}
-                      >
-                        <table.FlexRender cell={cell} />
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <div className="tbl-scroll">
+              <table className="tbl">
+                <thead>
+                  {table.getHeaderGroups().map((headerGroup) => (
+                    <tr key={headerGroup.id}>
+                      {headerGroup.headers.map((header) => (
+                        <th
+                          key={header.id}
+                          className={
+                            header.column.id === "actions"
+                              ? "act col-fit"
+                              : columnMeta[header.column.id]?.priorityClass
+                          }
+                        >
+                          {header.isPlaceholder ? null : <table.FlexRender header={header} />}
+                        </th>
+                      ))}
+                    </tr>
+                  ))}
+                </thead>
+                <tbody>
+                  {table.getCoreRowModel().rows.map((row) => (
+                    <tr key={row.id}>
+                      {row.getAllCells().map((cell) => {
+                        const meta = columnMeta[cell.column.id];
+                        const cls =
+                          cell.column.id === "actions"
+                            ? "act col-fit"
+                            : meta?.priorityClass
+                              ? meta.priorityClass
+                              : undefined;
+                        return (
+                          <td
+                            key={cell.id}
+                            className={cell.column.id === "person" ? "col-main" : cls}
+                            data-label={meta?.label}
+                          >
+                            <table.FlexRender cell={cell} />
+                            {cell.column.id === "person" ? (
+                              <TableMeta
+                                low={[
+                                  t(getOriginLabelKey(row.original.origin)),
+                                  t("common.grantedDate", {
+                                    date: formatDate(
+                                      utcCalendarDateForFormat(row.original.validFrom) ??
+                                        row.original.validFrom,
+                                      locale,
+                                      "short",
+                                    ),
+                                  }),
+                                ]}
+                              />
+                            ) : null}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
         </PanelBody>
-        {!isVisibilityForbidden && items.length > 0 ? (
-          <PanelFooter count={t("catalogAdmin.footerCount", { count: items.length })} />
+        {!isVisibilityForbidden && (items.length > 0 || canLoadMore) ? (
+          <PanelFooter
+            count={
+              canLoadMore
+                ? t("myAccess.footerCount", { shown: items.length, total: detail.holdersCount })
+                : t("catalogAdmin.footerCount", { count: detail.holdersCount })
+            }
+            note={
+              holdersQuery.isFetchNextPageError ? (
+                <span className="err-tx">
+                  {getErrorDisplay(holdersQuery.error, locale).description}
+                </span>
+              ) : undefined
+            }
+            actions={
+              canLoadMore ? (
+                <ShowMoreButton
+                  hasMore={canLoadMore}
+                  isFetchingNextPage={holdersQuery.isFetchingNextPage}
+                  isFetchNextPageError={holdersQuery.isFetchNextPageError}
+                  onLoadMore={() => void holdersQuery.fetchNextPage()}
+                />
+              ) : undefined
+            }
+          />
         ) : null}
       </Panel>
 
