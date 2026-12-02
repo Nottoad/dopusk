@@ -40,37 +40,19 @@ function sanitizeSummary(text: string, secretValues: readonly string[]): string 
 }
 
 function decodeHtmlEntities(value: string): string {
-  return value
-    .replaceAll("&amp;", "&")
-    .replaceAll("&quot;", '"')
-    .replaceAll("&#39;", "'")
-    .replaceAll("&apos;", "'")
-    .replaceAll("&lt;", "<")
-    .replaceAll("&gt;", ">")
-    .replace(/&#(\d+);/g, (match, dec) => {
-      const cp = Number(dec);
-      return Number.isInteger(cp) && cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : match;
-    })
-    .replace(/&#x([0-9a-f]+);/gi, (match, hex) => {
-      const cp = Number.parseInt(hex, 16);
-      return Number.isInteger(cp) && cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : match;
-    });
-}
-
-function parseLinkAttributes(tag: string): Record<string, string> {
-  const attrs: Record<string, string> = {};
-  const attrRe = /([a-zA-Z_:][a-zA-Z0-9_.:-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
-  const start = tag.search(/\s/);
-  if (start === -1) {
-    return attrs;
-  }
-  for (const match of tag.slice(start).matchAll(attrRe)) {
-    const name = match[1]?.toLowerCase();
-    if (!name) continue;
-    const rawValue = match[2] ?? match[3] ?? match[4] ?? "";
-    attrs[name] = decodeHtmlEntities(rawValue.trim());
-  }
-  return attrs;
+  const named: Record<string, string> = {
+    "&amp;": "&",
+    "&quot;": '"',
+    "&apos;": "'",
+    "&lt;": "<",
+    "&gt;": ">",
+  };
+  return value.replace(/&(?:amp|quot|apos|lt|gt|#\d{1,7}|#[xX][0-9a-fA-F]{1,6});/g, (match) => {
+    if (match in named) return named[match] ?? match;
+    const hex = match[2]?.toLowerCase() === "x";
+    const cp = Number.parseInt(match.slice(hex ? 3 : 2, -1), hex ? 16 : 10);
+    return cp <= 0x10ffff ? String.fromCodePoint(cp) : match;
+  });
 }
 
 function isSupportedIconRel(rel: string | undefined): boolean {
@@ -79,53 +61,47 @@ function isSupportedIconRel(rel: string | undefined): boolean {
   return tokens.includes("icon") || tokens.includes("apple-touch-icon");
 }
 
-export function extractFaviconLinksFromHtml(
+export async function extractFaviconLinksFromHtml(
   html: string,
   pageUrl: URL,
   allowedOrigin: string,
-): URL[] {
-  const stripped = html
-    .replace(/<!--[\s\S]*?-->/g, "")
-    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "");
-
+): Promise<URL[]> {
   const links: URL[] = [];
   const seen = new Set<string>();
-  const linkRe = /<link\b[^>]*>/gi;
-
-  for (const match of stripped.matchAll(linkRe)) {
-    const attrs = parseLinkAttributes(match[0]);
-    if (!isSupportedIconRel(attrs.rel)) {
-      continue;
-    }
-    const href = attrs.href?.trim();
-    if (!href || href.toLowerCase().startsWith("data:")) {
-      continue;
-    }
-
-    let resolved: URL;
-    try {
-      resolved = new URL(href, pageUrl);
-    } catch {
-      continue;
-    }
-    if (resolved.protocol !== "http:" && resolved.protocol !== "https:") {
-      continue;
-    }
-    if (resolved.origin !== allowedOrigin) {
-      continue;
-    }
-
-    const key = resolved.toString();
-    if (!seen.has(key)) {
-      seen.add(key);
-      links.push(resolved);
-      if (links.length >= MAX_FAVICON_LINKS) {
-        break;
+  const rewriter = new HTMLRewriter().on("link", {
+    element(element) {
+      if (links.length >= MAX_FAVICON_LINKS) return;
+      const rel = element.getAttribute("rel");
+      if (!isSupportedIconRel(rel === null ? undefined : decodeHtmlEntities(rel))) return;
+      const rawHref = element.getAttribute("href");
+      const href = rawHref === null ? undefined : decodeHtmlEntities(rawHref).trim();
+      if (!href || href.toLowerCase().startsWith("data:")) {
+        return;
       }
-    }
-  }
 
-  return links;
+      let resolved: URL;
+      try {
+        resolved = new URL(href, pageUrl);
+      } catch {
+        return;
+      }
+      if (resolved.protocol !== "http:" && resolved.protocol !== "https:") {
+        return;
+      }
+      if (resolved.origin !== allowedOrigin) {
+        return;
+      }
+
+      const key = resolved.toString();
+      if (!seen.has(key)) {
+        seen.add(key);
+        links.push(resolved);
+      }
+    },
+  });
+  await rewriter.transform(new Response(html)).arrayBuffer();
+
+  return links.slice(0, MAX_FAVICON_LINKS);
 }
 
 function detectFaviconType(bytes: Uint8Array): FaviconMimeType | null {
@@ -354,7 +330,7 @@ export async function fetchSystemFavicon(
     } else {
       const htmlBytes = await readBodyBytes(response, MAX_FAVICON_HTML_BYTES, false);
       const html = new TextDecoder().decode(htmlBytes);
-      const candidates = extractFaviconLinksFromHtml(html, finalUrl, allowedOrigin);
+      const candidates = await extractFaviconLinksFromHtml(html, finalUrl, allowedOrigin);
 
       for (const candidate of candidates) {
         attemptedUrls.add(candidate.toString());
