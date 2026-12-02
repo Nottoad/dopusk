@@ -1,5 +1,5 @@
 import type { CatalogItem } from "@dopusk/contract";
-import { formatDate, formatUnitDays, selectPlural } from "@dopusk/i18n";
+import { formatUnitDays, formatUtcDate, selectPlural } from "@dopusk/i18n";
 import {
   Button,
   Checkbox,
@@ -448,7 +448,7 @@ export function CatalogView({
                 ) : item.mine && expiring && item.mine.expiresAt ? (
                   <StatusBadge
                     label={t("catalog.mine.expires", {
-                      date: formatDate(item.mine.expiresAt, locale, "short"),
+                      date: formatUtcDate(item.mine.expiresAt, locale),
                     })}
                     shape="clock"
                     tone="warn"
@@ -458,7 +458,7 @@ export function CatalogView({
                     label={
                       item.mine.expiresAt
                         ? t("catalog.alreadyGrantedUntil", {
-                            date: formatDate(item.mine.expiresAt, locale, "short"),
+                            date: formatUtcDate(item.mine.expiresAt, locale),
                           })
                         : t("common.alreadyGranted")
                     }
@@ -844,7 +844,11 @@ export function CatalogView({
       <PanelFooter
         count={
           (search.hideOwned ? filteredCanLoadMore : nextCursor || cursorHistory.length > 0)
-            ? t("catalog.footerMore", { count: filteredItems.length })
+            ? selectPlural(filteredItems.length, locale, {
+                one: t("catalog.footerMoreOne", { count: filteredItems.length }),
+                few: t("catalog.footerMoreFew", { count: filteredItems.length }),
+                other: t("catalog.footerMoreOther", { count: filteredItems.length }),
+              })
             : t("catalog.footerRange", {
                 from: 1,
                 to: filteredItems.length,

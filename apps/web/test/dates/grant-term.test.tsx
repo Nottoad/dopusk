@@ -1,4 +1,5 @@
 import {
+  createCatalogItem,
   createMeResponse,
   createMyGrant,
   createPersonCard,
@@ -31,7 +32,7 @@ afterAll(() => {
   mockServer.close();
 });
 
-it("shows the same UTC expiry in My access and on the person card", async () => {
+it("shows the same UTC expiry in My access, the person card and the catalog", async () => {
   vi.stubEnv("TZ", "Asia/Makassar");
   const expiresAt = "2026-12-27T23:59:59Z";
   const grant = createMyGrant({ expiresAt });
@@ -52,6 +53,18 @@ it("shows the same UTC expiry in My access and on the person card", async () => 
       }),
     ),
     http.get(`*/api/people/${card.person.id}`, () => HttpResponse.json(card)),
+    http.get("*/api/catalog", () =>
+      HttpResponse.json({
+        items: [
+          createCatalogItem({
+            id: grant.entitlement.id,
+            name: grant.entitlement.name,
+            mine: { grantId: grant.id, expiresAt },
+          }),
+        ],
+        nextCursor: "next-page",
+      }),
+    ),
   );
 
   const router = createRouter({
@@ -77,4 +90,9 @@ it("shows the same UTC expiry in My access and on the person card", async () => 
   const personExpiry = personResource.closest("tr")?.querySelector(".term .mono")?.textContent;
 
   expect(personExpiry).toBe(myAccessExpiry);
+
+  await act(() => router.navigate({ to: "/catalog" }));
+  const [catalogExpiry] = await screen.findAllByText(/^(Already granted until|Expires) \d/);
+  expect.soft(catalogExpiry?.textContent).toContain(myAccessExpiry);
+  expect(screen.getByText(/^Showing 1\+? /).textContent).toMatch(/^Showing (1 item|1\+ items)$/);
 });

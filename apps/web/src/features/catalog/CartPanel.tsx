@@ -1,5 +1,5 @@
 import type { CatalogItem, PersonSummary } from "@dopusk/contract";
-import { formatDate, selectPlural } from "@dopusk/i18n";
+import { formatUtcDate, selectPlural } from "@dopusk/i18n";
 import { Avatar, Button, EmptyState, PillGroup, SystemMark, Tag, XIcon } from "@dopusk/ui";
 import { useState } from "react";
 import { useI18n } from "../../lib/i18n";
@@ -292,7 +292,7 @@ export function CartPanel({
                       {status.expiresAt
                         ? t("cart.excludedAlreadyGranted", {
                             person: activeRecipientName,
-                            date: formatDate(status.expiresAt, locale, "short"),
+                            date: formatUtcDate(status.expiresAt, locale),
                           })
                         : t("cart.excludedAlreadyGrantedNoDate", {
                             person: activeRecipientName,

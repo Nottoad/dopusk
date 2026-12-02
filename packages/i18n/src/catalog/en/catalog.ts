@@ -35,7 +35,9 @@ export const catalog = {
   "catalog.openRequest": "Open request",
   "catalog.labelsForBar": "Labels are shown for {person}",
   "catalog.footerRange": "{from}–{to} of {total}",
-  "catalog.footerMore": "Showing {count} items",
+  "catalog.footerMoreOne": "Showing {count} item",
+  "catalog.footerMoreFew": "Showing {count} items",
+  "catalog.footerMoreOther": "Showing {count} items",
   "catalog.prevPage": "Previous page",
   "catalog.nextPage": "Next page",
   "catalog.footerNoteAll":
