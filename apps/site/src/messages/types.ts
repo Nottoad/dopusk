@@ -37,15 +37,6 @@ export interface ScreenTab {
   alt: string;
 }
 
-export interface ScreenShowcase {
-  id: string;
-  eyebrow: string;
-  title: string;
-  lead: string;
-  switcherLabel: string;
-  screens: ScreenTab[];
-}
-
 export interface ArchLabels {
   ariaLabel: string;
   https: string;
@@ -69,10 +60,12 @@ export interface ArchLabels {
   notifySub: string;
 }
 
-export interface DeployOption {
+export interface InstallMethod {
+  id: string;
   icon: IconName;
-  title: string;
-  text: string;
+  label: string;
+  summary: string;
+  commands: string[];
   link: RepoLink;
 }
 
@@ -92,7 +85,6 @@ export interface Messages {
     connectors: string;
     runs: string;
     install: string;
-    docs: string;
     github: string;
   };
   hero: {
@@ -111,10 +103,12 @@ export interface Messages {
     lead: string;
     steps: StepItem[];
   };
-  showcases: {
-    request: ScreenShowcase;
-    approve: ScreenShowcase;
-    control: ScreenShowcase;
+  panel: {
+    eyebrow: string;
+    title: string;
+    lead: string;
+    switcherLabel: string;
+    screens: ScreenTab[];
   };
   features: {
     eyebrow: string;
@@ -140,12 +134,8 @@ export interface Messages {
     eyebrow: string;
     title: string;
     lead: string;
-    standHeader: string;
-    standNote: string;
-    standCta: string;
-    standLink: RepoLink;
-    githubCta: string;
-    options: DeployOption[];
+    switcherLabel: string;
+    methods: InstallMethod[];
   };
   docs: {
     title: string;

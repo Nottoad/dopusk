@@ -546,6 +546,7 @@
   .site-ic svg,
   .site-lang svg,
   .site-shot-tab svg,
+  .site-inst-tab svg,
   .site-art-mark svg {
     flex: none;
     display: block;
@@ -555,15 +556,71 @@
     display: inline-flex;
   }
 
-  /* 4-step lifecycle */
+  /* 4-step connected lifecycle process */
   .site-steps {
+    width: 100%;
     list-style: none;
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 24px;
+    gap: 20px;
+    align-items: stretch;
   }
 
   .site-step {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .site-step-track {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .site-step-num {
+    flex: none;
+    height: 28px;
+    padding: 0 10px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 6px;
+    background: var(--ink);
+    color: var(--card);
+    font-family: var(--fm);
+    font-size: 12px;
+    line-height: 16px;
+    font-weight: 600;
+  }
+
+  .site-step-rail {
+    position: relative;
+    flex: 1 1 auto;
+    height: 2px;
+    margin-right: -14px;
+    background: var(--line);
+  }
+
+  .site-step-rail::after {
+    content: "";
+    position: absolute;
+    right: 0;
+    top: -4px;
+    width: 8px;
+    height: 8px;
+    border-top: 2px solid var(--field);
+    border-right: 2px solid var(--field);
+    transform: rotate(45deg);
+  }
+
+  .site-step:last-child .site-step-rail {
+    display: none;
+  }
+
+  .site-step-card {
+    flex: 1 1 auto;
     min-width: 0;
     padding: 24px;
     background: var(--bg);
@@ -575,21 +632,6 @@
     gap: 12px;
   }
 
-  .site-step-top {
-    width: 100%;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-  }
-
-  .site-step-n {
-    font-family: var(--fm);
-    font-size: 12px;
-    line-height: 16px;
-    font-weight: 500;
-    color: var(--faint);
-  }
-
   /* Panel showcase (CSS-only radio tabs) */
   .site-shots {
     position: relative;
@@ -598,7 +640,8 @@
     gap: 20px;
   }
 
-  .site-shot-radio {
+  .site-shot-radio,
+  .site-inst-radio {
     position: absolute;
     opacity: 0;
     pointer-events: none;
@@ -607,23 +650,24 @@
   }
 
   .site-shot-tabs {
-    display: flex;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 8px;
   }
 
   .site-shot-tab {
-    height: 40px;
-    padding: 0 14px;
+    min-height: 40px;
+    padding: 8px 12px;
     display: inline-flex;
     align-items: center;
+    justify-content: flex-start;
     gap: 8px;
     border: 1px solid var(--line);
     border-radius: 8px;
     background: var(--card);
     color: var(--ink2);
-    font-size: 14px;
-    line-height: 20px;
+    font-size: 13px;
+    line-height: 18px;
     font-weight: 500;
     cursor: pointer;
     user-select: none;
@@ -751,7 +795,7 @@
   .site-conn {
     min-width: 0;
     padding: 24px;
-    background: var(--bg);
+    background: var(--card);
     border: 1px solid var(--line);
     border-radius: 12px;
     display: flex;
@@ -865,75 +909,116 @@
     text-decoration-color: currentColor;
   }
 
-  /* Final CTA: Install */
+  /* Final CTA: unified self-hosted Install block */
   .site-cta-band {
-    padding-top: 24px;
+    padding-top: 64px;
     padding-bottom: 88px;
   }
 
-  .site-cta-box {
+  .site-inst-box {
     padding: 40px;
     background: var(--card);
     border: 1px solid var(--line);
     border-radius: 16px;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
-    gap: 40px;
-    align-items: start;
-  }
-
-  .site-cta-copy {
     display: flex;
     flex-direction: column;
     gap: 28px;
   }
 
-  .site-opts {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 16px;
-  }
-
-  .site-opt {
-    padding: 16px;
-    background: var(--bg);
-    border: 1px solid var(--line);
-    border-radius: 10px;
+  .site-inst {
+    position: relative;
     display: flex;
     flex-direction: column;
+    gap: 20px;
+  }
+
+  .site-inst-tabs {
+    display: flex;
+    flex-wrap: wrap;
     gap: 8px;
   }
 
-  .site-opt-head {
-    display: flex;
+  .site-inst-tab {
+    height: 40px;
+    padding: 0 16px;
+    display: inline-flex;
     align-items: center;
     gap: 8px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--bg);
+    color: var(--ink2);
+    font-size: 14px;
+    line-height: 20px;
+    font-weight: 500;
+    cursor: pointer;
+    user-select: none;
   }
 
-  .site-cta-term {
+  .site-inst-tab:hover {
+    border-color: var(--field);
+    color: var(--ink);
+  }
+
+  #inst-stand:checked ~ .site-inst-tabs label[for="inst-stand"],
+  #inst-compose:checked ~ .site-inst-tabs label[for="inst-compose"],
+  #inst-k8s:checked ~ .site-inst-tabs label[for="inst-k8s"] {
+    background: var(--ink);
+    border-color: var(--ink);
+    color: var(--card);
+    font-weight: 600;
+  }
+
+  #inst-stand:focus-visible ~ .site-inst-tabs label[for="inst-stand"],
+  #inst-compose:focus-visible ~ .site-inst-tabs label[for="inst-compose"],
+  #inst-k8s:focus-visible ~ .site-inst-tabs label[for="inst-k8s"] {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  .site-inst-panel {
+    display: none;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 16px;
     padding: 24px;
     background: var(--bg);
     border: 1px solid var(--line);
     border-radius: 12px;
-    display: flex;
-    flex-direction: column;
-    gap: 16px;
   }
 
-  .site-term-head {
+  #inst-stand:checked ~ .site-inst-stage .site-inst-panel[data-install="stand"],
+  #inst-compose:checked ~ .site-inst-stage .site-inst-panel[data-install="compose"],
+  #inst-k8s:checked ~ .site-inst-stage .site-inst-panel[data-install="k8s"] {
     display: flex;
-    align-items: center;
-    gap: 8px;
+  }
+
+  .site-inst-sum {
+    font-size: 15px;
+    line-height: 24px;
+    color: var(--ink2);
+  }
+
+  .site-inst-sum code {
     font-family: var(--fm);
-    font-size: 12px;
-    line-height: 16px;
-    color: var(--muted);
+    font-size: 13px;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: var(--sunken);
+    color: var(--ink);
+  }
+
+  .site-inst-act {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
   }
 
   .site-pre {
+    width: 100%;
     max-width: 100%;
     margin: 0;
-    padding: 16px;
+    padding: 16px 20px;
     overflow-x: auto;
     font-family: var(--fm);
     font-size: 13px;
@@ -941,12 +1026,6 @@
     color: var(--ink);
     background: var(--sunken);
     border-radius: 8px;
-  }
-
-  .site-term-note {
-    font-size: 13px;
-    line-height: 20px;
-    color: var(--muted);
   }
 
   /* Footer & docs */
@@ -1080,13 +1159,20 @@
 
   /* Tablet */
   @media (max-width: 1023px) {
-    .site-hero-grid,
-    .site-cta-box {
+    .site-hero-grid {
       grid-template-columns: minmax(0, 1fr);
       gap: 36px;
     }
 
     .site-steps {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .site-step-rail {
+      margin-right: 0;
+    }
+
+    .site-shot-tabs {
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 
@@ -1135,7 +1221,7 @@
     }
 
     .site-cta-band {
-      padding-top: 16px;
+      padding-top: 32px;
       padding-bottom: 56px;
     }
 
@@ -1159,7 +1245,9 @@
     }
 
     .site-btns,
-    .site-btns .btn {
+    .site-btns .btn,
+    .site-inst-act,
+    .site-inst-act .btn {
       width: 100%;
     }
 
@@ -1167,11 +1255,46 @@
       padding: 12px;
     }
 
-    .site-steps,
+    .site-steps {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 0;
+    }
+
+    .site-step {
+      display: grid;
+      grid-template-columns: 36px minmax(0, 1fr);
+      gap: 12px;
+      padding-bottom: 16px;
+    }
+
+    .site-step:last-child {
+      padding-bottom: 0;
+    }
+
+    .site-step-track {
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .site-step-rail {
+      width: 2px;
+      height: auto;
+      flex: 1 1 auto;
+      margin-right: 0;
+      margin-bottom: -16px;
+    }
+
+    .site-step-rail::after {
+      top: auto;
+      bottom: 6px;
+      right: -3px;
+      transform: rotate(135deg);
+    }
+
     .site-cards,
     .site-conns,
     .site-facts,
-    .site-opts,
     .site-docs-grid,
     .site-404-grid {
       grid-template-columns: minmax(0, 1fr);
@@ -1190,12 +1313,12 @@
       display: block;
     }
 
-    .site-cta-box {
+    .site-inst-box {
       padding: 24px 16px;
-      gap: 28px;
+      gap: 20px;
     }
 
-    .site-cta-term {
+    .site-inst-panel {
       padding: 16px;
     }
   }

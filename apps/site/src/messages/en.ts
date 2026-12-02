@@ -8,7 +8,7 @@ export const en = {
   meta: {
     title: "dopusk — self-hosted access lifecycle for engineering teams",
     description:
-      "Self-hosted access lifecycle for engineering teams: request, approve, grant and revoke access on time, with reconciliation and an append-only audit log.",
+      "Self-hosted access lifecycle for engineering teams: request, approve, grant and revoke access on time, with drift reconciliation and an append-only audit log.",
   },
   skip: "Skip to content",
   nav: {
@@ -19,14 +19,13 @@ export const en = {
     connectors: "Connectors",
     runs: "Architecture",
     install: "Install",
-    docs: "Docs",
     github: "GitHub",
   },
   hero: {
     eyebrow: "Self-hosted · Apache-2.0",
     title: "Access granted and revoked on time",
     lead: "Self-hosted access lifecycle for engineering teams: request, approve, grant and revoke on time, with an append-only audit log.",
-    primary: "Run local stand",
+    primary: "Install dopusk",
     secondary: "View on GitHub",
     status: "Open source · Apache-2.0 · zero telemetry",
     artLabel:
@@ -61,111 +60,90 @@ export const en = {
       },
     ],
   },
-  showcases: {
-    request: {
-      id: "panel",
-      eyebrow: "Web panel · Request",
-      title: "One catalog to browse, request and track access",
-      lead: "Built-in English and Russian interface with light and dark themes.",
-      switcherLabel: "Catalog and access screens",
-      screens: [
-        {
-          id: "catalog",
-          icon: "grid",
-          label: "Access catalog",
-          caption:
-            "Browse entitlements with owners and durations, and assemble a multi-item request in the side cart.",
-          file: "catalog.png",
-          alt: "dopusk web panel: access catalog table with system filters, duration rules and an open request cart",
-        },
-        {
-          id: "my-access",
-          icon: "key",
-          label: "My access",
-          caption:
-            "See active grants, remaining expiry terms and one-click options to extend or give up access.",
-          file: "my-access.png",
-          alt: "dopusk web panel: My access screen showing active grants and expiry progress bars",
-        },
-        {
-          id: "resource",
-          icon: "fileText",
-          label: "Access card",
-          caption:
-            "Inspect who currently holds an entitlement, its approval rules, owners and reconciliation mode.",
-          file: "resource.png",
-          alt: "dopusk web panel: access card with current holders, properties and inherited system owners",
-        },
-      ],
-    },
-    approve: {
-      id: "approvals",
-      eyebrow: "Web panel · Decisions & people",
-      title: "Clear approvals and single-action offboarding",
-      lead: "Owners decide in one queue, track per-item delivery and revoke every grant when someone leaves.",
-      switcherLabel: "Approvals and people screens",
-      screens: [
-        {
-          id: "approvals",
-          icon: "checkSquare",
-          label: "Approval queue",
-          caption:
-            "Review pending requests grouped by requester, with batch decisions and strict separation of duties.",
-          file: "approvals.png",
-          alt: "dopusk web panel: approval queue listing items awaiting a decision",
-        },
-        {
-          id: "request",
-          icon: "inbox",
-          label: "Request detail",
-          caption:
-            "Track every item’s approval step, provisioning stage and chronological activity in one card.",
-          file: "request.png",
-          alt: "dopusk web panel: request detail showing pending approval steps, progress bars and activity",
-        },
-        {
-          id: "person",
-          icon: "users",
-          label: "People & offboarding",
-          caption:
-            "View all active grants and history for a teammate, and disable accounts with full revocation in one flow.",
-          file: "person.png",
-          alt: "dopusk web panel: person card with active grants, activity timeline and offboarding action",
-        },
-      ],
-    },
-    control: {
-      id: "control",
-      eyebrow: "Web panel · Governance",
-      title: "Spot drift early and verify every change",
-      lead: "Scheduled reconciliation surfaces manual changes, backed by a database-enforced audit log.",
-      switcherLabel: "Reconciliation and audit screens",
-      screens: [
-        {
-          id: "drift",
-          icon: "gitCompare",
-          label: "Reconciliation",
-          caption:
-            "Compare target systems against dopusk and accept, link or enforce extra and missing grants.",
-          file: "drift.png",
-          alt: "dopusk web panel: reconciliation screen showing detected drift items and system mode",
-        },
-        {
-          id: "audit",
-          icon: "fileText",
-          label: "Audit log",
-          caption:
-            "Filter every request, decision, grant, revocation and setting change in an append-only ledger.",
-          file: "audit.png",
-          alt: "dopusk web panel: filterable append-only audit log table",
-        },
-      ],
-    },
+  panel: {
+    eyebrow: "Web panel",
+    title: "Every workflow in one calm interface",
+    lead: "Switch between screens to inspect catalog requests, approvals, offboarding, drift reconciliation and the audit log.",
+    switcherLabel: "Panel screens",
+    screens: [
+      {
+        id: "catalog",
+        icon: "grid",
+        label: "Access catalog",
+        caption:
+          "Browse entitlements with owners and durations, and assemble a multi-item request in the side cart.",
+        file: "catalog.png",
+        alt: "dopusk web panel: access catalog table with system filters, duration rules and an open request cart",
+      },
+      {
+        id: "approvals",
+        icon: "checkSquare",
+        label: "Approvals",
+        caption:
+          "Review pending requests grouped by requester, with batch decisions and strict separation of duties.",
+        file: "approvals.png",
+        alt: "dopusk web panel: approval queue listing items awaiting a decision",
+      },
+      {
+        id: "request",
+        icon: "inbox",
+        label: "Request detail",
+        caption:
+          "Track every item’s approval step, provisioning stage and chronological activity in one card.",
+        file: "request.png",
+        alt: "dopusk web panel: request detail showing pending approval steps, progress bars and activity",
+      },
+      {
+        id: "my-access",
+        icon: "key",
+        label: "My access",
+        caption:
+          "See active grants, remaining expiry terms and one-click options to extend or give up access.",
+        file: "my-access.png",
+        alt: "dopusk web panel: My access screen showing active grants and expiry progress bars",
+      },
+      {
+        id: "resource",
+        icon: "fileText",
+        label: "Access card",
+        caption:
+          "Inspect who currently holds an entitlement, its approval rules, owners and reconciliation mode.",
+        file: "resource.png",
+        alt: "dopusk web panel: access card with current holders, properties and inherited system owners",
+      },
+      {
+        id: "person",
+        icon: "users",
+        label: "People & offboarding",
+        caption:
+          "View all active grants and history for a teammate, and disable accounts with full revocation in one flow.",
+        file: "person.png",
+        alt: "dopusk web panel: person card with active grants, activity timeline and offboarding action",
+      },
+      {
+        id: "drift",
+        icon: "gitCompare",
+        label: "Reconciliation",
+        caption:
+          "Compare target systems against dopusk and accept, link or enforce extra and missing grants.",
+        file: "drift.png",
+        alt: "dopusk web panel: reconciliation screen showing detected drift items and system mode",
+      },
+      {
+        id: "audit",
+        icon: "fileText",
+        label: "Audit log",
+        caption:
+          "Filter every request, decision, grant, revocation and setting change in an append-only ledger.",
+        file: "audit.png",
+        alt: "dopusk web panel: filterable append-only audit log table",
+      },
+    ],
   },
   features: {
     eyebrow: "Capabilities",
     title: "Built for day-two operations",
-    lead: "Keep target systems aligned without sitting in the sign-in path of your tools.",
+    lead: "Keep target systems aligned without sitting in the SSO sign-in path of your tools.",
     cards: [
       {
         art: "catalog",
@@ -194,7 +172,7 @@ export const en = {
       },
       {
         art: "isolated",
-        title: "Never in the sign-in path",
+        title: "Out of the SSO path",
         text: "If dopusk is down, granted access keeps working. Connector secrets stay isolated in the worker process.",
       },
     ],
@@ -259,27 +237,51 @@ export const en = {
     link: { label: "Read the architecture guide", path: "docs/ARCHITECTURE.md" },
   },
   install: {
-    eyebrow: "Get started",
-    title: "Run dopusk on your own infrastructure",
-    lead: "Try the full local stand in Docker Compose in a few minutes, or deploy on Kubernetes or a single host.",
-    standHeader: "local stand · Bun + Docker Compose",
-    standNote:
-      "Starts PostgreSQL, a test identity realm, a mail catcher and a stub target system on localhost.",
-    standCta: "Quick start guide",
-    standLink: { label: "Quick start guide", path: "README.md#quick-start" },
-    githubCta: "View on GitHub",
-    options: [
+    eyebrow: "Install",
+    title: "Self-hosted: run dopusk anywhere",
+    lead: "Choose a deployment path — from a local stand to production on Docker Compose or Kubernetes.",
+    switcherLabel: "Deployment options",
+    methods: [
       {
-        icon: "server",
-        title: "Kubernetes",
-        text: "Helm chart and container image on GHCR, referencing existing Secrets rather than inline values.",
-        link: { label: "Installation guide", path: "docs/INSTALL.md" },
+        id: "stand",
+        icon: "terminal",
+        label: "Local stand",
+        summary:
+          "Full local stand on localhost with PostgreSQL, test IdP, mail catcher and stub connector.",
+        commands: [
+          "git clone https://github.com/Nottoad/dopusk.git",
+          "cd dopusk && bun install",
+          "bun run stand:up",
+          "bun run stand:seed",
+        ],
+        link: { label: "Quick start guide", path: "README.md#quick-start" },
       },
       {
-        icon: "terminal",
-        title: "Docker Compose",
-        text: "All processes on one host with endpoints and secrets configured in a single file.",
-        link: { label: "Compose on one host", path: "deploy/compose/minimal/README.md" },
+        id: "compose",
+        icon: "server",
+        label: "Docker Compose",
+        summary:
+          "Single-host deployment with PostgreSQL, `migrate`, `api` and `worker` configured in one `.env` file.",
+        commands: [
+          "cd deploy/compose/minimal",
+          "cp .env.example .env && chmod 600 .env",
+          "docker compose config -q",
+          "docker compose up -d",
+        ],
+        link: { label: "Docker Compose guide", path: "deploy/compose/minimal/README.md" },
+      },
+      {
+        id: "k8s",
+        icon: "settings",
+        label: "Kubernetes",
+        summary:
+          "Helm chart and container image on GHCR referencing existing Kubernetes Secrets and NetworkPolicies.",
+        commands: [
+          "helm upgrade --install dopusk oci://ghcr.io/nottoad/charts/dopusk \\",
+          "  --namespace dopusk --create-namespace \\",
+          "  -f values.yaml",
+        ],
+        link: { label: "Kubernetes installation guide", path: "docs/INSTALL.md" },
       },
     ],
   },
