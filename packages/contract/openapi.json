@@ -6271,6 +6271,10 @@
                               "escalationReason": {
                                 "type": "string",
                                 "const": "no_other_owner"
+                              },
+                              "escalation": {
+                                "type": "string",
+                                "const": "no_other_owner"
                               }
                             },
                             "required": ["kind"],
@@ -6491,6 +6495,10 @@
                                         "escalationReason": {
                                           "type": "string",
                                           "const": "no_other_owner"
+                                        },
+                                        "escalation": {
+                                          "type": "string",
+                                          "const": "no_other_owner"
                                         }
                                       },
                                       "required": ["kind"],
@@ -6560,6 +6568,14 @@
                                     },
                                     "comment": {
                                       "type": "string"
+                                    },
+                                    "role": {
+                                      "type": "string",
+                                      "enum": ["owner", "systemOwner", "admin"]
+                                    },
+                                    "escalation": {
+                                      "type": "string",
+                                      "const": "no_other_owner"
                                     }
                                   },
                                   "required": ["stage", "step", "at", "actor"],
@@ -6625,6 +6641,14 @@
                                     },
                                     "comment": {
                                       "type": "string"
+                                    },
+                                    "role": {
+                                      "type": "string",
+                                      "enum": ["owner", "systemOwner", "admin"]
+                                    },
+                                    "escalation": {
+                                      "type": "string",
+                                      "const": "no_other_owner"
                                     }
                                   },
                                   "required": ["stage", "step", "at", "actor"],
@@ -6641,6 +6665,26 @@
                                       "type": "string",
                                       "format": "date-time",
                                       "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                                    },
+                                    "attempts": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "reason": {
+                                      "type": "string",
+                                      "enum": [
+                                        "account_missing",
+                                        "group_missing",
+                                        "role_missing",
+                                        "system_denied",
+                                        "protected_account",
+                                        "email_missing",
+                                        "email_mismatch",
+                                        "mail_not_configured",
+                                        "system_unavailable",
+                                        "unknown"
+                                      ]
                                     }
                                   },
                                   "required": ["stage"],
@@ -6657,6 +6701,10 @@
                                       "type": "string",
                                       "format": "date-time",
                                       "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                                    },
+                                    "outcome": {
+                                      "type": "string",
+                                      "enum": ["changed", "already"]
                                     }
                                   },
                                   "required": ["stage", "at"],
@@ -6688,6 +6736,11 @@
                                         "system_unavailable",
                                         "unknown"
                                       ]
+                                    },
+                                    "attempts": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
                                     }
                                   },
                                   "required": ["stage", "reason"],
@@ -7020,6 +7073,40 @@
                             "maximum": 9007199254740991
                           },
                           "grantedCount": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "systems": {
+                            "maxItems": 2,
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "code": {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                "name": {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                "mark": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 11
+                                },
+                                "iconAt": {
+                                  "type": "string",
+                                  "format": "date-time",
+                                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                                }
+                              },
+                              "required": ["code", "name", "mark"],
+                              "additionalProperties": false
+                            }
+                          },
+                          "systemsCount": {
                             "type": "integer",
                             "minimum": 0,
                             "maximum": 9007199254740991
@@ -7506,6 +7593,10 @@
                               "escalationReason": {
                                 "type": "string",
                                 "const": "no_other_owner"
+                              },
+                              "escalation": {
+                                "type": "string",
+                                "const": "no_other_owner"
                               }
                             },
                             "required": ["kind"],
@@ -7726,6 +7817,10 @@
                                         "escalationReason": {
                                           "type": "string",
                                           "const": "no_other_owner"
+                                        },
+                                        "escalation": {
+                                          "type": "string",
+                                          "const": "no_other_owner"
                                         }
                                       },
                                       "required": ["kind"],
@@ -7795,6 +7890,14 @@
                                     },
                                     "comment": {
                                       "type": "string"
+                                    },
+                                    "role": {
+                                      "type": "string",
+                                      "enum": ["owner", "systemOwner", "admin"]
+                                    },
+                                    "escalation": {
+                                      "type": "string",
+                                      "const": "no_other_owner"
                                     }
                                   },
                                   "required": ["stage", "step", "at", "actor"],
@@ -7860,6 +7963,14 @@
                                     },
                                     "comment": {
                                       "type": "string"
+                                    },
+                                    "role": {
+                                      "type": "string",
+                                      "enum": ["owner", "systemOwner", "admin"]
+                                    },
+                                    "escalation": {
+                                      "type": "string",
+                                      "const": "no_other_owner"
                                     }
                                   },
                                   "required": ["stage", "step", "at", "actor"],
@@ -7876,6 +7987,26 @@
                                       "type": "string",
                                       "format": "date-time",
                                       "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                                    },
+                                    "attempts": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "reason": {
+                                      "type": "string",
+                                      "enum": [
+                                        "account_missing",
+                                        "group_missing",
+                                        "role_missing",
+                                        "system_denied",
+                                        "protected_account",
+                                        "email_missing",
+                                        "email_mismatch",
+                                        "mail_not_configured",
+                                        "system_unavailable",
+                                        "unknown"
+                                      ]
                                     }
                                   },
                                   "required": ["stage"],
@@ -7892,6 +8023,10 @@
                                       "type": "string",
                                       "format": "date-time",
                                       "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                                    },
+                                    "outcome": {
+                                      "type": "string",
+                                      "enum": ["changed", "already"]
                                     }
                                   },
                                   "required": ["stage", "at"],
@@ -7923,6 +8058,11 @@
                                         "system_unavailable",
                                         "unknown"
                                       ]
+                                    },
+                                    "attempts": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
                                     }
                                   },
                                   "required": ["stage", "reason"],
@@ -8471,6 +8611,10 @@
                               "escalationReason": {
                                 "type": "string",
                                 "const": "no_other_owner"
+                              },
+                              "escalation": {
+                                "type": "string",
+                                "const": "no_other_owner"
                               }
                             },
                             "required": ["kind"],
@@ -8691,6 +8835,10 @@
                                         "escalationReason": {
                                           "type": "string",
                                           "const": "no_other_owner"
+                                        },
+                                        "escalation": {
+                                          "type": "string",
+                                          "const": "no_other_owner"
                                         }
                                       },
                                       "required": ["kind"],
@@ -8760,6 +8908,14 @@
                                     },
                                     "comment": {
                                       "type": "string"
+                                    },
+                                    "role": {
+                                      "type": "string",
+                                      "enum": ["owner", "systemOwner", "admin"]
+                                    },
+                                    "escalation": {
+                                      "type": "string",
+                                      "const": "no_other_owner"
                                     }
                                   },
                                   "required": ["stage", "step", "at", "actor"],
@@ -8825,6 +8981,14 @@
                                     },
                                     "comment": {
                                       "type": "string"
+                                    },
+                                    "role": {
+                                      "type": "string",
+                                      "enum": ["owner", "systemOwner", "admin"]
+                                    },
+                                    "escalation": {
+                                      "type": "string",
+                                      "const": "no_other_owner"
                                     }
                                   },
                                   "required": ["stage", "step", "at", "actor"],
@@ -8841,6 +9005,26 @@
                                       "type": "string",
                                       "format": "date-time",
                                       "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                                    },
+                                    "attempts": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "reason": {
+                                      "type": "string",
+                                      "enum": [
+                                        "account_missing",
+                                        "group_missing",
+                                        "role_missing",
+                                        "system_denied",
+                                        "protected_account",
+                                        "email_missing",
+                                        "email_mismatch",
+                                        "mail_not_configured",
+                                        "system_unavailable",
+                                        "unknown"
+                                      ]
                                     }
                                   },
                                   "required": ["stage"],
@@ -8857,6 +9041,10 @@
                                       "type": "string",
                                       "format": "date-time",
                                       "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                                    },
+                                    "outcome": {
+                                      "type": "string",
+                                      "enum": ["changed", "already"]
                                     }
                                   },
                                   "required": ["stage", "at"],
@@ -8888,6 +9076,11 @@
                                         "system_unavailable",
                                         "unknown"
                                       ]
+                                    },
+                                    "attempts": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
                                     }
                                   },
                                   "required": ["stage", "reason"],
@@ -9291,6 +9484,10 @@
                         "escalationReason": {
                           "type": "string",
                           "const": "no_other_owner"
+                        },
+                        "escalation": {
+                          "type": "string",
+                          "const": "no_other_owner"
                         }
                       },
                       "required": ["kind"],
@@ -9505,6 +9702,10 @@
                                   "escalationReason": {
                                     "type": "string",
                                     "const": "no_other_owner"
+                                  },
+                                  "escalation": {
+                                    "type": "string",
+                                    "const": "no_other_owner"
                                   }
                                 },
                                 "required": ["kind"],
@@ -9574,6 +9775,14 @@
                               },
                               "comment": {
                                 "type": "string"
+                              },
+                              "role": {
+                                "type": "string",
+                                "enum": ["owner", "systemOwner", "admin"]
+                              },
+                              "escalation": {
+                                "type": "string",
+                                "const": "no_other_owner"
                               }
                             },
                             "required": ["stage", "step", "at", "actor"],
@@ -9639,6 +9848,14 @@
                               },
                               "comment": {
                                 "type": "string"
+                              },
+                              "role": {
+                                "type": "string",
+                                "enum": ["owner", "systemOwner", "admin"]
+                              },
+                              "escalation": {
+                                "type": "string",
+                                "const": "no_other_owner"
                               }
                             },
                             "required": ["stage", "step", "at", "actor"],
@@ -9655,6 +9872,26 @@
                                 "type": "string",
                                 "format": "date-time",
                                 "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                              },
+                              "attempts": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "reason": {
+                                "type": "string",
+                                "enum": [
+                                  "account_missing",
+                                  "group_missing",
+                                  "role_missing",
+                                  "system_denied",
+                                  "protected_account",
+                                  "email_missing",
+                                  "email_mismatch",
+                                  "mail_not_configured",
+                                  "system_unavailable",
+                                  "unknown"
+                                ]
                               }
                             },
                             "required": ["stage"],
@@ -9671,6 +9908,10 @@
                                 "type": "string",
                                 "format": "date-time",
                                 "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                              },
+                              "outcome": {
+                                "type": "string",
+                                "enum": ["changed", "already"]
                               }
                             },
                             "required": ["stage", "at"],
@@ -9702,6 +9943,11 @@
                                   "system_unavailable",
                                   "unknown"
                                 ]
+                              },
+                              "attempts": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
                               }
                             },
                             "required": ["stage", "reason"],
@@ -10985,6 +11231,10 @@
                             "escalationReason": {
                               "type": "string",
                               "const": "no_other_owner"
+                            },
+                            "escalation": {
+                              "type": "string",
+                              "const": "no_other_owner"
                             }
                           },
                           "required": ["kind"],
@@ -11199,6 +11449,10 @@
                                       "escalationReason": {
                                         "type": "string",
                                         "const": "no_other_owner"
+                                      },
+                                      "escalation": {
+                                        "type": "string",
+                                        "const": "no_other_owner"
                                       }
                                     },
                                     "required": ["kind"],
@@ -11268,6 +11522,14 @@
                                   },
                                   "comment": {
                                     "type": "string"
+                                  },
+                                  "role": {
+                                    "type": "string",
+                                    "enum": ["owner", "systemOwner", "admin"]
+                                  },
+                                  "escalation": {
+                                    "type": "string",
+                                    "const": "no_other_owner"
                                   }
                                 },
                                 "required": ["stage", "step", "at", "actor"],
@@ -11333,6 +11595,14 @@
                                   },
                                   "comment": {
                                     "type": "string"
+                                  },
+                                  "role": {
+                                    "type": "string",
+                                    "enum": ["owner", "systemOwner", "admin"]
+                                  },
+                                  "escalation": {
+                                    "type": "string",
+                                    "const": "no_other_owner"
                                   }
                                 },
                                 "required": ["stage", "step", "at", "actor"],
@@ -11349,6 +11619,26 @@
                                     "type": "string",
                                     "format": "date-time",
                                     "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                                  },
+                                  "attempts": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "reason": {
+                                    "type": "string",
+                                    "enum": [
+                                      "account_missing",
+                                      "group_missing",
+                                      "role_missing",
+                                      "system_denied",
+                                      "protected_account",
+                                      "email_missing",
+                                      "email_mismatch",
+                                      "mail_not_configured",
+                                      "system_unavailable",
+                                      "unknown"
+                                    ]
                                   }
                                 },
                                 "required": ["stage"],
@@ -11365,6 +11655,10 @@
                                     "type": "string",
                                     "format": "date-time",
                                     "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                                  },
+                                  "outcome": {
+                                    "type": "string",
+                                    "enum": ["changed", "already"]
                                   }
                                 },
                                 "required": ["stage", "at"],
@@ -11396,6 +11690,11 @@
                                       "system_unavailable",
                                       "unknown"
                                     ]
+                                  },
+                                  "attempts": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
                                   }
                                 },
                                 "required": ["stage", "reason"],
@@ -12464,6 +12763,10 @@
                               "escalationReason": {
                                 "type": "string",
                                 "const": "no_other_owner"
+                              },
+                              "escalation": {
+                                "type": "string",
+                                "const": "no_other_owner"
                               }
                             },
                             "required": ["kind"],
@@ -12684,6 +12987,10 @@
                                         "escalationReason": {
                                           "type": "string",
                                           "const": "no_other_owner"
+                                        },
+                                        "escalation": {
+                                          "type": "string",
+                                          "const": "no_other_owner"
                                         }
                                       },
                                       "required": ["kind"],
@@ -12753,6 +13060,14 @@
                                     },
                                     "comment": {
                                       "type": "string"
+                                    },
+                                    "role": {
+                                      "type": "string",
+                                      "enum": ["owner", "systemOwner", "admin"]
+                                    },
+                                    "escalation": {
+                                      "type": "string",
+                                      "const": "no_other_owner"
                                     }
                                   },
                                   "required": ["stage", "step", "at", "actor"],
@@ -12818,6 +13133,14 @@
                                     },
                                     "comment": {
                                       "type": "string"
+                                    },
+                                    "role": {
+                                      "type": "string",
+                                      "enum": ["owner", "systemOwner", "admin"]
+                                    },
+                                    "escalation": {
+                                      "type": "string",
+                                      "const": "no_other_owner"
                                     }
                                   },
                                   "required": ["stage", "step", "at", "actor"],
@@ -12834,6 +13157,26 @@
                                       "type": "string",
                                       "format": "date-time",
                                       "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                                    },
+                                    "attempts": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "reason": {
+                                      "type": "string",
+                                      "enum": [
+                                        "account_missing",
+                                        "group_missing",
+                                        "role_missing",
+                                        "system_denied",
+                                        "protected_account",
+                                        "email_missing",
+                                        "email_mismatch",
+                                        "mail_not_configured",
+                                        "system_unavailable",
+                                        "unknown"
+                                      ]
                                     }
                                   },
                                   "required": ["stage"],
@@ -12850,6 +13193,10 @@
                                       "type": "string",
                                       "format": "date-time",
                                       "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                                    },
+                                    "outcome": {
+                                      "type": "string",
+                                      "enum": ["changed", "already"]
                                     }
                                   },
                                   "required": ["stage", "at"],
@@ -12881,6 +13228,11 @@
                                         "system_unavailable",
                                         "unknown"
                                       ]
+                                    },
+                                    "attempts": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
                                     }
                                   },
                                   "required": ["stage", "reason"],
@@ -14956,6 +15308,10 @@
                               "escalationReason": {
                                 "type": "string",
                                 "const": "no_other_owner"
+                              },
+                              "escalation": {
+                                "type": "string",
+                                "const": "no_other_owner"
                               }
                             },
                             "required": ["kind"],
@@ -15176,6 +15532,10 @@
                                         "escalationReason": {
                                           "type": "string",
                                           "const": "no_other_owner"
+                                        },
+                                        "escalation": {
+                                          "type": "string",
+                                          "const": "no_other_owner"
                                         }
                                       },
                                       "required": ["kind"],
@@ -15245,6 +15605,14 @@
                                     },
                                     "comment": {
                                       "type": "string"
+                                    },
+                                    "role": {
+                                      "type": "string",
+                                      "enum": ["owner", "systemOwner", "admin"]
+                                    },
+                                    "escalation": {
+                                      "type": "string",
+                                      "const": "no_other_owner"
                                     }
                                   },
                                   "required": ["stage", "step", "at", "actor"],
@@ -15310,6 +15678,14 @@
                                     },
                                     "comment": {
                                       "type": "string"
+                                    },
+                                    "role": {
+                                      "type": "string",
+                                      "enum": ["owner", "systemOwner", "admin"]
+                                    },
+                                    "escalation": {
+                                      "type": "string",
+                                      "const": "no_other_owner"
                                     }
                                   },
                                   "required": ["stage", "step", "at", "actor"],
@@ -15326,6 +15702,26 @@
                                       "type": "string",
                                       "format": "date-time",
                                       "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                                    },
+                                    "attempts": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "reason": {
+                                      "type": "string",
+                                      "enum": [
+                                        "account_missing",
+                                        "group_missing",
+                                        "role_missing",
+                                        "system_denied",
+                                        "protected_account",
+                                        "email_missing",
+                                        "email_mismatch",
+                                        "mail_not_configured",
+                                        "system_unavailable",
+                                        "unknown"
+                                      ]
                                     }
                                   },
                                   "required": ["stage"],
@@ -15342,6 +15738,10 @@
                                       "type": "string",
                                       "format": "date-time",
                                       "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                                    },
+                                    "outcome": {
+                                      "type": "string",
+                                      "enum": ["changed", "already"]
                                     }
                                   },
                                   "required": ["stage", "at"],
@@ -15373,6 +15773,11 @@
                                         "system_unavailable",
                                         "unknown"
                                       ]
+                                    },
+                                    "attempts": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
                                     }
                                   },
                                   "required": ["stage", "reason"],
@@ -16440,6 +16845,10 @@
                               "escalationReason": {
                                 "type": "string",
                                 "const": "no_other_owner"
+                              },
+                              "escalation": {
+                                "type": "string",
+                                "const": "no_other_owner"
                               }
                             },
                             "required": ["kind"],
@@ -16660,6 +17069,10 @@
                                         "escalationReason": {
                                           "type": "string",
                                           "const": "no_other_owner"
+                                        },
+                                        "escalation": {
+                                          "type": "string",
+                                          "const": "no_other_owner"
                                         }
                                       },
                                       "required": ["kind"],
@@ -16729,6 +17142,14 @@
                                     },
                                     "comment": {
                                       "type": "string"
+                                    },
+                                    "role": {
+                                      "type": "string",
+                                      "enum": ["owner", "systemOwner", "admin"]
+                                    },
+                                    "escalation": {
+                                      "type": "string",
+                                      "const": "no_other_owner"
                                     }
                                   },
                                   "required": ["stage", "step", "at", "actor"],
@@ -16794,6 +17215,14 @@
                                     },
                                     "comment": {
                                       "type": "string"
+                                    },
+                                    "role": {
+                                      "type": "string",
+                                      "enum": ["owner", "systemOwner", "admin"]
+                                    },
+                                    "escalation": {
+                                      "type": "string",
+                                      "const": "no_other_owner"
                                     }
                                   },
                                   "required": ["stage", "step", "at", "actor"],
@@ -16810,6 +17239,26 @@
                                       "type": "string",
                                       "format": "date-time",
                                       "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                                    },
+                                    "attempts": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "reason": {
+                                      "type": "string",
+                                      "enum": [
+                                        "account_missing",
+                                        "group_missing",
+                                        "role_missing",
+                                        "system_denied",
+                                        "protected_account",
+                                        "email_missing",
+                                        "email_mismatch",
+                                        "mail_not_configured",
+                                        "system_unavailable",
+                                        "unknown"
+                                      ]
                                     }
                                   },
                                   "required": ["stage"],
@@ -16826,6 +17275,10 @@
                                       "type": "string",
                                       "format": "date-time",
                                       "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                                    },
+                                    "outcome": {
+                                      "type": "string",
+                                      "enum": ["changed", "already"]
                                     }
                                   },
                                   "required": ["stage", "at"],
@@ -16857,6 +17310,11 @@
                                         "system_unavailable",
                                         "unknown"
                                       ]
+                                    },
+                                    "attempts": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
                                     }
                                   },
                                   "required": ["stage", "reason"],

@@ -765,4 +765,96 @@ describe("Requests HTTP API (/api/requests, /api/request-items)", () => {
     expect((await call("POST", "/api/request-items/999999/cancel", "user2", {})).status).toBe(404);
     expect((await call("GET", "/api/requests/999999", "user2")).status).toBe(404);
   });
+
+  it("lists the first two distinct systems in item order and counts all systems", async () => {
+    const iconAt = clock.now();
+    const [reporting, sourceControl] = await db
+      .insertInto("target_system")
+      .values([
+        {
+          code: "reporting",
+          name: "Reporting",
+          connector_type: "keycloak",
+          mark: 3,
+          icon: Buffer.from([1]),
+          icon_type: "image/png",
+          icon_at: iconAt,
+        },
+        { code: "source-control", name: "Source Control", connector_type: "gitlab", mark: 5 },
+      ])
+      .returning("id")
+      .execute();
+    if (!reporting || !sourceControl) {
+      throw new Error("Missing test systems");
+    }
+    const entitlements = await db
+      .insertInto("entitlement")
+      .values([
+        {
+          system_id: reporting.id,
+          code: "viewer",
+          name: "Viewer",
+          external_ref: '{"object":"/viewer"}',
+        },
+        {
+          system_id: reporting.id,
+          code: "editor",
+          name: "Editor",
+          external_ref: '{"object":"/editor"}',
+        },
+        {
+          system_id: sourceControl.id,
+          code: "reader",
+          name: "Reader",
+          external_ref: '{"object":"reader"}',
+        },
+      ])
+      .returning("id")
+      .execute();
+    const request = await db
+      .insertInto("request")
+      .values({
+        kind: "access",
+        author_id: String(people.user3),
+        beneficiary_id: String(people.user3),
+        justification: "Access across systems",
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    await db
+      .insertInto("request_item")
+      .values(
+        [...entitlements.map((entitlement) => entitlement.id), String(stdEntId)].map(
+          (entitlementId) => ({ request_id: request.id, entitlement_id: entitlementId }),
+        ),
+      )
+      .execute();
+    const offboarding = await db
+      .insertInto("request")
+      .values({
+        kind: "offboarding",
+        author_id: String(people.admin),
+        beneficiary_id: String(people.user3),
+        justification: "Offboarding without request items",
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+
+    const response = await call("GET", "/api/requests?scope=all", "admin");
+    expect(response.status).toBe(200);
+    const { items } = requestsListResponseSchema.parse(response.body);
+    expect(items.find((item) => item.id === Number(request.id))).toMatchObject({
+      itemsCount: 4,
+      systems: [
+        { code: "reporting", name: "Reporting", mark: 3, iconAt: iconAt.toISOString() },
+        { code: "source-control", name: "Source Control", mark: 5 },
+      ],
+      systemsCount: 3,
+    });
+    expect(items.find((item) => item.id === Number(offboarding.id))).toMatchObject({
+      itemsCount: 0,
+      systems: [],
+      systemsCount: 0,
+    });
+  });
 });

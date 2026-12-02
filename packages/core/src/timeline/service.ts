@@ -9,6 +9,7 @@ import type {
 } from "@dopusk/contract";
 import { connectorErrorReasonSchema } from "@dopusk/contract";
 import type { Json } from "@dopusk/db";
+import { sql } from "kysely";
 import type { Actor } from "../actor";
 import { type ItemApprovers, resolveApproversForItems, type StepApprovers } from "../approvals";
 import { AUDIT_ACTION, AUDIT_OBJECT_TYPE } from "../audit";
@@ -37,6 +38,7 @@ interface GrantSummary {
 interface SyncTaskSummary {
   grantId: string;
   status: string;
+  attempts: number;
   result: Json | null;
   lastError: string | null;
   createdAt: Date;
@@ -59,6 +61,8 @@ interface FailedAuditInfo {
   reason?: ConnectorErrorReason;
 }
 
+type ProvisionOutcome = NonNullable<Extract<TimelineStep, { stage: "provisioned" }>["outcome"]>;
+
 const CONNECTOR_ERROR_REASON_SET: ReadonlySet<string> = new Set(connectorErrorReasonSchema.options);
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
@@ -68,6 +72,16 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
 function asConnectorErrorReason(value: unknown): ConnectorErrorReason | undefined {
   return typeof value === "string" && CONNECTOR_ERROR_REASON_SET.has(value)
     ? (value as ConnectorErrorReason)
+    : undefined;
+}
+
+function asProvisionOutcome(value: unknown): ProvisionOutcome | undefined {
+  return value === "changed" || value === "already" ? value : undefined;
+}
+
+function auditId(value: unknown): string | undefined {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0
+    ? String(value)
     : undefined;
 }
 
@@ -96,7 +110,7 @@ function toCurrentApprovers(approvers: StepApprovers): CurrentApprovers {
     ...(approvers.people !== undefined ? { people: approvers.people } : {}),
     ...(approvers.noApprover !== undefined ? { noApprover: approvers.noApprover } : {}),
     ...(approvers.escalationReason !== undefined
-      ? { escalationReason: approvers.escalationReason }
+      ? { escalationReason: approvers.escalationReason, escalation: approvers.escalationReason }
       : {}),
   };
 }
@@ -164,10 +178,14 @@ function syncTaskPhase(idempotencyKey: string): keyof GrantSyncTasks {
 async function loadLatestGrantSyncTasks(
   db: RequestsDb,
   grantIds: readonly string[],
-): Promise<Map<string, GrantSyncTasks>> {
+): Promise<{
+  latestByGrantId: Map<string, GrantSyncTasks>;
+  activeByTaskId: Map<string, SyncTaskSummary>;
+}> {
   const latestByGrantId = new Map<string, GrantSyncTasks>();
+  const activeByTaskId = new Map<string, SyncTaskSummary>();
   if (grantIds.length === 0) {
-    return latestByGrantId;
+    return { latestByGrantId, activeByTaskId };
   }
 
   const rows = await db
@@ -176,6 +194,7 @@ async function loadLatestGrantSyncTasks(
       "id",
       "grant_id",
       "status",
+      "attempts",
       "result",
       "last_error",
       "idempotency_key",
@@ -199,19 +218,22 @@ async function loadLatestGrantSyncTasks(
       latestByGrantId.set(row.grant_id, tasks);
     }
     const phase = syncTaskPhase(row.idempotency_key);
-    if (tasks[phase] === undefined) {
-      tasks[phase] = {
-        grantId: row.grant_id,
-        status: row.status,
-        result: row.result,
-        lastError: row.last_error,
-        createdAt: row.created_at,
-        finishedAt: row.finished_at,
-      };
+    const task = {
+      grantId: row.grant_id,
+      status: row.status,
+      attempts: row.attempts,
+      result: row.result,
+      lastError: row.last_error,
+      createdAt: row.created_at,
+      finishedAt: row.finished_at,
+    };
+    tasks[phase] ??= task;
+    if (phase === "active") {
+      activeByTaskId.set(row.id, task);
     }
   }
 
-  return latestByGrantId;
+  return { latestByGrantId, activeByTaskId };
 }
 
 async function loadItemAuditContext(
@@ -222,23 +244,41 @@ async function loadItemAuditContext(
   cancelByItemId: Map<string, CancelAuditInfo>;
   failedByItemId: Map<string, FailedAuditInfo>;
   failedByGrantId: Map<string, FailedAuditInfo>;
+  escalatedDecisions: Set<string>;
+  extensionTaskByItemId: Map<string, string>;
+  outcomeByItemId: Map<string, ProvisionOutcome>;
 }> {
   const cancelByItemId = new Map<string, CancelAuditInfo>();
   const failedByItemId = new Map<string, FailedAuditInfo>();
   const failedByGrantId = new Map<string, FailedAuditInfo>();
+  const escalatedDecisions = new Set<string>();
+  const extensionTaskByItemId = new Map<string, string>();
+  const outcomeByItemId = new Map<string, ProvisionOutcome>();
+  const context = {
+    cancelByItemId,
+    failedByItemId,
+    failedByGrantId,
+    escalatedDecisions,
+    extensionTaskByItemId,
+    outcomeByItemId,
+  };
 
   if (itemIds.length === 0) {
-    return { cancelByItemId, failedByItemId, failedByGrantId };
+    return context;
   }
 
   const rows = await db
     .selectFrom("audit_event")
-    .select(["action", "object_type", "object_id", "occurred_at", "details"])
+    .select(["action", "object_type", "object_id", "occurred_at", "actor_id", "details"])
     .where((eb) => {
       const itemFilter = eb.and([
         eb("object_type", "=", AUDIT_OBJECT_TYPE.REQUEST_ITEM),
         eb("object_id", "in", itemIds),
-        eb("action", "in", [AUDIT_ACTION.REQUEST_ITEM_CANCELLED, AUDIT_ACTION.GRANT_FAILED]),
+        eb("action", "in", [
+          AUDIT_ACTION.REQUEST_ITEM_CANCELLED,
+          AUDIT_ACTION.GRANT_FAILED,
+          AUDIT_ACTION.DECISION_RECORDED,
+        ]),
       ]);
       if (grantIds.length === 0) {
         return itemFilter;
@@ -248,7 +288,13 @@ async function loadItemAuditContext(
         eb.and([
           eb("object_type", "=", AUDIT_OBJECT_TYPE.ACCESS_GRANT),
           eb("object_id", "in", grantIds),
-          eb("action", "=", AUDIT_ACTION.GRANT_FAILED),
+          eb.or([
+            eb("action", "=", AUDIT_ACTION.GRANT_FAILED),
+            eb.and([
+              eb("action", "in", [AUDIT_ACTION.GRANT_EXTENDED, AUDIT_ACTION.GRANT_ACTIVATED]),
+              eb(sql<string>`${eb.ref("details")}->>'requestItemId'`, "in", itemIds),
+            ]),
+          ]),
         ]),
       ]);
     })
@@ -260,6 +306,40 @@ async function loadItemAuditContext(
       continue;
     }
     const details = isPlainRecord(row.details) ? row.details : undefined;
+    if (
+      row.action === AUDIT_ACTION.DECISION_RECORDED ||
+      row.action === AUDIT_ACTION.GRANT_EXTENDED
+    ) {
+      const isExtension = row.action === AUDIT_ACTION.GRANT_EXTENDED;
+      const itemId = isExtension ? auditId(details?.requestItemId) : row.object_id;
+      const decision = isExtension ? "approved" : details?.decision;
+      const step = details?.step;
+      if (itemId !== undefined) {
+        if (
+          details?.escalationReason === "no_other_owner" &&
+          row.actor_id !== null &&
+          (step === 1 || step === 2) &&
+          (decision === "approved" || decision === "rejected")
+        ) {
+          escalatedDecisions.add(`${itemId}:${step}:${row.actor_id}:${decision}`);
+        }
+        const taskId = isExtension ? auditId(details?.taskId) : undefined;
+        if (taskId !== undefined && !extensionTaskByItemId.has(itemId)) {
+          extensionTaskByItemId.set(itemId, taskId);
+        }
+      }
+      continue;
+    }
+
+    if (row.action === AUDIT_ACTION.GRANT_ACTIVATED) {
+      const itemId = auditId(details?.requestItemId);
+      const outcome = asProvisionOutcome(details?.result);
+      if (itemId !== undefined && outcome !== undefined && !outcomeByItemId.has(itemId)) {
+        outcomeByItemId.set(itemId, outcome);
+      }
+      continue;
+    }
+
     if (
       row.object_type === AUDIT_OBJECT_TYPE.REQUEST_ITEM &&
       row.action === AUDIT_ACTION.REQUEST_ITEM_CANCELLED
@@ -295,7 +375,7 @@ async function loadItemAuditContext(
     }
   }
 
-  return { cancelByItemId, failedByItemId, failedByGrantId };
+  return context;
 }
 
 async function loadOnboardingAccountStep(
@@ -389,6 +469,18 @@ function selectSyncTask(
     : undefined;
 }
 
+function toProvisioningStep(at: Date | undefined, task: SyncTaskSummary | undefined): TimelineStep {
+  const code = isPlainRecord(task?.result) ? asConnectorErrorReason(task.result.code) : undefined;
+  const reason =
+    task?.status === "queued" ? (code ?? asConnectorErrorReason(task.lastError)) : undefined;
+  return {
+    stage: "provisioning",
+    ...(at !== undefined ? { at: at.toISOString() } : {}),
+    ...(task !== undefined ? { attempts: task.attempts } : {}),
+    ...(reason !== undefined ? { reason } : {}),
+  };
+}
+
 function buildItemTimeline(
   detail: RequestDetail,
   item: RequestItemDetail,
@@ -396,6 +488,10 @@ function buildItemTimeline(
     approvers?: ItemApprovers;
     grant?: GrantSummary;
     syncTasks?: GrantSyncTasks;
+    extensionTaskId?: string;
+    extensionTask?: SyncTaskSummary;
+    outcome?: ProvisionOutcome;
+    escalatedDecisions: ReadonlySet<string>;
     cancelAudit?: CancelAuditInfo;
     failedAudit?: FailedAuditInfo;
   },
@@ -415,6 +511,11 @@ function buildItemTimeline(
       at: decision.decidedAt,
       actor: decision.approver,
       ...(decision.comment !== undefined ? { comment: decision.comment } : {}),
+      ...(ctx.escalatedDecisions.has(
+        `${item.id}:${decision.step}:${decision.approver.id}:${decision.decision}`,
+      )
+        ? { escalation: "no_other_owner" }
+        : {}),
     });
   }
 
@@ -422,7 +523,12 @@ function buildItemTimeline(
     item.decisions.length > 0
       ? new Date(item.decisions[item.decisions.length - 1]?.decidedAt ?? detail.createdAt)
       : undefined;
-  const syncTask = selectSyncTask(item.kind, ctx.syncTasks, lastDecisionAt);
+  const syncTask =
+    ctx.extensionTaskId !== undefined
+      ? ctx.extensionTask
+      : selectSyncTask(item.kind, ctx.syncTasks, lastDecisionAt);
+  const metadataTask = item.kind === "extension" ? ctx.extensionTask : syncTask;
+  const provisioningAt = syncTask?.createdAt ?? ctx.grant?.validFrom;
 
   switch (item.status) {
     case "pending": {
@@ -451,20 +557,12 @@ function buildItemTimeline(
       return steps;
     }
     case "approved": {
-      const provisioningAt = (syncTask?.createdAt ?? ctx.grant?.validFrom)?.toISOString();
-      steps.push({
-        stage: "provisioning",
-        ...(provisioningAt !== undefined ? { at: provisioningAt } : {}),
-      });
+      steps.push(toProvisioningStep(provisioningAt, metadataTask));
       return steps;
     }
     case "provisioned": {
       if (item.kind === "grant" || syncTask !== undefined) {
-        const provisioningAt = (syncTask?.createdAt ?? ctx.grant?.validFrom)?.toISOString();
-        steps.push({
-          stage: "provisioning",
-          ...(provisioningAt !== undefined ? { at: provisioningAt } : {}),
-        });
+        steps.push(toProvisioningStep(provisioningAt, metadataTask));
       }
       const provisionedAt = (
         (syncTask?.status === "done" ? syncTask.finishedAt : undefined) ??
@@ -472,18 +570,21 @@ function buildItemTimeline(
         lastDecisionAt ??
         new Date(detail.createdAt)
       ).toISOString();
+      const result = metadataTask?.result;
+      const outcome =
+        ctx.outcome ??
+        (metadataTask?.status === "done" && isPlainRecord(result)
+          ? asProvisionOutcome(result.result)
+          : undefined);
       steps.push({
         stage: "provisioned",
         at: provisionedAt,
+        ...(outcome !== undefined ? { outcome } : {}),
       });
       return steps;
     }
     case "failed": {
-      const provisioningAt = (syncTask?.createdAt ?? ctx.grant?.validFrom)?.toISOString();
-      steps.push({
-        stage: "provisioning",
-        ...(provisioningAt !== undefined ? { at: provisioningAt } : {}),
-      });
+      steps.push(toProvisioningStep(provisioningAt, metadataTask));
       const reason =
         ctx.failedAudit?.reason ??
         (syncTask ? resolveTaskFailureReason(syncTask.result, syncTask.lastError) : "unknown");
@@ -492,6 +593,7 @@ function buildItemTimeline(
         stage: "failed",
         ...(failedAt !== undefined ? { at: failedAt } : {}),
         reason,
+        ...(metadataTask !== undefined ? { attempts: metadataTask.attempts } : {}),
       });
       return steps;
     }
@@ -519,7 +621,7 @@ async function buildRequestTimelineDetail(
 
   const grantIds = [...new Set([...grantsByItemId.values()].map((grant) => grant.id))];
   const itemIds = detail.items.map((item) => String(item.id));
-  const [syncTasksByGrantId, auditCtx] = await Promise.all([
+  const [syncTasks, auditCtx] = await Promise.all([
     loadLatestGrantSyncTasks(db, grantIds),
     loadItemAuditContext(db, itemIds, grantIds),
   ]);
@@ -528,7 +630,10 @@ async function buildRequestTimelineDetail(
     const itemIdStr = String(item.id);
     const approvers = approversByItemId.get(item.id);
     const grant = grantsByItemId.get(item.id);
-    const syncTasks = grant ? syncTasksByGrantId.get(grant.id) : undefined;
+    const grantTasks = grant ? syncTasks.latestByGrantId.get(grant.id) : undefined;
+    const extensionTaskId = auditCtx.extensionTaskByItemId.get(itemIdStr);
+    const extensionTask =
+      extensionTaskId === undefined ? undefined : syncTasks.activeByTaskId.get(extensionTaskId);
     const cancelAudit = auditCtx.cancelByItemId.get(itemIdStr);
     const failedAudit =
       auditCtx.failedByItemId.get(itemIdStr) ??
@@ -552,7 +657,11 @@ async function buildRequestTimelineDetail(
       timeline: buildItemTimeline(detail, item, {
         approvers,
         grant,
-        syncTasks,
+        syncTasks: grantTasks,
+        extensionTaskId,
+        extensionTask: extensionTask?.grantId === grant?.id ? extensionTask : undefined,
+        outcome: auditCtx.outcomeByItemId.get(itemIdStr),
+        escalatedDecisions: auditCtx.escalatedDecisions,
         cancelAudit,
         failedAudit,
       }),

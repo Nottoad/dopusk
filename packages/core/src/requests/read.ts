@@ -9,6 +9,7 @@ import type {
   RequestStatus,
   RequestsListQuery,
   RequestsListResponse,
+  SystemSummaryRef,
 } from "@dopusk/contract";
 import { DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT } from "@dopusk/contract";
 import { type RawBuilder, sql } from "kysely";
@@ -52,6 +53,17 @@ interface ApprovalRow extends PersonSummaryRow {
   decision: string;
   comment: string | null;
   decided_at: Date;
+}
+
+function toSystemRef(
+  row: Pick<ItemDetailRow, "system_code" | "system_name" | "system_mark" | "system_icon_at">,
+): SystemSummaryRef {
+  return {
+    code: row.system_code,
+    name: row.system_name,
+    mark: row.system_mark,
+    ...(row.system_icon_at !== null ? { iconAt: row.system_icon_at.toISOString() } : {}),
+  };
 }
 
 async function loadItemDetailRows(db: RequestsDb, requestId: string): Promise<ItemDetailRow[]> {
@@ -128,12 +140,7 @@ function toItemDetail(
       id: Number(row.entitlement_id),
       code: row.code,
       name: row.name,
-      system: {
-        code: row.system_code,
-        name: row.system_name,
-        mark: row.system_mark,
-        ...(row.system_icon_at !== null ? { iconAt: row.system_icon_at.toISOString() } : {}),
-      },
+      system: toSystemRef(row),
       approvalClass: asApprovalClass(row.approval_class),
       approvalsRequired: stepsTotal,
     },
@@ -533,24 +540,41 @@ export async function listRequests(
       ? []
       : db
           .selectFrom("request_item")
-          .select(["request_id", "kind", "status"])
+          .innerJoin("entitlement", "entitlement.id", "request_item.entitlement_id")
+          .innerJoin("target_system", "target_system.id", "entitlement.system_id")
+          .select([
+            "request_item.request_id",
+            "request_item.kind",
+            "request_item.status",
+            "target_system.code as system_code",
+            "target_system.name as system_name",
+            "target_system.mark as system_mark",
+            "target_system.icon_at as system_icon_at",
+          ])
           .where(
-            "request_id",
+            "request_item.request_id",
             "in",
             page.map((row) => row.id),
           )
+          .orderBy("request_item.id")
           .execute(),
   ]);
   const personById = new Map(persons.map((row) => [row.id, toPersonSummary(row)]));
   const stats = new Map<
     string,
-    { itemsCount: number; grantedCount: number; hasExtensions: boolean }
+    {
+      itemsCount: number;
+      grantedCount: number;
+      hasExtensions: boolean;
+      systems: Map<string, SystemSummaryRef>;
+    }
   >();
   for (const item of itemRows) {
     const stat = stats.get(item.request_id) ?? {
       itemsCount: 0,
       grantedCount: 0,
       hasExtensions: false,
+      systems: new Map<string, SystemSummaryRef>(),
     };
     stat.itemsCount += 1;
     if (item.status === "provisioned") {
@@ -558,6 +582,9 @@ export async function listRequests(
     }
     if (item.kind === "extension") {
       stat.hasExtensions = true;
+    }
+    if (!stat.systems.has(item.system_code)) {
+      stat.systems.set(item.system_code, toSystemRef(item));
     }
     stats.set(item.request_id, stat);
   }
@@ -570,14 +597,17 @@ export async function listRequests(
       if (!author || !beneficiary) {
         throw new AppError("internal", "Request participants not found");
       }
+      const stat = stats.get(row.id);
       return {
         id: Number(row.id),
         kind: row.kind as RequestKind,
-        hasExtensions: stats.get(row.id)?.hasExtensions ?? false,
+        hasExtensions: stat?.hasExtensions ?? false,
         author,
         beneficiary,
-        itemsCount: stats.get(row.id)?.itemsCount ?? 0,
-        grantedCount: stats.get(row.id)?.grantedCount ?? 0,
+        itemsCount: stat?.itemsCount ?? 0,
+        grantedCount: stat?.grantedCount ?? 0,
+        systems: stat ? [...stat.systems.values()].slice(0, 2) : [],
+        systemsCount: stat?.systems.size ?? 0,
         status: row.status as RequestStatus,
         createdAt: row.created_at.toISOString(),
         ...(row.closed_at !== null ? { closedAt: row.closed_at.toISOString() } : {}),
