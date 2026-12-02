@@ -124,6 +124,8 @@ export class GoogleWorkspaceConnector implements Connector<GoogleWorkspaceExtern
       this.directory.users(this.directoryQuery(this.connection.domain)),
       this.groups(),
     ]);
+    // External means absent from the queried directory: the configured domain, or the whole
+    // Workspace customer when customerId is set.
     const accounts = new Map(users.map((user) => [user.id, accountObject(user)]));
     const objects: ExternalObject[] = [];
     for (const { group, members } of await this.groupMemberships(groups)) {

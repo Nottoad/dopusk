@@ -26,6 +26,14 @@ function connect(
   );
 }
 
+async function expectErrorMessage(call: Promise<unknown>, message: string): Promise<void> {
+  const matches = await call.then(
+    () => false,
+    (error: unknown) => error instanceof Error && error.message === message,
+  );
+  expect(matches).toBe(true);
+}
+
 runConnectorContract(({ failOnPage } = {}) => ({
   connector: connect(createGoogleWorkspaceStub({ failOnPage })),
   ref,
@@ -63,6 +71,22 @@ it("updates a duplicate direct membership only when the requested role differs",
     attrs: { memberRole: "MANAGER" },
   });
   expect(stub.requests.filter(({ method }) => method === "PUT")).toHaveLength(1);
+});
+
+it("reports an already-removed membership when DELETE returns 404 after GET", async () => {
+  const memberPath = "/admin/directory/v1/groups/engineering/members/102";
+  const stub = createGoogleWorkspaceStub({
+    respond: (request) =>
+      request.method === "DELETE" && new URL(request.url).pathname === memberPath
+        ? new Response(null, { status: 404 })
+        : undefined,
+  });
+  await expect(connect(stub).revoke({ externalId: "102" }, ref)).resolves.toEqual({
+    result: "already",
+  });
+  expect(
+    stub.requests.filter(({ path }) => path === memberPath).map(({ method }) => method),
+  ).toEqual(["GET", "DELETE"]);
 });
 
 it("limits group discovery and rejects out-of-scope requests before HTTP", async () => {
@@ -214,6 +238,36 @@ it("synthesizes direct external users once and marks indirect group and customer
   });
 });
 
+it("marks secondary-domain members external only when the directory is limited to one domain", async () => {
+  const member = {
+    id: "201",
+    email: "sam@example.org",
+    type: "USER",
+    role: "MEMBER",
+  } as const;
+  const stub = createGoogleWorkspaceStub({
+    users: [{ id: member.id, primaryEmail: member.email, isAdmin: false, isDelegatedAdmin: false }],
+    groupMembers: { engineering: [member] },
+  });
+  const domainObjects = await connect(stub).listObjects();
+  expect(domainObjects.find(({ externalId }) => externalId === member.id)?.attrs).toMatchObject({
+    external: true,
+  });
+  expect(domainObjects.find(({ externalId }) => externalId === ref.object)?.attrs).toMatchObject({
+    hasExternalMembers: true,
+  });
+  const customerObjects = await connect(stub, {
+    ...baseConnection,
+    customerId: "my_customer",
+  }).listObjects();
+  expect(customerObjects.find(({ externalId }) => externalId === member.id)?.attrs).toMatchObject({
+    emailVerified: true,
+  });
+  expect(customerObjects.find(({ externalId }) => externalId === ref.object)?.attrs).toMatchObject({
+    hasExternalMembers: false,
+  });
+});
+
 it("refreshes the bearer token before it expires and coalesces concurrent exchanges", async () => {
   let timestamp = Date.UTC(2027, 0, 1);
   const now = () => timestamp;
@@ -278,12 +332,14 @@ it.each([
   const respond: GoogleWorkspaceStubOptions["respond"] = (request) =>
     new URL(request.url).pathname.endsWith("/users")
       ? Response.json(
-          { error: { errors: [{ reason }] } },
+          { error: { message: "EXAMPLE_ECHOED_DIRECTORY_ERROR", errors: [{ reason }] } },
           { status, headers: { "Retry-After": retryAfter } },
         )
       : undefined;
   const connector = connect(createGoogleWorkspaceStub({ now, respond }), baseConnection, { now });
-  await expect(connector.listObjects()).rejects.toMatchObject(expected);
+  const call = connector.listObjects();
+  await expect(call).rejects.toMatchObject(expected);
+  await expectErrorMessage(call, `Google returned HTTP ${status}`);
   if (status === 403 && reason === "insufficientPermissions") {
     await expect(connector.check()).resolves.toMatchObject({ missingPermissions: ["users"] });
   }
@@ -305,18 +361,35 @@ it.each([400, 401] as const)(
   },
 );
 
+it("reports a malformed service account key without exposing its contents", async () => {
+  const stub = createGoogleWorkspaceStub();
+  const connector = createGoogleWorkspaceConnector(
+    {
+      connection: baseConnection,
+      secrets: { serviceAccountKeyEnv: "EXAMPLE_NOT_A_REAL_KEY" },
+    },
+    { fetch: stub.fetch },
+  );
+  const call = connector.check();
+  await expect(call).rejects.toBeInstanceOf(ConnectorSecretRejectedError);
+  await expectErrorMessage(call, "Invalid Google service account key");
+  expect(stub.requests).toHaveLength(0);
+});
+
 it("evicts an unauthorized Directory token and rejects credential redirects", async () => {
   let reject = true;
   const stub = createGoogleWorkspaceStub({
     respond: (request) => {
       if (reject && new URL(request.url).pathname.endsWith("/users")) {
         reject = false;
-        return new Response(null, { status: 401 });
+        return Response.json({ echo: request.headers.get("authorization") }, { status: 401 });
       }
     },
   });
   const connector = connect(stub);
-  await expect(connector.check()).rejects.toBeInstanceOf(ConnectorSecretRejectedError);
+  const call = connector.check();
+  await expect(call).rejects.toBeInstanceOf(ConnectorSecretRejectedError);
+  await expectErrorMessage(call, "Google rejected the Directory API authorization");
   await expect(connector.check()).resolves.toMatchObject({ missingPermissions: [] });
   expect(stub.requests.filter(({ path }) => path === "/token")).toHaveLength(2);
   const redirect = createGoogleWorkspaceStub({
