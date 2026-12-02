@@ -84,7 +84,7 @@ export function HoldersTab({ detail, canRevoke, accessVisibility }: HoldersTabPr
     const baseCols = [
       columnHelper.display({
         id: "person",
-        header: () => t("resourceCard.holders.colPerson"),
+        header: () => t("audit.detail.holder"),
         cell: ({ row }) => {
           const { person } = row.original;
           return (
