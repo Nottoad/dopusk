@@ -607,6 +607,7 @@ export function ReconcileRunsTable({ runs }: ReconcileRunsTableProps) {
     checked: { label: t("drift.runs.colChecked"), className: "num col-p-low" },
     extra: { label: t("drift.runs.colExtra"), className: "num col-fit" },
     missing: { label: t("drift.runs.colMissing"), className: "num col-fit" },
+    object: { label: t("drift.runs.colObject"), className: "num col-fit" },
     enforced: { label: t("drift.runs.colEnforced"), className: "num col-p-low" },
     status: { label: t("drift.runs.colStatus"), className: "col-fit" },
   };

@@ -583,6 +583,65 @@ describe("@dopusk/web infinite lists pagination (#61)", () => {
     expect(attempts).toBe(2);
   });
 
+  it("labels and aligns the object drift count in the runs table", async () => {
+    mockServer.use(
+      ...mockAdminContext(),
+      http.get("*/api/reconcile/summary", () =>
+        HttpResponse.json(createReconcileSummaryResponse()),
+      ),
+      http.get("*/api/drift", () => HttpResponse.json({ items: [], nextCursor: null })),
+      http.get("*/api/reconcile/runs", () =>
+        HttpResponse.json({ items: [createReconcileRun({ objectFound: 3 })], nextCursor: null }),
+      ),
+    );
+    renderRoute("/drift?tab=runs");
+    const header = await screen.findByRole("columnheader", { name: "Objects" });
+    const metric = screen.getByRole("cell", { name: "3" });
+    expect(metric.getAttribute("data-label")).toBe(header.textContent);
+    expect([...header.classList]).toEqual(expect.arrayContaining(["num", "col-fit"]));
+    expect([...metric.classList]).toEqual(expect.arrayContaining(["num", "col-fit"]));
+  });
+
+  it("shows object drift details in the compact resource table", async () => {
+    mockServer.use(
+      ...mockAdminContext(),
+      http.get("*/api/catalog/10", () => HttpResponse.json(createCatalogDetail({ id: 10 }))),
+      http.get("*/api/drift", () =>
+        HttpResponse.json({
+          items: [
+            createDriftItem({
+              id: 401,
+              kind: "object",
+              effectiveMode: "observe",
+              object: { groupMissing: true },
+              account: undefined,
+              person: undefined,
+            }),
+            createDriftItem({
+              id: 402,
+              kind: "object",
+              effectiveMode: "enforce",
+              object: { missingRoles: ["realm:editor"] },
+              account: undefined,
+              person: undefined,
+            }),
+          ],
+          nextCursor: null,
+        }),
+      ),
+    );
+    const { container } = renderRoute("/catalog/10?tab=drift");
+    await screen.findByRole("columnheader", { name: "Details" });
+    const compact = [...container.querySelectorAll("tbody td.col-main .tbl-meta-med")].map(
+      (meta) => meta.textContent,
+    );
+    expect(compact).toEqual([
+      expect.stringContaining("group not found in the system"),
+      expect.stringMatching(/Roles differ from the catalog.*realm:editor.*will be restored/),
+    ]);
+    expect(compact[1]).not.toContain("will be granted");
+  });
+
   it.each(["drift", "closed", "runs"])("searches later pages in %s", async (tab) => {
     const cursors: Array<string | null> = [];
     const sys = createSystemSummaryRef();

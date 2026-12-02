@@ -47,15 +47,18 @@ export function DriftTab({ entitlementId, isAdmin }: DriftTabProps) {
   );
 
   const compactDetail = (item: DriftItem) => {
-    if (item.level)
+    if (item.kind !== "object" && item.level)
       return getReasonText(locale, "drift", "level_differs", {
         actual: item.level.actual,
         expected: item.level.expected,
       });
-    if (item.lastError) return getReasonText(locale, "connector", item.lastError);
-    if (item.effectiveMode === "enforce")
-      return getReasonText(locale, "drift", item.kind === "extra" ? "will_remove" : "will_grant");
-    return "—";
+    const details = item.kind === "object" ? getObjectDriftText(item, locale) : undefined;
+    const status = item.lastError
+      ? getReasonText(locale, "connector", item.lastError)
+      : item.effectiveMode === "enforce"
+        ? getNextRunText(item.kind, locale)
+        : undefined;
+    return [details, status].filter(Boolean).join(" · ") || "—";
   };
 
   const columns = useMemo(
