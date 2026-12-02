@@ -10,7 +10,6 @@ on:
       - apps/site/**
       - packages/ui/**
       - docs/design/logo/**
-      - docs/screens/readme/hero-light.png
       - .tool-versions
       - package.json
       - bun.lock
