@@ -217,4 +217,109 @@ describe("@dopusk/web catalog application grouping (#80)", () => {
       ]);
     });
   });
+
+  it("appends /catalog Show more pages into application groups and keeps the cursor out of the address", async () => {
+    const kc = createSystemSummaryRef();
+    const gl = createGitLabSystemRef();
+    const requestedCursors: Array<string | null> = [];
+    mockServer.use(
+      http.get("*/api/me", () =>
+        HttpResponse.json(createMeResponse({ role: "admin", locale: "en" })),
+      ),
+      http.get("*/api/systems", () => HttpResponse.json({ items: [kc, gl] })),
+      http.get("*/api/catalog", ({ request }) => {
+        const cursor = new URL(request.url).searchParams.get("cursor");
+        requestedCursors.push(cursor);
+        return HttpResponse.json(
+          cursor === "p2"
+            ? {
+                items: [
+                  createCatalogItem({
+                    id: 3,
+                    system: kc,
+                    code: "airflow-viewer",
+                    name: "airflow-viewer",
+                  }),
+                ],
+                nextCursor: null,
+              }
+            : {
+                items: [
+                  createCatalogItem({
+                    id: 1,
+                    system: kc,
+                    code: "airflow-admin",
+                    name: "airflow-admin",
+                  }),
+                  createCatalogItem({
+                    id: 2,
+                    system: kc,
+                    code: "airflow-user",
+                    name: "airflow-user",
+                  }),
+                  createCatalogItem({
+                    id: 4,
+                    system: kc,
+                    code: "grafana-admin",
+                    name: "grafana-admin",
+                  }),
+                  createCatalogItem({
+                    id: 5,
+                    system: kc,
+                    code: "grafana-viewer",
+                    name: "grafana-viewer",
+                  }),
+                  createCatalogItem({
+                    id: 6,
+                    system: gl,
+                    code: "gitlab-core",
+                    name: "Core Repository",
+                  }),
+                  createCatalogItem({ id: 7, system: kc, code: "vpn", name: "Corporate VPN" }),
+                  createCatalogItem({ id: 8, system: kc, code: "jira", name: "Jira" }),
+                ],
+                nextCursor: "p2",
+              },
+        );
+      }),
+    );
+
+    const { container, router } = renderRoute("/catalog");
+    await screen.findByRole("link", { name: "airflow-admin" });
+
+    expect(getGroupHeaders(container)).toEqual([
+      { title: "airflow", count: "2" },
+      { title: "grafana", count: "2" },
+      { title: "Other", count: "3" },
+    ]);
+    expect(screen.queryByRole("link", { name: "airflow-viewer" })).toBeNull();
+    const showMore = screen.getByRole("button", { name: "Show more" });
+    expect(document.querySelector(".summary .sum-n")?.textContent).toBe("7+");
+    expect(screen.getByText("Showing 7+ items")).toBeDefined();
+
+    fireEvent.click(showMore);
+    await screen.findByRole("link", { name: "airflow-viewer" });
+
+    expect(getGroupHeaders(container)).toEqual([
+      { title: "airflow", count: "3" },
+      { title: "grafana", count: "2" },
+      { title: "Other", count: "3" },
+    ]);
+    expect(getRowNames(container)).toEqual([
+      "airflow-viewer",
+      "airflow-user",
+      "airflow-admin",
+      "grafana-viewer",
+      "grafana-admin",
+      "Core Repository",
+      "Corporate VPN",
+      "Jira",
+    ]);
+    expect(document.querySelector(".summary .sum-n")?.textContent).toBe("8");
+    expect(screen.getByText("Showing 8 items")).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
+    expect(requestedCursors).toEqual([null, "p2"]);
+    expect(router.state.location.search).toEqual({});
+    expect(router.state.location.href).toBe("/catalog");
+  });
 });
