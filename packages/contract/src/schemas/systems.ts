@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  connectorErrorReasonSchema,
   createListQuerySchema,
   isoDatetimeSchema,
   optionalQueryString,
@@ -7,6 +8,21 @@ import {
   reconcileModeSchema,
   systemMarkSchema,
 } from "../common";
+
+const systemLastCheckSchema = z.discriminatedUnion("ok", [
+  z.object({
+    ok: z.literal(true),
+    checkedAt: isoDatetimeSchema,
+    message: z.string().optional(),
+  }),
+  z.object({
+    ok: z.literal(false),
+    checkedAt: isoDatetimeSchema,
+    message: z.string().optional(),
+    error: z.object({ code: connectorErrorReasonSchema }),
+  }),
+]);
+export type SystemLastCheck = z.infer<typeof systemLastCheckSchema>;
 
 const adminSystemSummarySchema = z.object({
   code: z.string().min(1),
@@ -17,13 +33,7 @@ const adminSystemSummarySchema = z.object({
   effectiveCeiling: reconcileModeSchema,
   snapshotAt: isoDatetimeSchema.nullable(),
   snapshotMissing: z.boolean(),
-  lastCheck: z
-    .object({
-      ok: z.boolean(),
-      checkedAt: isoDatetimeSchema,
-      message: z.string().optional(),
-    })
-    .optional(),
+  lastCheck: systemLastCheckSchema.optional(),
   mark: systemMarkSchema,
   iconAt: isoDatetimeSchema.optional(),
   owners: z.array(ownerPersonSchema).optional(),

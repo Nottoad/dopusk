@@ -750,7 +750,126 @@ describe("core snapshot storage, reconciliation, and queries", () => {
       ok: false,
       checkedAt: "2026-08-01T12:30:00.000Z",
       message: "Connection failed with ***",
+      error: { code: "unknown" },
     });
     expect(JSON.stringify(adminList)).not.toContain("super-secret-kc-value");
+  });
+
+  it("returns the error code of the last failed connection check and none for a passed one", async () => {
+    const config = loadConfig(
+      {
+        DOPUSK_ENV: "test",
+        DOPUSK_APP_BASE_URL: "https://dopusk.example.com",
+        DOPUSK_AUTH_ISSUER: "https://idp.example.com/realms/main",
+        DOPUSK_AUTH_CLIENT_ID: "dopusk-web",
+        DOPUSK_AUTH_IDENTITY_SYSTEM: "keycloak-idp",
+        DOPUSK_AUTH_SECRET: "test-session-secret-value",
+        DOPUSK_OIDC_CLIENT_SECRET: "test-oidc-client-secret",
+        DOPUSK_DATABASE_URL: tdb.appUrl,
+      },
+      {
+        profile: "api",
+        yaml: [
+          "app:",
+          "  baseUrl: https://dopusk.example.com",
+          "auth:",
+          "  issuer: https://idp.example.com/realms/main",
+          "  clientId: dopusk-web",
+          "  identitySystem: keycloak-idp",
+          "systems:",
+          "  - code: keycloak-idp",
+          "    name: Keycloak IdP",
+          "    type: keycloak",
+          "    connection:",
+          "      baseUrl: https://idp.example.com",
+          "      realm: main",
+          "  - code: gitlab-main",
+          "    name: GitLab Main",
+          "    type: gitlab",
+          "    connection:",
+          "      baseUrl: https://gitlab.example.com",
+          "",
+        ].join("\n"),
+      },
+    );
+
+    const insertCheck = (values: {
+      idempotency_key: string;
+      status: string;
+      result: string;
+      last_error?: string;
+    }) =>
+      tdb.ownerDb
+        .insertInto("outbox_task")
+        .values({
+          operation: "check_connection",
+          system_id: gitlabSystemId,
+          attempts: 1,
+          finished_at: new Date("2026-08-02T12:00:00.000Z"),
+          ...values,
+        })
+        .execute();
+    const lastCheck = async () =>
+      (
+        await listAdminSystems(tdb.appDb, ADMIN_ACTOR, config, ["super-secret-kc-value"])
+      ).items.find((item) => item.code === "gitlab-main")?.lastCheck;
+
+    await insertCheck({
+      idempotency_key: "code-check-denied",
+      status: "done",
+      result: JSON.stringify({
+        ok: false,
+        reachable: true,
+        missingPermissions: ["api"],
+        warnings: [],
+        checkedAt: "2026-08-02T12:00:00.000Z",
+        message: "Missing permissions: api (super-secret-kc-value)",
+        error: { code: "system_denied" },
+      }),
+    });
+    expect(await lastCheck()).toEqual({
+      ok: false,
+      checkedAt: "2026-08-02T12:00:00.000Z",
+      message: "Missing permissions: api (***)",
+      error: { code: "system_denied" },
+    });
+
+    await insertCheck({
+      idempotency_key: "code-check-retrying",
+      status: "failed",
+      result: JSON.stringify({ kind: "retryable" }),
+      last_error: "fetch failed: super-secret-kc-value",
+    });
+    expect(await lastCheck()).toEqual({
+      ok: false,
+      checkedAt: "2026-08-02T12:00:00.000Z",
+      message: "fetch failed: ***",
+      error: { code: "system_unavailable" },
+    });
+
+    await insertCheck({
+      idempotency_key: "code-check-passed",
+      status: "done",
+      result: JSON.stringify({
+        ok: true,
+        reachable: true,
+        missingPermissions: [],
+        warnings: [],
+        checkedAt: "2026-08-02T12:03:00.000Z",
+      }),
+    });
+    expect(await lastCheck()).toEqual({ ok: true, checkedAt: "2026-08-02T12:03:00.000Z" });
+
+    await insertCheck({
+      idempotency_key: "code-check-uncoded",
+      status: "done",
+      result: JSON.stringify({
+        ok: false,
+        reachable: true,
+        missingPermissions: ["api"],
+        checkedAt: "2026-08-02T12:06:00.000Z",
+      }),
+    });
+    await expect(lastCheck()).rejects.toMatchObject({ code: "internal" });
   });
 });

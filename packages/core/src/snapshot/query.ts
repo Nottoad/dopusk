@@ -1,13 +1,17 @@
 import { type AppConfig, getEffectiveSystemCeiling, redactSecrets } from "@dopusk/config";
-import type {
-  AdminSystemSummary,
-  AdminSystemsListResponse,
-  OwnerPerson,
-  SnapshotObject,
-  SystemObjectsQuery,
-  SystemObjectsResponse,
+import {
+  type AdminSystemSummary,
+  type AdminSystemsListResponse,
+  type ConnectorErrorReason,
+  connectorErrorReasonSchema,
+  DEFAULT_LIST_LIMIT,
+  MAX_LIST_LIMIT,
+  type OwnerPerson,
+  type SnapshotObject,
+  type SystemLastCheck,
+  type SystemObjectsQuery,
+  type SystemObjectsResponse,
 } from "@dopusk/contract";
-import { DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT } from "@dopusk/contract";
 import type { DB, DopuskDatabase, Json } from "@dopusk/db";
 import { sql, type Transaction } from "kysely";
 import type { Actor } from "../actor";
@@ -287,22 +291,30 @@ export async function listSnapshotObjects(
   };
 }
 
-function buildLastCheckSummary(
-  row:
-    | {
-        status: string;
-        result: Json | null;
-        last_error: string | null;
-        finished_at: Date | null;
-        created_at: Date;
-      }
-    | undefined,
-  secretValues: readonly string[],
-): AdminSystemSummary["lastCheck"] {
-  if (!row) {
-    return undefined;
+// Same rule as the task status endpoint for a failed task.
+function failedCheckCode(result: Json | null): ConnectorErrorReason {
+  if (isPlainRecord(result)) {
+    const stored = connectorErrorReasonSchema.safeParse(result.code);
+    if (stored.success) {
+      return stored.data;
+    }
+    if (result.kind === "retryable") {
+      return "system_unavailable";
+    }
   }
+  return "unknown";
+}
 
+function buildLastCheckSummary(
+  row: {
+    status: string;
+    result: Json | null;
+    last_error: string | null;
+    finished_at: Date | null;
+    created_at: Date;
+  },
+  secretValues: readonly string[],
+): SystemLastCheck {
   if (row.status === "done") {
     const result = isPlainRecord(row.result) ? row.result : {};
     const ok =
@@ -316,11 +328,16 @@ function buildLastCheckSummary(
         : toIsoString(row.finished_at ?? row.created_at);
     const rawMessage = typeof result.message === "string" ? result.message : undefined;
     const message = rawMessage !== undefined ? redactSecrets(rawMessage, secretValues) : undefined;
-    return {
-      ok,
-      checkedAt,
-      ...(message !== undefined ? { message } : {}),
-    };
+    const summary = { checkedAt, ...(message !== undefined ? { message } : {}) };
+    if (ok) {
+      return { ok: true, ...summary };
+    }
+    const failure = isPlainRecord(result.error) ? result.error : undefined;
+    const code = connectorErrorReasonSchema.safeParse(failure?.code);
+    if (!code.success) {
+      throw new AppError("internal", "Stored connection check result has no error code");
+    }
+    return { ok: false, ...summary, error: { code: code.data } };
   }
 
   const checkedAt = toIsoString(row.finished_at ?? row.created_at);
@@ -328,6 +345,7 @@ function buildLastCheckSummary(
   return {
     ok: false,
     checkedAt,
+    error: { code: failedCheckCode(row.result) },
     ...(message !== undefined ? { message } : {}),
   };
 }
@@ -355,7 +373,7 @@ export async function listAdminSystems(
   const systemIds = dbSystems.map((row) => row.id);
 
   const ownersBySystemId = new Map<string, OwnerPerson[]>();
-  const lastCheckBySystemId = new Map<string, AdminSystemSummary["lastCheck"]>();
+  const lastCheckBySystemId = new Map<string, SystemLastCheck>();
 
   if (systemIds.length > 0) {
     const ownerRows = await db
