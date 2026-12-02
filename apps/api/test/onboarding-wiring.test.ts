@@ -322,6 +322,7 @@ describe("createApp + createWorker wiring for onboarding and extension", () => {
   let stdoutBuf = "";
   let cmdSeq = 0;
 
+  const config = makeApiConfig();
   const clock = new ManualClock("2026-09-15T12:00:00.000Z");
   const actors: Record<string, Extract<Actor, { kind: "user" }>> = {};
   let systemId: string;
@@ -393,7 +394,6 @@ describe("createApp + createWorker wiring for onboarding and extension", () => {
     await migratePgBoss(testDb.url);
     await grantAppRolePrivileges(testDb.ownerDb);
 
-    const config = makeApiConfig();
     await syncTargetSystems(db, config.systems);
     systemId = (
       await db
@@ -591,7 +591,12 @@ describe("createApp + createWorker wiring for onboarding and extension", () => {
     expect(created.accountStep).toEqual({ status: "awaiting_approval" });
 
     // Direct core getRequestDetail also reports awaiting_approval before any approval.
-    const detailBefore = await getRequestDetail(db, actors.admin1 ?? null, created.id);
+    const detailBefore = await getRequestDetail(
+      db,
+      actors.admin1 ?? null,
+      created.id,
+      config.auth.identitySystem,
+    );
     expect(detailBefore.accountStep).toEqual({ status: "awaiting_approval" });
 
     const item1 = created.items.find((entry) => entry.entitlement.id === glStdEnt1Id);
@@ -664,7 +669,12 @@ describe("createApp + createWorker wiring for onboarding and extension", () => {
       return reqRow?.status === "completed";
     });
 
-    const finalDetail = await getRequestDetail(db, actors.admin1 ?? null, created.id);
+    const finalDetail = await getRequestDetail(
+      db,
+      actors.admin1 ?? null,
+      created.id,
+      config.auth.identitySystem,
+    );
     expect(finalDetail.status).toBe("completed");
     expect(finalDetail.accountStep?.status).toBe("created");
 
@@ -740,7 +750,12 @@ describe("createApp + createWorker wiring for onboarding and extension", () => {
         .transaction()
         .execute((trx) => recalculateRequestStatuses(trx, [String(created.id)], clock.now()));
 
-      const failedDetail = await getRequestDetail(db, actors.admin1 ?? null, created.id);
+      const failedDetail = await getRequestDetail(
+        db,
+        actors.admin1 ?? null,
+        created.id,
+        config.auth.identitySystem,
+      );
       expect(failedDetail.status).toBe("failed");
       expect(failedDetail.accountStep).toMatchObject({
         status: "failed",

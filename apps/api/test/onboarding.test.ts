@@ -11,10 +11,6 @@ import {
   type Actor,
   AUDIT_ACTION,
   applySystemSnapshot,
-  createOnboardingApprovalHook,
-  createOutbox,
-  decideRequestItem,
-  enrichOnboardingRequestDetail,
   getRequestDetail,
   handleOnboardingEnsureAccountFailure,
 } from "@dopusk/core";
@@ -30,7 +26,6 @@ import { createTestDatabase, ManualClock, type TestDatabase } from "@dopusk/test
 import { sql } from "kysely";
 import type { PgBoss } from "pg-boss";
 import { type ApiApp, createApp } from "../src/index";
-import { createOnboardingHandlers } from "../src/onboarding";
 import { blockOutboundNetwork } from "./offline";
 
 blockOutboundNetwork();
@@ -189,22 +184,10 @@ describe("Onboarding HTTP API (/api/onboarding)", () => {
     boss.on("error", () => {});
     await boss.start();
 
-    const outbox = createOutbox({ boss });
-    const notifier = createNotifier({ boss, config });
     const resolveActor = async (request: Request) => {
       const key = request.headers.get("x-test-actor");
       return key ? (actors[key] ?? null) : null;
     };
-
-    const onboardingHandlers = createOnboardingHandlers({
-      db,
-      config,
-      clock,
-      resolveRequestActor: resolveActor,
-      secretValues: getConfigSecretValues(config),
-      boss,
-      bossReady: async () => true,
-    });
 
     app = createApp({
       config,
@@ -212,23 +195,6 @@ describe("Onboarding HTTP API (/api/onboarding)", () => {
       clock,
       boss,
       resolveActor,
-      handlers: {
-        ...onboardingHandlers,
-        "requests.get": async ({ request, params }) => {
-          const actor = await resolveActor(request);
-          const detail = await getRequestDetail(db, actor, params.id);
-          return enrichOnboardingRequestDetail(db, detail, config.auth.identitySystem);
-        },
-        "requestItems.decision": async ({ request, params, body }) => {
-          const actor = await resolveActor(request);
-          return decideRequestItem(db, actor, params.id, body, {
-            clock,
-            outbox,
-            notify: (trx, event) => notifier.notify(trx, event),
-            onOnboardingFirstItemApproved: createOnboardingApprovalHook({ config, outbox }),
-          });
-        },
-      },
     });
   }, 120_000);
 
@@ -467,15 +433,6 @@ describe("Onboarding HTTP API (/api/onboarding)", () => {
       WHERE name = 'ensure_account' AND data->>'taskId' = ${taskId}`.execute(testDb.ownerDb);
     expect(bossJobs.rows[0]?.count).toBe("1");
 
-    const getRes = await app.handle(
-      new Request(`http://localhost/api/requests/${created.id}`, {
-        headers: { "x-test-actor": "admin1" },
-      }),
-    );
-    expect(getRes.status).toBe(200);
-    const detail = requestDetailSchema.parse(await getRes.json());
-    expect(detail.accountStep).toEqual({ status: "creating", taskId: Number(taskId) });
-
     // Approving std2 later does NOT enqueue a second ensure_account.
     const std2ApproveRes = await app.handle(
       new Request(`http://localhost/api/request-items/${std2Item.id}/decision`, {
@@ -494,6 +451,40 @@ describe("Onboarding HTTP API (/api/onboarding)", () => {
         .execute(),
     ).toHaveLength(1);
 
+    const otherSystem = await db
+      .insertInto("target_system")
+      .values({ code: "gitlab", name: "GitLab", connector_type: "gitlab", mark: 2 })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    await db
+      .insertInto("outbox_task")
+      .values({
+        operation: "ensure_account",
+        person_id: String(created.beneficiary.id),
+        system_id: otherSystem.id,
+        payload: { onboardingRequestId: created.id },
+        idempotency_key: `ensure_account:${created.beneficiary.id}:${otherSystem.id}`,
+        status: "queued",
+        created_at: clock.now(),
+      })
+      .execute();
+    const getRes = await app.handle(
+      new Request(`http://localhost/api/requests/${created.id}`, {
+        headers: { "x-test-actor": "admin1" },
+      }),
+    );
+    expect(getRes.status).toBe(200);
+    const detail = requestDetailSchema.parse(await getRes.json());
+    expect(detail.accountStep).toEqual({ status: "creating", taskId: Number(taskId) });
+    const config = makeApiConfig();
+    const requestDetail = await getRequestDetail(
+      db,
+      actors.admin1 ?? null,
+      created.id,
+      config.auth.identitySystem,
+    );
+    expect(requestDetail.accountStep).toEqual(detail.accountStep);
+
     // Mark ensure_account failed via lifecycle handler and verify retry-account.
     await db
       .updateTable("outbox_task")
@@ -510,7 +501,6 @@ describe("Onboarding HTTP API (/api/onboarding)", () => {
       .selectAll()
       .where("id", "=", taskId)
       .executeTakeFirstOrThrow();
-    const config = makeApiConfig();
     const notifier = createNotifier({ boss, config });
     await db.transaction().execute((trx) =>
       handleOnboardingEnsureAccountFailure(

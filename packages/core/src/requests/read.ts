@@ -1,7 +1,6 @@
 import type {
   AdminSettings,
   CancelReason,
-  OnboardingAccountStep,
   RequestDetail,
   RequestItemDetail,
   RequestItemStatus,
@@ -16,7 +15,7 @@ import { type RawBuilder, sql } from "kysely";
 import type { Actor } from "../actor";
 import { asApprovalClass, asApprovals } from "../catalog/service";
 import { AppError } from "../errors";
-import { extractConnectorErrorReason, resolveOnboardingAccountStep } from "../onboarding/status";
+import { resolveOnboardingAccountStep } from "../onboarding/status";
 import { getSettings } from "../settings";
 import {
   type Caller,
@@ -163,80 +162,6 @@ function toItemDetail(
   };
 }
 
-async function resolveOnboardingAccountStepFallback(
-  db: RequestsDb,
-  requestId: string,
-  beneficiaryId: string,
-  beneficiaryStatus: string,
-): Promise<OnboardingAccountStep> {
-  const latestTask = await db
-    .selectFrom("outbox_task")
-    .select(["id", "system_id", "status", "result", "finished_at"])
-    .where("operation", "=", "ensure_account")
-    .where("person_id", "=", beneficiaryId)
-    .where(sql<boolean>`${sql.ref("payload")}->>'onboardingRequestId' = ${requestId}`)
-    .where("idempotency_key", "not like", "%:invite")
-    .orderBy("id", "desc")
-    .limit(1)
-    .executeTakeFirst();
-
-  if (latestTask) {
-    const account = await db
-      .selectFrom("external_account")
-      .select("created_at")
-      .where("system_id", "=", latestTask.system_id)
-      .where("person_id", "=", beneficiaryId)
-      .executeTakeFirst();
-
-    if (account) {
-      return {
-        status: "created",
-        taskId: Number(latestTask.id),
-        createdAt: account.created_at.toISOString(),
-      };
-    }
-
-    if (latestTask.status === "queued") {
-      return { status: "creating", taskId: Number(latestTask.id) };
-    }
-
-    if (latestTask.status === "done") {
-      return {
-        status: "created",
-        taskId: Number(latestTask.id),
-        ...(latestTask.finished_at !== null
-          ? { createdAt: latestTask.finished_at.toISOString() }
-          : {}),
-      };
-    }
-
-    return {
-      status: "failed",
-      taskId: Number(latestTask.id),
-      error: extractConnectorErrorReason(latestTask.result),
-    };
-  }
-
-  if (beneficiaryStatus === "active") {
-    const account = await db
-      .selectFrom("external_account")
-      .select("created_at")
-      .where("person_id", "=", beneficiaryId)
-      .where("disabled_at", "is", null)
-      .orderBy("id", "asc")
-      .limit(1)
-      .executeTakeFirst();
-    if (account) {
-      return {
-        status: "created",
-        createdAt: account.created_at.toISOString(),
-      };
-    }
-  }
-
-  return { status: "awaiting_approval" };
-}
-
 export async function buildRequestDetail(
   db: RequestsDb,
   request: RequestRow,
@@ -260,16 +185,9 @@ export async function buildRequestDetail(
     throw new AppError("internal", "Request participants not found");
   }
   const accountStep =
-    request.kind === "onboarding"
-      ? identitySystemCode !== undefined
-        ? await resolveOnboardingAccountStep(db, request, identitySystemCode)
-        : await resolveOnboardingAccountStepFallback(
-            db,
-            request.id,
-            request.beneficiary_id,
-            beneficiary.status,
-          )
-      : undefined;
+    identitySystemCode === undefined
+      ? undefined
+      : await resolveOnboardingAccountStep(db, request, identitySystemCode);
   const isAuthor = author.id === String(caller.personId);
   const isOpen = request.closed_at === null;
   const approvalsByItem = new Map<string, ApprovalRow[]>();
@@ -378,11 +296,12 @@ export async function getRequestDetail(
   db: RequestsDb,
   actor: Actor | null,
   id: number,
+  identitySystemCode: string,
 ): Promise<RequestDetail> {
   const caller = callerOf(actor);
   const request = await loadRequestRow(db, id);
   await assertCanReadRequest(db, request, caller);
-  return buildRequestDetail(db, request, caller);
+  return buildRequestDetail(db, request, caller, identitySystemCode);
 }
 
 function pageLimit(limit: number | undefined): number {

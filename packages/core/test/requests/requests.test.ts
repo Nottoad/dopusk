@@ -386,7 +386,7 @@ describe("core requests", () => {
       await autoCancelRequests(db, { clock, notify: async (_trx, ev) => events.push(ev) }),
     ).toBe(0);
 
-    const detail1 = await getRequestDetail(db, user1Actor, req1.id);
+    const detail1 = await getRequestDetail(db, user1Actor, req1.id, "keycloak");
     expect(detail1.status).toBe("cancelled");
     expect(detail1.closedAt).toBe(clock.now().toISOString());
     expect(detail1.items[0]?.status).toBe("cancelled");
@@ -420,7 +420,7 @@ describe("core requests", () => {
     `.execute(db);
     expect(audits.rows.map((r) => r.action)).toContain(AUDIT_ACTION.REQUEST_AUTO_CANCELLED);
 
-    const detail2 = await getRequestDetail(db, user3Actor, req2.id);
+    const detail2 = await getRequestDetail(db, user3Actor, req2.id, "keycloak");
     expect(detail2.status).toBe("pending");
   });
 
@@ -449,7 +449,7 @@ describe("core requests", () => {
     expect(item1.status).toBe("cancelled");
     expect(item1.cancelReason).toBe("author_cancelled");
 
-    const afterItemCancel = await getRequestDetail(db, user1Actor, req.id);
+    const afterItemCancel = await getRequestDetail(db, user1Actor, req.id, "keycloak");
     expect(afterItemCancel.status).toBe("pending");
     expect(afterItemCancel.items[1]?.status).toBe("pending");
 
@@ -493,8 +493,8 @@ describe("core requests", () => {
       { settings: { requestVisibility: "participants" }, revision: 5 },
       { clock },
     );
-    expect((await getRequestDetail(db, ownerActor, req.id)).id).toBe(req.id);
-    await expect(getRequestDetail(db, user3Actor, req.id)).rejects.toMatchObject({
+    expect((await getRequestDetail(db, ownerActor, req.id, "keycloak")).id).toBe(req.id);
+    await expect(getRequestDetail(db, user3Actor, req.id, "keycloak")).rejects.toMatchObject({
       code: "forbidden",
       details: { reason: "visibility" },
     });
@@ -685,7 +685,7 @@ systems:
         .transaction()
         .execute((trx) => recalculateRequestStatuses(trx, [String(req1.id)], clock.now()));
 
-      const detail1 = await getRequestDetail(db, adminActor, req1.id);
+      const detail1 = await getRequestDetail(db, adminActor, req1.id, config.auth.identitySystem);
       expect(detail1.status).toBe("failed");
       expect(detail1.accountStep).toEqual({
         status: "failed",
@@ -752,7 +752,7 @@ systems:
         .transaction()
         .execute((trx) => recalculateRequestStatuses(trx, [String(req2.id)], clock.now()));
 
-      const detail2 = await getRequestDetail(db, adminActor, req2.id);
+      const detail2 = await getRequestDetail(db, adminActor, req2.id, config.auth.identitySystem);
       expect(detail2.status).toBe("pending");
       expect(detail2.accountStep).toEqual({
         status: "creating",
@@ -795,7 +795,12 @@ systems:
         .where("id", "=", String(req2.beneficiary.id))
         .execute();
 
-      const detail2Active = await getRequestDetail(db, adminActor, req2.id);
+      const detail2Active = await getRequestDetail(
+        db,
+        adminActor,
+        req2.id,
+        config.auth.identitySystem,
+      );
       expect(detail2Active.accountStep).toEqual({
         status: "created",
         taskId: Number(kcTask2.id),
