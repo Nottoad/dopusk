@@ -47,7 +47,7 @@ export const reason = {
 
   "reason.drift.extra": "extra access",
   "reason.drift.missing": "missing access",
-  "reason.drift.level_differs": "level {actual} → will be restored to {expected}",
+  "reason.drift.level_differs": "level {actual}, expected {expected}",
   "reason.drift.account_missing": "no account in the system",
   "reason.drift.group_missing": "group not found in the system",
   "reason.drift.will_remove": "will be removed on the next run",

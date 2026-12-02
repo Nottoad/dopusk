@@ -59,9 +59,11 @@ import {
   countRemovedKeycloakRoles,
   extractKeycloakRoles,
   getModeLabel,
+  isApplyPending,
   renderApplyState,
   renderEntitlementState,
 } from "./CatalogAdminShared";
+import { CatalogDetailsField } from "./CatalogDetailsField";
 import { KeycloakGroupSection } from "./KeycloakGroupSection";
 import { OwnerPicker } from "./OwnerPicker";
 
@@ -75,6 +77,7 @@ interface ResourceFormValues {
   code: string;
   name: string;
   description: string;
+  details: string;
   isRequestable: boolean;
   approvalClass: ApprovalClass;
   approvalsChoice: "class" | "1" | "2";
@@ -124,6 +127,7 @@ function buildInitialValues(
       code: "",
       name: "",
       description: "",
+      details: "",
       isRequestable: true,
       approvalClass: "standard",
       approvalsChoice: "class",
@@ -149,6 +153,7 @@ function buildInitialValues(
     code: detail.code,
     name: detail.name,
     description: detail.description ?? "",
+    details: detail.details ?? "",
     isRequestable: detail.isRequestable,
     approvalClass: detail.approvalClass,
     approvalsChoice: detail.configuredApprovalsRequired
@@ -202,7 +207,7 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
         return false;
       }
       const data = q.state.data;
-      if (!data || data.retired || data.applyState !== "pending") {
+      if (!data || data.retired || !isApplyPending(data.applyState)) {
         detailPollMetaRef.current = null;
         return false;
       }
@@ -314,6 +319,7 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
             .regex(CODE_RE, t("catalogAdmin.err.codeFormat")),
           name: z.string().trim().min(1, t("catalogAdmin.err.nameRequired")),
           description: z.string(),
+          details: z.string().max(4000),
           isRequestable: z.boolean(),
           approvalClass: z.enum(["standard", "privileged"]),
           approvalsChoice: z.enum(["class", "1", "2"]),
@@ -433,6 +439,7 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
           code: values.code.trim(),
           name: values.name.trim(),
           description: values.description.trim() || undefined,
+          details: values.details.trim() || undefined,
           externalRef,
           approvalClass: values.approvalClass,
           termPolicy: values.termPolicy,
@@ -462,7 +469,12 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
         id: entitlementId,
         body: {
           name: values.name.trim(),
-          description: values.description.trim() || null,
+          description:
+            values.description === (detail.description ?? "")
+              ? undefined
+              : values.description.trim() || null,
+          details:
+            values.details === (detail.details ?? "") ? undefined : values.details.trim() || null,
           externalRef,
           approvalClass: values.approvalClass,
           termPolicy: values.termPolicy,
@@ -489,7 +501,7 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
       await queryClient.invalidateQueries({ queryKey: catalogKeys.adminDetail(entitlementId) });
 
       toast.showSuccess(
-        updated.applyState === "pending"
+        isApplyPending(updated.applyState)
           ? t("catalogAdmin.toast.savedApplying")
           : t("catalogAdmin.toast.saved"),
       );
@@ -577,7 +589,7 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
       return;
     }
     const prev = prevApplyRef.current;
-    if (prev && prev.id === detail.id && prev.applyState === "pending") {
+    if (prev && prev.id === detail.id && isApplyPending(prev.applyState)) {
       if (detail.applyState === "applied") {
         setApplyError(null);
         toast.showSuccess(t("catalogAdmin.toast.applied"));
@@ -939,6 +951,7 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
                     <TextField
                       id="catalog-admin-description"
                       label={t("catalogAdmin.form.description")}
+                      maxLength={200}
                       value={field.state.value}
                       onBlur={field.handleBlur}
                       onChange={(e) => field.handleChange(e.target.value)}
@@ -946,6 +959,17 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
                   )}
                 </form.Field>
 
+                <form.Field name="details">
+                  {(field) => (
+                    <CatalogDetailsField
+                      id="catalog-admin-details"
+                      value={field.state.value}
+                      error={serverFieldErrors.details}
+                      onChange={field.handleChange}
+                      onBlur={field.handleBlur}
+                    />
+                  )}
+                </form.Field>
                 <form.Field name="isRequestable">
                   {(field) => (
                     <Checkbox
@@ -1268,6 +1292,9 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
                         mode: getModeLabel(systemCeiling, t),
                       })}
                     </span>
+                    {field.state.value === "observe" ? (
+                      <span className="hint">{t("resourceCard.sidebar.modeHint.observe")}</span>
+                    ) : null}
                     {field.state.value === "enforce" ? (
                       <span className="hint">{t("catalogAdmin.form.enforceHint")}</span>
                     ) : null}

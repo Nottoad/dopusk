@@ -48,7 +48,7 @@ export const reason = {
 
   "reason.drift.extra": "лишнее право",
   "reason.drift.missing": "отсутствующее право",
-  "reason.drift.level_differs": "уровень {actual}\u00a0→ будет возвращён к\u00a0{expected}",
+  "reason.drift.level_differs": "уровень {actual}, ожидается {expected}",
   "reason.drift.account_missing": "в\u00a0системе нет учётной записи",
   "reason.drift.group_missing": "в\u00a0системе нет группы",
   "reason.drift.will_remove": "будет снято при следующем прогоне",

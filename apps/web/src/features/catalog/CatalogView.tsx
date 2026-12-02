@@ -424,7 +424,7 @@ export function CatalogView({
         return (
           <div className="cell-cut">
             <div className="col min-w-0" style={{ gap: 4 }}>
-              <div className="row flex-wrap" style={{ gap: 8 }}>
+              <div className="row flex-wrap gap-2">
                 <Link
                   to={"/catalog/$id" as "/"}
                   params={{ id: String(item.id) } as never}
@@ -747,7 +747,7 @@ export function CatalogView({
       <span className="sp" />
 
       {!picker ? (
-        <div className="row catalog-group-ctl" style={{ gap: 8 }}>
+        <div className="row catalog-group-ctl">
           <span className="sm mu catalog-group-ctl-label">{t("catalog.groupBy")}</span>
           <PillGroup
             label={t("catalog.groupBy")}
@@ -871,7 +871,7 @@ export function CatalogView({
               onLoadMore={() => void filteredCatalogQuery.fetchNextPage()}
             />
           ) : !search.hideOwned && (cursorHistory.length > 0 || nextCursor) ? (
-            <div className="row" style={{ gap: 8 }}>
+            <div className="row gap-2">
               {cursorHistory.length > 0 ? (
                 <Button
                   variant="secondary"
@@ -934,7 +934,7 @@ export function CatalogView({
                       size={32}
                     />
                     <div className="col min-w-0 flex-1" style={{ gap: 4 }}>
-                      <div className="row flex-wrap" style={{ gap: 8 }}>
+                      <div className="row flex-wrap gap-2">
                         <span className="b cut" title={item.name}>
                           {item.name}
                         </span>
@@ -1013,7 +1013,7 @@ export function CatalogView({
                 <span className="sum-u">{summaryUnit}</span>
               </div>
               {systemsCount > 0 ? (
-                <div className="row flex-wrap" style={{ gap: 8 }}>
+                <div className="row flex-wrap gap-2">
                   <div className="row" style={{ gap: 4 }}>
                     {systems.slice(0, 5).map((sys) => (
                       <SystemMark
