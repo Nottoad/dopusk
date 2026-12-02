@@ -122,7 +122,7 @@ The `provisioning` and `failed` steps include `attempts` when the associated out
 | POST | `/api/admin/systems/:code/check` | admin | → `202 { taskId }` |
 | GET | `/api/admin/systems/:code/objects` | admin | `?kind=group|role|account&q=` → `{ items, nextCursor, snapshotAt, snapshotMissing }`: snapshot objects, roles include `forbidden` |
 
-A `check_connection` task with `status: done` returns the check in `result`, including `ok`, `checkedAt`, `warnings`, `missingPermissions`, `reachable`, and `version` when known. A completed check that did not pass has `ok: false` and includes `result.error.code`. A task that could not complete has `status: failed` and returns the reason code in the task's top-level `error` field. An expired check reports `system_unavailable`.
+A `check_connection` task with `status: done` returns the check in `result`, including `ok`, `checkedAt`, `warnings`, and `missingPermissions`. The result includes `reachable` when the connector recorded it and `version` when known. A completed check that did not pass has `ok: false` and includes `result.error.code`. A task that could not complete has `status: failed` and returns the reason code in the task's top-level `error` field. An expired check reports `system_unavailable`.
 
 ## Import
 

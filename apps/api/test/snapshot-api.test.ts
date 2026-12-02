@@ -21,6 +21,7 @@ import {
   type DopuskDatabase,
   grantAppRolePrivileges,
   migratePgBoss,
+  migrateToLatest,
   syncTargetSystems,
 } from "@dopusk/db";
 import { createTestDatabase, ManualClock, type TestDatabase } from "@dopusk/testing";
@@ -643,4 +644,80 @@ describe("Snapshot and task HTTP API (/api/tasks/:id, /api/admin/systems*)", () 
       await downApp.stop().catch(() => {});
     }
   });
+
+  it.each([
+    {
+      name: "midnight at the end of the day",
+      status: "done",
+      result: {
+        ok: false,
+        error: { code: "system_unavailable" },
+        checkedAt: "2026-11-27T24:00:00Z",
+      },
+      checkedAt: "2026-11-28T00:00:00.000Z",
+      errorCode: "system_unavailable",
+    },
+    {
+      name: "midnight outside the DTO year range",
+      status: "done",
+      result: {
+        ok: false,
+        error: { code: "system_unavailable" },
+        checkedAt: "9999-12-31T24:00:00Z",
+      },
+      checkedAt: "2026-11-27T23:59:50.000Z",
+      errorCode: "system_unavailable",
+    },
+    {
+      name: "a malformed date in a failed check with a valid code",
+      status: "failed",
+      result: { kind: "retryable", code: "system_denied", checkedAt: "bad timestamp" },
+      checkedAt: "2026-11-27T23:59:50.000Z",
+      errorCode: "system_denied",
+    },
+  ])(
+    "serves a migrated check with $name through the HTTP DTO",
+    async ({ status, result, checkedAt, errorCode }) => {
+      const task = await db
+        .insertInto("outbox_task")
+        .values({
+          operation: "check_connection",
+          system_id: keycloakSystemId,
+          status,
+          idempotency_key: "historical-check-timestamp",
+          result: JSON.stringify(result),
+          finished_at: new Date("2026-11-27T23:59:50.000Z"),
+        })
+        .returning("id")
+        .executeTakeFirstOrThrow();
+
+      try {
+        // Migration 006 only changes data. Reapply it to the historical row.
+        await sql`DELETE FROM kysely_migration WHERE name = '006_check_connection_error_code'`.execute(
+          testDb.ownerDb,
+        );
+        await migrateToLatest(testDb.ownerDb);
+
+        const response = await call("GET", "/api/admin/systems", "admin");
+        expect(response.status).toBe(200);
+        const system = adminSystemsListResponseSchema
+          .parse(response.body)
+          .items.find((item) => item.code === "keycloak");
+        expect(system?.lastCheck).toMatchObject({
+          ok: false,
+          checkedAt,
+          error: { code: errorCode },
+        });
+        if (status === "done") {
+          const poll = await call("GET", `/api/tasks/${task.id}`, "admin");
+          expect(poll.status).toBe(200);
+          const polledResult = taskResponseSchema.parse(poll.body).result;
+          expect(polledResult).toMatchObject({ ok: false, checkedAt });
+          expect(polledResult).not.toHaveProperty("reachable");
+        }
+      } finally {
+        await db.deleteFrom("outbox_task").where("id", "=", task.id).execute();
+      }
+    },
+  );
 });

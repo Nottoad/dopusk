@@ -14,6 +14,24 @@ const ERROR_CODES = [
 ];
 
 export async function up<T>(db: Kysely<T>): Promise<void> {
+  const checkedAt = sql`(
+    SELECT to_char(candidate.instant AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+    FROM (VALUES
+      (1, CASE
+        WHEN result->>'checkedAt' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$'
+          AND pg_input_is_valid(result->>'checkedAt', 'timestamptz')
+          THEN (result->>'checkedAt')::timestamptz
+      END),
+      (2, finished_at),
+      (3, created_at),
+      (4, transaction_timestamp())
+    ) AS candidate(priority, instant)
+    WHERE candidate.instant >= TIMESTAMPTZ '0001-01-01 00:00:00+00'
+      AND candidate.instant < TIMESTAMPTZ '10000-01-01 00:00:00+00'
+    ORDER BY candidate.priority
+    LIMIT 1
+  )`;
+
   // A finished check keeps codes only: the outcome, the permission list in code form, and no
   // free-text warnings. Permission names of older checks are mapped onto the same codes.
   await sql`
@@ -30,13 +48,7 @@ export async function up<T>(db: Kysely<T>): Promise<void> {
             ELSE true
           END
       END,
-      'checkedAt',
-      CASE
-        WHEN result->>'checkedAt' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$'
-          AND pg_input_is_valid(result->>'checkedAt', 'timestamptz')
-          THEN result->>'checkedAt'
-        ELSE to_char(COALESCE(finished_at, created_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
-      END,
+      'checkedAt', ${checkedAt},
       'warnings',
       '[]'::jsonb,
       'missingPermissions',
@@ -88,12 +100,15 @@ export async function up<T>(db: Kysely<T>): Promise<void> {
     UPDATE outbox_task
     SET result = (CASE WHEN jsonb_typeof(result) = 'object' THEN result ELSE '{}'::jsonb END)
       || jsonb_build_object(
-      'code',
-      CASE WHEN result->>'kind' = 'retryable' THEN 'system_unavailable' ELSE 'unknown' END
+      'checkedAt', ${checkedAt},
+      'code', CASE
+        WHEN result->>'code' = ANY(${ERROR_CODES}::text[]) THEN result->>'code'
+        WHEN result->>'kind' = 'retryable' THEN 'system_unavailable'
+        ELSE 'unknown'
+      END
     )
     WHERE operation = 'check_connection'
       AND status = 'failed'
-      AND (result->>'code' = ANY(${ERROR_CODES}::text[])) IS NOT TRUE
   `.execute(db);
 }
 
