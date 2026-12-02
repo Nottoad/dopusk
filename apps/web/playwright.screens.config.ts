@@ -14,19 +14,23 @@ export default defineConfig({
   outputDir: join(tmpdir(), "dopusk-playwright-screens"),
   use: {
     baseURL: "http://localhost:3000",
-    locale: "en-US",
-    colorScheme: "light",
     trace: "off",
   },
   projects: [
+    {
+      name: "setup",
+      testMatch: "**/*.first-run.ts",
+      use: {
+        ...devices["Desktop Chrome"],
+        viewport: { width: 1440, height: 900 },
+      },
+    },
     {
       name: "screens",
       testMatch: "**/*.screens.ts",
       use: {
         ...devices["Desktop Chrome"],
         viewport: { width: 1440, height: 900 },
-        locale: "en-US",
-        colorScheme: "light",
       },
     },
     {
@@ -36,8 +40,6 @@ export default defineConfig({
         ...devices["Desktop Chrome"],
         viewport: { width: 1440, height: 780 },
         deviceScaleFactor: 2,
-        locale: "en-US",
-        colorScheme: "light",
       },
     },
     {
@@ -46,8 +48,6 @@ export default defineConfig({
       use: {
         ...devices["Desktop Chrome"],
         viewport: { width: 1440, height: 900 },
-        locale: "en-US",
-        colorScheme: "light",
       },
     },
   ],

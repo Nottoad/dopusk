@@ -1,30 +1,41 @@
-import { execFileSync } from "node:child_process";
+import { mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import type {
+  AdminEntitlementDetail,
+  AdminUsersListResponse,
+  CatalogDetail,
+  CatalogItem,
+  CatalogListResponse,
+  DriftListResponse,
+  MeResponse,
+  UpdateEntitlementBody,
+} from "@dopusk/contract";
 import { createTranslator, type Locale } from "@dopusk/i18n";
-import { type Browser, expect, type Page } from "@playwright/test";
+import { type Browser, expect, type Page, test } from "@playwright/test";
 
 export const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
-const API_BASE = "http://localhost:3000";
+export const LOCALES: readonly Locale[] = ["en", "ru"];
+export const THEMES = ["light", "dark"] as const;
 const STAND_USER_PASSWORD = "test-user-password";
+const ALICE_JUSTIFICATION = "Access to develop and maintain the team's services";
+const BOB_JUSTIFICATION = "Access to the test environment to verify the release";
+
+export function screenshotRoot(): string {
+  const { screenshotRoot } = test.info().config.metadata;
+  return typeof screenshotRoot === "string" ? resolve(screenshotRoot) : REPO_ROOT;
+}
 
 export interface StandView {
   locale: Locale;
-  theme: "light" | "dark";
+  theme: (typeof THEMES)[number];
 }
 
-interface MeData {
-  person: { id: number; login: string };
-  role: string;
-  locale: Locale;
-}
-
-interface CatalogListItem {
-  id: number;
-  code: string;
-  name: string;
-  mine?: { grantId: number; expiresAt?: string };
-  pendingItemId?: number;
+export function newStandContext(browser: Browser, view: StandView) {
+  return browser.newContext({
+    locale: view.locale === "ru" ? "ru-RU" : "en-US",
+    colorScheme: view.theme,
+  });
 }
 
 interface ApprovalQueueResponse {
@@ -52,15 +63,18 @@ export async function apiJson<T>(
   path: string,
   body?: unknown,
 ): Promise<T> {
-  const res = await page.request.fetch(`${API_BASE}${path}`, {
+  const res = await page.request.fetch(path, {
     method,
     headers: body !== undefined ? { "content-type": "application/json" } : undefined,
     data: body,
   });
-  const text = await res.text();
   if (!res.ok()) {
-    throw new Error(`${method} ${path} failed with HTTP ${res.status()}: ${text}`);
+    const body = await res.json().catch(() => undefined);
+    throw new Error(
+      `${method} ${path} failed with HTTP ${res.status()} (${body?.code ?? "unknown"})`,
+    );
   }
+  const text = await res.text();
   return (text ? JSON.parse(text) : null) as T;
 }
 
@@ -76,20 +90,30 @@ async function waitForTask(page: Page, taskId: string): Promise<void> {
     .toBe("done");
 }
 
+export async function openSignIn(page: Page, view: StandView): Promise<void> {
+  const t = createTranslator(view.locale);
+  await page.addInitScript(
+    ({ origin, theme }) => {
+      if (window.location.origin === origin) {
+        window.localStorage.setItem("dopusk.theme", theme);
+        window.localStorage.setItem("dopusk.themePreference", theme);
+      }
+    },
+    { origin: test.info().project.use.baseURL, theme: view.theme },
+  );
+
+  await page.goto("/login");
+  await expect(page.getByRole("button", { name: t("auth.signInSso") })).toBeVisible();
+}
+
 export async function signInInBrowser(
   page: Page,
   username: string,
   view: StandView,
 ): Promise<void> {
   const t = createTranslator(view.locale);
-
-  await page.addInitScript((theme) => {
-    window.localStorage.setItem("dopusk.theme", theme);
-  }, view.theme);
-
-  await page.goto("/login");
+  await openSignIn(page, view);
   const ssoButton = page.getByRole("button", { name: t("auth.signInSso") });
-  await expect(ssoButton).toBeVisible();
 
   for (let attempt = 0; attempt <= 6; attempt += 1) {
     const [response] = await Promise.all([
@@ -127,11 +151,21 @@ export async function signInInBrowser(
     timeout: 20_000,
   });
 
-  const me = await apiJson<MeData>(page, "GET", "/api/me");
-  if (me.locale !== view.locale) {
-    await apiJson(page, "PATCH", "/api/me", { locale: view.locale });
+  const me = await apiJson<MeResponse>(page, "GET", "/api/me");
+  if (me.locale !== view.locale || me.theme !== view.theme) {
+    await apiJson(page, "PATCH", "/api/me", {
+      locale: view.locale,
+      theme: view.theme,
+      expectedPersonId: me.person.id,
+    });
     await page.reload();
   }
+  await expectScreenshotView(page, view);
+}
+
+async function expectScreenshotView(page: Page, view: StandView): Promise<void> {
+  await expect(page.locator("html")).toHaveAttribute("lang", view.locale);
+  await expect(page.locator("[data-theme]")).toHaveAttribute("data-theme", view.theme);
 }
 
 export async function waitForPageSettled(page: Page): Promise<void> {
@@ -141,16 +175,67 @@ export async function waitForPageSettled(page: Page): Promise<void> {
   await page.waitForTimeout(250);
 }
 
-export interface StandFixtureTexts {
-  aliceJustification: string;
-  bobJustification: string;
+export async function captureScreen(
+  page: Page,
+  view: StandView,
+  directory: string,
+  filename: string,
+): Promise<void> {
+  await expectScreenshotView(page, view);
+  await waitForPageSettled(page);
+  await page.mouse.move(0, 0);
+  mkdirSync(directory, { recursive: true });
+  await page.screenshot({ path: resolve(directory, filename), fullPage: true });
+}
+
+export function docsScreensDir(view: StandView): string {
+  const root = resolve(screenshotRoot(), "docs/screens");
+  // Both user guides link to the original Russian light screenshots.
+  return view.locale === "ru" && view.theme === "light"
+    ? root
+    : resolve(root, view.locale, view.theme);
+}
+
+export async function openCatalogCart(page: Page, view: StandView, opsTeam: CatalogItem) {
+  const t = createTranslator(view.locale);
+  await page.goto("/catalog");
+  const opsRow = page.getByRole("row").filter({
+    has: page.getByText(`${opsTeam.system.name} · ${opsTeam.code}`, { exact: true }),
+  });
+  await opsRow.getByRole("button", { name: t("common.request"), exact: true }).click();
+  await page.goto("/catalog?panel=cart");
+  await expect(page.getByRole("button", { name: t("cart.nextStep") })).toBeVisible();
+}
+
+export async function openRequestTimeline(
+  page: Page,
+  view: StandView,
+  { pendingRequestId, qaTeam }: StandFixture,
+) {
+  const t = createTranslator(view.locale);
+  await page.goto(`/requests/${pendingRequestId}`);
+  const stages = page.getByRole("list", { name: t("requests.timelineAria") }).first();
+  const expand = page.getByRole("button", {
+    name: t("requests.expandItem", { resource: qaTeam.name }),
+  });
+  await expect(stages.or(expand).first()).toBeVisible();
+  if (await expand.isVisible()) await expand.click();
+  await expect(stages).toBeVisible();
+}
+
+export async function openResourceCard(page: Page, resource: CatalogItem) {
+  const detail = await apiJson<CatalogDetail>(page, "GET", `/api/catalog/${resource.id}`);
+  await page.goto(`/catalog/${resource.id}`);
+  await expect(page.getByRole("heading", { level: 1 })).toContainText(resource.name);
+  if (!detail.description) throw new Error(`Missing description for ${resource.code}`);
+  await expect(page.getByText(detail.description, { exact: true })).toBeVisible();
 }
 
 export interface StandFixture {
-  devTeam: CatalogListItem;
-  devTeamBackend: CatalogListItem;
-  qaTeam: CatalogListItem;
-  aliceMe: MeData;
+  devTeam: CatalogItem;
+  opsTeam: CatalogItem;
+  qaTeam: CatalogItem;
+  aliceMe: MeResponse;
   bobPerson: { id: number; login: string; fullName: string };
   pendingRequestId: number;
 }
@@ -159,21 +244,14 @@ export async function prepareStand(
   browser: Browser,
   pages: { employeePage: Page; adminPage: Page },
   view: StandView,
-  texts: StandFixtureTexts,
 ): Promise<StandFixture> {
   const { employeePage, adminPage } = pages;
-
-  // Ensure initial catalog fixture is seeded idempotently.
-  execFileSync("bun", ["run", "stand:seed"], {
-    cwd: REPO_ROOT,
-    stdio: "pipe",
-  });
 
   // Ensure bob and carol exist as people in dopusk.
   const peopleData = await apiJson<PeopleListResponse>(adminPage, "GET", "/api/people?limit=100");
   for (const login of ["bob", "carol"]) {
     if (!peopleData.items.some((p) => p.login === login)) {
-      const ctx = await browser.newContext();
+      const ctx = await newStandContext(browser, view);
       try {
         const p = await ctx.newPage();
         await signInInBrowser(p, login, view);
@@ -183,7 +261,7 @@ export async function prepareStand(
     }
   }
 
-  // Refresh Keycloak snapshot and verify connection so systems, import, and drift are populated.
+  // Verify the connection so systems and setup have a real check result.
   const checkTask = await apiJson<{ taskId: string }>(
     adminPage,
     "POST",
@@ -191,24 +269,24 @@ export async function prepareStand(
   );
   await waitForTask(adminPage, checkTask.taskId);
 
-  const refreshTask = await apiJson<{ taskId: string }>(
-    adminPage,
-    "POST",
-    "/api/admin/systems/keycloak/refresh",
-  );
-  await waitForTask(adminPage, refreshTask.taskId);
-
-  const catalog = await apiJson<{ items: CatalogListItem[] }>(
-    employeePage,
-    "GET",
-    "/api/catalog?limit=100",
-  );
+  const catalog = await apiJson<CatalogListResponse>(employeePage, "GET", "/api/catalog?limit=100");
   const devTeam = catalog.items.find((item) => item.code === "dev-team");
   const devTeamBackend = catalog.items.find((item) => item.code === "dev-team-backend");
   const opsTeam = catalog.items.find((item) => item.code === "ops-team");
   const qaTeam = catalog.items.find((item) => item.code === "qa-team");
   if (!devTeam || !devTeamBackend || !opsTeam || !qaTeam) {
-    throw new Error("Expected seeded catalog entitlements to be present");
+    throw new Error("Missing sample catalog entries. Run bun run stand:seed before capture.");
+  }
+
+  const devTeamPath = `/api/admin/entitlements/${devTeam.id}`;
+  const resource = await apiJson<AdminEntitlementDetail>(adminPage, "GET", devTeamPath);
+  if (!resource.details) {
+    const update: UpdateEntitlementBody = {
+      revision: resource.revision,
+      details:
+        "Read-only access to the sample application dashboard. Use it to review deployments and check service health.\n\n- View deployments and logs\n- Read service dashboards",
+    };
+    await apiJson(adminPage, "PATCH", devTeamPath, update);
   }
 
   // Ensure alice has active dev-team (perpetual) and dev-team-backend (timed) grants.
@@ -223,7 +301,7 @@ export async function prepareStand(
   if (toRequestForAlice.length > 0) {
     const futureDate = new Date(Date.now() + 25 * 86_400_000).toISOString();
     await apiJson(employeePage, "POST", "/api/requests", {
-      justification: texts.aliceJustification,
+      justification: ALICE_JUSTIFICATION,
       items: toRequestForAlice.map((entry) =>
         entry.perpetual
           ? { entitlementId: entry.entitlementId, perpetual: true }
@@ -268,6 +346,34 @@ export async function prepareStand(
     )
     .toBe(true);
 
+  // Reconcile after the grants are in Keycloak so the remaining differences are genuine.
+  const refreshTask = await apiJson<{ taskId: string }>(
+    adminPage,
+    "POST",
+    "/api/admin/systems/keycloak/refresh",
+  );
+  await waitForTask(adminPage, refreshTask.taskId);
+  const closed = await apiJson<DriftListResponse>(adminPage, "GET", "/api/drift?open=false");
+  if (closed.items.length === 0) {
+    const open = await apiJson<DriftListResponse>(adminPage, "GET", "/api/drift?open=true");
+    const carolExtra = open.items.find(
+      (item) => item.kind === "extra" && item.person?.login === "carol" && !item.isOwnAccount,
+    );
+    if (carolExtra) {
+      await apiJson(adminPage, "POST", `/api/drift/${carolExtra.id}/accept`);
+    }
+  }
+
+  // Reconciliation skips administrator accounts, so promote Carol after recording her drift.
+  const users = await apiJson<AdminUsersListResponse>(adminPage, "GET", "/api/admin/users?q=carol");
+  const carol = users.items.find((user) => user.email.startsWith("carol@"));
+  if (!carol) {
+    throw new Error("Expected carol among the stand users");
+  }
+  if (carol.role !== "admin") {
+    await apiJson(adminPage, "POST", `/api/admin/users/${carol.id}/grant-admin`);
+  }
+
   // Ensure there is a pending request with the given justification in the approval queue.
   const currentApprovals = await apiJson<ApprovalQueueResponse>(
     adminPage,
@@ -275,15 +381,16 @@ export async function prepareStand(
     "/api/approvals?limit=100",
   );
   let pendingRequestId = currentApprovals.items.find(
-    (item) => !item.isOwn && item.justification === texts.bobJustification,
+    (item) =>
+      !item.isOwn && item.beneficiary.login === "bob" && item.justification === BOB_JUSTIFICATION,
   )?.requestId;
   if (!pendingRequestId) {
-    const bobCtx = await browser.newContext();
+    const bobCtx = await newStandContext(browser, view);
     try {
       const bobPage = await bobCtx.newPage();
       await signInInBrowser(bobPage, "bob", view);
       const createdReq = await apiJson<{ id: number }>(bobPage, "POST", "/api/requests", {
-        justification: texts.bobJustification,
+        justification: BOB_JUSTIFICATION,
         items: [
           { entitlementId: qaTeam.id, perpetual: true },
           {
@@ -299,12 +406,12 @@ export async function prepareStand(
     }
   }
 
-  const aliceMe = await apiJson<MeData>(employeePage, "GET", "/api/me");
+  const aliceMe = await apiJson<MeResponse>(employeePage, "GET", "/api/me");
   const allPeople = await apiJson<PeopleListResponse>(adminPage, "GET", "/api/people?limit=100");
-  const bobPerson = allPeople.items.find((p) => p.login === "bob") ?? allPeople.items[0];
+  const bobPerson = allPeople.items.find((p) => p.login === "bob");
   if (!bobPerson) {
     throw new Error("Expected bob in people list");
   }
 
-  return { devTeam, devTeamBackend, qaTeam, aliceMe, bobPerson, pendingRequestId };
+  return { devTeam, opsTeam, qaTeam, aliceMe, bobPerson, pendingRequestId };
 }
