@@ -281,7 +281,11 @@ export function AuditView({ search, onSearchChange, onReset }: AuditViewProps) {
       });
     }
     if (canLoadMore) {
-      return t("audit.leadMore", { count: events.length });
+      return selectPlural(events.length, locale, {
+        one: t("audit.leadMoreOne", { count: events.length }),
+        few: t("audit.leadMoreFew", { count: events.length }),
+        other: t("audit.leadMoreOther", { count: events.length }),
+      });
     }
     return selectPlural(events.length, locale, {
       one: t("audit.leadCountOne", { count: events.length }),

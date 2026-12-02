@@ -10,9 +10,9 @@ import type {
   TimelineStep,
 } from "@dopusk/contract";
 import {
-  formatDate,
   formatDateTime,
   formatUnitDays,
+  formatUtcDate,
   getReasonText,
   type Locale,
   selectPlural,
@@ -384,7 +384,7 @@ export function buildRequestActivity(
             item.entitlement.system.name,
             step.outcome ? formatGrantOutcome(step.outcome, t) : "",
             item.requestedUntil
-              ? t("requests.activeUntil", { date: formatDate(item.requestedUntil, locale) })
+              ? t("requests.activeUntil", { date: formatUtcDate(item.requestedUntil, locale) })
               : t("common.noExpiry"),
           ]
             .filter(Boolean)

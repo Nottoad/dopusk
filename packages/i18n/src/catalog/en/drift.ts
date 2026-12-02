@@ -132,7 +132,10 @@ export const drift = {
   "drift.errorTitle": "Couldn’t load drift items",
   "drift.runsErrorTitle": "Couldn’t load reconciliation runs",
 
-  "drift.footerCount": "{count} items",
+  "drift.footerCountOne": "{count} item",
+  "drift.footerCountFew": "{count} items",
+  "drift.footerCountOther": "{count} items",
+  "drift.footerCountMore": "{count} items",
   "drift.footerNotePrefix":
     "Extra access: Accept keeps it and creates an imported access record; Enforce removes it. Missing access: Grant again restores it. Access no longer needed? Revoke it on the ",
   "drift.footerPersonLink": "people",

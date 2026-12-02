@@ -21,8 +21,12 @@ export const systemDetail = {
   "systemDetail.owners.undo": "Вернуть",
   "systemDetail.owners.saveError": "Не\u00a0удалось обновить владельцев. Изменения отменены.",
   "systemDetail.owners.lastDialogTitle": "Убрать последнего владельца {system}?",
-  "systemDetail.owners.lastDialogBody":
-    "У\u00a0{count}\u00a0доступов не\u00a0останется владельца: заявки на\u00a0них уйдут администраторам.",
+  "systemDetail.owners.lastDialogBodyOne":
+    "У\u00a0{count}\u00a0доступа не\u00a0останется владельца. Заявки будут согласовывать администраторы.",
+  "systemDetail.owners.lastDialogBodyFew":
+    "У\u00a0{count}\u00a0доступов не\u00a0останется владельца. Заявки будут согласовывать администраторы.",
+  "systemDetail.owners.lastDialogBodyOther":
+    "У\u00a0{count}\u00a0доступов не\u00a0останется владельца. Заявки будут согласовывать администраторы.",
   "systemDetail.owners.lastDialogBodyZero":
     "Назначенных владельцев больше не\u00a0будет: заявки без своих владельцев уйдут администраторам.",
   "systemDetail.owners.lastDialogConfirm": "Убрать {person}",

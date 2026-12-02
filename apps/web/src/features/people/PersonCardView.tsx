@@ -8,6 +8,7 @@ import {
   formatDate,
   formatDateTime,
   formatUnitDays,
+  formatUtcDate,
   getReasonText,
   selectPlural,
   type TranslationKey,
@@ -286,7 +287,7 @@ function GrantsTable({
             return <span>{t("common.noExpiry")}</span>;
           }
           const progress = calcTermProgress(grant.validFrom, grant.expiresAt);
-          const dateLabel = formatDate(grant.expiresAt, locale, "short");
+          const dateLabel = formatUtcDate(grant.expiresAt, locale);
           if (progress.isExpired) {
             return (
               <div className="term">

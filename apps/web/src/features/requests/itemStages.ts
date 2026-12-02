@@ -1,5 +1,5 @@
 import type { RequestDetail, RequestItemDetail } from "@dopusk/contract";
-import { formatDate, formatDateTime, getReasonText, type Locale } from "@dopusk/i18n";
+import { formatDateTime, formatUtcDate, getReasonText, type Locale } from "@dopusk/i18n";
 import type { StepState } from "@dopusk/ui";
 import {
   formatApproverRole,
@@ -56,7 +56,7 @@ export function buildItemStages(
   const submitter = submitted?.actor ?? request.author;
   const system = item.entitlement.system.name;
   const term = item.requestedUntil
-    ? t("requests.activeUntil", { date: formatDate(item.requestedUntil, locale) })
+    ? t("requests.activeUntil", { date: formatUtcDate(item.requestedUntil, locale) })
     : t("common.noExpiry");
   const lastDecision = decisions.at(-1);
   const stepsTotal = awaiting?.stepsTotal ?? item.stepsTotal;

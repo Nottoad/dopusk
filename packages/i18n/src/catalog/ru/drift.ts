@@ -133,7 +133,10 @@ export const drift = {
   "drift.errorTitle": "Не\u00a0удалось загрузить расхождения",
   "drift.runsErrorTitle": "Не\u00a0удалось загрузить прогоны сверки",
 
-  "drift.footerCount": "Показано: {count}",
+  "drift.footerCountOne": "{count}\u00a0строка",
+  "drift.footerCountFew": "{count}\u00a0строки",
+  "drift.footerCountOther": "{count}\u00a0строк",
+  "drift.footerCountMore": "Показано: {count}",
   "drift.footerNotePrefix":
     "Лишнее право: «Принять» оставляет его и\u00a0создаёт доступ с\u00a0пометкой «импорт», «Привести»\u00a0— снимает. Отсутствующее: «Выдать снова» возвращает право. Доступ больше не\u00a0нужен? Отзовите его в\u00a0разделе ",
   "drift.footerPersonLink": "людей",

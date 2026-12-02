@@ -2,7 +2,7 @@ export const offboarding = {
   // Отключение сотрудника (27_person-offboarding)
   "offboarding.action.start": "Отключить сотрудника",
   "offboarding.action.openProgress": "Ход отключения",
-  "offboarding.action.retryFailedCount": "Повторить {count}\u00a0упавших",
+  "offboarding.action.retryFailedCount": "Повторить шаги с\u00a0ошибкой ({count})",
   "offboarding.leadInProgress":
     "Идёт отключение: выполнено {done}\u00a0из\u00a0{total}\u00a0шагов.",
   "offboarding.leadFailed":
@@ -42,8 +42,9 @@ export const offboarding = {
   "offboarding.now.inProgressTitle": "Идёт отключение",
   "offboarding.now.inProgressBody":
     "Страницу можно закрыть\u00a0— отключение продолжается на\u00a0сервере. Страница обновляется сама.",
-  "offboarding.now.failedOne": "1\u00a0шаг не\u00a0выполнен",
-  "offboarding.now.failedMany": "Не\u00a0выполнено шагов: {count}",
+  "offboarding.now.failedOne": "Не\u00a0выполнен {count}\u00a0шаг",
+  "offboarding.now.failedFew": "Не\u00a0выполнены {count}\u00a0шага",
+  "offboarding.now.failedOther": "Не\u00a0выполнено {count}\u00a0шагов",
   "offboarding.now.failedBody":
     "Выполненные шаги остаются отключёнными или отозванными. Повторите упавшие шаги, когда система ответит.",
   "offboarding.now.completedTitle": "Отключён\u00a0· {date}",

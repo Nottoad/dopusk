@@ -10,6 +10,7 @@ export {
   formatRelativeTime,
   formatTime,
   formatUnitDays,
+  formatUtcDate,
   selectPlural,
 } from "./intl";
 export {

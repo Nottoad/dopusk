@@ -1,4 +1,4 @@
-import { formatDate, formatUnitDays, type Locale, selectPlural } from "@dopusk/i18n";
+import { formatUnitDays, formatUtcDate, type Locale, selectPlural } from "@dopusk/i18n";
 import {
   Avatar,
   Button,
@@ -82,7 +82,7 @@ export function validateDraftItemDurations(
     if (maxDays !== undefined && diff > maxDays) {
       const maxStr = getMaxDateStr(maxDays);
       errors[item.entitlementId] = t("requestForm.errDateMax", {
-        date: maxStr ? formatDate(maxStr, locale, "long") : formatUnitDays(maxDays, locale),
+        date: maxStr ? formatUtcDate(maxStr, locale, "long") : formatUnitDays(maxDays, locale),
       });
     }
   }
@@ -186,7 +186,7 @@ export function RequestDurationsPanel({
 
               const resolvedDateStr = resolveItemExpiryDateStr(item);
               const resolvedDateLabel = resolvedDateStr
-                ? formatDate(resolvedDateStr, locale, "long")
+                ? formatUtcDate(resolvedDateStr, locale, "long")
                 : undefined;
 
               const isSelfOwner =
@@ -284,7 +284,7 @@ export function RequestDurationsPanel({
                             hint={
                               maxDateStr && maxDays !== undefined
                                 ? t("requestForm.untilDateHint", {
-                                    date: formatDate(maxDateStr, locale, "long"),
+                                    date: formatUtcDate(maxDateStr, locale, "long"),
                                     days: formatUnitDays(maxDays, locale),
                                   })
                                 : t("requestForm.untilDateHintNoMax")

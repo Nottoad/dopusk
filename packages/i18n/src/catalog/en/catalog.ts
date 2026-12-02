@@ -34,6 +34,9 @@ export const catalog = {
   "catalog.mine.expires": "Expires {date}",
   "catalog.openRequest": "Open request",
   "catalog.labelsForBar": "Labels are shown for {person}",
+  "catalog.footerCountOne": "Showing {count} item",
+  "catalog.footerCountFew": "Showing {count} items",
+  "catalog.footerCountOther": "Showing {count} items",
   "catalog.footerMore": "Showing {count} items",
   "catalog.footerNoteAll":
     "All employees can see owners and holder counts. This is set in Settings.",

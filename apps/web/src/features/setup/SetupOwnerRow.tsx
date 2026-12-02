@@ -4,6 +4,7 @@ import type {
   OwnerPerson,
   PersonDirectoryItem,
 } from "@dopusk/contract";
+import { selectPlural } from "@dopusk/i18n";
 import { Avatar, ConfirmDialog, OwnerChip, SystemMark, useToast } from "@dopusk/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
@@ -170,7 +171,11 @@ export function SetupOwnerRow({ system }: { system: AdminSystemSummary }) {
         title={t("systemDetail.owners.lastDialogTitle", { system: system.name })}
         description={
           pendingLast && pendingLast.unowned > 0
-            ? t("systemDetail.owners.lastDialogBody", { count: pendingLast.unowned })
+            ? selectPlural(pendingLast.unowned, locale, {
+                one: t("systemDetail.owners.lastDialogBodyOne", { count: pendingLast.unowned }),
+                few: t("systemDetail.owners.lastDialogBodyFew", { count: pendingLast.unowned }),
+                other: t("systemDetail.owners.lastDialogBodyOther", { count: pendingLast.unowned }),
+              })
             : t("systemDetail.owners.lastDialogBodyZero")
         }
         confirmLabel={

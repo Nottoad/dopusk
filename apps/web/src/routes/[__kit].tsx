@@ -4,6 +4,7 @@ import {
   formatNumber,
   formatRelativeTime,
   formatUnitDays,
+  formatUtcDate,
   selectPlural,
 } from "@dopusk/i18n";
 import {
@@ -233,7 +234,7 @@ function KitPage() {
     );
   }
 
-  const maxDateFormatted = formatDate(MAX_EXPIRY_DATE, locale, "long");
+  const maxDateFormatted = formatUtcDate(MAX_EXPIRY_DATE, locale, "long");
 
   const tableColumns: TableColumn<SampleGrantRow>[] = [
     {
@@ -268,7 +269,7 @@ function KitPage() {
       render: (row) =>
         row.expiresAt && row.daysLeft !== null && row.totalDays !== null ? (
           <TermBar
-            dateLabel={formatDate(row.expiresAt, locale, "short")}
+            dateLabel={formatUtcDate(row.expiresAt, locale, "short")}
             remainingLabel={`${formatUnitDays(row.daysLeft, locale)} ${t("kit.table.remainingDays", { days: formatUnitDays(row.totalDays, locale) })}`}
             ratio={row.daysLeft / row.totalDays}
             tone={row.daysLeft <= 14 ? "warn" : "default"}
@@ -324,7 +325,11 @@ function KitPage() {
     t("common.duration"),
     t("common.forSomeoneElse"),
     t("common.alreadyGranted"),
-    t("common.ofItems", { count: 3 }),
+    selectPlural(3, locale, {
+      one: t("common.ofItemsOne", { count: 3 }),
+      few: t("common.ofItemsFew", { count: 3 }),
+      other: t("common.ofItemsOther", { count: 3 }),
+    }),
     t("common.sendReminder"),
     t("common.requestProgress"),
     t("common.clearSelection"),
