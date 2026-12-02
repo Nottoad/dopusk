@@ -1,5 +1,5 @@
 import { Button as BaseButton } from "@base-ui/react/button";
-import type { ComponentPropsWithoutRef, ReactNode } from "react";
+import { Children, type ComponentPropsWithoutRef, isValidElement, type ReactNode } from "react";
 
 type ButtonVariant = "primary" | "secondary" | "tertiary" | "danger" | "dangerFilled";
 type ButtonSize = "sm" | "md" | "lg";
@@ -22,15 +22,28 @@ export interface ButtonProps extends Omit<ComponentPropsWithoutRef<"button">, "c
   variant?: ButtonVariant;
   size?: ButtonSize;
   iconOnly?: boolean;
+  inline?: boolean;
   busy?: boolean;
   busyLabel?: string;
   children?: ReactNode;
+}
+
+function textLabel(children: ReactNode): string {
+  return Children.toArray(children)
+    .map((child) => {
+      if (typeof child === "string" || typeof child === "number") return String(child);
+      if (isValidElement<{ children?: ReactNode }>(child)) return textLabel(child.props.children);
+      return "";
+    })
+    .filter(Boolean)
+    .join(" ");
 }
 
 export function Button({
   variant = "secondary",
   size = "sm",
   iconOnly = false,
+  inline = false,
   busy = false,
   busyLabel,
   disabled = false,
@@ -44,6 +57,7 @@ export function Button({
     VARIANT_CLASS[variant],
     SIZE_CLASS[size],
     iconOnly ? "i" : "",
+    inline ? "inline" : "",
     disabled && !busy ? "off" : "",
     className ?? "",
   ]
@@ -56,6 +70,7 @@ export function Button({
       disabled={disabled || busy}
       aria-busy={busy ? true : undefined}
       className={classes}
+      title={busy && busyLabel ? busyLabel : rest["aria-label"] || textLabel(children)}
       {...rest}
     >
       {busy && busyLabel ? busyLabel : children}

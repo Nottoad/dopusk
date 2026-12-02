@@ -1,4 +1,20 @@
 @layer components {
+  .select-positioner {
+    width: max-content;
+    min-width: var(--anchor-width);
+    max-width: calc(100vw - var(--spacing) * 8);
+  }
+
+  .select-positioner .select-popup {
+    width: 100%;
+    min-width: 0;
+    border-radius: var(--radius-sm);
+  }
+
+  .select-positioner .select-item {
+    white-space: nowrap;
+  }
+
   .select-positioner,
   .select-popup {
     z-index: 65;
