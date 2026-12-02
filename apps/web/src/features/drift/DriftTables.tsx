@@ -20,6 +20,7 @@ import { Link } from "@tanstack/react-router";
 import { createColumnHelper, tableFeatures, useTable } from "@tanstack/react-table";
 import { Fragment, useMemo } from "react";
 import { useI18n } from "../../lib/i18n";
+import { ActionHint } from "../lists/ActionHint";
 import { TableMeta } from "../lists/TableMeta";
 import "../lists/row-link.css";
 import {
@@ -270,7 +271,14 @@ export function DriftItemsTable({
           cell: ({ row }) => {
             const item = row.original;
             if (item.isOwnAccount) {
-              return <span className="sm mu">{t("drift.ownAccountCaption")}</span>;
+              return (
+                <span className="row" style={{ gap: 4 }}>
+                  <Button variant="secondary" size="sm" disabled>
+                    {t(item.kind === "missing" ? "drift.action.grantAgain" : "drift.action.accept")}
+                  </Button>
+                  <ActionHint text={t("drift.ownAccountCaption")} align="end" />
+                </span>
+              );
             }
             if (inFlightTasks[item.id]) {
               return (

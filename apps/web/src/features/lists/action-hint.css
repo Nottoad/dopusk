@@ -14,16 +14,9 @@
   cursor: pointer;
 }
 
-.tbl-meta:has(.action-hint) {
-  overflow: visible;
-}
-
 .action-hint-popup {
-  display: none;
-  position: absolute;
-  z-index: 3;
-  top: 100%;
-  left: 0;
+  position: fixed;
+  z-index: 100;
   width: max-content;
   max-width: calc(var(--panel-width) / 3);
   padding: var(--panel-unit);
@@ -33,15 +26,4 @@
   box-shadow: var(--sh-pop);
   color: var(--ink);
   white-space: normal;
-}
-
-.action-hint[data-align="end"] .action-hint-popup {
-  right: 0;
-  left: auto;
-}
-
-.action-hint:hover .action-hint-popup,
-.action-hint:focus-within .action-hint-popup,
-.action-hint[data-open="true"] .action-hint-popup {
-  display: block;
 }

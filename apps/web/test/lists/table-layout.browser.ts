@@ -56,7 +56,9 @@ try {
       .first();
     await expect(roleHint).toHaveAttribute("title", "You cannot change your own role");
     await expect(roleHint).toHaveAttribute("aria-describedby", /.+/);
-    const roleTooltip = roleHint.locator("..").locator(".action-hint-popup");
+    const roleTooltipId = await roleHint.getAttribute("aria-describedby");
+    if (!roleTooltipId) throw new Error("Missing tooltip description");
+    const roleTooltip = page.locator(`[id="${roleTooltipId}"]`);
     await roleHint.hover();
     await expect(roleTooltip).toBeVisible();
     await page.mouse.move(0, 0);
@@ -97,7 +99,9 @@ try {
     await expect(medMeta).toBeVisible();
     const mobileHint = ownRow.getByRole("button", { name: "You cannot change your own role" });
     await mobileHint.tap();
-    const mobileTooltip = mobileHint.locator("..").locator(".action-hint-popup");
+    const mobileTooltipId = await mobileHint.getAttribute("aria-describedby");
+    if (!mobileTooltipId) throw new Error("Missing mobile tooltip description");
+    const mobileTooltip = page.locator(`[id="${mobileTooltipId}"]`);
     await expect(mobileTooltip).toBeVisible();
     const tooltipBox = await mobileTooltip.boundingBox();
     if (!tooltipBox) throw new Error("Missing tooltip bounds");
