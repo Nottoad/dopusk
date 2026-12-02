@@ -73,7 +73,9 @@ systems:
   #   name: Development database
   #   type: postgres
   #   connection:
+  #     accounts: personal # Use jit to allow sign-in only while a grant remains.
   #     roles: [app_ro]
+  #     accountRoles: [] # For AWS RDS IAM, use [rds_iam].
   #     adoptExisting: false
   #     protectedAccounts: [app_service]
   #   secrets:

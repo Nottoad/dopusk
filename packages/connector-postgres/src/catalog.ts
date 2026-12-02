@@ -170,3 +170,20 @@ export async function readMembers(
     attrs: { grantor, canLogin },
   }));
 }
+
+export async function hasMembershipIn(
+  client: PoolClient,
+  name: string,
+  groups: readonly string[],
+): Promise<boolean> {
+  const { rows } = await client.query<{ found: boolean }>(
+    `SELECT EXISTS (
+       SELECT FROM pg_auth_members m
+       JOIN pg_roles target ON target.oid = m.roleid
+       JOIN pg_roles member ON member.oid = m.member
+       WHERE member.rolname = $1 AND target.rolname = ANY($2::name[])
+     ) AS found`,
+    [name, groups],
+  );
+  return rows[0]?.found === true;
+}

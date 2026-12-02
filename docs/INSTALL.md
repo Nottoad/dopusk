@@ -331,7 +331,7 @@ GRANT app_ro TO dopusk_conn WITH ADMIN TRUE, INHERIT FALSE, SET FALSE;
 GRANT pg_signal_backend TO dopusk_conn WITH INHERIT TRUE, SET FALSE;
 ```
 
-Set up authentication for `dopusk_conn` separately. Store its PostgreSQL connection URL in the worker's Secret and expose the key via `worker.extraEnv` or `worker.extraEnvFrom`. Use a database the service role can connect to and use `sslmode=verify-full` with the target's trusted CA. Allow worker egress to the target in the installation's NetworkPolicy. Keep the URL out of the config file and out of the API and migration environments.
+Set up authentication for `dopusk_conn` separately. Store its PostgreSQL connection URL in the worker's Secret and expose the key via `worker.extraEnv` or `worker.extraEnvFrom`. Connect directly to one database on the cluster, or use a session-mode pooler, so the worker can hold an advisory lock through session termination. Use `sslmode=verify-full` with the target's trusted CA. Allow worker egress to the target in the installation's NetworkPolicy. Keep the URL out of the config file and out of the API and migration environments.
 
 ```yaml
 systems:
@@ -339,7 +339,9 @@ systems:
     name: Development database
     type: postgres
     connection:
+      accounts: personal
       roles: [app_ro]
+      accountRoles: []
       adoptExisting: false
       protectedAccounts: [app_service]
     secrets:
@@ -350,6 +352,10 @@ systems:
 Run the normal migration step to register the system. In **Systems**, run **Test connection**, review its warnings, and refresh the snapshot. Include only read-only roles in `roles`. The check flags table and column write privileges in the database named by the URL. If the role is also used in other databases on the cluster, verify its privileges there separately. Catalog entries use the exact group role name, with at most 63 ASCII characters. Names start with a letter or underscore and can also contain digits, periods and hyphens.
 
 Configure personal sign-in in PostgreSQL with an authentication method that needs no role password, such as certificate, LDAP or GSSAPI authentication. Bind the external identity to the lowercase dopusk login. Personal logins must follow the same role naming rules as the group roles. A deployment that only supports PostgreSQL password authentication cannot use newly provisioned personal roles. See [ADR-0004](adr/0004-database-access.md).
+
+Set `accounts: jit` to create accounts with `NOLOGIN` and enable sign-in during a grant. When enabling JIT on an existing target, first switch existing personal roles that hold no managed access to `NOLOGIN` and end their sessions. If adopting a pre-existing role, enable `adoptExisting`, give `dopusk_conn` `ADMIN OPTION` on that role, and prepare its authentication separately. Start an adopted role without a grant at `NOLOGIN`.
+
+Use `accountRoles` for pre-existing authentication roles without data access. These roles and the requestable group list `roles` are disjoint. Give the connector `ADMIN OPTION` on each authentication role with `INHERIT FALSE, SET FALSE`, as for the access groups. For AWS RDS IAM authentication, set `accountRoles: [rds_iam]` and enable RDS IAM authentication on the cluster. In IAM, grant `rds-db:connect` for each person and their exact PostgreSQL login. dopusk adds the SQL membership when it creates the account. [AWS RDS database authentication](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/database-authentication.html)
 
 ## Exposing the panel
 

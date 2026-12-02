@@ -12,11 +12,18 @@ export const postgresRoleName = z
 
 const postgresExternalRef = z.strictObject({ object: postgresRoleName });
 
-export const postgresConnectionSchema = z.strictObject({
-  roles: z.array(postgresRoleName).min(1),
-  adoptExisting: z.boolean().default(false),
-  protectedAccounts: z.array(postgresRoleName).default([]),
-});
+export const postgresConnectionSchema = z
+  .strictObject({
+    accounts: z.enum(["personal", "jit"]).default("personal"),
+    roles: z.array(postgresRoleName).min(1),
+    accountRoles: z.array(postgresRoleName).default([]),
+    adoptExisting: z.boolean().default(false),
+    protectedAccounts: z.array(postgresRoleName).default([]),
+  })
+  .refine(({ roles, accountRoles }) => accountRoles.every((role) => !roles.includes(role)), {
+    path: ["accountRoles"],
+    message: "Account roles must be separate from requestable roles",
+  });
 
 export type PostgresConnectionConfig = z.output<typeof postgresConnectionSchema>;
 type PostgresExternalRef = z.output<typeof postgresExternalRef>;
@@ -43,6 +50,10 @@ export function createPostgresConnectorSchema(
       path: ["object"],
       message: "Role is outside the configured PostgreSQL role list",
     }),
-    membershipProtectedAccounts: [...parsed.data.protectedAccounts, ...roles],
+    membershipProtectedAccounts: [
+      ...parsed.data.protectedAccounts,
+      ...roles,
+      ...parsed.data.accountRoles,
+    ],
   };
 }

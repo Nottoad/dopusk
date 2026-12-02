@@ -137,6 +137,8 @@ When creating (`/admin/catalog/new`) or editing (`/admin/catalog/:id`) a resourc
 - **GitLab:** specify the existing target (`group:<path>` or `project:<path>`) and **Access level** (`guest`, `reporter`, `developer`, `maintainer`, `owner`). GitLab catalog items follow the **one group — one level** rule: one group or project corresponds to one catalog item with a single fixed access level.
 - **PostgreSQL:** register an existing read-only group role from the system's `connection.roles` using the catalog API with `externalRef: { "object": "app_ro" }`. The worker provisions the personal role at the first grant if the account is missing. Keep `adoptExisting` off unless the installation has verified that each matching PostgreSQL login belongs to the corresponding person. See [Connecting a PostgreSQL target](INSTALL.md#connecting-a-postgresql-target).
 
+For PostgreSQL targets in `jit` mode, set a fixed duration in days. The first grant enables sign-in. Revoking the last direct membership in the access group list disables sign-in and terminates the open sessions. The account and its `accountRoles` authentication memberships persist for the next grant.
+
 ### Lifecycle: apply, retire, restore, delete
 
 - If applying a Keycloak resource fails (`Not applied`), inspect the reason shown on the resource and click **Retry** after fixing the cause.
@@ -212,6 +214,8 @@ Open **Reconciliation** (`/drift`) to inspect system summaries and open drift it
 - **Protected accounts:** active dopusk administrators and accounts in `systems[].connection.protectedAccounts` are protected from account disabling and password emails. Ordinary group membership is still reconciled and may be changed. GitLab `root` and each connector's own service account remain protected from membership changes. Keycloak service-client permissions also protect users holding privileged roles and the configured accounts, and deny membership changes to privileged groups. Re-run `keycloak-setup` after role, group or administrator changes. Review reconciliation mode for groups needed to sign in to dopusk.
 
 For PostgreSQL, `protectedAccounts` prevents new grants and excludes the accounts from automatic reconciliation. A scheduled or manual revoke can still remove a membership that dopusk issued before an account became protected or privileged. List service roles in `protectedAccounts` before enabling enforcement. The snapshot reports direct memberships, including nested groups as direct members. The connector must be the sole grantor for memberships it manages. If another grantor's membership remains after a revoke, dopusk reports an error and a database administrator must remove the remaining grant at the source. Retire the access item and revoke its outstanding grants before removing its group from `connection.roles`.
+
+If a JIT revoke removes the final managed membership but reports a protection error or insufficient role administration, a database administrator must set that account to `NOLOGIN` and terminate its sessions. Retry the revoke after correcting the target. An outside grant on an access group keeps JIT sign-in enabled until that membership is removed and the revoke is retried.
 
 ## Rotating connector secrets
 

@@ -7,6 +7,7 @@ import { createPostgresConnector } from "../src/index";
 
 const FIXTURE_PASSWORD = "connector-fixture";
 const role = { object: "app_ro" };
+const reportsRole = { object: "reports_ro" };
 const person = (login: string) => ({ login, fullName: "Example Person" });
 const account = (externalId: string) => ({ externalId });
 const permanent = (reason: string) => ({ kind: "permanent", reason });
@@ -44,8 +45,10 @@ beforeAll(async () => {
     CREATE ROLE app_ro NOLOGIN;
     GRANT SELECT ON example TO app_ro;
     CREATE ROLE outside_role NOLOGIN;
+    CREATE ROLE reports_ro NOLOGIN;
+    CREATE ROLE rds_iam NOLOGIN;
     CREATE ROLE dopusk_conn LOGIN CREATEROLE PASSWORD '${FIXTURE_PASSWORD}';
-    GRANT app_ro, outside_role TO dopusk_conn WITH ADMIN TRUE, INHERIT FALSE, SET FALSE;
+    GRANT app_ro, outside_role, reports_ro, rds_iam TO dopusk_conn WITH ADMIN TRUE, INHERIT FALSE, SET FALSE;
     GRANT pg_signal_backend TO dopusk_conn WITH INHERIT TRUE, SET FALSE;
     CREATE ROLE existing_user LOGIN;
     CREATE ROLE protected_user LOGIN;
@@ -99,6 +102,19 @@ async function directGrantors(group: string, member: string): Promise<string[]> 
     [group, member],
   );
   return rows.map(({ grantor }) => grantor);
+}
+
+async function canSignIn(name: string): Promise<boolean | undefined> {
+  const { rows } = await admin.query<{ rolcanlogin: boolean }>(
+    "SELECT rolcanlogin FROM pg_roles WHERE rolname = $1",
+    [name],
+  );
+  return rows[0]?.rolcanlogin;
+}
+
+async function sessionCount(name: string): Promise<number | null> {
+  const sessions = await admin.query("SELECT pid FROM pg_stat_activity WHERE usename = $1", [name]);
+  return sessions.rowCount;
 }
 
 test("reports the server version and snapshots only configured groups and their direct members", async () => {
@@ -220,6 +236,8 @@ test("creates one lowercase passwordless role and grants membership without ADMI
   expect(membership.rows).toEqual([
     { admin_option: false, inherit_option: true, set_option: false },
   ]);
+  await connector.revoke(created, role);
+  expect(await canSignIn(created.externalId)).toBe(true);
 });
 
 test("rejects out-of-scope grants and revocations even when the connector has SQL permission", async () => {
@@ -319,6 +337,149 @@ test("revokes its own grants after an account becomes privileged or protected", 
   expect(await directGrantors(role.object, protectedMember.externalId)).toEqual([]);
 });
 
+test("JIT enables sign-in on grant and ends sessions at the last revoke while retaining authentication roles", async () => {
+  const jit = createConnector({
+    accounts: "jit",
+    roles: [role.object, reportsRole.object],
+    accountRoles: ["rds_iam"],
+  });
+  const name = "jit_user";
+  const { account: member } = await jit.ensureAccount(person(name));
+  expect(await canSignIn(name)).toBe(false);
+  expect(await directGrantors("rds_iam", name)).toEqual(["dopusk_conn"]);
+  expect(
+    (await jit.listObjects())
+      .filter(({ kind }) => kind === "group")
+      .map(({ externalId }) => externalId),
+  ).toEqual([role.object, reportsRole.object]);
+  expect(jit.describe().externalRef.safeParse({ object: "rds_iam" }).success).toBe(false);
+  await expect(jit.grant(member, role)).resolves.toEqual({ result: "changed" });
+  expect(await canSignIn(name)).toBe(true);
+  await expect(jit.grant(member, role)).resolves.toEqual({ result: "already" });
+  await jit.grant(member, reportsRole);
+
+  await admin.query(`ALTER ROLE jit_user PASSWORD '${FIXTURE_PASSWORD}'`);
+  const session = new Client({ connectionString: urlFor(name) });
+  session.on("error", () => {});
+  try {
+    await session.connect();
+    expect(await sessionCount(name)).toBe(1);
+    await expect(jit.revoke(member, role)).resolves.toEqual({ result: "changed" });
+    expect(await canSignIn(name)).toBe(true);
+    expect(await sessionCount(name)).toBe(1);
+
+    await expect(jit.revoke(member, reportsRole)).resolves.toEqual({ result: "changed" });
+    expect(await canSignIn(name)).toBe(false);
+    expect(await sessionCount(name)).toBe(0);
+    expect(await directGrantors(role.object, name)).toEqual([]);
+    expect(await directGrantors(reportsRole.object, name)).toEqual([]);
+    expect(await directGrantors("rds_iam", name)).toEqual(["dopusk_conn"]);
+    await expect(jit.revoke(member, reportsRole)).resolves.toEqual({ result: "already" });
+    await expect(jit.grant(member, role)).resolves.toEqual({ result: "changed" });
+    expect(await canSignIn(name)).toBe(true);
+    await jit.revoke(member, role);
+  } finally {
+    await session.end();
+  }
+});
+
+test("refuses to create an account if an authentication role cannot be assigned safely", async () => {
+  const invalid = createConnector({ accounts: "jit", accountRoles: ["app_ro_typo"] });
+  expect((await invalid.check()).missingPermissions).toContain(
+    "Existing unprivileged NOLOGIN group role: app_ro_typo",
+  );
+  await expect(invalid.ensureAccount(person("jit_auth_misconfigured"))).rejects.toMatchObject(
+    permanent("role_missing"),
+  );
+  expect(await canSignIn("jit_auth_misconfigured")).toBeUndefined();
+  expect(() => createConnector({ accountRoles: ["app_ro"] })).toThrow();
+});
+
+test("JIT retains sign-in while an outside grantor still grants the role", async () => {
+  const jit = createConnector({ accounts: "jit" });
+  const name = "jit_outside_user";
+  const { account: member } = await jit.ensureAccount(person(name));
+  await jit.grant(member, role);
+  await admin.query("GRANT app_ro TO jit_outside_user");
+  await expect(jit.revoke(member, role)).rejects.toMatchObject(permanent("system_denied"));
+  expect(await directGrantors(role.object, name)).toEqual([adminRole]);
+  expect(await canSignIn(name)).toBe(true);
+  await admin.query("REVOKE app_ro FROM jit_outside_user");
+  await expect(jit.revoke(member, role)).resolves.toEqual({ result: "changed" });
+  expect(await canSignIn(name)).toBe(false);
+});
+
+test("JIT retry ends a session after a revoke committed but signaling failed", async () => {
+  const jit = createConnector({ accounts: "jit" });
+  const name = "jit_retry_user";
+  const { account: member } = await jit.ensureAccount(person(name));
+  await jit.grant(member, role);
+  await admin.query(`ALTER ROLE jit_retry_user PASSWORD '${FIXTURE_PASSWORD}'`);
+  const session = new Client({ connectionString: urlFor(name) });
+  session.on("error", () => {});
+  try {
+    await session.connect();
+    await admin.query("REVOKE pg_signal_backend FROM dopusk_conn");
+    try {
+      await expect(jit.revoke(member, role)).rejects.toMatchObject(permanent("system_denied"));
+      expect(await directGrantors(role.object, name)).toEqual([]);
+      expect(await canSignIn(name)).toBe(false);
+      expect(await sessionCount(name)).toBe(1);
+    } finally {
+      await admin.query("GRANT pg_signal_backend TO dopusk_conn WITH INHERIT TRUE, SET FALSE");
+    }
+    await expect(jit.revoke(member, role)).resolves.toEqual({ result: "already" });
+    expect(await sessionCount(name)).toBe(0);
+  } finally {
+    await session.end();
+  }
+});
+
+async function waitForAdvisoryLockWaiters(): Promise<boolean> {
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    const { rows } = await admin.query<{ waiting: number }>(
+      `SELECT count(*)::integer AS waiting
+       FROM pg_locks l
+       JOIN pg_stat_activity s ON s.pid = l.pid
+       WHERE l.locktype = 'advisory' AND NOT l.granted AND s.usename = 'dopusk_conn'`,
+    );
+    if (rows[0]?.waiting === 2) return true;
+    await Bun.sleep(10);
+  }
+  return false;
+}
+
+test("concurrent JIT grant and revoke serialize per account and preserve sign-in", async () => {
+  const connection = { accounts: "jit", roles: [role.object, reportsRole.object] };
+  const revoker = createConnector(connection);
+  const granter = createConnector(connection);
+  const name = "jit_concurrent";
+  const { account: member } = await granter.ensureAccount(person(name));
+  await granter.grant(member, role);
+
+  const key = "hashtextextended('dopusk:postgres:' || $1, 0)";
+  await admin.query(`SELECT pg_advisory_lock(${key})`, [name]);
+  const operations = Promise.allSettled([
+    revoker.revoke(member, role),
+    granter.grant(member, reportsRole),
+  ]);
+  let waited: boolean;
+  try {
+    waited = await waitForAdvisoryLockWaiters();
+  } finally {
+    await admin.query(`SELECT pg_advisory_unlock(${key})`, [name]);
+  }
+  expect(await operations).toEqual([
+    { status: "fulfilled", value: { result: "changed" } },
+    { status: "fulfilled", value: { result: "changed" } },
+  ]);
+  expect(waited).toBe(true);
+  expect(await directGrantors(role.object, name)).toEqual([]);
+  expect(await directGrantors(reportsRole.object, name)).toEqual(["dopusk_conn"]);
+  expect(await canSignIn(name)).toBe(true);
+  await granter.revoke(member, reportsRole);
+});
+
 test.each(["LOGIN", "NOLOGIN"])(
   "disable terminates active sessions starting from %s",
   async (initial) => {
@@ -329,19 +490,14 @@ test.each(["LOGIN", "NOLOGIN"])(
     session.on("error", () => {});
     try {
       await session.connect();
-      const readSessions = () =>
-        admin.query("SELECT pid FROM pg_stat_activity WHERE usename = $1", [name]);
-      expect((await readSessions()).rowCount).toBe(1);
+      expect(await sessionCount(name)).toBe(1);
       if (initial === "NOLOGIN") await admin.query(`ALTER ROLE "${name}" NOLOGIN`);
       await expect(connector.disableAccount(member)).resolves.toEqual({
         result: initial === "LOGIN" ? "changed" : "already",
       });
-      expect((await readSessions()).rowCount).toBe(0);
+      expect(await sessionCount(name)).toBe(0);
       await expect(connector.disableAccount(member)).resolves.toEqual({ result: "already" });
-      const { rows } = await admin.query("SELECT rolcanlogin FROM pg_roles WHERE rolname = $1", [
-        name,
-      ]);
-      expect(rows).toEqual([{ rolcanlogin: false }]);
+      expect(await canSignIn(name)).toBe(false);
       expect(await connector.listObjects()).toContainEqual({
         kind: "account",
         externalId: name,

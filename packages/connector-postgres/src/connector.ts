@@ -15,6 +15,7 @@ import {
 import { escapeIdentifier, Pool, type PoolClient } from "pg";
 import {
   findWritableRoles,
+  hasMembershipIn,
   MANAGED_ROLE_COMMENT,
   type Role,
   readMembers,
@@ -48,6 +49,8 @@ const RETRYABLE_CODES = new Set([
   "ETIMEDOUT",
   "EPIPE",
 ]);
+
+const ACCOUNT_LOCK_KEY = "hashtextextended('dopusk:postgres:' || $1, 0)";
 
 type MissingReason = "role_missing" | "account_missing";
 
@@ -155,30 +158,84 @@ function unsafeGroup(role: Role): boolean {
   return role.canLogin || role.privileged || role.tokenAccount || role.managed;
 }
 
+function requireAssignableGroup(role: Role | undefined): void {
+  if (!role) {
+    throw new ConnectorError("permanent", "role_missing", "PostgreSQL group role does not exist");
+  }
+  if (unsafeGroup(role) || !role.canAdminister || role.connectorHasAccess) {
+    throw new ConnectorError(
+      "permanent",
+      "system_denied",
+      "PostgreSQL group role is unsafe or cannot be administered",
+    );
+  }
+}
+
+async function grantMembership(
+  client: PoolClient,
+  roles: readonly string[],
+  name: string,
+): Promise<void> {
+  await client.query(
+    `GRANT ${roles.map(escapeIdentifier).join(", ")} TO ${escapeIdentifier(name)} WITH INHERIT TRUE, SET FALSE GRANTED BY CURRENT_USER`,
+  );
+}
+
+async function endAccountSessions(client: PoolClient, name: string): Promise<void> {
+  const { rows } = await client.query<{ terminated: boolean }>(
+    `SELECT pg_terminate_backend(pid, 5000) AS terminated
+     FROM pg_stat_activity
+     WHERE usename = $1`,
+    [name],
+  );
+  if (rows.some(({ terminated }) => !terminated)) {
+    throw new ConnectorError(
+      "retryable",
+      "system_unavailable",
+      "PostgreSQL account still has active sessions",
+    );
+  }
+}
+
 async function withAccountLock<T>(
   client: PoolClient,
   name: string,
   action: () => Promise<T>,
+  afterCommit?: (result: T) => Promise<void>,
 ): Promise<T> {
-  await client.query("BEGIN ISOLATION LEVEL READ COMMITTED");
+  // Hold a session lock across COMMIT when concurrent grants must wait for session termination.
+  if (afterCommit) await client.query(`SELECT pg_advisory_lock(${ACCOUNT_LOCK_KEY})`, [name]);
   try {
-    await client.query(
-      "SELECT pg_advisory_xact_lock(hashtextextended('dopusk:postgres:' || $1, 0))",
-      [name],
-    );
-    const result = await action();
-    await client.query("COMMIT");
+    await client.query("BEGIN ISOLATION LEVEL READ COMMITTED");
+    let result: T;
+    try {
+      if (!afterCommit)
+        await client.query(`SELECT pg_advisory_xact_lock(${ACCOUNT_LOCK_KEY})`, [name]);
+      result = await action();
+      await client.query("COMMIT");
+    } catch (error) {
+      await client.query("ROLLBACK").catch(() => {});
+      throw error;
+    }
+    await afterCommit?.(result);
     return result;
-  } catch (error) {
-    await client.query("ROLLBACK").catch(() => {});
-    throw error;
+  } finally {
+    if (afterCommit) await client.query(`SELECT pg_advisory_unlock(${ACCOUNT_LOCK_KEY})`, [name]);
   }
+}
+
+interface Revocation {
+  result: MutationResult["result"];
+  remaining: readonly ExternalMember[];
+  endSessions?: true;
+  signInError?: ConnectorError;
 }
 
 class PostgresConnector implements Connector {
   private readonly config: PostgresConnectionConfig;
   private readonly pool: Pool;
   private readonly groups: ReadonlySet<string>;
+  private readonly accountRoles: readonly string[];
   private readonly protectedAccounts: ReadonlySet<string>;
   private readonly schema;
 
@@ -186,6 +243,7 @@ class PostgresConnector implements Connector {
     this.config = config;
     this.pool = createPool(context.secrets.urlEnv);
     this.groups = new Set(config.roles);
+    this.accountRoles = [...new Set(config.accountRoles)];
     this.protectedAccounts = new Set(config.protectedAccounts.map((name) => name.toLowerCase()));
     this.schema = createPostgresConnectorSchema(context.connection);
   }
@@ -220,7 +278,7 @@ class PostgresConnector implements Connector {
           ? ["Yandex Managed PostgreSQL requires its provider connector"]
           : [];
         if (server.yandexManaged) missingPermissions.push("SQL role management");
-        const names = [...this.groups];
+        const names = [...this.groups, ...this.accountRoles];
         const roles = new Map((await readRoles(client, names)).map((role) => [role.name, role]));
         for (const name of names) {
           const role = roles.get(name);
@@ -280,20 +338,29 @@ class PostgresConnector implements Connector {
   }
 
   private requireAccountTarget(name: string, role?: Role): void {
-    if (name.toLowerCase().startsWith("pg_") || this.groups.has(name) || role?.tokenAccount) {
+    if (
+      name.toLowerCase().startsWith("pg_") ||
+      this.groups.has(name) ||
+      this.accountRoles.includes(name) ||
+      role?.tokenAccount
+    ) {
       throw new ConnectorError("permanent", "protected_account", "PostgreSQL role is reserved");
     }
   }
 
   private requireUnprotectedAccount(name: string, role?: Role): void {
     this.requireAccountTarget(name, role);
-    if (this.protectedAccounts.has(name.toLowerCase()) || role?.privileged) {
+    if (this.isProtectedAccount(name, role)) {
       throw new ConnectorError(
         "permanent",
         "protected_account",
         "PostgreSQL account is protected or privileged",
       );
     }
+  }
+
+  private isProtectedAccount(name: string, role?: Role): boolean {
+    return this.protectedAccounts.has(name.toLowerCase()) || role?.privileged === true;
   }
 
   async ensureAccount(person: ConnectorPerson): Promise<AccountResult> {
@@ -304,10 +371,16 @@ class PostgresConnector implements Connector {
       const ensure = () =>
         withAccountLock<AccountResult>(client, name, async () => {
           requireSupportedServer(await readServer(client));
-          const [role] = await readRoles(client, [name]);
+          const roles = new Map(
+            (await readRoles(client, [name, ...this.accountRoles])).map((role) => [
+              role.name,
+              role,
+            ]),
+          );
+          const role = roles.get(name);
           this.requireUnprotectedAccount(name, role);
           if (role) {
-            if (!role.managed && (!this.config.adoptExisting || !role.canLogin)) {
+            if (!role.managed && !(await this.canAdoptAccount(client, role))) {
               throw new ConnectorError(
                 "permanent",
                 "protected_account",
@@ -317,9 +390,13 @@ class PostgresConnector implements Connector {
             return { result: "already", account };
           }
 
+          for (const accountRole of this.accountRoles)
+            requireAssignableGroup(roles.get(accountRole));
           const identifier = escapeIdentifier(name);
-          await client.query(`CREATE ROLE ${identifier} LOGIN PASSWORD NULL`);
+          const login = this.config.accounts === "jit" ? "NOLOGIN" : "LOGIN";
+          await client.query(`CREATE ROLE ${identifier} ${login} PASSWORD NULL`);
           await client.query(`COMMENT ON ROLE ${identifier} IS '${MANAGED_ROLE_COMMENT}'`);
+          if (this.accountRoles.length > 0) await grantMembership(client, this.accountRoles, name);
           return { result: "changed", account };
         });
 
@@ -333,31 +410,28 @@ class PostgresConnector implements Connector {
     }, "account_missing");
   }
 
+  private async canAdoptAccount(client: PoolClient, role: Role): Promise<boolean> {
+    if (!this.config.adoptExisting) return false;
+    if (this.config.accounts === "personal") return role.canLogin;
+    return (
+      role.canAdminister &&
+      (!role.canLogin || (await hasMembershipIn(client, role.name, this.config.roles)))
+    );
+  }
+
   async grant(account: ConnectorAccount, ref: ExternalRef): Promise<MutationResult> {
     const group = this.groupName(ref.object);
     const name = this.accountName(account.externalId);
     this.requireUnprotectedAccount(name);
     return this.withClient(async (client) => {
       return withAccountLock(client, name, async () => {
-        requireSupportedServer(await readServer(client));
+        const server = await readServer(client);
+        requireSupportedServer(server);
         const roles = await readRoles(client, [group, name]);
         const target = roles.find((role) => role.name === group);
         const member = roles.find((role) => role.name === name);
         this.requireUnprotectedAccount(name, member);
-        if (!target) {
-          throw new ConnectorError(
-            "permanent",
-            "role_missing",
-            "PostgreSQL group role does not exist",
-          );
-        }
-        if (unsafeGroup(target) || !target.canAdminister || target.connectorHasAccess) {
-          throw new ConnectorError(
-            "permanent",
-            "system_denied",
-            "PostgreSQL group role is unsafe or cannot be administered",
-          );
-        }
+        requireAssignableGroup(target);
         if (!member) {
           throw new ConnectorError(
             "permanent",
@@ -365,18 +439,27 @@ class PostgresConnector implements Connector {
             "PostgreSQL account does not exist",
           );
         }
-        if (!member.canLogin && !member.managed) {
+        const jit = this.config.accounts === "jit";
+        const eligible = member.managed || (jit ? this.config.adoptExisting : member.canLogin);
+        if (!eligible) {
           throw new ConnectorError(
             "permanent",
             "protected_account",
-            "PostgreSQL member is a group role",
+            "PostgreSQL member is not an eligible personal account",
           );
         }
-        if ((await readMembers(client, group, name)).length > 0) return { result: "already" };
-        await client.query(
-          `GRANT ${escapeIdentifier(group)} TO ${escapeIdentifier(name)} WITH INHERIT TRUE, SET FALSE GRANTED BY CURRENT_USER`,
-        );
-        return { result: "changed" };
+        if (jit && (!member.canAdminister || !server.canTerminateSessions)) {
+          throw new ConnectorError(
+            "permanent",
+            "system_denied",
+            "PostgreSQL connector cannot manage JIT sign-in",
+          );
+        }
+        const needsMembership = (await readMembers(client, group, name)).length === 0;
+        const needsLogin = jit && !member.canLogin;
+        if (needsMembership) await grantMembership(client, [group], name);
+        if (needsLogin) await client.query(`ALTER ROLE ${escapeIdentifier(name)} LOGIN`);
+        return { result: needsMembership || needsLogin ? "changed" : "already" };
       });
     });
   }
@@ -386,23 +469,44 @@ class PostgresConnector implements Connector {
     const name = this.accountName(account.externalId);
     this.requireAccountTarget(name);
     return this.withClient(async (client) => {
-      const { result, remaining } = await withAccountLock(client, name, async () => {
-        const server = await readServer(client);
-        requireSupportedServer(server);
-        const [member] = await readRoles(client, [name]);
-        this.requireAccountTarget(name, member);
-        const memberships = await readMembers(client, group, name);
-        if (!memberships.some(({ attrs }) => attrs.grantor === server.roleName)) {
-          return { result: "already" as const, remaining: memberships };
-        }
-        await client.query(
-          `REVOKE ${escapeIdentifier(group)} FROM ${escapeIdentifier(name)} GRANTED BY CURRENT_USER`,
-        );
-        return {
-          result: "changed" as const,
-          remaining: await readMembers(client, group, name),
-        };
-      });
+      const jit = this.config.accounts === "jit";
+      const { result, remaining, signInError } = await withAccountLock<Revocation>(
+        client,
+        name,
+        async () => {
+          const server = await readServer(client);
+          requireSupportedServer(server);
+          const [member] = await readRoles(client, [name]);
+          this.requireAccountTarget(name, member);
+          const memberships = await readMembers(client, group, name);
+          const ownGrant = memberships.some(({ attrs }) => attrs.grantor === server.roleName);
+          if (ownGrant) {
+            await client.query(
+              `REVOKE ${escapeIdentifier(group)} FROM ${escapeIdentifier(name)} GRANTED BY CURRENT_USER`,
+            );
+          }
+          const revocation: Revocation = {
+            result: ownGrant ? "changed" : "already",
+            remaining: ownGrant ? await readMembers(client, group, name) : memberships,
+          };
+          if (
+            !jit ||
+            !member ||
+            (!member.managed && !this.config.adoptExisting) ||
+            revocation.remaining.length > 0 ||
+            (await hasMembershipIn(client, name, this.config.roles))
+          ) {
+            return revocation;
+          }
+          return this.endJitSignIn(client, member, revocation);
+        },
+        jit
+          ? async ({ endSessions }) => {
+              if (endSessions) await endAccountSessions(client, name);
+            }
+          : undefined,
+      );
+      if (signInError) throw signInError;
       if (remaining.length > 0) {
         const grantors = remaining.map(({ attrs }) => attrs.grantor).join(", ");
         throw new ConnectorError(
@@ -415,43 +519,62 @@ class PostgresConnector implements Connector {
     });
   }
 
+  private async endJitSignIn(
+    client: PoolClient,
+    role: Role,
+    revocation: Revocation,
+  ): Promise<Revocation> {
+    if (this.isProtectedAccount(role.name, role)) {
+      return {
+        ...revocation,
+        signInError: new ConnectorError(
+          "permanent",
+          "protected_account",
+          "PostgreSQL JIT sign-in requires manual disablement for a protected account",
+        ),
+      };
+    }
+    if (!role.canLogin) return { ...revocation, endSessions: true };
+    if (!role.canAdminister) {
+      return {
+        ...revocation,
+        signInError: new ConnectorError(
+          "permanent",
+          "system_denied",
+          "PostgreSQL connector lacks ADMIN OPTION to disable JIT sign-in",
+        ),
+      };
+    }
+    await client.query(`ALTER ROLE ${escapeIdentifier(role.name)} NOLOGIN`);
+    return { ...revocation, result: "changed", endSessions: true };
+  }
+
   async disableAccount(account: ConnectorAccount): Promise<MutationResult> {
     const name = this.accountName(account.externalId);
     this.requireUnprotectedAccount(name);
     return this.withClient(async (client) => {
-      const mutation = await withAccountLock<MutationResult>(client, name, async () => {
-        const server = await readServer(client);
-        requireSupportedServer(server);
-        const [role] = await readRoles(client, [name]);
-        this.requireUnprotectedAccount(name, role);
-        if (!role) return { result: "already" };
-        if (!server.canTerminateSessions) {
-          throw new ConnectorError(
-            "permanent",
-            "system_denied",
-            "PostgreSQL connector cannot terminate sessions",
-          );
-        }
-        if (!role.canLogin) return { result: "already" };
-        await client.query(`ALTER ROLE ${escapeIdentifier(name)} NOLOGIN`);
-        return { result: "changed" };
-      });
-
-      // Commit NOLOGIN before signaling, so sessions cannot reconnect while disablement is pending.
-      const { rows } = await client.query<{ terminated: boolean }>(
-        `SELECT pg_terminate_backend(pid, 5000) AS terminated
-         FROM pg_stat_activity
-         WHERE usename = $1`,
-        [name],
+      return withAccountLock<MutationResult>(
+        client,
+        name,
+        async () => {
+          const server = await readServer(client);
+          requireSupportedServer(server);
+          const [role] = await readRoles(client, [name]);
+          this.requireUnprotectedAccount(name, role);
+          if (!role) return { result: "already" };
+          if (!server.canTerminateSessions) {
+            throw new ConnectorError(
+              "permanent",
+              "system_denied",
+              "PostgreSQL connector cannot terminate sessions",
+            );
+          }
+          if (!role.canLogin) return { result: "already" };
+          await client.query(`ALTER ROLE ${escapeIdentifier(name)} NOLOGIN`);
+          return { result: "changed" };
+        },
+        () => endAccountSessions(client, name),
       );
-      if (rows.some(({ terminated }) => !terminated)) {
-        throw new ConnectorError(
-          "retryable",
-          "system_unavailable",
-          "PostgreSQL account still has active sessions",
-        );
-      }
-      return mutation;
     }, "account_missing");
   }
 }
