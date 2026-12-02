@@ -130,7 +130,7 @@ Every screen starts with `PageHead`, followed `24px` below by `Panel` sections.
 ### Adding a New Page
 
 1. Add translations in a dedicated section file under `packages/i18n/src/catalog/{en,ru}/` (no literal UI strings in JSX; checked by `bun run i18n:check`).
-2. Register contract-backed mocks as one entry in `apps/web/src/mocks/registry.ts` (alphabetical order).
+2. Register contract-backed mocks as one entry in `apps/web/src/mocks/registry.ts` (in meaning order, see the order note there: a handler returning `undefined` falls through to the next section sharing its route, so a new section goes before the controller, which stays last).
 3. Put any page-specific component CSS in its own file under `packages/ui/src/styles/components/` and import it in [`packages/ui/src/styles/index.css`](../packages/ui/src/styles/index.css).
 
 ---
