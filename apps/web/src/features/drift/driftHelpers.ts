@@ -99,13 +99,10 @@ export function matchesRunQuery(run: ReconcileRun, normalizedQuery: string): boo
 export function getClosedResolutionText(
   item: DriftItem,
   locale: Locale,
-  resolution: DriftResolution,
+  resolution: Exclude<DriftResolution, "disappeared">,
 ): string {
   if (resolution === "accepted") {
     return getReasonText(locale, "drift", "accepted");
-  }
-  if (resolution === "disappeared") {
-    return getReasonText(locale, "drift", "disappeared");
   }
   if (item.kind === "extra") {
     return getReasonText(locale, "drift", "reconcile_enforced");

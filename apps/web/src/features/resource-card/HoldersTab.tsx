@@ -4,7 +4,7 @@ import type {
   EntitlementHolder,
   GrantOrigin,
 } from "@dopusk/contract";
-import { formatDate, formatRelativeTime, formatUnitDays } from "@dopusk/i18n";
+import { formatDate, formatRelativeTime, formatUnitDays, getReasonText } from "@dopusk/i18n";
 import {
   Avatar,
   Button,
@@ -33,11 +33,13 @@ import {
   utcCalendarDateForFormat,
 } from "../my-access/grantDates";
 import { BlockErrorState } from "../shell/StateScreens";
+import { RetryRevokeButton } from "./RetryRevokeButton";
 import { RevokeHolderDialog } from "./RevokeHolderDialog";
 
 export interface HoldersTabProps {
   detail: CatalogDetail;
   canRevoke: boolean;
+  canRetryRevoke: boolean;
   accessVisibility?: AccessVisibility;
 }
 
@@ -63,7 +65,12 @@ function getOriginLabelKey(origin: GrantOrigin) {
   }
 }
 
-export function HoldersTab({ detail, canRevoke, accessVisibility }: HoldersTabProps) {
+export function HoldersTab({
+  detail,
+  canRevoke,
+  canRetryRevoke,
+  accessVisibility,
+}: HoldersTabProps) {
   const { t, locale } = useI18n();
   const [revokeTarget, setRevokeTarget] = useState<EntitlementHolder | null>(null);
   const getHolderKey = useCallback((holder: EntitlementHolder) => holder.grantId, []);
@@ -147,12 +154,19 @@ export function HoldersTab({ detail, canRevoke, accessVisibility }: HoldersTabPr
           });
           const expiresDate = utcCalendarDateForFormat(holder.expiresAt) ?? holder.expiresAt;
           return (
-            <TermBar
-              dateLabel={formatDate(expiresDate, locale, "short")}
-              remainingLabel={remainingLabel}
-              ratio={ratio}
-              tone={tone}
-            />
+            <div className="col gap-1">
+              <TermBar
+                dateLabel={formatDate(expiresDate, locale, "short")}
+                remainingLabel={remainingLabel}
+                ratio={ratio}
+                tone={tone}
+              />
+              {holder.origin === "import" && holder.status === "active" && daysLeft >= 0 ? (
+                <span className="sm mu">
+                  {t("status.autoRevokeOn", { date: formatDate(expiresDate, locale, "short") })}
+                </span>
+              ) : null}
+            </div>
           );
         },
       }),
@@ -160,12 +174,24 @@ export function HoldersTab({ detail, canRevoke, accessVisibility }: HoldersTabPr
         id: "status",
         header: () => t("resourceCard.holders.colStatus"),
         cell: ({ row }) => {
-          const status = row.original.status;
+          const { status, lastRevokeError } = row.original;
           if (status === "pending") {
             return <StatusBadge label={t("status.granting")} tone="now" shape="progress" />;
           }
           if (status === "revoking") {
-            return <StatusBadge label={t("status.revoking")} tone="warn" shape="progress" />;
+            return lastRevokeError ? (
+              <div className="cell-wrap [&_svg]:shrink-0">
+                <StatusBadge
+                  label={t("status.notRevoked", {
+                    reason: getReasonText(locale, "connector", lastRevokeError),
+                  })}
+                  tone="err"
+                  shape="cross"
+                />
+              </div>
+            ) : (
+              <StatusBadge label={t("status.revoking")} tone="now" shape="progress" />
+            );
           }
           if (status === "failed") {
             return <StatusBadge label={t("status.notGranted")} tone="err" shape="cross" />;
@@ -178,14 +204,22 @@ export function HoldersTab({ detail, canRevoke, accessVisibility }: HoldersTabPr
       }),
     ];
 
-    if (canRevoke) {
+    if (canRevoke || canRetryRevoke) {
       baseCols.push(
         columnHelper.display({
           id: "actions",
           header: () => t("resourceCard.holders.colActions"),
           cell: ({ row }) => {
             const holder = row.original;
-            if (holder.status !== "active") {
+            if (canRetryRevoke && holder.status === "revoking") {
+              return (
+                <RetryRevokeButton
+                  grantId={holder.grantId}
+                  failed={Boolean(holder.lastRevokeError)}
+                />
+              );
+            }
+            if (!canRevoke || holder.status !== "active") {
               return null;
             }
             return (
@@ -201,7 +235,7 @@ export function HoldersTab({ detail, canRevoke, accessVisibility }: HoldersTabPr
     }
 
     return baseCols;
-  }, [canRevoke, locale, referenceTimeMs, t]);
+  }, [canRevoke, canRetryRevoke, locale, referenceTimeMs, t]);
 
   const table = useTable({
     features: holdersTableFeatures,

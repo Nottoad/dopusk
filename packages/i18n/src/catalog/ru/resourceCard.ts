@@ -6,6 +6,8 @@ export const resourceCard = {
   "resourceCard.tabs.drift": "Расхождения",
   "resourceCard.tabs.history": "История",
   "resourceCard.tabs.edit": "Изменить",
+  "resourceCard.details.add": "Добавить подробное описание",
+  "resourceCard.details.title": "Что даёт доступ",
   "resourceCard.summary.holdersUnitOne": "держатель",
   "resourceCard.summary.holdersUnitFew": "держателя",
   "resourceCard.summary.holdersUnitOther": "держателей",
@@ -63,6 +65,7 @@ export const resourceCard = {
   "resourceCard.drift.colDetails": "Подробности",
   "resourceCard.drift.colDetected": "Замечено",
   "resourceCard.drift.unlinkedAccount": "Учётка без человека",
+  "resourceCard.drift.observeOnly": "Проверьте расхождение и\u00a0устраните его вручную.",
   "resourceCard.history.title": "Журнал",
   "resourceCard.history.subtitle": "новое сверху",
   "resourceCard.history.empty": "Событий по\u00a0этому доступу пока нет",
@@ -77,7 +80,12 @@ export const resourceCard = {
   "resourceCard.sidebar.duration": "Срок",
   "resourceCard.sidebar.requestable": "Запрашивается",
   "resourceCard.sidebar.reconciliation": "Режим сверки",
-  "resourceCard.sidebar.applyState": "Состояние применения",
+  "resourceCard.sidebar.modeHint.enforce":
+    "После каждого снимка dopusk снимает лишний доступ и\u00a0возвращает недостающий.",
+  "resourceCard.sidebar.modeHint.observe":
+    "dopusk фиксирует расхождения после каждого снимка. Заявки, отзыв, истечение сроков и\u00a0оффбординг действуют.",
+  "resourceCard.sidebar.modeHint.off": "dopusk не\u00a0проверяет расхождения.",
+  "resourceCard.sidebar.applyState": "Группа и\u00a0роли в\u00a0системе",
   "resourceCard.sidebar.owners": "Владельцы",
   "resourceCard.sidebar.ownersEmpty": "Владельцы не\u00a0назначены",
 } as const;

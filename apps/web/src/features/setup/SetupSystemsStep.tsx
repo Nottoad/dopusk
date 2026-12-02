@@ -1,4 +1,4 @@
-import type { AdminSystemSummary, ConnectorErrorReason, ReconcileMode } from "@dopusk/contract";
+import type { AdminSystemSummary, ReconcileMode } from "@dopusk/contract";
 import { formatTime, getReasonText } from "@dopusk/i18n";
 import {
   Button,
@@ -15,7 +15,7 @@ import {
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
-import { ApiError, getErrorDisplay } from "../../lib/errors";
+import { getErrorDisplay } from "../../lib/errors";
 import { useI18n } from "../../lib/i18n";
 import {
   adminSettingsQueryOptions,
@@ -27,6 +27,7 @@ import {
 } from "../../services";
 import { BlockErrorState } from "../shell/StateScreens";
 import { SnapshotData } from "../snapshot/SnapshotData";
+import { getConnectionCheckError, getConnectorError } from "../systems/connectionCheck";
 import { type JobFailure, toJobFailure, useJobFailureText } from "../tasks/jobFailure";
 import { useJobPoll } from "../tasks/useJobPoll";
 import { HelpPanel, StepActions, StepFrame } from "./SetupLayout";
@@ -38,7 +39,7 @@ type RowPhase =
   | { kind: "idle" }
   | { kind: "checking" }
   | { kind: "snapshot" }
-  | { kind: "failed"; failure?: JobFailure; message?: string };
+  | { kind: "failed"; failure: JobFailure };
 
 function useModeLabel() {
   const { t } = useI18n();
@@ -73,10 +74,10 @@ function SystemRow({ system, runAllSeq }: SystemRowProps) {
   const phaseRef = useRef(phase);
   phaseRef.current = phase;
 
-  const fail = (failure: JobFailure, message?: string) => {
+  const fail = (failure: JobFailure) => {
     setCheckTaskId(null);
     setRefreshTaskId(null);
-    setPhase({ kind: "failed", failure, message });
+    setPhase({ kind: "failed", failure });
   };
 
   const refreshPoll = useJobPoll({
@@ -95,7 +96,7 @@ function SystemRow({ system, runAllSeq }: SystemRowProps) {
     setPhase({ kind: "snapshot" });
     refreshMutation.mutate(system.code, {
       onSuccess: (accepted) => setRefreshTaskId(accepted.taskId),
-      onError: (err) => fail({ code: reasonOf(err) }),
+      onError: (err) => fail({ code: getConnectorError(err) }),
     });
   };
 
@@ -105,10 +106,9 @@ function SystemRow({ system, runAllSeq }: SystemRowProps) {
     invalidateQueryKeys: [systemKeys.adminList],
     onSuccess: (task) => {
       setCheckTaskId(null);
-      // A finished check can still report an unreachable system or missing rights.
-      if (task.result?.ok === false) {
-        const message = typeof task.result.message === "string" ? task.result.message : undefined;
-        setPhase({ kind: "failed", message });
+      const code = getConnectionCheckError(task);
+      if (code) {
+        fail({ code });
         return;
       }
       startRefresh();
@@ -121,7 +121,7 @@ function SystemRow({ system, runAllSeq }: SystemRowProps) {
     setPhase({ kind: "checking" });
     checkMutation.mutate(system.code, {
       onSuccess: (accepted) => setCheckTaskId(accepted.taskId),
-      onError: (err) => fail({ code: reasonOf(err) }),
+      onError: (err) => fail({ code: getConnectorError(err) }),
     });
   };
 
@@ -146,11 +146,7 @@ function SystemRow({ system, runAllSeq }: SystemRowProps) {
       return (
         <>
           <StatusBadge label={t("systems.notConnected")} tone="err" shape="cross" />
-          <span className="sm mu">
-            {phase.failure
-              ? failureText(phase.failure)
-              : (phase.message ?? getReasonText(locale, "connector", "unknown"))}
-          </span>
+          <span className="sm mu">{failureText(phase.failure)}</span>
         </>
       );
     }
@@ -229,10 +225,6 @@ function SystemRow({ system, runAllSeq }: SystemRowProps) {
       </div>
     </div>
   );
-}
-
-function reasonOf(err: unknown): ConnectorErrorReason {
-  return err instanceof ApiError && err.reason ? (err.reason as ConnectorErrorReason) : "unknown";
 }
 
 export interface SetupSystemsStepProps {

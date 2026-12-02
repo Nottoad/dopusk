@@ -1,4 +1,4 @@
-import type { AdminSystemSummary, ConnectorErrorReason, ReconcileMode } from "@dopusk/contract";
+import type { AdminSystemSummary, ReconcileMode } from "@dopusk/contract";
 import { formatTime, getReasonText } from "@dopusk/i18n";
 import {
   Button,
@@ -30,6 +30,7 @@ import {
   systemKeys,
 } from "../../services";
 import { SnapshotData } from "../snapshot/SnapshotData";
+import { getConnectionCheckError, getConnectorError } from "../systems/connectionCheck";
 import { type JobFailure, toJobFailure, useJobFailureText } from "../tasks/jobFailure";
 import { useJobPoll } from "../tasks/useJobPoll";
 import { BlockErrorState, LostConnectionBanner, NoAccessState } from "./StateScreens";
@@ -72,7 +73,14 @@ function SystemTaskPollers({
 }) {
   useJobPoll({
     taskId: checkTaskId ?? null,
-    onSuccess: (task) => onCheckDone(system.code, task.finishedAt ?? task.createdAt),
+    onSuccess: (task) => {
+      const code = getConnectionCheckError(task);
+      if (code) {
+        onCheckFailed(system.code, { code });
+      } else {
+        onCheckDone(system.code, task.finishedAt ?? task.createdAt);
+      }
+    },
     onError: (task, _error, info) => onCheckFailed(system.code, toJobFailure(task?.error, info)),
   });
 
@@ -150,8 +158,7 @@ export function SystemsView({ queryText = "", onQueryChange }: SystemsViewProps)
         setCheckTaskIds((prev) => ({ ...prev, [sys.code]: accepted.taskId }));
       },
       onError: (err) => {
-        const code =
-          err instanceof ApiError && err.reason ? (err.reason as ConnectorErrorReason) : "unknown";
+        const code = getConnectorError(err);
         setCheckResults((prev) => ({
           ...prev,
           [sys.code]: { ok: false, failure: { code } },
@@ -378,6 +385,7 @@ export function SystemsView({ queryText = "", onQueryChange }: SystemsViewProps)
             toast.showSuccess(t("systems.toastConnected", { system: sys.name }));
           }}
           onCheckFailed={(code, failure) => {
+            void queryClient.invalidateQueries({ queryKey: systemKeys.adminList });
             setCheckTaskIds((prev) => {
               const next = { ...prev };
               delete next[code];
