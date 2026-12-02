@@ -1,6 +1,6 @@
 import { type Clock, countExpiredUnrevokedGrants, type OutboxMetricsRecorder } from "@dopusk/core";
 import type { DopuskDatabase } from "@dopusk/db";
-import type { ObservabilityRuntime } from "@dopusk/observability";
+import { getAppLogger, type ObservabilityRuntime } from "@dopusk/observability";
 
 export interface ExpiredGrantsMonitorDeps {
   db: DopuskDatabase;
@@ -16,6 +16,7 @@ export interface ExpiredGrantsMonitor {
 
 export function createExpiredGrantsMonitor(deps: ExpiredGrantsMonitorDeps): ExpiredGrantsMonitor {
   let cachedCount = 0;
+  const logger = deps.observability?.logger ?? getAppLogger("worker");
 
   if (deps.observability) {
     deps.observability.metrics.setExpiredGrantsUnrevokedReader(() => cachedCount);
@@ -25,7 +26,7 @@ export function createExpiredGrantsMonitor(deps: ExpiredGrantsMonitorDeps): Expi
     try {
       cachedCount = await countExpiredUnrevokedGrants(deps.db, deps.clock);
     } catch {
-      // Keep the last observed count if the database is temporarily unavailable.
+      logger.warn("Failed to refresh the expired unrevoked grants metric");
     }
     return cachedCount;
   };

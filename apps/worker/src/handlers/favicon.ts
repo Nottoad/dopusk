@@ -1,4 +1,4 @@
-import { redactSecrets } from "@dopusk/config";
+import { httpBaseUrlSchema, redactSecrets } from "@dopusk/config";
 
 const DEFAULT_FAVICON_TIMEOUT_MS = 5000;
 const MAX_FAVICON_HTML_BYTES = 512 * 1024;
@@ -353,7 +353,7 @@ export async function fetchSystemFavicon(
     lastError = error instanceof Error ? error.message : String(error);
   }
 
-  const fallbackUrl = new URL(`${baseUrl.replace(/\/+$/, "")}/favicon.ico`);
+  const fallbackUrl = new URL(`${httpBaseUrlSchema.parse(parsedBaseUrl.href)}/favicon.ico`);
   if (!attemptedUrls.has(fallbackUrl.toString())) {
     const fallbackAttempt = await tryFetchIconUrl(fallbackUrl, allowedOrigin, fetchImpl, timeoutMs);
     if ("icon" in fallbackAttempt) {
