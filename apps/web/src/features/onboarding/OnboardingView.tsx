@@ -661,7 +661,7 @@ export function OnboardingView({
         : t("onboarding.loginHint");
 
   return (
-    <div className={catalogPanelOpen ? "form-stack with-pnl" : "form-stack"}>
+    <div className="form-stack">
       <PageHead title={t("onboarding.title")} lead={t("onboarding.lead")} />
 
       <div className="fcols">

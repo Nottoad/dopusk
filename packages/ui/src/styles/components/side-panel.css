@@ -2,4 +2,32 @@
   .pnl-b.flush {
     padding: 0;
   }
+
+  .pnl-rows {
+    display: flex;
+    flex-direction: column;
+    gap: calc(var(--panel-unit) * 2);
+  }
+
+  /* The negative margin aligns the action with the title line. */
+  .pnl-row {
+    display: flex;
+    align-items: center;
+    gap: calc(var(--panel-unit) * 3);
+    padding: calc(var(--panel-unit) * 3) calc(var(--panel-unit) * 4);
+    background: var(--raise);
+    border-radius: var(--radius-sm);
+  }
+
+  .pnl-row > .btn {
+    flex: none;
+    align-self: flex-start;
+    margin-top: calc(var(--panel-unit) * -2);
+  }
+
+  /* Panel parts rendered without their Panel keep the footer frame inside a flush panel body. */
+  .pnl-b .panel-f {
+    padding: calc(var(--panel-unit) * 3) calc(var(--panel-unit) * 4);
+    border-top: var(--panel-border-width) solid var(--line);
+  }
 }

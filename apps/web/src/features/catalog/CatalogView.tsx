@@ -612,7 +612,6 @@ export function CatalogView({
   });
 
   const nextCursor = catalogQuery.data?.nextCursor ?? null;
-  const isPanelOpen = search.panel === "cart" || search.panel === "holders";
   const showDraftBar = draft.items.length > 0 && search.panel !== "cart";
   const canSeeOtherAccessLabels = Boolean(
     me &&
@@ -898,7 +897,7 @@ export function CatalogView({
   }
 
   return (
-    <div className={isPanelOpen ? "stack with-pnl" : "stack"}>
+    <div className="stack">
       <PageHead
         title={t("catalog.title")}
         lead={t("catalog.lead")}

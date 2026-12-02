@@ -38,6 +38,10 @@
   --radius-sm: 8px;
   --radius-md: 12px;
   --radius-lg: 16px;
+  --panel-unit: 4px;
+  --panel-width: 560px;
+  --panel-border-width: 1px;
+  --panel-subtitle-size: 13px;
 
   --shadow-pop: var(--sh-pop);
   --shadow-modal: var(--sh-modal);
@@ -1465,10 +1469,6 @@
     min-width: 0;
   }
 
-  .with-pnl {
-    padding-right: 440px;
-  }
-
   .step-nd {
     flex: none;
     width: 20px;
@@ -2442,22 +2442,27 @@
 
   /* Side panel (.pnl*) & person picker */
   .pnl-backdrop {
-    display: none;
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: var(--scrim);
+    z-index: 60;
   }
 
   .pnl {
     position: fixed;
-    top: 0;
-    right: 0;
-    bottom: 0;
-    width: 440px;
-    max-width: 100%;
+    top: calc(var(--panel-unit) * 3);
+    right: calc(var(--panel-unit) * 3);
+    bottom: calc(var(--panel-unit) * 3);
+    width: var(--panel-width);
+    max-width: calc(100vw - var(--panel-unit) * 6);
     z-index: 61;
     display: flex;
     flex-direction: column;
-    background: var(--raise);
+    background: var(--card);
     color: var(--ink);
-    border-left: 1px solid var(--line);
+    border: var(--panel-border-width) solid var(--line);
+    border-radius: var(--radius-md);
     box-shadow: var(--sh-modal);
     outline: 0;
   }
@@ -2475,13 +2480,36 @@
 
   .pnl-h {
     flex: none;
-    min-height: 52px;
-    padding: 8px 24px;
+    padding: calc(var(--panel-unit) * 4) calc(var(--panel-unit) * 4) calc(var(--panel-unit) * 4)
+      calc(var(--panel-unit) * 6);
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     justify-content: space-between;
-    gap: 12px;
+    gap: calc(var(--panel-unit) * 3);
     border-bottom: 1px solid var(--line);
+  }
+
+  /* The 6px puts the title line on the axis of the 36px close button. */
+  .pnl-h-txt {
+    flex: 1 1 0;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--panel-unit);
+    padding-top: calc(var(--panel-unit) * 1.5);
+  }
+
+  .pnl-title {
+    font-size: calc(var(--panel-unit) * 5);
+    line-height: calc(var(--panel-unit) * 6);
+    font-weight: 600;
+  }
+
+  .pnl-sub {
+    font-size: var(--panel-subtitle-size);
+    line-height: calc(var(--panel-unit) * 5);
+    color: var(--muted);
+    text-wrap: pretty;
   }
 
   .pnl-extra {
@@ -2565,12 +2593,6 @@
   }
 
   /* Responsive container queries */
-  @container app (max-width: 1399px) {
-    .with-pnl {
-      padding-right: 0;
-    }
-  }
-
   @container app (max-width: 1263px) {
     .cols,
     .fcols {
@@ -2856,24 +2878,17 @@
     .tbl td.act > span {
       justify-content: flex-start;
     }
-    .pnl-backdrop {
-      display: block;
-      position: fixed;
-      inset: 0;
-      background: var(--scrim);
-      z-index: 60;
-    }
     .pnl {
       top: auto;
       left: 0;
       right: 0;
       bottom: 0;
       width: 100%;
+      max-width: none;
       height: 90%;
-      border-left: 0;
+      border: 0;
       border-top: 1px solid var(--line);
-      border-top-left-radius: 16px;
-      border-top-right-radius: 16px;
+      border-radius: var(--radius-lg) var(--radius-lg) 0 0;
     }
     .pnl-handle-wrap {
       display: flex;
@@ -2881,7 +2896,8 @@
       padding-top: 8px;
     }
     .pnl-h {
-      padding: 8px 16px;
+      padding: calc(var(--panel-unit) * 2) calc(var(--panel-unit) * 3) calc(var(--panel-unit) * 3)
+        calc(var(--panel-unit) * 4);
     }
     .pnl-extra {
       padding: 12px 16px;
