@@ -2,7 +2,7 @@ import { readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { SystemConfig } from "@dopusk/config";
-import type { Kysely } from "kysely";
+import { type Kysely, sql } from "kysely";
 import { type MigrationResult, Migrator } from "kysely/migration";
 import { TSFileMigrationProvider } from "kysely-ctl";
 import { migratePgBoss } from "./pgboss";
@@ -26,11 +26,77 @@ export function listMigrationNames(migrationFolder = MIGRATIONS_DIR): string[] {
 
 export const MIGRATION_NAMES: readonly string[] = Object.freeze(listMigrationNames());
 
-export async function migrateToLatest<T>(db: Kysely<T>): Promise<MigrationResult[]> {
+export interface SchemaVersionStatus {
+  ok: boolean;
+  tableExists: boolean;
+  appliedMigrations: string[];
+  missingMigrations: string[];
+}
+
+function isUndefinedTableError(error: unknown): boolean {
+  for (
+    let current = error;
+    current && typeof current === "object";
+    current = (current as { cause?: unknown }).cause
+  ) {
+    if ((current as { code?: unknown }).code === "42P01") {
+      return true;
+    }
+  }
+  return false;
+}
+
+export async function checkSchemaVersion<T>(
+  db: Kysely<T>,
+  requiredMigrations: readonly string[] = MIGRATION_NAMES,
+): Promise<SchemaVersionStatus> {
+  if (requiredMigrations.length === 0) {
+    return {
+      ok: false,
+      tableExists: false,
+      appliedMigrations: [],
+      missingMigrations: [],
+    };
+  }
+
+  let rows: Array<{ name: string }>;
+  try {
+    const result = await sql<{ name: string }>`
+      SELECT name FROM kysely_migration ORDER BY name
+    `.execute(db);
+    rows = result.rows;
+  } catch (error) {
+    if (isUndefinedTableError(error)) {
+      return {
+        ok: false,
+        tableExists: false,
+        appliedMigrations: [],
+        missingMigrations: [...requiredMigrations],
+      };
+    }
+    throw error;
+  }
+
+  const appliedMigrations = rows.map((row) => row.name);
+  const appliedSet = new Set(appliedMigrations);
+  const missingMigrations = requiredMigrations.filter((name) => !appliedSet.has(name));
+
+  return {
+    ok: missingMigrations.length === 0,
+    tableExists: true,
+    appliedMigrations,
+    missingMigrations,
+  };
+}
+
+export async function migrateToLatest<T>(
+  db: Kysely<T>,
+  migrationFolder = MIGRATIONS_DIR,
+): Promise<MigrationResult[]> {
   const migrator = new Migrator({
     db,
     provider: new TSFileMigrationProvider({
-      migrationFolder: MIGRATIONS_DIR,
+      migrationFolder,
     }),
   });
 

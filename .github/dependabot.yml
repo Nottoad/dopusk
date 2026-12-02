@@ -10,3 +10,43 @@ updates:
       github-actions:
         patterns:
           - "*"
+
+  - package-ecosystem: bun
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: chore
+    groups:
+      bun-production:
+        dependency-type: production
+      bun-development:
+        dependency-type: development
+      bun-all:
+        patterns:
+          - "*"
+
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: chore
+    groups:
+      docker:
+        patterns:
+          - "*"
+
+  - package-ecosystem: docker-compose
+    directories:
+      - /deploy/compose
+      - /deploy/compose/full
+      - /deploy/compose/minimal
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: chore
+    groups:
+      docker-compose:
+        patterns:
+          - "*"

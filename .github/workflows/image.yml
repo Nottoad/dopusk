@@ -5,8 +5,7 @@ on:
   push:
     branches:
       - main
-    tags:
-      - "v*"
+      - "release/*"
 
 permissions:
   contents: read
@@ -41,6 +40,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -87,14 +88,32 @@ jobs:
             } >> "$GITHUB_STEP_SUMMARY"
           fi
 
-      - name: Fail on critical vulnerabilities
+      - name: Fail on high or critical vulnerabilities that have a fix
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: image
           image-ref: ${{ env.IMAGE_NAME }}:ci
           format: table
-          severity: CRITICAL
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
           exit-code: "1"
+
+      - name: Verify the image ships only runtime code
+        shell: bash
+        run: |
+          set -euo pipefail
+          FOUND=$(docker run --rm --entrypoint sh "${IMAGE_NAME}:ci" -c '
+            for p in /app/packages/testing /app/packages/*/testing /app/apps/web/screens /app/apps/web/playwright*.config.*; do
+              if [ -e "$p" ]; then echo "$p"; fi
+            done
+            find /app \( -type d -o -type l \) \( -path "*/node_modules/typescript" -o -path "*/node_modules/vite" \
+              -o -path "*/node_modules/vitest" -o -path "*/node_modules/happy-dom" -o -path "*/node_modules/msw" \
+              -o -path "*/node_modules/testcontainers" \) -print')
+          if [ -n "$FOUND" ]; then
+            echo "Found test code or development packages in the image:"
+            echo "$FOUND"
+            exit 1
+          fi
 
       - name: Verify image layers, non-root, read-only, migrate, api, and worker
         shell: bash
@@ -240,6 +259,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
@@ -278,7 +299,7 @@ jobs:
   publish:
     name: Publish image to GHCR
     needs: [build-and-verify]
-    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/'))
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/'))
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -289,6 +310,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
@@ -310,13 +333,11 @@ jobs:
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: ${{ env.IMAGE_NAME }}
+          # The full commit tag is what the Release workflow promotes; versions and latest come only from it.
           tags: |
             type=sha,prefix=sha-
             type=sha,prefix=,format=long
-            type=ref,event=tag
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=raw,value=latest,enable={{is_default_branch}}
+            type=raw,value=main,enable={{is_default_branch}}
 
       - name: Build and push image
         id: build-push

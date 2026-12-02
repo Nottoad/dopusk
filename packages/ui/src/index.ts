@@ -39,6 +39,8 @@ export {
   type StateIllustrationName,
   SystemMark,
   type SystemMarkProps,
+  Wordmark,
+  type WordmarkProps,
 } from "./components/Art";
 export {
   type ApprovalCircle,
