@@ -77,7 +77,9 @@ interface ComposeConfig {
 }
 
 // Runs `stand:up` without Docker or Keycloak and returns what it told each of them.
-async function standUpWithFakes(): Promise<{
+async function standUpWithFakes(
+  signInClient: { redirectUris: string[]; webOrigins: string[] } = FIXTURE_CLIENT,
+): Promise<{
   compose: ComposeConfig | undefined;
   updates: Array<{ redirectUris: string[]; webOrigins: string[] }>;
   summary: string;
@@ -110,7 +112,7 @@ async function standUpWithFakes(): Promise<{
         return Response.json({ access_token: "admin-token" });
       }
       if (url === `${clientUrl}?clientId=dopusk-web`) {
-        return Response.json([{ id: "web-1", ...FIXTURE_CLIENT }]);
+        return Response.json([{ id: "web-1", ...signInClient }]);
       }
       if (url === `${clientUrl}/web-1` && init?.method === "PUT") {
         updates.push(JSON.parse(String(init.body)));
@@ -173,8 +175,20 @@ describe("stand up inside GitHub Codespaces", () => {
     process.env.GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN = "preview.example.test";
   });
 
-  it("gives the browser the forwarded addresses and lets the panel one sign in", async () => {
-    const { compose, updates, summary } = await standUpWithFakes();
+  it("gives the browser the forwarded addresses and lets only the panel callback sign in", async () => {
+    // A client an earlier run left behind: the stand replaces its own entries on the forwarding
+    // domain and keeps the loopback and unrelated ones.
+    const { compose, updates, summary } = await standUpWithFakes({
+      redirectUris: [
+        ...FIXTURE_CLIENT.redirectUris,
+        `${panel}/*`,
+        "https://fictional-space-18080.preview.example.test/*",
+        "https://panel.example.com/*",
+      ],
+      webOrigins: [...FIXTURE_CLIENT.webOrigins, panel, "https://panel.example.com"],
+    });
+    const onForwardingDomain = (values: readonly string[] = []) =>
+      values.filter((value) => value.includes(".preview.example.test"));
 
     expect(compose?.services.api?.environment?.DOPUSK_APP_BASE_URL).toBe(panel);
     expect(compose?.services.worker?.environment?.DOPUSK_APP_BASE_URL).toBe(panel);
@@ -182,12 +196,13 @@ describe("stand up inside GitHub Codespaces", () => {
     expect(compose?.services.api?.ports?.map((port) => port.published)).toContain("3000");
 
     expect(updates).toHaveLength(1);
-    // The forwarded address gets the sign-in callback only, never a wildcard path.
-    expect(updates[0]?.redirectUris.filter((uri) => uri.startsWith(panel))).toEqual([
+    expect(onForwardingDomain(updates[0]?.redirectUris)).toEqual([
       `${panel}/api/auth/callback/keycloak`,
     ]);
-    expect(updates[0]?.webOrigins).toContain(panel);
+    expect(onForwardingDomain(updates[0]?.webOrigins)).toEqual([panel]);
     expect(updates[0]?.redirectUris).toContain("http://localhost:3000/*");
+    expect(updates[0]?.redirectUris).toContain("https://panel.example.com/*");
+    expect(updates[0]?.webOrigins).toContain("https://panel.example.com");
 
     expect(summary).toContain(`  dopusk panel:  ${panel}\n`);
     expect(summary).toContain(`  Keycloak:      ${keycloak}/realms/dopusk-test\n`);

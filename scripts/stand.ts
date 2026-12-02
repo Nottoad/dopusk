@@ -88,7 +88,8 @@ function onLoopback(ctx: StandContext, url: string): string {
 
 // The realm fixture only knows http://localhost:3000; the browser may reach the panel on another
 // port or at the Codespaces address. Unlike loopback, the forwarded address leaves the machine,
-// so it may redirect to the sign-in callback only.
+// so it may redirect to the sign-in callback only, and whatever an earlier run left on the
+// forwarding domain is replaced rather than merged.
 export function withStandBrowserOrigins(
   client: { redirectUris?: readonly string[]; webOrigins?: readonly string[] },
   ctx: StandContext,
@@ -96,15 +97,23 @@ export function withStandBrowserOrigins(
   const loopback = STAND_BROWSER_HOSTS.map((host) => `http://${host}:${ctx.apiPort}`);
   const redirectUris = loopback.map((origin) => `${origin}/*`);
   const origins = [...loopback];
+  const domain = ctx.codespace?.domain;
   if (ctx.codespace) {
     const forwarded = browserUrl(ctx, ctx.apiPort);
     redirectUris.push(`${forwarded}${STAND_SIGNIN_CALLBACK_PATH}`);
     origins.push(forwarded);
   }
+  const notForwarded = (values: readonly string[] = []) =>
+    values.filter(
+      (value) =>
+        domain === undefined ||
+        !URL.canParse(value) ||
+        !new URL(value).hostname.endsWith(`.${domain}`),
+    );
   const unique = (values: readonly string[]) => [...new Set(values)];
   return {
-    redirectUris: unique([...(client.redirectUris ?? []), ...redirectUris]),
-    webOrigins: unique([...(client.webOrigins ?? []), ...origins]),
+    redirectUris: unique([...notForwarded(client.redirectUris), ...redirectUris]),
+    webOrigins: unique([...notForwarded(client.webOrigins), ...origins]),
   };
 }
 
