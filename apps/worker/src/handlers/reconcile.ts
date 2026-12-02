@@ -1,11 +1,8 @@
 import { type AppConfig, getEffectiveSystemCeiling, systemClock } from "@dopusk/config";
 import {
-  DEFAULT_GITLAB_PROTECTED_ACCOUNTS,
-  GITLAB_CONNECTOR_TYPE,
-} from "@dopusk/connector-gitlab/schema";
-import {
   type Clock,
   createOutbox,
+  getConnectorSchema,
   isUserBanned,
   type OutboxHandlerContext,
   type OutboxRegistry,
@@ -191,9 +188,10 @@ export function withReconcileAfterSnapshot(
     }
 
     const defaults = await loadDefaultProtectedAccounts(ctx.db, deps.config, systemId, ctx.clock);
+    const schema = getConnectorSchema(systemConfig.type);
     const membershipProtectedAccounts = [
       ...defaults.tokenAccountExternalIds,
-      ...(systemConfig.type === GITLAB_CONNECTOR_TYPE ? DEFAULT_GITLAB_PROTECTED_ACCOUNTS : []),
+      ...(schema?.membershipProtectedAccounts ?? []),
     ];
 
     const result = await runSystemReconcile(ctx.db, systemId, {
@@ -202,6 +200,7 @@ export function withReconcileAfterSnapshot(
         systemConfig.reconcileCeiling,
         deps.config.reconcileCeiling,
       ),
+      accountDirectory: schema?.accountDirectory,
       membershipProtectedAccounts,
       outbox,
       notify: (trx, event) => notifier.notify(trx, event),

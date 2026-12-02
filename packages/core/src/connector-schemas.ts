@@ -1,0 +1,55 @@
+import { ConfigError, type ConfigIssue, redactSecrets, type SystemConfig } from "@dopusk/config";
+import { GITLAB_CONNECTOR_SCHEMA } from "@dopusk/connector-gitlab/schema";
+import {
+  createKeycloakConnectorSchema,
+  KEYCLOAK_CONNECTOR_SCHEMA,
+} from "@dopusk/connector-keycloak/schema";
+import type { ConnectorSchema } from "@dopusk/connector-kit";
+
+interface SchemaRegistration {
+  readonly schema: ConnectorSchema;
+  readonly forConnection?: (connection: SystemConfig["connection"]) => ConnectorSchema;
+}
+
+const registrations = new Map<string, SchemaRegistration>([
+  [
+    KEYCLOAK_CONNECTOR_SCHEMA.type,
+    { schema: KEYCLOAK_CONNECTOR_SCHEMA, forConnection: createKeycloakConnectorSchema },
+  ],
+  [GITLAB_CONNECTOR_SCHEMA.type, { schema: GITLAB_CONNECTOR_SCHEMA }],
+]);
+
+export function getConnectorSchema(
+  type: string,
+  connection?: SystemConfig["connection"],
+): ConnectorSchema | undefined {
+  const registration = registrations.get(type);
+  if (connection !== undefined && registration?.forConnection) {
+    return registration.forConnection(connection);
+  }
+  return registration?.schema;
+}
+
+export function validateConfiguredConnections(
+  systems: readonly SystemConfig[],
+  secretValues: readonly string[],
+): void {
+  const issues: ConfigIssue[] = [];
+  for (const [index, system] of systems.entries()) {
+    const schema = getConnectorSchema(system.type)?.connectionSchema;
+    if (!schema) continue;
+    const parsed = schema.safeParse(system.connection);
+    if (!parsed.success) {
+      for (const issue of parsed.error.issues) {
+        issues.push({
+          path: ["systems", index, "connection", ...issue.path].map(String).join("."),
+          message: redactSecrets(issue.message, secretValues),
+        });
+      }
+    }
+  }
+  if (issues.length > 0) {
+    const summary = issues.map((issue) => `${issue.path}: ${issue.message}`).join("; ");
+    throw new ConfigError(redactSecrets(`Invalid configuration: ${summary}`, secretValues), issues);
+  }
+}

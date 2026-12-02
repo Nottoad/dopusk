@@ -1,12 +1,10 @@
 import { type AppConfig, redactSecrets, type SystemConfig } from "@dopusk/config";
-import { GITLAB_CONNECTOR_TYPE, type GitLabConnectionCheck } from "@dopusk/connector-gitlab";
-import { KEYCLOAK_CONNECTOR_TYPE } from "@dopusk/connector-keycloak";
 import {
   type ConnectionCheck,
   type Connector,
   ConnectorSecretRejectedError,
 } from "@dopusk/connector-kit";
-import type { Clock, WorkerScheduleRegistration } from "@dopusk/core";
+import { type Clock, getConnectorSchema, type WorkerScheduleRegistration } from "@dopusk/core";
 import type { DopuskDatabase } from "@dopusk/db";
 import type { Notifier, NotifyResult } from "@dopusk/notify";
 import { type AppLogger, getMeter } from "@dopusk/observability";
@@ -28,11 +26,6 @@ interface Credential {
   readonly label: string;
 }
 
-const CREDENTIALS: Readonly<Record<string, Credential>> = {
-  [GITLAB_CONNECTOR_TYPE]: { name: "GitLab admin token", label: "admin_token" },
-  [KEYCLOAK_CONNECTOR_TYPE]: { name: "Keycloak client secret", label: "client_secret" },
-};
-
 const consoleLogger: Pick<AppLogger, "warn" | "error"> = {
   warn: (message, details) => console.warn(`[worker] ${message}`, details ?? ""),
   error: (message, details) => console.error(`[worker] ${message}`, details ?? ""),
@@ -52,7 +45,11 @@ export interface SecretExpiryDeps extends SecretAlertDeps {
 }
 
 function credentialOf(system: SystemConfig): Credential {
-  return CREDENTIALS[system.type] ?? { name: system.type, label: "credential" };
+  const schema = getConnectorSchema(system.type);
+  return {
+    name: schema?.credentialName ?? system.type,
+    label: schema?.credentialLabel ?? "credential",
+  };
 }
 
 function notifySecretRejected(deps: SecretAlertDeps, system: SystemConfig): Promise<NotifyResult> {
@@ -101,10 +98,6 @@ function daysUntil(now: Date, expiresAt: Date): number {
   return (utcDay(expiresAt.getTime()) - utcDay(now.getTime())) / DAY_MS;
 }
 
-function isGitLabCheck(check: ConnectionCheck): check is GitLabConnectionCheck {
-  return "tokenExpiresAt" in check;
-}
-
 type AppMeter = ReturnType<typeof getMeter>;
 type AppGauge = ReturnType<AppMeter["createGauge"]>;
 
@@ -140,7 +133,7 @@ async function resolveExpiry(
   notify: boolean,
 ): Promise<Date | undefined> {
   const configured = parseExpiryDate(system.secretExpiresAt);
-  if (system.type !== GITLAB_CONNECTOR_TYPE) {
+  if (!getConnectorSchema(system.type)?.supportsCredentialExpiryLookup) {
     return configured;
   }
   let check: ConnectionCheck;
@@ -154,7 +147,7 @@ async function resolveExpiry(
         await notifySecretRejected(deps, system);
       }
     }
-    logger.error("GitLab connection check failed", {
+    logger.error("Connector connection check failed", {
       system: system.code,
       message: redactSecrets(error instanceof Error ? error.message : String(error), secretValues),
     });
@@ -166,7 +159,7 @@ async function resolveExpiry(
       await notifySecretRejected(deps, system);
     }
   }
-  return (isGitLabCheck(check) ? check.tokenExpiresAt : undefined) ?? configured;
+  return check.credentialExpiresAt ?? configured;
 }
 
 async function checkSecretExpiries(

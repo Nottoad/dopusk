@@ -203,7 +203,7 @@ describe("GitLab connector", () => {
     expect(okCheck.reachable).toBe(true);
     expect(okCheck.version).toBe("17.6.1-ee");
     expect(okCheck.missingPermissions).toEqual([]);
-    expect(okCheck.tokenExpiresAt?.toISOString()).toBe("2027-08-15T00:00:00.000Z");
+    expect(okCheck.credentialExpiresAt?.toISOString()).toBe("2027-08-15T00:00:00.000Z");
 
     // Missing admin_mode when Admin Mode is enabled
     const noAdminModeStub = makeStub({

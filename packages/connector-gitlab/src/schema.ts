@@ -165,8 +165,10 @@ export const GITLAB_CONNECTOR_SCHEMA: ConnectorSchema<GitLabExternalRef> = {
   accountDirectory: "external",
   credentialLabel: "admin_token",
   credentialName: "GitLab admin token",
+  supportsCredentialExpiryLookup: true,
   supportsGroupImport: true,
   groupImportRequiresAccessLevel: true,
+  membershipProtectedAccounts: DEFAULT_GITLAB_PROTECTED_ACCOUNTS,
   connectionSchema: gitlabConnectionSchema,
   secretKeys: ["tokenEnv"],
 };
