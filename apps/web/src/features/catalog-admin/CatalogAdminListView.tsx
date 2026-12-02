@@ -1,6 +1,7 @@
 import type {
   AdminCatalogItem,
   AdminCatalogListQuery,
+  AdminCatalogListResponse,
   ConnectorErrorReason,
 } from "@dopusk/contract";
 import { formatDate, selectPlural } from "@dopusk/i18n";
@@ -29,12 +30,13 @@ import {
   Tag,
   useToast,
 } from "@dopusk/ui";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type InfiniteData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { createColumnHelper, tableFeatures, useTable } from "@tanstack/react-table";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, getErrorDisplay } from "../../lib/errors";
 import { useI18n } from "../../lib/i18n";
+import { useApplyWait } from "../../lib/useApplyWait";
 import {
   adminCatalogQueryOptions,
   adminEntitlementQueryOptions,
@@ -66,9 +68,11 @@ import { useJobPoll } from "../tasks/useJobPoll";
 import { openItemsForRequests } from "./bulkOpen";
 import {
   ApprovalClassBadge,
+  ENTITLEMENT_APPLY_WAIT_LIMITS,
   formatTermSummary,
   getModeLabel,
   isApplyPending,
+  isEntitlementApplyPending,
   renderEntitlementState,
 } from "./CatalogAdminShared";
 
@@ -106,9 +110,6 @@ interface PendingDialogState {
   blocked?: boolean;
   error?: string;
 }
-
-const MAX_APPLY_POLLS = 30;
-const MAX_APPLY_POLL_MS = 2 * 60 * 1000;
 
 const catalogTableFeatures = tableFeatures({});
 const columnHelper = createColumnHelper<typeof catalogTableFeatures, AdminCatalogItem>();
@@ -184,9 +185,13 @@ export function CatalogAdminListView({ filters, onFiltersChange }: CatalogAdminL
     [filters],
   );
 
-  const pendingPollMetaRef = useRef<{ startedAt: number; baseCount: number } | null>(null);
   const prevPendingIdsRef = useRef<Set<number>>(new Set());
   const getCatalogItemKey = useCallback((item: AdminCatalogItem) => item.id, []);
+  const applyRefetchInterval = useApplyWait<InfiniteData<AdminCatalogListResponse>>({
+    isPending: (data) =>
+      data?.pages.some((page) => page.items.some(isEntitlementApplyPending)) ?? false,
+    ...ENTITLEMENT_APPLY_WAIT_LIMITS,
+  });
 
   const {
     query: catalogQuery,
@@ -196,35 +201,7 @@ export function CatalogAdminListView({ filters, onFiltersChange }: CatalogAdminL
     getOptions: (cursor) => adminCatalogQueryOptions(cursor ? { ...apiQuery, cursor } : apiQuery),
     getItemKey: getCatalogItemKey,
     enabled: canViewSection,
-    refetchInterval: (q) => {
-      if (q.state.status === "error") {
-        pendingPollMetaRef.current = null;
-        return false;
-      }
-      const hasPending = Boolean(
-        q.state.data?.pages.some((page) =>
-          page.items.some((item) => !item.retired && isApplyPending(item.applyState)),
-        ),
-      );
-      if (!hasPending) {
-        pendingPollMetaRef.current = null;
-        return false;
-      }
-      if (!pendingPollMetaRef.current) {
-        pendingPollMetaRef.current = {
-          startedAt: Date.now(),
-          baseCount: q.state.dataUpdateCount,
-        };
-      }
-      const polls = Math.max(0, q.state.dataUpdateCount - pendingPollMetaRef.current.baseCount);
-      if (
-        polls >= MAX_APPLY_POLLS ||
-        Date.now() - pendingPollMetaRef.current.startedAt >= MAX_APPLY_POLL_MS
-      ) {
-        return false;
-      }
-      return polls <= 1 ? 2000 : 5000;
-    },
+    refetchInterval: applyRefetchInterval,
   });
 
   const systemsQuery = useQuery({
