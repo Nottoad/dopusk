@@ -76,6 +76,88 @@ function renderWithLocaleRecording(
 }
 
 describe("language switch without flicker (#56)", () => {
+  it("keeps selection if a refetch starts during PATCH and resolves afterwards", async () => {
+    let savedLocale: Locale = "en";
+    let releasePatch!: () => void;
+    let releaseGet!: () => void;
+    let patchStarted = false;
+    let getCount = 0;
+    const patchGate = new Promise<void>((resolve) => {
+      releasePatch = resolve;
+    });
+    const getGate = new Promise<void>((resolve) => {
+      releaseGet = resolve;
+    });
+    mockServer.use(
+      http.get("*/api/me", async () => {
+        getCount += 1;
+        if (getCount === 2) {
+          await getGate;
+          return HttpResponse.json(createMeResponse({ locale: "en" }));
+        }
+        return HttpResponse.json(createMeResponse({ locale: savedLocale }));
+      }),
+      http.patch("*/api/me", async ({ request }) => {
+        const body = (await request.json()) as { locale: Locale };
+        patchStarted = true;
+        await patchGate;
+        savedLocale = body.locale;
+        return HttpResponse.json(createMeResponse({ locale: savedLocale }));
+      }),
+    );
+    const { queryClient, transitions } = renderWithLocaleRecording({ initialLocale: "en" });
+    const nav = await screen.findByRole("navigation", { name: "Primary navigation" });
+    await waitFor(() => expect(within(nav).getByText("My access")).toBeDefined());
+    const sidebar = nav.closest("aside");
+    if (!sidebar) throw new Error("Missing sidebar");
+    fireEvent.click(within(sidebar).getByRole("button", { name: "Language: English" }));
+    await waitFor(() => expect(patchStarted).toBe(true));
+    void queryClient.invalidateQueries({ queryKey: ["me"] });
+    await waitFor(() => expect(getCount).toBe(2));
+    releasePatch();
+    await waitFor(() => expect(savedLocale).toBe("ru"));
+    await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+    releaseGet();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(transitions).toEqual(["en", "ru"]);
+  });
+
+  it("keeps latest selection on the server when PATCH responses could finish in reverse order", async () => {
+    let savedLocale: Locale = "en";
+    let releaseFirst!: () => void;
+    let patchCount = 0;
+    let completed = 0;
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    mockServer.use(
+      http.get("*/api/me", () => HttpResponse.json(createMeResponse({ locale: savedLocale }))),
+      http.patch("*/api/me", async ({ request }) => {
+        const body = (await request.json()) as { locale: Locale };
+        patchCount += 1;
+        if (patchCount === 1) await firstGate;
+        savedLocale = body.locale;
+        completed += 1;
+        return HttpResponse.json(createMeResponse({ locale: savedLocale }));
+      }),
+    );
+    const { queryClient, transitions } = renderWithLocaleRecording({ initialLocale: "en" });
+    const nav = await screen.findByRole("navigation", { name: "Primary navigation" });
+    await waitFor(() => expect(within(nav).getByText("My access")).toBeDefined());
+    const sidebar = nav.closest("aside");
+    if (!sidebar) throw new Error("Missing sidebar");
+    fireEvent.click(within(sidebar).getByRole("button", { name: "Language: English" }));
+    await waitFor(() => expect(patchCount).toBe(1));
+    fireEvent.click(within(sidebar).getByRole("button", { name: "Язык: русский" }));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    releaseFirst();
+    await waitFor(() => expect(patchCount).toBe(2));
+    await waitFor(() => expect(completed).toBe(2));
+    await waitFor(() => expect(savedLocale).toBe("en"));
+    await queryClient.invalidateQueries({ queryKey: ["me"] });
+    expect(savedLocale).toBe("en");
+    expect(transitions).toEqual(["en", "ru", "en"]);
+  });
   it("switches EN -> RU in a single transition without rolling back while PATCH /api/me is pending", async () => {
     let savedLocale: Locale = "en";
     let resolvePatch!: () => void;

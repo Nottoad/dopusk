@@ -24,7 +24,7 @@ export const setup = {
     "The first admin from the configuration signs in in any mode while there are no admins.",
   "setup.signIn.languageTitle": "Default language",
   "setup.signIn.languageHint":
-    "Language of channel notifications and of the interface when the browser is neither Russian nor English. Everyone can change their own language in the header.",
+    "Language of channel notifications and of the interface when the browser is neither Russian nor English. Everyone can change their own language at the bottom of the side menu.",
   "setup.systems.title": "Systems",
   "setup.systems.subtitle": "connection and snapshot",
   "setup.systems.check": "Check",

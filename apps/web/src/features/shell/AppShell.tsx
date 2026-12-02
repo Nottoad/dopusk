@@ -236,6 +236,8 @@ export function AppShell({ productName, children }: AppShellProps) {
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const syncedMeLocaleRef = useRef<Locale | undefined>(undefined);
   const localeRequestSeqRef = useRef(0);
+  const selectedLocaleRef = useRef(locale);
+  const localeSavingRef = useRef(false);
 
   useEffect(() => {
     if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
@@ -254,15 +256,16 @@ export function AppShell({ productName, children }: AppShellProps) {
   }, []);
 
   useEffect(() => {
-    if (!me?.locale || updateLocaleMutation.isPending) {
+    if (!me?.locale || localeSavingRef.current) {
       return;
     }
     if (syncedMeLocaleRef.current === me.locale) {
       return;
     }
     syncedMeLocaleRef.current = me.locale;
+    selectedLocaleRef.current = me.locale;
     setLocale(me.locale);
-  }, [me?.locale, setLocale, updateLocaleMutation.isPending]);
+  }, [me?.locale, setLocale]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -289,9 +292,11 @@ export function AppShell({ productName, children }: AppShellProps) {
   }, []);
 
   const handleToggleLocale = () => {
-    const nextLocale = locale === "ru" ? "en" : "ru";
+    const nextLocale = selectedLocaleRef.current === "ru" ? "en" : "ru";
     const previousMe = queryClient.getQueryData<MeResponse>(meKeys.all);
-    const seq = ++localeRequestSeqRef.current;
+    const previousLocale = selectedLocaleRef.current;
+    localeRequestSeqRef.current += 1;
+    selectedLocaleRef.current = nextLocale;
 
     syncedMeLocaleRef.current = nextLocale;
     setLocale(nextLocale);
@@ -300,34 +305,35 @@ export function AppShell({ productName, children }: AppShellProps) {
       queryClient.setQueryData<MeResponse>(meKeys.all, { ...previousMe, locale: nextLocale });
     }
 
-    updateLocaleMutation.mutate(
-      { locale: nextLocale },
-      {
-        onSuccess: (updatedMe) => {
-          if (seq !== localeRequestSeqRef.current) {
-            return;
-          }
-          syncedMeLocaleRef.current = updatedMe.locale;
-          queryClient.setQueryData(meKeys.all, updatedMe);
-          if (updatedMe.locale !== nextLocale) {
-            setLocale(updatedMe.locale);
-          }
-        },
-        onError: () => {
-          if (seq !== localeRequestSeqRef.current) {
-            return;
-          }
-          if (previousMe) {
-            queryClient.setQueryData(meKeys.all, previousMe);
-            syncedMeLocaleRef.current = previousMe.locale;
-            setLocale(previousMe.locale);
-          } else if (me?.locale) {
-            syncedMeLocaleRef.current = me.locale;
-            setLocale(me.locale);
-          }
-        },
-      },
-    );
+    if (localeSavingRef.current) return;
+    localeSavingRef.current = true;
+
+    const saveLocale = async () => {
+      let confirmedMe = previousMe;
+      let confirmedLocale = previousMe?.locale ?? previousLocale;
+      for (;;) {
+        const seq = localeRequestSeqRef.current;
+        const requestedLocale = selectedLocaleRef.current;
+        let failed = false;
+        try {
+          confirmedMe = await updateLocaleMutation.mutateAsync({ locale: requestedLocale });
+          confirmedLocale = confirmedMe.locale;
+        } catch {
+          failed = true;
+        }
+        await queryClient.cancelQueries({ queryKey: meKeys.all });
+        if (seq !== localeRequestSeqRef.current) continue;
+
+        const resultLocale = failed ? confirmedLocale : (confirmedMe?.locale ?? requestedLocale);
+        selectedLocaleRef.current = resultLocale;
+        syncedMeLocaleRef.current = resultLocale;
+        if (confirmedMe) queryClient.setQueryData(meKeys.all, confirmedMe);
+        setLocale(resultLocale);
+        localeSavingRef.current = false;
+        return;
+      }
+    };
+    void saveLocale();
   };
 
   const handleSignOut = () => {
