@@ -213,26 +213,14 @@ export function renderHome(m: Messages, all: readonly Messages[], asset: AssetUr
   const windowBar = (title: string): string =>
     `<div class="site-window-bar" aria-hidden="true"><span class="site-dot"></span><span class="site-dot"></span><span class="site-dot"></span><span class="site-window-title">${esc(title)}</span></div>`;
 
-  const groupRadios = m.panel.groups
-    .map(
-      (g, i) =>
-        `<input class="site-grp-radio" type="radio" name="panel-group" id="grp-${g.id}"${i === 0 ? " checked" : ""}>`,
-    )
-    .join("");
   const groupTabs = m.panel.groups
     .map(
-      (g) =>
-        `<label class="site-grp-tab" for="grp-${g.id}"><span class="site-ic sm">${icon(g.icon, 16)}</span><span class="site-grp-tx"><span class="site-grp-name">${esc(g.label)}</span><span class="site-grp-hint">${esc(g.hint)}</span></span></label>`,
+      (g, i) =>
+        `<label class="site-grp-tab"><input class="site-grp-radio" type="radio" name="panel-group"${i === 0 ? " checked" : ""}><span class="site-ic sm">${icon(g.icon, 16)}</span><span class="site-grp-tx"><span class="site-h3">${esc(g.label)}</span><span class="site-tx site-grp-hint">${esc(g.hint)}</span></span></label>`,
     )
     .join("");
   const groupPanels = m.panel.groups
     .map((g, gi) => {
-      const radios = g.screens
-        .map(
-          (s, i) =>
-            `<input class="site-gal-radio" type="radio" name="panel-${g.id}" id="shot-${s.id}"${i === 0 ? " checked" : ""}>`,
-        )
-        .join("");
       const frames = g.screens
         .map(
           (s, i) => `<figure class="site-gal-frame" data-screen="${s.id}">
@@ -243,14 +231,13 @@ export function renderHome(m: Messages, all: readonly Messages[], asset: AssetUr
         .join("");
       const thumbs = g.screens
         .map(
-          (s) =>
-            `<label class="site-thumb" for="shot-${s.id}"><span class="site-thumb-img">${screen(s.file, s.label, "site-thumb-pic", true)}</span><span class="site-thumb-tx" aria-hidden="true">${esc(s.label)}</span></label>`,
+          (s, i) =>
+            `<label class="site-thumb"><input class="site-gal-radio" type="radio" name="panel-${g.id}"${i === 0 ? " checked" : ""}><span class="site-thumb-img" aria-hidden="true">${screen(s.file, s.label, "site-thumb-pic", true)}</span><span class="site-tx site-thumb-tx">${esc(s.label)}</span></label>`,
         )
         .join("");
       return `<div class="site-gal" data-group="${g.id}">
-${radios}
 <div class="site-gal-stage">${frames}</div>
-<div class="site-gal-thumbs" role="group" aria-label="${esc(g.label)}">${thumbs}</div>
+<div class="site-gal-thumbs" role="radiogroup" aria-label="${esc(g.label)}">${thumbs}</div>
 </div>`;
     })
     .join("");
@@ -258,7 +245,7 @@ ${radios}
   const setupSteps = m.setup.steps
     .map(
       (step, i) => `<li class="site-step">
-<span class="site-step-n" aria-hidden="true">${String(i + 1).padStart(2, "0")}</span>
+<span class="site-kicker site-step-n" aria-hidden="true">${String(i + 1).padStart(2, "0")}</span>
 <h3 class="site-h3">${esc(step.title)}</h3>
 <p class="site-tx">${inline(step.text)}</p>
 </li>`,
@@ -330,7 +317,7 @@ ${head(m, all, asset, { title: m.meta.title, description: m.meta.description, in
 <header class="site-bar"><div class="site-wrap site-top">
 ${wordmark(asset, m.path)}
 <nav class="site-nav" aria-label="${esc(m.nav.label)}">${nav}</nav>
-<div class="site-acts">${languages}<a class="btn s" href="${REPO_URL}">${esc(m.nav.github)} ${icon("arrowUpRight", 14)}</a></div>
+<div class="site-acts">${languages}<a class="btn s" href="${REPO_URL}">${icon("star", 14)} ${esc(m.nav.star)}</a></div>
 </div></header>
 
 <main id="main" class="site-main">
@@ -343,6 +330,7 @@ ${wordmark(asset, m.path)}
 <div class="site-btns">
 <a class="btn p l" href="#install">${esc(m.hero.primary)}</a>
 <a class="btn s l" href="${REPO_URL}">${esc(m.hero.secondary)}</a>
+<a class="btn s l" href="/demo/">${esc(m.hero.demo)}</a>
 </div>
 <p class="site-status">${esc(m.hero.status)}</p>
 </div>
@@ -354,8 +342,7 @@ ${wordmark(asset, m.path)}
 <div class="site-wrap site-stack">
 ${splitHead("panel", m.panel.eyebrow, m.panel.title, m.panel.lead)}
 <div class="site-shots">
-${groupRadios}
-<div class="site-grp-tabs" role="group" aria-label="${esc(m.panel.switcherLabel)}">${groupTabs}</div>
+<div class="site-grp-tabs" role="radiogroup" aria-label="${esc(m.panel.switcherLabel)}">${groupTabs}</div>
 <div class="site-grp-panels">${groupPanels}</div>
 </div>
 </div>

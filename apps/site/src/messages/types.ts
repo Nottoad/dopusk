@@ -94,7 +94,7 @@ export interface Messages {
     runs: string;
     install: string;
     setup: string;
-    github: string;
+    star: string;
   };
   hero: {
     eyebrow: string;
@@ -102,6 +102,7 @@ export interface Messages {
     lead: string;
     primary: string;
     secondary: string;
+    demo: string;
     status: string;
     artLabel: string;
     imageAlt: string;

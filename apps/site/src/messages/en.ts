@@ -20,7 +20,7 @@ export const en = {
     runs: "Architecture",
     install: "Install",
     setup: "Setup",
-    github: "GitHub",
+    star: "Star on GitHub",
   },
   hero: {
     eyebrow: "Self-hosted · Apache-2.0",
@@ -28,6 +28,7 @@ export const en = {
     lead: "Self-hosted access lifecycle for engineering teams: request, approve, grant and revoke on time, with an append-only audit log.",
     primary: "Install dopusk",
     secondary: "View on GitHub",
+    demo: "Try the demo",
     status: "Open source · Apache-2.0 · zero telemetry",
     artLabel:
       "The dopusk access lifecycle as a dial: request, approval, grant, a term that ends on time, and reconciliation that keeps connected systems in line with the catalog.",
@@ -48,18 +49,18 @@ export const en = {
         hint: "Request access and keep track of its term",
         screens: [
           {
-            id: "my-access",
-            label: "My access",
-            caption: "Active grants with their terms: extend or give up access before it ends.",
-            file: "my-access.png",
-            alt: "dopusk web panel: My access screen showing active grants and expiry progress bars",
-          },
-          {
             id: "catalog",
             label: "Access catalog",
             caption: "Access with owners and durations; one request can hold several items.",
             file: "catalog.png",
             alt: "dopusk web panel: access catalog table with system filters and access items",
+          },
+          {
+            id: "my-access",
+            label: "My access",
+            caption: "Active grants with their terms: extend or give up access before it ends.",
+            file: "my-access.png",
+            alt: "dopusk web panel: My access screen showing active grants and expiry progress bars",
           },
         ],
       },
