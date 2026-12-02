@@ -4,10 +4,7 @@ import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/rea
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import {
-  buildMetricsReportCsv,
-  flattenMetricsReport,
-} from "../../src/features/metrics/metricsFormat";
+import { buildMetricsReportCsv } from "../../src/features/metrics/metricsFormat";
 import { I18nProvider } from "../../src/lib/i18n";
 import { createQueryClient } from "../../src/lib/query";
 import { resetMockState, setMockScenario } from "../../src/mocks/controller";
@@ -16,6 +13,7 @@ import { mockServer } from "../../src/mocks/server";
 import { routeTree } from "../../src/routeTree.gen";
 
 const CUSTOM_PERIOD = "period=custom&from=2026-11-01&to=2026-11-30";
+const WEEK_EXTRA_INPUT = "Before: Drift by week: Week of 23/11/2026: extra access";
 
 beforeAll(() => {
   mockServer.listen({ onUnhandledFrame: "error" });
@@ -39,6 +37,18 @@ function useAdminMocks() {
     ),
     ...createMetricsMockHandlers(),
   );
+}
+
+// Records the report requests before the mock answers them.
+function captureReportRequests(): string[] {
+  const urls: string[] = [];
+  mockServer.use(
+    http.get("*/api/metrics/report", ({ request }) => {
+      urls.push(request.url);
+      return undefined;
+    }),
+  );
+  return urls;
 }
 
 function renderMetricsRoute(path: string) {
@@ -68,7 +78,9 @@ describe("@dopusk/web metrics report", () => {
     if (!medianRow) throw new Error("median row is not rendered");
     expect(within(medianRow).getByText("Median")).toBeTruthy();
     expect(within(medianRow).getByText("ms")).toBeTruthy();
-    expect(within(medianRow).getByRole("spinbutton", { name: "Before: Median" })).toBeTruthy();
+    expect(
+      within(medianRow).getByRole("spinbutton", { name: "Before: Request to grant: Median" }),
+    ).toBeTruthy();
 
     expect(screen.getByText("Request to grant")).toBeTruthy();
     expect(screen.getByText("Active access")).toBeTruthy();
@@ -77,6 +89,41 @@ describe("@dopusk/web metrics report", () => {
     expect(screen.getByText("Week of 23/11/2026: extra access")).toBeTruthy();
     expect(screen.getByText("Week of 23/11/2026: missing access")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Download CSV" })).toBeTruthy();
+  });
+
+  it("names each before input with its group so the two duration groups stay distinct", async () => {
+    useAdminMocks();
+    renderMetricsRoute(`/admin/metrics?${CUSTOM_PERIOD}`);
+
+    expect(
+      await screen.findByRole("spinbutton", { name: "Before: Request to grant: Median" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("spinbutton", { name: "Before: Approval to grant: Median" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("spinbutton", { name: "Before: Request to grant: 90th percentile" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("spinbutton", { name: "Before: Approval to grant: 90th percentile" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("spinbutton", { name: "Before: Request to grant: Maximum" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("spinbutton", { name: "Before: Approval to grant: Maximum" }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("spinbutton", { name: "Before: Median" })).toBeNull();
+  });
+
+  it("treats from and to in the address as a custom period", async () => {
+    useAdminMocks();
+    renderMetricsRoute("/admin/metrics?from=2026-11-01&to=2026-11-30");
+
+    expect(await screen.findByText("Period: 01/11/2026–30/11/2026")).toBeTruthy();
+    expect(screen.getByLabelText("From")).toHaveProperty("value", "2026-11-01");
+    expect(screen.getByLabelText("To")).toHaveProperty("value", "2026-11-30");
+    expect(screen.getByRole("button", { name: "Reset filters" })).toBeTruthy();
   });
 
   it("shows the empty state instead of the table when the period has no data", async () => {
@@ -97,14 +144,21 @@ describe("@dopusk/web metrics report", () => {
     const lines = csv.trimEnd().split("\n");
 
     expect(lines[0]).toBe("metric,before,after");
+    // 14 fixed metrics, 5 weeks x 2 lines, 4 fixed metrics, the header and the extra baseline key.
+    expect(lines).toHaveLength(30);
     expect(lines).toContain("requestToGrantDuration.medianMs,3600000,3600000");
     expect(lines).toContain("activeGrants.withExpiry,,14");
     expect(lines).toContain("driftByWeek.2026-11-23.extra,,2");
     expect(lines).toContain("driftByWeek.2026-11-23.missing,,1");
     expect(lines).toContain("manualStepsPerRequest,,0");
     expect(lines.at(-1)).toBe("customNote,7,");
-    expect(lines).toHaveLength(flattenMetricsReport(report).length + 2);
     expect(csv.endsWith("\n")).toBe(true);
+
+    const quotedCsv = buildMetricsReportCsv({
+      ...MOCK_METRICS_REPORT,
+      baseline: { "a,b": 1, 'c"d': 2, "e\nf": 3, "g\rh": 4 },
+    });
+    expect(quotedCsv).toContain('"a,b",1,\n"c""d",2,\n"e\nf",3,\n"g\rh",4,\n');
 
     const emptyCsv = buildMetricsReportCsv({
       ...MOCK_METRICS_REPORT,
@@ -115,7 +169,7 @@ describe("@dopusk/web metrics report", () => {
     expect(emptyCsv).not.toContain("driftByWeek.");
   });
 
-  it("downloads the CSV built from the loaded report with the baseline from the address", async () => {
+  it("downloads the CSV with YYYY-MM-DD drift week keys and the baseline from the address", async () => {
     useAdminMocks();
     const createObjectURL = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:metrics");
     let downloadName = "";
@@ -124,19 +178,45 @@ describe("@dopusk/web metrics report", () => {
     ) {
       downloadName = this.download;
     });
-    renderMetricsRoute(`/admin/metrics?${CUSTOM_PERIOD}&baseline.catalogChangesCount=9`);
+    renderMetricsRoute(
+      `/admin/metrics?${CUSTOM_PERIOD}&baseline.catalogChangesCount=9&baseline.driftByWeek.2026-11-23.extra=5`,
+    );
 
     const download = await screen.findByRole("button", { name: "Download CSV" });
     await waitFor(() => expect(download.hasAttribute("disabled")).toBe(false));
-    const baselineInput = screen.getByRole("spinbutton", { name: "Before: Changes" });
-    expect(baselineInput).toHaveProperty("value", "9");
+    expect(screen.getByRole("spinbutton", { name: "Before: Catalog: Changes" })).toHaveProperty(
+      "value",
+      "9",
+    );
+    expect(screen.getByRole("spinbutton", { name: WEEK_EXTRA_INPUT })).toHaveProperty("value", "5");
 
     fireEvent.click(download);
     await waitFor(() => expect(click).toHaveBeenCalledTimes(1));
 
     const blob = createObjectURL.mock.calls[0]?.[0];
     if (!(blob instanceof Blob)) throw new Error("no CSV blob was created");
-    expect(await blob.text()).toContain("catalogChangesCount,9,4\n");
+    const csv = await blob.text();
+    expect(csv).toContain("catalogChangesCount,9,4\n");
+    expect(csv).toContain("driftByWeek.2026-11-23.extra,5,2\n");
+    expect(csv).toContain("driftByWeek.2026-11-23.missing,,1\n");
+    expect(csv).not.toMatch(/^driftByWeek\.(?!\d{4}-\d{2}-\d{2}\.)/m);
     expect(downloadName).toBe("metrics-report-2026-11-01-2026-11-30.csv");
+  });
+
+  it("sends a baseline typed for a drift week under its YYYY-MM-DD key", async () => {
+    useAdminMocks();
+    const reportUrls = captureReportRequests();
+    renderMetricsRoute(`/admin/metrics?${CUSTOM_PERIOD}`);
+
+    const extraInput = await screen.findByRole("spinbutton", { name: WEEK_EXTRA_INPUT });
+    fireEvent.change(extraInput, { target: { value: "4" } });
+    fireEvent.blur(extraInput);
+
+    await waitFor(() =>
+      expect(
+        reportUrls.some((url) => url.includes("baseline.driftByWeek.2026-11-23.extra=4")),
+      ).toBe(true),
+    );
+    expect(extraInput).toHaveProperty("value", "4");
   });
 });

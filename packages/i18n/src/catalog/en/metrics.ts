@@ -6,7 +6,6 @@ export const metrics = {
   "metrics.periodResolved": "Period: {from}–{to}",
   "metrics.downloadCsv": "Download CSV",
   "metrics.refreshing": "Refreshing…",
-  "metrics.filtersAria": "Metrics report filters",
   "metrics.filter.period": "Period",
   "metrics.filter.period7d": "Last 7 days",
   "metrics.filter.period30d": "Last 30 days",

@@ -131,6 +131,8 @@ export function MetricsView({ search, onSearchChange, onReset }: MetricsViewProp
 
   const rowLabel = (row: MetricRow) =>
     t(row.labelKey, row.weekStart ? { date: formatDate(row.weekStart, locale) } : undefined);
+  // Groups reuse row labels (Median, Maximum), so the accessible name carries the group too.
+  const rowAriaLabel = (row: MetricRow) => `${t(METRIC_GROUP_KEYS[row.group])}: ${rowLabel(row)}`;
 
   const groups = useMemo<TableGroup<MetricRow>[]>(
     () =>
@@ -159,7 +161,7 @@ export function MetricsView({ search, onSearchChange, onReset }: MetricsViewProp
       render: (row) => (
         <BaselineInput
           metric={row.key}
-          label={rowLabel(row)}
+          label={rowAriaLabel(row)}
           value={baseline[row.key] ?? ""}
           onCommit={(metric, value) =>
             onSearchChange(withBaselineValue(search, metric, value), { replace: true })

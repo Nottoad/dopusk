@@ -7,7 +7,6 @@ export const metrics = {
   "metrics.periodResolved": "Период: {from}–{to}",
   "metrics.downloadCsv": "Скачать CSV",
   "metrics.refreshing": "Обновляем…",
-  "metrics.filtersAria": "Фильтры отчёта по\u00a0метрикам",
   "metrics.filter.period": "Период",
   "metrics.filter.period7d": "Последние 7\u00a0дней",
   "metrics.filter.period30d": "Последние 30\u00a0дней",

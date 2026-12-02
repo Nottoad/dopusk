@@ -71,7 +71,9 @@ export function parseMetricsSearch(raw: Record<string, unknown>): MetricsSearch 
 }
 
 export function resolveMetricsPeriod(search: MetricsSearch): MetricsPeriod {
-  return search.period ?? DEFAULT_METRICS_PERIOD;
+  if (search.period) return search.period;
+  if (search.from || search.to) return "custom";
+  return DEFAULT_METRICS_PERIOD;
 }
 
 export function readBaseline(search: MetricsSearch): Record<string, string> {
@@ -339,23 +341,29 @@ function toRow(
   return { key, group, labelKey, unit, after: value(report) };
 }
 
+// Eden parses ISO dates into `Date` instances; the metric key needs the `YYYY-MM-DD` text.
+function toWeekStart(value: unknown): string {
+  return value instanceof Date ? value.toISOString().slice(0, 10) : String(value);
+}
+
 export function flattenMetricsReport(report: MetricsReportResponse): MetricRow[] {
   const rows: MetricRow[] = HEAD_METRICS.map((metric) => toRow(report, metric));
   for (const week of report.driftByWeek) {
+    const weekStart = toWeekStart(week.weekStart);
     rows.push(
       {
-        key: `driftByWeek.${week.weekStart}.extra`,
+        key: `driftByWeek.${weekStart}.extra`,
         group: "driftByWeek",
         labelKey: "metrics.metric.weekExtra",
-        weekStart: week.weekStart,
+        weekStart,
         unit: "count",
         after: week.extra,
       },
       {
-        key: `driftByWeek.${week.weekStart}.missing`,
+        key: `driftByWeek.${weekStart}.missing`,
         group: "driftByWeek",
         labelKey: "metrics.metric.weekMissing",
-        weekStart: week.weekStart,
+        weekStart,
         unit: "count",
         after: week.missing,
       },
