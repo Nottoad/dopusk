@@ -112,4 +112,15 @@ describe("audit_event append-only enforcement", () => {
       /audit_event is append-only/,
     );
   });
+
+  it("denies the application role direct access to the chain head", async () => {
+    await expectPgErrorCode(
+      () => sql`SELECT event_id FROM dopusk_audit.chain_head`.execute(db.appDb),
+      "42501",
+    );
+    await expectPgErrorCode(
+      () => sql`UPDATE dopusk_audit.chain_head SET event_id = NULL`.execute(db.appDb),
+      "42501",
+    );
+  });
 });

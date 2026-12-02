@@ -19,6 +19,160 @@ SET client_min_messages = warning;
 SET row_security = off;
 
 --
+-- Name: dopusk_audit; Type: SCHEMA; Schema: -; Owner: -
+--
+
+CREATE SCHEMA dopusk_audit;
+
+
+--
+-- Name: advance_head(); Type: FUNCTION; Schema: dopusk_audit; Owner: -
+--
+
+CREATE FUNCTION dopusk_audit.advance_head() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    AS $$
+    BEGIN
+      UPDATE dopusk_audit.chain_head
+      SET chain_position = NEW.chain_position, event_id = NEW.id, event_hash = NEW.event_hash
+      WHERE singleton AND chain_position < NEW.chain_position;
+      RETURN NULL;
+    END
+    $$;
+
+
+--
+-- Name: first_broken_event(); Type: FUNCTION; Schema: dopusk_audit; Owner: -
+--
+
+CREATE FUNCTION dopusk_audit.first_broken_event() RETURNS bigint
+    LANGUAGE plpgsql STABLE
+    SET search_path TO 'pg_catalog'
+    AS $$
+    DECLARE
+      head dopusk_audit.chain_head%ROWTYPE;
+      tail public.audit_event%ROWTYPE;
+      broken_id bigint;
+    BEGIN
+      SELECT * INTO STRICT head FROM dopusk_audit.chain_head WHERE singleton;
+
+      SELECT CASE
+        WHEN chain_position > prior_position + 1 AND previous_event_id IS DISTINCT FROM prior_id
+          THEN coalesce(previous_event_id, id)
+        ELSE id
+      END INTO broken_id
+      FROM (
+        SELECT id, chain_position, previous_event_id, previous_hash, event_hash,
+          dopusk_audit.hash_event(event) AS computed_hash,
+          lag(chain_position, 1, 0::bigint) OVER chain AS prior_position,
+          lag(id) OVER chain AS prior_id,
+          lag(event_hash) OVER chain AS prior_hash
+        FROM public.audit_event AS event
+        WINDOW chain AS (ORDER BY chain_position)
+      ) AS events
+      WHERE chain_position <> prior_position + 1
+        OR previous_event_id IS DISTINCT FROM prior_id
+        OR previous_hash IS DISTINCT FROM prior_hash
+        OR event_hash IS DISTINCT FROM computed_hash
+      ORDER BY chain_position LIMIT 1;
+
+      IF FOUND THEN
+        RETURN broken_id;
+      END IF;
+
+      SELECT * INTO tail FROM public.audit_event ORDER BY chain_position DESC LIMIT 1;
+      IF head.chain_position <> coalesce(tail.chain_position, 0)
+        OR head.event_id IS DISTINCT FROM tail.id
+        OR head.event_hash IS DISTINCT FROM tail.event_hash THEN
+        RETURN coalesce(head.event_id, tail.id);
+      END IF;
+
+      RETURN NULL;
+    END
+    $$;
+
+
+SET default_tablespace = '';
+
+SET default_table_access_method = heap;
+
+--
+-- Name: audit_event; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.audit_event (
+    id bigint NOT NULL,
+    occurred_at timestamp with time zone DEFAULT now() NOT NULL,
+    actor_kind text NOT NULL,
+    actor_id bigint,
+    actor_login text NOT NULL,
+    action text NOT NULL,
+    object_type text NOT NULL,
+    object_id bigint,
+    correlation_id uuid,
+    details jsonb DEFAULT '{}'::jsonb NOT NULL,
+    chain_position bigint DEFAULT 0 NOT NULL,
+    previous_event_id bigint,
+    previous_hash bytea,
+    event_hash bytea DEFAULT '\x'::bytea NOT NULL,
+    CONSTRAINT audit_event_actor_kind_check CHECK ((actor_kind = ANY (ARRAY['user'::text, 'system'::text, 'agent'::text]))),
+    CONSTRAINT audit_event_chain_position_check CHECK ((chain_position > 0)),
+    CONSTRAINT audit_event_event_hash_check CHECK ((octet_length(event_hash) = 32)),
+    CONSTRAINT audit_event_previous_hash_check CHECK (((previous_hash IS NULL) OR (octet_length(previous_hash) = 32)))
+);
+
+
+--
+-- Name: hash_event(public.audit_event); Type: FUNCTION; Schema: dopusk_audit; Owner: -
+--
+
+CREATE FUNCTION dopusk_audit.hash_event(event public.audit_event) RETURNS bytea
+    LANGUAGE sql IMMUTABLE STRICT
+    SET search_path TO 'pg_catalog'
+    AS $$
+      SELECT sha256(convert_to(jsonb_build_array(
+        event.id, extract(epoch FROM event.occurred_at), event.actor_kind,
+        event.actor_id, event.actor_login, event.action, event.object_type, event.object_id,
+        event.correlation_id, event.details, event.chain_position, event.previous_event_id,
+        encode(event.previous_hash, 'hex')
+      )::text, 'UTF8'))
+    $$;
+
+
+--
+-- Name: prepare_event(); Type: FUNCTION; Schema: dopusk_audit; Owner: -
+--
+
+CREATE FUNCTION dopusk_audit.prepare_event() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    AS $$
+    DECLARE
+      head dopusk_audit.chain_head%ROWTYPE;
+      prior public.audit_event%ROWTYPE;
+    BEGIN
+      SELECT * INTO STRICT head FROM dopusk_audit.chain_head WHERE singleton FOR UPDATE;
+
+      -- Earlier rows from a multi-row INSERT are visible before its AFTER triggers run.
+      SELECT * INTO prior FROM public.audit_event
+      WHERE chain_position > head.chain_position ORDER BY chain_position DESC LIMIT 1;
+      IF FOUND THEN
+        head.chain_position := prior.chain_position;
+        head.event_id := prior.id;
+        head.event_hash := prior.event_hash;
+      END IF;
+
+      NEW.chain_position := head.chain_position + 1;
+      NEW.previous_event_id := head.event_id;
+      NEW.previous_hash := head.event_hash;
+      NEW.event_hash := dopusk_audit.hash_event(NEW);
+      RETURN NEW;
+    END
+    $$;
+
+
+--
 -- Name: audit_event_append_only(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -31,9 +185,19 @@ CREATE FUNCTION public.audit_event_append_only() RETURNS trigger
     $$;
 
 
-SET default_tablespace = '';
+--
+-- Name: chain_head; Type: TABLE; Schema: dopusk_audit; Owner: -
+--
 
-SET default_table_access_method = heap;
+CREATE TABLE dopusk_audit.chain_head (
+    singleton boolean DEFAULT true NOT NULL,
+    chain_position bigint NOT NULL,
+    event_id bigint,
+    event_hash bytea,
+    CONSTRAINT chain_head_check CHECK ((((chain_position = 0) AND (event_id IS NULL) AND (event_hash IS NULL)) OR ((chain_position > 0) AND (event_id IS NOT NULL) AND (event_hash IS NOT NULL) AND (octet_length(event_hash) = 32)))),
+    CONSTRAINT chain_head_singleton_check CHECK (singleton)
+);
+
 
 --
 -- Name: access_grant; Type: TABLE; Schema: public; Owner: -
@@ -101,25 +265,6 @@ ALTER TABLE public.approval ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
     NO MINVALUE
     NO MAXVALUE
     CACHE 1
-);
-
-
---
--- Name: audit_event; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.audit_event (
-    id bigint NOT NULL,
-    occurred_at timestamp with time zone DEFAULT now() NOT NULL,
-    actor_kind text NOT NULL,
-    actor_id bigint,
-    actor_login text NOT NULL,
-    action text NOT NULL,
-    object_type text NOT NULL,
-    object_id bigint,
-    correlation_id uuid,
-    details jsonb DEFAULT '{}'::jsonb NOT NULL,
-    CONSTRAINT audit_event_actor_kind_check CHECK ((actor_kind = ANY (ARRAY['user'::text, 'system'::text, 'agent'::text])))
 );
 
 
@@ -660,6 +805,14 @@ ALTER TABLE public.target_system ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTIT
 
 
 --
+-- Name: chain_head chain_head_pkey; Type: CONSTRAINT; Schema: dopusk_audit; Owner: -
+--
+
+ALTER TABLE ONLY dopusk_audit.chain_head
+    ADD CONSTRAINT chain_head_pkey PRIMARY KEY (singleton);
+
+
+--
 -- Name: access_grant access_grant_id_entitlement_id_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -705,6 +858,14 @@ ALTER TABLE ONLY public.approval
 
 ALTER TABLE ONLY public.approval
     ADD CONSTRAINT approval_request_item_id_step_key UNIQUE (request_item_id, step);
+
+
+--
+-- Name: audit_event audit_event_chain_position_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.audit_event
+    ADD CONSTRAINT audit_event_chain_position_key UNIQUE (chain_position);
 
 
 --
@@ -1111,6 +1272,20 @@ CREATE INDEX request_item_pending_idx ON public.request_item USING btree (entitl
 
 
 --
+-- Name: audit_event audit_event_chain_advance; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER audit_event_chain_advance AFTER INSERT ON public.audit_event FOR EACH ROW EXECUTE FUNCTION dopusk_audit.advance_head();
+
+
+--
+-- Name: audit_event audit_event_chain_prepare; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER audit_event_chain_prepare BEFORE INSERT ON public.audit_event FOR EACH ROW EXECUTE FUNCTION dopusk_audit.prepare_event();
+
+
+--
 -- Name: audit_event audit_event_no_change; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -1405,6 +1580,13 @@ ALTER TABLE ONLY public.system_owner
 
 
 --
+-- Name: TABLE audit_event; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT ON TABLE public.audit_event TO dopusk_app;
+
+
+--
 -- Name: TABLE access_grant; Type: ACL; Schema: public; Owner: -
 --
 
@@ -1430,13 +1612,6 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.approval TO dopusk_app;
 --
 
 GRANT USAGE ON SEQUENCE public.approval_id_seq TO dopusk_app;
-
-
---
--- Name: TABLE audit_event; Type: ACL; Schema: public; Owner: -
---
-
-GRANT SELECT,INSERT ON TABLE public.audit_event TO dopusk_app;
 
 
 --

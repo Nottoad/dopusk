@@ -268,3 +268,13 @@ curl -fsS -X PATCH -b cookies.txt \
 An installation **must** run automated **daily PostgreSQL backups** and complete **at least one verified restore test** before production or pilot rollout.
 
 When restoring from a backup, follow the safe restore procedure in [INSTALL.md](INSTALL.md#operations): set `DOPUSK_RECONCILE_CEILING=observe` and `worker.replicas: 0`, inspect queued `outbox_task` jobs and expired grants while only `api` is running, then start `worker`, review drift, and remove the override only after drift is resolved.
+
+## Verifying the audit log
+
+Run the check with the same configuration and schema-owner database credentials as `dopusk migrate`. Migration `006_audit_hash_chain` must already be applied.
+
+```sh
+dopusk audit verify
+```
+
+Verification reads a consistent snapshot of the audit log and its saved chain head. It exits with code 0 when the chain is intact. On a break it prints an `audit_event` ID to stderr and exits with code 1. For a single missing event, it reports the missing ID. Compare the reported ID against structured audit logs and backups. Someone who can rewrite both the journal and its saved head can replace the chain, so retain the external logs and backups.
