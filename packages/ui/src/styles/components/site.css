@@ -270,9 +270,13 @@
   .site-ic svg,
   .site-lang svg,
   .site-shot-tab svg,
-  .site-conn-mark svg {
+  .site-art-mark svg {
     flex: none;
     display: block;
+  }
+
+  .site-art-mark {
+    display: inline-flex;
   }
 
   /* 4-step lifecycle */
@@ -355,8 +359,13 @@
   }
 
   #shot-catalog:checked ~ .site-shot-tabs label[for="shot-catalog"],
+  #shot-my-access:checked ~ .site-shot-tabs label[for="shot-my-access"],
+  #shot-resource:checked ~ .site-shot-tabs label[for="shot-resource"],
+  #shot-approvals:checked ~ .site-shot-tabs label[for="shot-approvals"],
+  #shot-request:checked ~ .site-shot-tabs label[for="shot-request"],
   #shot-person:checked ~ .site-shot-tabs label[for="shot-person"],
-  #shot-drift:checked ~ .site-shot-tabs label[for="shot-drift"] {
+  #shot-drift:checked ~ .site-shot-tabs label[for="shot-drift"],
+  #shot-audit:checked ~ .site-shot-tabs label[for="shot-audit"] {
     background: var(--ink);
     border-color: var(--ink);
     color: var(--card);
@@ -364,8 +373,13 @@
   }
 
   #shot-catalog:focus-visible ~ .site-shot-tabs label[for="shot-catalog"],
+  #shot-my-access:focus-visible ~ .site-shot-tabs label[for="shot-my-access"],
+  #shot-resource:focus-visible ~ .site-shot-tabs label[for="shot-resource"],
+  #shot-approvals:focus-visible ~ .site-shot-tabs label[for="shot-approvals"],
+  #shot-request:focus-visible ~ .site-shot-tabs label[for="shot-request"],
   #shot-person:focus-visible ~ .site-shot-tabs label[for="shot-person"],
-  #shot-drift:focus-visible ~ .site-shot-tabs label[for="shot-drift"] {
+  #shot-drift:focus-visible ~ .site-shot-tabs label[for="shot-drift"],
+  #shot-audit:focus-visible ~ .site-shot-tabs label[for="shot-audit"] {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
   }
@@ -376,8 +390,13 @@
   }
 
   #shot-catalog:checked ~ .site-shot-stage .site-shot-panel[data-screen="catalog"],
+  #shot-my-access:checked ~ .site-shot-stage .site-shot-panel[data-screen="my-access"],
+  #shot-resource:checked ~ .site-shot-stage .site-shot-panel[data-screen="resource"],
+  #shot-approvals:checked ~ .site-shot-stage .site-shot-panel[data-screen="approvals"],
+  #shot-request:checked ~ .site-shot-stage .site-shot-panel[data-screen="request"],
   #shot-person:checked ~ .site-shot-stage .site-shot-panel[data-screen="person"],
-  #shot-drift:checked ~ .site-shot-stage .site-shot-panel[data-screen="drift"] {
+  #shot-drift:checked ~ .site-shot-stage .site-shot-panel[data-screen="drift"],
+  #shot-audit:checked ~ .site-shot-stage .site-shot-panel[data-screen="audit"] {
     display: block;
   }
 
@@ -437,7 +456,7 @@
   .site-card {
     min-width: 0;
     padding: 24px;
-    background: var(--card);
+    background: var(--bg);
     border: 1px solid var(--line);
     border-radius: 12px;
     display: flex;
@@ -471,10 +490,6 @@
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-  }
-
-  .site-conn-mark {
-    display: inline-flex;
   }
 
   /* Architecture diagram */
@@ -549,7 +564,7 @@
 
   .site-fact {
     padding: 16px 20px;
-    background: var(--card);
+    background: var(--bg);
     border: 1px solid var(--line);
     border-radius: 10px;
     font-size: 14px;

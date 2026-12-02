@@ -40,5 +40,15 @@ export default defineConfig({
         colorScheme: "light",
       },
     },
+    {
+      name: "site",
+      testMatch: "**/*.capture.ts",
+      use: {
+        ...devices["Desktop Chrome"],
+        viewport: { width: 1440, height: 900 },
+        locale: "en-US",
+        colorScheme: "light",
+      },
+    },
   ],
 });

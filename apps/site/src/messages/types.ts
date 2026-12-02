@@ -1,4 +1,4 @@
-import type { ConnectorKind } from "@dopusk/ui/art";
+import type { ConnectorKind, FeatureArtKind, StepArtKind } from "@dopusk/ui/art";
 import type { IconName } from "../icons.ts";
 
 export type Locale = "en" | "ru";
@@ -10,13 +10,13 @@ export interface RepoLink {
 }
 
 export interface StepItem {
-  icon: IconName;
+  art: StepArtKind;
   title: string;
   text: string;
 }
 
 export interface FeatureCard {
-  icon: IconName;
+  art: FeatureArtKind;
   title: string;
   text: string;
 }
@@ -33,8 +33,17 @@ export interface ScreenTab {
   icon: IconName;
   label: string;
   caption: string;
-  src: string;
+  file: string;
   alt: string;
+}
+
+export interface ScreenShowcase {
+  id: string;
+  eyebrow: string;
+  title: string;
+  lead: string;
+  switcherLabel: string;
+  screens: ScreenTab[];
 }
 
 export interface ArchLabels {
@@ -78,6 +87,7 @@ export interface Messages {
   nav: {
     label: string;
     how: string;
+    screens: string;
     features: string;
     connectors: string;
     runs: string;
@@ -101,12 +111,10 @@ export interface Messages {
     lead: string;
     steps: StepItem[];
   };
-  panel: {
-    eyebrow: string;
-    title: string;
-    lead: string;
-    switcherLabel: string;
-    screens: ScreenTab[];
+  showcases: {
+    request: ScreenShowcase;
+    approve: ScreenShowcase;
+    control: ScreenShowcase;
   };
   features: {
     eyebrow: string;

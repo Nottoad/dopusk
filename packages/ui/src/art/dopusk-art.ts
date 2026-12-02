@@ -568,6 +568,118 @@ export function connectorMark(kind: ConnectorKind, o: ConnectorMarkOptions = {})
   );
 }
 
+export type StepArtKind = "request" | "approve" | "grant" | "revoke";
+
+export function stepMark(kind: StepArtKind, o: ConnectorMarkOptions = {}): string {
+  const size = o.size ?? 48;
+  const c = INK[o.theme ?? "vars"];
+  const k = 32 / size;
+  const rx = (size === 24 ? 6 : 8) * k;
+  let body: string;
+  switch (kind) {
+    case "request":
+      body =
+        path("M7 6H25V26H7Z", c.ink, 2.4) +
+        rect(10, 9.5, 9, 2.4, c.ink) +
+        rect(10, 14.5, 4.5, 4.5, c.accent) +
+        rect(16.5, 15.6, 5.5, 2.4, c.ink) +
+        rect(10, 21, 4.5, 2.4, c.tint) +
+        rect(16.5, 21, 5.5, 2.4, c.tint);
+      break;
+    case "approve":
+      body =
+        ring(10.5, 16, 4.8, 2.6, c.ink) +
+        path("M8.2 16L9.9 17.8L13.1 14.2", c.ink, 2.4) +
+        path("M15.3 16H17.8", c.ink, 2.6) +
+        ring(22.2, 16, 4.4, 2.6, c.ink) +
+        rect(19.8, 14.8, 4.8, 2.4, c.accent);
+      break;
+    case "grant":
+      body =
+        ring(10.5, 15.5, 4.8, 3, c.ink) +
+        rect(15, 14, 11.5, 3, c.ink) +
+        rect(19.5, 17, 2.6, 5.5, c.accent) +
+        rect(23.5, 17, 2.6, 4, c.accent);
+      break;
+    case "revoke":
+      body =
+        path("M9.5 7H22.5", c.ink, 2.6) +
+        path("M9.5 25H22.5", c.ink, 2.6) +
+        path("M11.5 7V10L16 16L11.5 22V25", c.ink, 2.2) +
+        path("M20.5 7V10L16 16L20.5 22V25", c.ink, 2.2) +
+        shape("M13 23.8H19L16 19.5Z", c.tint) +
+        rect(14.8, 17.2, 2.4, 3.6, c.accent);
+      break;
+  }
+  return cleanSvg(
+    size,
+    size,
+    "0 0 32 32",
+    `<rect width="32" height="32" rx="${n(rx)}" fill="${c.disc}"></rect>${body}`,
+    o.label,
+  );
+}
+
+export type FeatureArtKind = "catalog" | "approvals" | "expiry" | "drift" | "audit" | "isolated";
+
+export function featureMark(kind: FeatureArtKind, o: ConnectorMarkOptions = {}): string {
+  const size = o.size ?? 40;
+  const c = INK[o.theme ?? "vars"];
+  const k = 32 / size;
+  const rx = (size === 24 ? 6 : 8) * k;
+  let body: string;
+  switch (kind) {
+    case "catalog":
+      body =
+        `<rect x="7" y="7" width="7" height="7" fill="none" stroke="${c.ink}" stroke-width="2.4"></rect>` +
+        rect(18, 6.5, 7.5, 7.5, c.accent) +
+        rect(6.5, 18, 7.5, 7.5, c.tint) +
+        `<rect x="18.5" y="18.5" width="7" height="7" fill="none" stroke="${c.ink}" stroke-width="2.4"></rect>`;
+      break;
+    case "approvals":
+      body =
+        path("M7 7H25V25H7Z", c.ink, 2.4) +
+        path("M10.5 16.5L14 20L21.5 12", c.ink, 2.6) +
+        rect(19, 6, 7, 3.4, c.accent);
+      break;
+    case "expiry":
+      body =
+        ring(16, 16.5, 8.5, 2.6, c.ink) +
+        rect(14.7, 11.2, 2.6, 6.6, c.ink) +
+        rect(16, 15.2, 6, 2.6, c.accent) +
+        rect(13.5, 5, 5, 2.2, c.tint);
+      break;
+    case "drift":
+      body =
+        path("M6 8.5H13V23.5H6Z", c.ink, 2.4) +
+        path("M19 8.5H26V23.5H19Z", c.tint, 2.4) +
+        rect(14, 13, 4, 2.5, c.accent) +
+        rect(14, 17.5, 4, 2.5, c.accent);
+      break;
+    case "audit":
+      body =
+        rect(7, 7.5, 18, 3.2, c.tint) +
+        rect(7, 14.2, 18, 3.2, c.ink) +
+        rect(7, 21, 11.5, 3.2, c.ink) +
+        rect(21, 21, 4, 3.2, c.accent);
+      break;
+    case "isolated":
+      body =
+        rect(6.5, 9.5, 7, 13, c.tint) +
+        path("M16 6.5V25.5", c.ink, 2.4) +
+        path("M19 9.5H25.5V22.5H19Z", c.ink, 2.4) +
+        rect(20.8, 14.5, 3, 3, c.accent);
+      break;
+  }
+  return cleanSvg(
+    size,
+    size,
+    "0 0 32 32",
+    `<rect width="32" height="32" rx="${n(rx)}" fill="${c.disc}"></rect>${body}`,
+    o.label,
+  );
+}
+
 export interface HeroArtOptions {
   theme?: Theme;
   label?: string;
