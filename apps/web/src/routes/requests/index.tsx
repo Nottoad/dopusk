@@ -1,3 +1,4 @@
+import { requestItemKindSchema, requestKindSchema } from "@dopusk/contract";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { z } from "zod";
 import {
@@ -9,14 +10,14 @@ const requestsSearchSchema = z.object({
   tab: z.enum(["sent", "forMe", "all"]).optional().catch(undefined),
   status: z.enum(["all", "in_progress", "completed"]).optional().catch(undefined),
   type: z
-    .enum(["all", "access", "extension", "onboarding", "offboarding"])
+    .enum(["all", ...requestKindSchema.options, requestItemKindSchema.enum.extension])
     .optional()
     .catch(undefined),
   q: z.string().optional().catch(undefined),
 });
 
 export const Route = createFileRoute("/requests/")({
-  validateSearch: (search: Record<string, unknown>) => requestsSearchSchema.parse(search),
+  validateSearch: requestsSearchSchema,
   component: RequestsRoute,
 });
 

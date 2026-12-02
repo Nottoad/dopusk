@@ -1,11 +1,14 @@
-import type {
-  ApprovalClass,
-  CatalogItem,
-  CatalogTerm,
-  OwnerPerson,
-  PersonKind,
-  PersonStatus,
-  SystemSummaryRef,
+import {
+  type ApprovalClass,
+  approvalClassSchema,
+  type CatalogItem,
+  type CatalogTerm,
+  type OwnerPerson,
+  type PersonKind,
+  type PersonStatus,
+  personKindSchema,
+  personStatusSchema,
+  type SystemSummaryRef,
 } from "@dopusk/contract";
 import { useCallback, useEffect, useState } from "react";
 import { z } from "zod";
@@ -52,8 +55,8 @@ const draftPersonSchema = z.object({
   id: z.number().int().positive(),
   login: z.string().min(1),
   fullName: z.string().min(1),
-  kind: z.enum(["employee", "guest", "legacy", "service"]),
-  status: z.enum(["pending", "active", "disabled"]),
+  kind: personKindSchema,
+  status: personStatusSchema,
   title: z.string().optional(),
   team: z.string().optional(),
 });
@@ -68,7 +71,7 @@ const draftItemSchema = z.object({
     mark: z.number().int().min(0).max(11),
     iconAt: z.string().optional(),
   }),
-  approvalClass: z.enum(["standard", "privileged"]),
+  approvalClass: approvalClassSchema,
   approvalsRequired: z.union([z.literal(1), z.literal(2)]),
   owners: z.array(
     z.object({

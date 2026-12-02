@@ -1,9 +1,9 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { MetricsView } from "../../features/metrics/MetricsView";
-import { type MetricsSearch, parseMetricsSearch } from "../../features/metrics/metricsFormat";
+import { parseMetricsSearch } from "../../features/metrics/metricsFormat";
 
 export const Route = createFileRoute("/admin/metrics")({
-  validateSearch: (search: Record<string, unknown>): MetricsSearch => parseMetricsSearch(search),
+  validateSearch: parseMetricsSearch,
   component: AdminMetricsRoute,
 });
 

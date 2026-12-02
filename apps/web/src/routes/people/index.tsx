@@ -1,3 +1,4 @@
+import { personKindSchema, personStatusSchema } from "@dopusk/contract";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { z } from "zod";
 import {
@@ -6,17 +7,16 @@ import {
   type PeopleStatusFilter,
 } from "../../features/people/PeopleDirectoryView";
 
-export interface PeopleSearch {
-  q?: string;
-  status?: "all" | "active" | "pending" | "disabled";
-  kind?: "all" | "employee" | "guest" | "legacy" | "service";
-  showOffboarded?: boolean;
-}
-
 const peopleSearchSchema = z.object({
   q: z.string().optional().catch(undefined),
-  status: z.enum(["all", "active", "pending", "disabled"]).optional().catch(undefined),
-  kind: z.enum(["all", "employee", "guest", "legacy", "service"]).optional().catch(undefined),
+  status: z
+    .enum(["all", ...personStatusSchema.options])
+    .optional()
+    .catch(undefined),
+  kind: z
+    .enum(["all", ...personKindSchema.options])
+    .optional()
+    .catch(undefined),
   showOffboarded: z
     .union([z.boolean(), z.enum(["true", "false"]).transform((v) => v === "true")])
     .optional()
@@ -24,8 +24,7 @@ const peopleSearchSchema = z.object({
 });
 
 export const Route = createFileRoute("/people/")({
-  validateSearch: (search: Record<string, unknown>): PeopleSearch =>
-    peopleSearchSchema.parse(search),
+  validateSearch: peopleSearchSchema,
   component: PeopleDirectoryRoute,
 });
 

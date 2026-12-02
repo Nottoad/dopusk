@@ -2,13 +2,6 @@ import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
 import { LoginView } from "../features/shell/LoginView";
 
-export interface LoginSearch {
-  returnTo?: string;
-  reason?: string;
-  error?: string;
-  expired?: boolean;
-}
-
 const loginSearchSchema = z.object({
   returnTo: z.string().optional().catch(undefined),
   reason: z.string().optional().catch(undefined),
@@ -21,7 +14,7 @@ const loginSearchSchema = z.object({
 });
 
 export const Route = createFileRoute("/login")({
-  validateSearch: (search: Record<string, unknown>): LoginSearch => loginSearchSchema.parse(search),
+  validateSearch: loginSearchSchema,
   component: LoginRoute,
 });
 
