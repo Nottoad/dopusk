@@ -48,13 +48,18 @@ export const reason = {
 
   "reason.drift.extra": "лишнее право",
   "reason.drift.missing": "отсутствующее право",
+  "reason.drift.object": "настройки группы",
   "reason.drift.level_differs": "уровень {actual}\u00a0→ будет возвращён к\u00a0{expected}",
+  "reason.drift.roles_differ":
+    "Роли отличаются от\u00a0каталога. Отсутствуют: {missing}. Лишние: {extra}.",
   "reason.drift.account_missing": "в\u00a0системе нет учётной записи",
   "reason.drift.group_missing": "в\u00a0системе нет группы",
   "reason.drift.will_remove": "будет снято при следующем прогоне",
   "reason.drift.will_grant": "будет выдано при следующем прогоне",
+  "reason.drift.will_restore": "будут восстановлены при следующем прогоне",
   "reason.drift.reconcile_enforced": "снято сверкой",
   "reason.drift.reconcile_regranted": "выдано заново",
+  "reason.drift.settings_restored": "настройки группы восстановлены по\u00a0каталогу",
   "reason.drift.level_restored": "уровень возвращён к\u00a0{expected}",
   "reason.drift.accepted": "принято: создан доступ, происхождение\u00a0— импорт",
   "reason.drift.disappeared": "исчезло само",
@@ -108,6 +113,10 @@ export const reason = {
     "Удалить нельзя: изменения доступа ещё применяются. Повторите позже.",
   "reason.auth.already_resolved": "Расхождение уже закрыто",
   "reason.auth.missing_not_acceptable": "Принять можно только лишнее право",
+  "reason.auth.object_not_acceptable":
+    "Приведите настройки группы или измените их в\u00a0каталоге.",
+  "reason.auth.apply_not_supported":
+    "Система не\u00a0поддерживает применение настроек из\u00a0каталога.",
   "reason.auth.open_grant_exists": "У\u00a0сотрудника уже есть этот доступ",
   "reason.auth.protected_account": "Защищённую учётную запись менять нельзя",
   "reason.auth.no_external_account": "У\u00a0расхождения нет учётной записи в\u00a0системе",

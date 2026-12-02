@@ -253,6 +253,7 @@ export interface ReconcileRun {
   finished_at: Timestamp | null;
   id: Generated<Int8>;
   missing_found: Generated<number>;
+  object_found: Generated<number>;
   started_at: Generated<Timestamp>;
   status: Generated<string>;
   system_id: Int8;

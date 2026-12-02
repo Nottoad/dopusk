@@ -53,6 +53,8 @@ export const REJECTION_REASONS = [
   "apply_running",
   "already_resolved",
   "missing_not_acceptable",
+  "object_not_acceptable",
+  "apply_not_supported",
   "open_grant_exists",
   "protected_account",
   "no_external_account",
@@ -283,7 +285,7 @@ export type OutboxStatus = z.infer<typeof outboxStatusSchema>;
 export const reconcileRunStatusSchema = z.enum(["running", "done", "failed"]);
 export type ReconcileRunStatus = z.infer<typeof reconcileRunStatusSchema>;
 
-export const driftKindSchema = z.enum(["extra", "missing"]);
+export const driftKindSchema = z.enum(["extra", "missing", "object"]);
 export type DriftKind = z.infer<typeof driftKindSchema>;
 
 export const driftResolutionSchema = z.enum(["enforced", "accepted", "disappeared"]);

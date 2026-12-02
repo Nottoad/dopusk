@@ -26,7 +26,7 @@ const REQUEST_STATUSES = [
   "failed",
 ] as const;
 
-const DRIFT_KINDS = ["extra", "missing"] as const;
+const DRIFT_KINDS = ["extra", "missing", "object"] as const;
 const CONNECTOR_FAILURE_KINDS = ["retryable", "permanent"] as const;
 const CREDENTIAL_LABELS: Readonly<Record<string, string>> = {
   [GITLAB_CONNECTOR_TYPE]: "admin_token",

@@ -15,6 +15,7 @@ import {
 } from "@dopusk/core";
 import type { DopuskDatabase } from "@dopusk/db";
 import { getAuditCorrelationId } from "../audit";
+import { buildConnectorSchemaMap } from "../catalog/schemas";
 
 export interface DriftHandlersDeps {
   db: DopuskDatabase;
@@ -37,6 +38,7 @@ export type DriftHandlerKeys =
 export function createDriftHandlers(
   deps: DriftHandlersDeps,
 ): Pick<ContractHandlers, DriftHandlerKeys> {
+  const schemas = buildConnectorSchemaMap(deps.config.systems);
   const mutationContext = () => ({
     clock: deps.clock,
     correlationId: getAuditCorrelationId(),
@@ -80,6 +82,7 @@ export function createDriftHandlers(
       return enforceDrift(deps.db, actor, params.id, {
         config: deps.config,
         outbox: deps.outbox,
+        schemas,
         clock: deps.clock,
         correlationId: getAuditCorrelationId(),
         secretValues: deps.secretValues,

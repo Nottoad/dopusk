@@ -426,10 +426,10 @@ CREATE TABLE public.drift_event (
     resolution text,
     details jsonb DEFAULT '{}'::jsonb NOT NULL,
     last_error text,
-    CONSTRAINT drift_event_check CHECK ((((kind = 'extra'::text) AND (external_account_id IS NOT NULL) AND (grant_id IS NULL)) OR ((kind = 'missing'::text) AND (grant_id IS NOT NULL)))),
+    CONSTRAINT drift_event_check CHECK ((((kind = 'extra'::text) AND (external_account_id IS NOT NULL) AND (grant_id IS NULL)) OR ((kind = 'missing'::text) AND (grant_id IS NOT NULL)) OR ((kind = 'object'::text) AND (external_account_id IS NULL) AND (grant_id IS NULL)))),
     CONSTRAINT drift_event_check1 CHECK (((resolved_at IS NULL) = (resolution IS NULL))),
     CONSTRAINT drift_event_check2 CHECK (((resolution IS DISTINCT FROM 'accepted'::text) OR (kind = 'extra'::text))),
-    CONSTRAINT drift_event_kind_check CHECK ((kind = ANY (ARRAY['extra'::text, 'missing'::text]))),
+    CONSTRAINT drift_event_kind_check CHECK ((kind = ANY (ARRAY['extra'::text, 'missing'::text, 'object'::text]))),
     CONSTRAINT drift_event_resolution_check CHECK ((resolution = ANY (ARRAY['enforced'::text, 'accepted'::text, 'disappeared'::text])))
 );
 
@@ -711,6 +711,7 @@ CREATE TABLE public.reconcile_run (
     missing_found integer DEFAULT 0 NOT NULL,
     enforced integer DEFAULT 0 NOT NULL,
     error text,
+    object_found integer DEFAULT 0 NOT NULL,
     CONSTRAINT reconcile_run_ceiling_check CHECK ((ceiling = ANY (ARRAY['off'::text, 'observe'::text, 'enforce'::text]))),
     CONSTRAINT reconcile_run_status_check CHECK ((status = ANY (ARRAY['running'::text, 'done'::text, 'failed'::text])))
 );
@@ -1280,6 +1281,13 @@ CREATE UNIQUE INDEX drift_event_open_extra_uq ON public.drift_event USING btree 
 --
 
 CREATE UNIQUE INDEX drift_event_open_missing_uq ON public.drift_event USING btree (grant_id) WHERE ((resolved_at IS NULL) AND (kind = 'missing'::text));
+
+
+--
+-- Name: drift_event_open_object_uq; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX drift_event_open_object_uq ON public.drift_event USING btree (entitlement_id) WHERE ((resolved_at IS NULL) AND (kind = 'object'::text));
 
 
 --

@@ -755,6 +755,7 @@ export async function deleteEntitlement(
         .selectFrom("drift_event")
         .select("id")
         .where("entitlement_id", "=", current.id)
+        .where("kind", "!=", "object")
         .limit(1)
         .executeTakeFirst(),
     ]);
@@ -784,6 +785,11 @@ export async function deleteEntitlement(
       await trx.deleteFrom("outbox_task").where("entitlement_id", "=", current.id).execute();
     }
 
+    await trx
+      .deleteFrom("drift_event")
+      .where("entitlement_id", "=", current.id)
+      .where("kind", "=", "object")
+      .execute();
     await trx.deleteFrom("entitlement").where("id", "=", current.id).execute();
     const receipt = await record({
       action: AUDIT_ACTION.CATALOG_CHANGED,

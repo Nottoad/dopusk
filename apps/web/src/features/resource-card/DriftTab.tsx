@@ -18,6 +18,7 @@ import { useMemo } from "react";
 import { ApiError, getErrorDisplay } from "../../lib/errors";
 import { useI18n } from "../../lib/i18n";
 import { driftListQueryOptions } from "../../services";
+import { getNextRunText, getObjectDriftText } from "../drift/driftHelpers";
 import { BlockErrorState } from "../shell/StateScreens";
 
 export interface DriftTabProps {
@@ -35,7 +36,13 @@ export function DriftTab({ entitlementId, isAdmin }: DriftTabProps) {
     enabled: isAdmin,
   });
 
-  const items = driftQuery.data?.items ?? [];
+  const items = useMemo(
+    () =>
+      [...(driftQuery.data?.items ?? [])].sort(
+        (a, b) => Number(b.kind === "object") - Number(a.kind === "object"),
+      ),
+    [driftQuery.data?.items],
+  );
 
   const columns = useMemo(
     () => [
@@ -57,7 +64,8 @@ export function DriftTab({ entitlementId, isAdmin }: DriftTabProps) {
         id: "person",
         header: () => t("resourceCard.drift.colPerson"),
         cell: ({ row }) => {
-          const { person, account } = row.original;
+          const { person, account, kind } = row.original;
+          if (kind === "object") return null;
           if (person) {
             return (
               <div className="row" style={{ gap: 8 }}>
@@ -95,6 +103,21 @@ export function DriftTab({ entitlementId, isAdmin }: DriftTabProps) {
         header: () => t("resourceCard.drift.colDetails"),
         cell: ({ row }) => {
           const item = row.original;
+          if (item.kind === "object") {
+            const details = getObjectDriftText(item, locale);
+            return (
+              <div className="col">
+                {details ? <span className="sm">{details}</span> : null}
+                {item.lastError ? (
+                  <span className="sm err-tx">
+                    {getReasonText(locale, "connector", item.lastError)}
+                  </span>
+                ) : item.effectiveMode === "enforce" ? (
+                  <span className="sm mu">{getNextRunText(item.kind, locale)}</span>
+                ) : null}
+              </div>
+            );
+          }
           if (item.level) {
             return (
               <span className="sm">
@@ -113,15 +136,7 @@ export function DriftTab({ entitlementId, isAdmin }: DriftTabProps) {
             );
           }
           if (item.effectiveMode === "enforce") {
-            return (
-              <span className="sm mu">
-                {getReasonText(
-                  locale,
-                  "drift",
-                  item.kind === "extra" ? "will_remove" : "will_grant",
-                )}
-              </span>
-            );
+            return <span className="sm mu">{getNextRunText(item.kind, locale)}</span>;
           }
           return <span className="sm mu">—</span>;
         },

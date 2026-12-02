@@ -25,6 +25,8 @@ import {
   getClosedResolutionText,
   getConnectorActionHint,
   getModeLabelKey,
+  getNextRunText,
+  getObjectDriftText,
   shouldShowNextRunLabel,
 } from "./driftHelpers";
 
@@ -107,11 +109,7 @@ export function DriftItemsTable({
             <div className="col" style={{ gap: 4 }}>
               <span>{t(getModeLabelKey(item.effectiveMode))}</span>
               {showNextRun ? (
-                <span className="sm mu">
-                  {item.kind === "extra"
-                    ? getReasonText(locale, "drift", "will_remove")
-                    : getReasonText(locale, "drift", "will_grant")}
-                </span>
+                <span className="sm mu">{getNextRunText(item.kind, locale)}</span>
               ) : null}
             </div>
           );
@@ -122,6 +120,7 @@ export function DriftItemsTable({
         header: () => t("drift.col.account"),
         cell: ({ row }) => {
           const item = row.original;
+          if (item.kind === "object") return null;
           const accountLabel = getAccountLabel(item);
           const accountSub = item.account?.email ?? accountLabel;
           return (
@@ -154,6 +153,7 @@ export function DriftItemsTable({
         cell: ({ row }) => {
           const item = row.original;
           const effectiveError = item.lastError ?? localErrors[item.id] ?? null;
+          const objectDetails = getObjectDriftText(item, locale);
           const actionHint = effectiveError ? getConnectorActionHint(locale, effectiveError) : null;
           const isGroupIssue =
             effectiveError === "group_missing" || effectiveError === "role_missing";
@@ -161,11 +161,9 @@ export function DriftItemsTable({
           return (
             <div className="col" style={{ minWidth: 0, gap: 4 }}>
               <span className="b">
-                {item.kind === "extra"
-                  ? t("drift.kind.extra")
-                  : item.level
-                    ? t("drift.kind.differentLevel")
-                    : t("drift.kind.missing")}
+                {item.kind === "missing" && item.level
+                  ? t("drift.kind.differentLevel")
+                  : t(`drift.kind.${item.kind}`)}
               </span>
               {item.kind === "extra" ? (
                 <span className="sm mu">{t("drift.note.noSuchAccess")}</span>
@@ -178,6 +176,7 @@ export function DriftItemsTable({
                   })}
                 </span>
               ) : null}
+              {objectDetails ? <span className="sm mu">{objectDetails}</span> : null}
               {effectiveError ? (
                 <div className="col" style={{ gap: 4 }}>
                   <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
@@ -276,11 +275,13 @@ export function DriftItemsTable({
 
             const hasError = Boolean(item.lastError ?? localErrors[item.id]);
 
-            if (item.kind === "missing") {
+            if (item.kind !== "extra") {
+              const action =
+                item.kind === "object" ? "drift.action.enforce" : "drift.action.grantAgain";
               return (
                 <span>
                   <Button variant="secondary" size="sm" onClick={() => onEnforce(item)}>
-                    {hasError ? t("common.retry") : t("drift.action.grantAgain")}
+                    {t(hasError ? "common.retry" : action)}
                   </Button>
                 </span>
               );
@@ -361,9 +362,11 @@ export function DriftItemsTable({
   const groups = useMemo(() => {
     const extra = items.filter((i) => i.kind === "extra");
     const missing = items.filter((i) => i.kind === "missing");
+    const object = items.filter((i) => i.kind === "object");
     return [
       { id: "extra", title: t("drift.filterExtra"), rows: extra },
       { id: "missing", title: t("drift.filterMissing"), rows: missing },
+      { id: "object", title: t("drift.filterObject"), rows: object },
     ].filter((g) => g.rows.length > 0);
   }, [items, t]);
 
@@ -503,6 +506,12 @@ export function ReconcileRunsTable({ runs }: ReconcileRunsTableProps) {
         header: () => t("drift.runs.colMissing"),
         cell: ({ row }) =>
           renderRunMetric(t("drift.runs.colMissing"), row.original.missingFound, locale),
+      }),
+      runColumnHelper.display({
+        id: "object",
+        header: () => t("drift.runs.colObject"),
+        cell: ({ row }) =>
+          renderRunMetric(t("drift.runs.colObject"), row.original.objectFound, locale),
       }),
       runColumnHelper.display({
         id: "enforced",

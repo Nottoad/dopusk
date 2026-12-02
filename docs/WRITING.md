@@ -218,12 +218,16 @@ Source: `drift_event.kind`, `details`, `resolution`.
 |---|---|---|---|
 | `extra` | `kind = extra` | extra access | Reconciliation, summary, run notification |
 | `missing` | `kind = missing` | missing access | Same |
+| `object` | `kind = object` | group settings | Reconciliation, resource card |
 | `level_differs` | `details.level` | level {actual} → will be restored to {expected} | Drift row, `"Grant again"` dialog |
 | `account_missing`, `group_missing` | `details` | Same as §4.4 | Drift row |
+| `roles_differ` | `details.roles` | Roles differ from the catalog. Missing: {missing}. Extra: {extra}. | Drift row, resource card |
 | `will_remove` | `extra`, `enforce` mode | will be removed on the next run | Drift row |
 | `will_grant` | `missing`, `enforce` mode | will be granted on the next run | Drift row |
+| `will_restore` | `object`, `enforce` mode | will be restored on the next run | Drift row |
 | `reconcile_enforced` | `resolution = enforced`, `extra` | removed by reconciliation | Closed tab, audit, notification |
 | `reconcile_regranted` | `resolution = enforced`, `missing` | granted again | Closed tab, audit |
+| `settings_restored` | `resolution = enforced`, `object` | group restored to the catalog settings | Closed tab |
 | `level_restored` | `resolution = enforced`, `details.level` | level restored to {expected} | Closed tab, audit |
 | `accepted` | `resolution = accepted` | accepted: imported access record created | Closed tab, audit, notification |
 | `disappeared` | `resolution = disappeared` | resolved on its own | Closed tab |
@@ -275,6 +279,8 @@ Source: `details.reason` on `forbidden`, `conflict`, and `unauthenticated` respo
 | `has_history` | Cannot delete: the access has grants, requests or drift. Retire it instead. | Delete access dialog |
 | `apply_running` | Cannot delete: changes to the access are still being applied. Retry later. | Same |
 | `already_resolved` | The drift item is already closed | Reconciliation |
+| `object_not_acceptable` | Restore group settings or edit them in the catalog. | Reconciliation |
+| `apply_not_supported` | The system does not support applying catalog settings. | Reconciliation |
 | `missing_not_acceptable` | Only extra access can be accepted | Same |
 | `open_grant_exists` | The person already has this access | Request step 3, reconciliation, retry |
 | `protected_account` | A protected account cannot be changed | Reconciliation |
@@ -389,6 +395,7 @@ Canonical equivalents for UI, notifications, and docs. Only UI copy is translate
 | расхождение | drift | Drift | Single row: `"drift item"`, plural: `"drift"` / `"drift items"`; column: `"Detected"` |
 | лишнее право | extra access | Drift | API: `extra` |
 | отсутствующее право | missing access | Drift | API: `missing`; `"different level"` |
+| настройки группы | group settings | Drift, resource card | API `object` |
 | наблюдение | observe mode | Drift, Catalog admin | `observe`: `"Observe: drift is recorded"` |
 | приведение | enforce mode | Drift, Catalog admin | `enforce`; button: `"Enforce"` |
 | потолок режима | mode ceiling | Drift, Settings | `"System ceiling: observe"` |

@@ -226,6 +226,41 @@ describe("PostgreSQL schema migrations and constraints", () => {
     await tdb?.stop();
   }, 60_000);
 
+  it("stores object drift without a grant or an account and allows one open item per entitlement", async () => {
+    const row = { run_id: runId, entitlement_id: ent1Id, kind: "object" };
+    const open = await tdb.appDb
+      .insertInto("drift_event")
+      .values(row)
+      .returning("id")
+      .executeTakeFirstOrThrow();
+
+    await expect(tdb.appDb.insertInto("drift_event").values(row).execute()).rejects.toMatchObject({
+      code: "23505",
+      constraint: "drift_event_open_object_uq",
+    });
+    for (const subject of [{ external_account_id: accountId }, { grant_id: grant1Id }]) {
+      await expect(
+        tdb.appDb
+          .insertInto("drift_event")
+          .values({ ...row, ...subject })
+          .execute(),
+      ).rejects.toMatchObject({ code: "23514" });
+    }
+    await expect(
+      tdb.appDb
+        .updateTable("drift_event")
+        .set({ resolved_at: new Date("2026-11-15T09:00:00Z"), resolution: "accepted" })
+        .where("id", "=", open.id)
+        .execute(),
+    ).rejects.toMatchObject({ code: "23514" });
+    await tdb.appDb
+      .updateTable("drift_event")
+      .set({ resolved_at: new Date("2026-11-15T09:00:00Z"), resolution: "disappeared" })
+      .where("id", "=", open.id)
+      .execute();
+    await tdb.appDb.insertInto("drift_event").values(row).execute();
+  });
+
   it("creates all expected tables and is idempotent on re-run", async () => {
     const tables = await sql<{ tablename: string }>`
       SELECT tablename

@@ -862,6 +862,7 @@ export function createReconcileRun(overrides: Partial<ReconcileRun> = {}): Recon
     entitlementsChecked: 8,
     extraFound: 1,
     missingFound: 0,
+    objectFound: 0,
     enforced: 0,
     ...overrides,
   };
@@ -1103,6 +1104,7 @@ export function createMetricsReport(
         weekStart: "2026-11-23",
         extra: 2,
         missing: 1,
+        object: 0,
       },
     ],
     catalogChangesCount: 4,

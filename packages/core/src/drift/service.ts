@@ -1,4 +1,5 @@
 import { type AppConfig, systemClock } from "@dopusk/config";
+import type { ConnectorSchemaMap } from "@dopusk/connector-kit";
 import type {
   AdminSettings,
   DriftAcceptResponse,
@@ -59,6 +60,7 @@ export interface DriftEnforceOptions {
   config: AppConfig;
   outbox: OutboxService;
   protectedAccounts?: readonly string[];
+  schemas?: ConnectorSchemaMap;
   clock?: Clock;
   correlationId?: string;
   logger?: AuditLogger;
@@ -320,6 +322,11 @@ export async function acceptDrift(
           reason: "already_resolved",
         });
       }
+      if (drift.kind === "object") {
+        throw new AppError("conflict", "Object drift cannot be accepted", {
+          reason: "object_not_acceptable",
+        });
+      }
       if (drift.kind !== "extra") {
         throw new AppError("conflict", "Missing access drift cannot be accepted", {
           reason: "missing_not_acceptable",
@@ -461,6 +468,22 @@ export async function enforceDrift(
       secretValues: options.secretValues,
     },
     async ({ trx, audit: record }) => {
+      // Catalog deletion locks the entitlement before deleting its object drift.
+      const objectEntitlement = await trx
+        .selectFrom("entitlement")
+        .innerJoin("drift_event", "drift_event.entitlement_id", "entitlement.id")
+        .select([
+          "entitlement.id",
+          "entitlement.system_id",
+          "entitlement.code",
+          "entitlement.name",
+          "entitlement.revision",
+        ])
+        .where("drift_event.id", "=", id)
+        .where("drift_event.kind", "=", "object")
+        .forShare("entitlement")
+        .executeTakeFirst();
+
       const drift = await trx
         .selectFrom("drift_event")
         .selectAll()
@@ -489,11 +512,12 @@ export async function enforceDrift(
               .forUpdate()
               .executeTakeFirst()
           : Promise.resolve(undefined),
-        trx
-          .selectFrom("entitlement")
-          .select(["id", "system_id", "code", "name"])
-          .where("id", "=", drift.entitlement_id)
-          .executeTakeFirstOrThrow(),
+        objectEntitlement ??
+          trx
+            .selectFrom("entitlement")
+            .select(["id", "system_id", "code", "name", "revision"])
+            .where("id", "=", drift.entitlement_id)
+            .executeTakeFirstOrThrow(),
       ]);
 
       const subjectPersonId = account?.person_id ?? grant?.person_id ?? null;
@@ -526,25 +550,29 @@ export async function enforceDrift(
               .executeTakeFirst()
           : undefined);
 
-      await assertNotProtectedAccountForEnforce(trx, {
-        config: options.config,
-        clock,
-        system,
-        subjectPersonId,
-        targetAccount,
-        extraProtectedAccounts: options.protectedAccounts,
-      });
+      if (drift.kind === "object") {
+        const schemas = options.schemas ?? {};
+        const schema = Object.hasOwn(schemas, system.code) ? schemas[system.code] : undefined;
+        if (!schema?.capabilities.includes("ensureEntitlement")) {
+          throw new AppError("conflict", "The connector cannot apply catalog settings", {
+            reason: "apply_not_supported",
+          });
+        }
+      } else {
+        await assertNotProtectedAccountForEnforce(trx, {
+          config: options.config,
+          clock,
+          system,
+          subjectPersonId,
+          targetAccount,
+          extraProtectedAccounts: options.protectedAccounts,
+        });
 
-      if (drift.kind === "extra") {
-        if (!account) {
+        if (drift.kind === "extra" && !account) {
           throw new AppError("conflict", "Drift item has no external account", {
             reason: "no_external_account",
           });
         }
-      } else if (grant?.status !== "active") {
-        throw new AppError("conflict", "Only missing drift for an active grant can be enforced", {
-          reason: "grant_not_active",
-        });
       }
 
       if (drift.last_error !== null) {
@@ -560,6 +588,14 @@ export async function enforceDrift(
           return options.outbox.enqueue(trx, {
             operation: "resolve_drift",
             driftEventId: drift.id,
+            requestedBy: admin.personId,
+          });
+        }
+        if (drift.kind === "object") {
+          return options.outbox.enqueue(trx, {
+            operation: "apply_entitlement",
+            entitlementId: entitlement.id,
+            revision: entitlement.revision,
             requestedBy: admin.personId,
           });
         }

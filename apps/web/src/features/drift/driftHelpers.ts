@@ -56,7 +56,7 @@ export function shouldShowNextRunLabel(
   const sysSummary = summary?.systems.find((s) => s.system.code === item.entitlement.system.code);
   if (sysSummary && sysSummary.ceiling !== "enforce") return false;
   if (item.effectiveMode !== "enforce") return false;
-  if (item.kind === "missing" && item.lastError) return false;
+  if (item.kind !== "extra" && item.lastError) return false;
   return true;
 }
 
@@ -96,6 +96,28 @@ export function matchesRunQuery(run: ReconcileRun, normalizedQuery: string): boo
   return haystacks.some((val) => val?.toLowerCase().includes(normalizedQuery));
 }
 
+const NEXT_RUN_REASONS = {
+  extra: "will_remove",
+  missing: "will_grant",
+  object: "will_restore",
+} as const satisfies Record<DriftKind, string>;
+
+export function getNextRunText(kind: DriftKind, locale: Locale): string {
+  return getReasonText(locale, "drift", NEXT_RUN_REASONS[kind]);
+}
+
+export function getObjectDriftText(item: DriftItem, locale: Locale): string | undefined {
+  if (!item.object) return undefined;
+  if (item.object.groupMissing) return getReasonText(locale, "drift", "group_missing");
+  const missing = item.object.missingRoles?.join(", ");
+  const extra = item.object.extraRoles?.join(", ");
+  if (!missing && !extra) return undefined;
+  return getReasonText(locale, "drift", "roles_differ", {
+    missing: missing || "—",
+    extra: extra || "—",
+  });
+}
+
 export function getClosedResolutionText(
   item: DriftItem,
   locale: Locale,
@@ -109,6 +131,9 @@ export function getClosedResolutionText(
   }
   if (item.kind === "extra") {
     return getReasonText(locale, "drift", "reconcile_enforced");
+  }
+  if (item.kind === "object") {
+    return getReasonText(locale, "drift", "settings_restored");
   }
   if (item.level) {
     return getReasonText(locale, "drift", "level_restored", { expected: item.level.expected });
