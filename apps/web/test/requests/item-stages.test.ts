@@ -344,4 +344,62 @@ describe("request item stages", () => {
     expect(plainRes.summary).not.toContain("escalated");
     expect(plainRes.stages[1]?.steps).toHaveLength(1);
   });
+
+  it("labels escalated owners pool as system owners in EN and RU while keeping non-escalated owners as access owners", () => {
+    const ruT = createTranslator("ru");
+    const escalatedSystemOwners = createRequestItemDetail({
+      status: "pending",
+      currentApprovers: {
+        kind: "owners",
+        people: [approver],
+        escalation: "no_other_owner",
+      },
+      timeline: [
+        { stage: "submitted", actor: requester, at: submittedAt },
+        {
+          stage: "awaiting_approval",
+          step: 1,
+          stepsTotal: 1,
+          approvers: { kind: "owners", people: [approver], escalation: "no_other_owner" },
+        },
+      ],
+    });
+    const plainOwners = createRequestItemDetail({
+      status: "pending",
+      currentApprovers: { kind: "owners", people: [approver] },
+      timeline: [
+        { stage: "submitted", actor: requester, at: submittedAt },
+        {
+          stage: "awaiting_approval",
+          step: 1,
+          stepsTotal: 1,
+          approvers: { kind: "owners", people: [approver] },
+        },
+      ],
+    });
+
+    const sysEn = buildItemStages(escalatedSystemOwners, request, "en", t, "myAccess");
+    expect(sysEn.summary).toContain("Waiting for system owners");
+    expect(sysEn.summary).toContain("escalated");
+    expect(sysEn.stages[1]?.steps?.[0]?.detail).toBe(
+      `Waiting for system owners · ${approver.fullName}`,
+    );
+    expect(sysEn.stages[1]?.steps?.[1]).toEqual({
+      label: "Escalated",
+      detail: t("reason.approval.no_other_owner"),
+    });
+
+    const sysRu = buildItemStages(escalatedSystemOwners, request, "ru", ruT, "myAccess");
+    expect(sysRu.summary).toContain("Ждёт владельцев системы");
+    expect(sysRu.summary).toContain("эскалация");
+    expect(sysRu.stages[1]?.steps?.[0]?.detail).toBe(
+      `Ждёт владельцев системы · ${approver.fullName}`,
+    );
+
+    const plainEn = buildItemStages(plainOwners, request, "en", t, "myAccess");
+    expect(plainEn.summary).toContain("Waiting for access owners");
+    expect(plainEn.stages[1]?.steps?.[0]?.detail).toBe(
+      `Waiting for access owners · ${approver.fullName}`,
+    );
+  });
 });

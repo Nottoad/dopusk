@@ -142,6 +142,7 @@ export const requests = {
   "requests.attemptsCountOther": "{count} attempts",
   "requests.systemsAndMore": "{systems} and {count} more",
   "requests.waitingForOwners": "Waiting for access owners",
+  "requests.waitingForSystemOwners": "Waiting for system owners",
   "requests.waitingForOwnersOrAdmins": "Waiting for access owners or admins",
   "requests.waitingForAdmins": "Waiting for admins",
   "requests.summaryGranting": "Granting in {system}",

@@ -22,9 +22,6 @@
     position: absolute;
     inset-inline-end: 0;
     inset-block-end: 0;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
     min-inline-size: calc(var(--panel-unit) * 4.5);
     block-size: calc(var(--panel-unit) * 4);
     padding-inline: var(--panel-unit);
@@ -32,8 +29,6 @@
     background: var(--ink);
     color: var(--card);
     box-shadow: 0 0 0 calc(var(--panel-unit) / 2) var(--card);
-    font-family: var(--fm);
-    font-size: 11px;
     font-weight: 600;
     line-height: 1;
   }

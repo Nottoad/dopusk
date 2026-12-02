@@ -92,7 +92,7 @@ export function RequestAnchor({
           />
         ))}
       </span>
-      {extraCount > 0 ? <span className="request-anchor-more">+{extraCount}</span> : null}
+      {extraCount > 0 ? <span className="cnt request-anchor-more">+{extraCount}</span> : null}
     </span>
   );
 }

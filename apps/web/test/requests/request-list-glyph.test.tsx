@@ -125,6 +125,12 @@ describe("requests list system glyph", () => {
     expect(onboardingCell.querySelector(".request-anchor")?.getAttribute("title")).toBe(
       "Onboarding",
     );
+    const onboardingSvg = onboardingCell.querySelector(".sys svg");
+    expect(onboardingSvg).not.toBeNull();
+    expect(onboardingSvg?.querySelector("circle")).not.toBeNull();
+    const onboardingPath = onboardingSvg?.querySelector("path")?.getAttribute("d") ?? "";
+    expect(onboardingPath).toContain("M12 6V10");
+    expect(onboardingPath).toContain("M10 8H14");
 
     const offboardingCell = getNumberCell("0205");
     expect(offboardingCell.querySelector(".sys")).not.toBeNull();
@@ -132,6 +138,13 @@ describe("requests list system glyph", () => {
     expect(offboardingCell.querySelector(".request-anchor")?.getAttribute("title")).toBe(
       "Offboarding",
     );
+    const offboardingSvg = offboardingCell.querySelector(".sys svg");
+    expect(offboardingSvg).not.toBeNull();
+    expect(offboardingSvg?.querySelector("circle")).not.toBeNull();
+    const offboardingPath = offboardingSvg?.querySelector("path")?.getAttribute("d") ?? "";
+    expect(offboardingPath).toContain("M10 8H14");
+    expect(offboardingPath).not.toContain("M12 6V10");
+    expect(offboardingPath).not.toBe(onboardingPath);
   });
 
   it("falls back to recipient avatar when optional systems fields are omitted", async () => {

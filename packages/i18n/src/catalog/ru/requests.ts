@@ -144,6 +144,7 @@ export const requests = {
   "requests.attemptsCountOther": "{count}\u00a0попыток",
   "requests.systemsAndMore": "{systems} и\u00a0ещё {count}",
   "requests.waitingForOwners": "Ждёт владельцев доступа",
+  "requests.waitingForSystemOwners": "Ждёт владельцев системы",
   "requests.waitingForOwnersOrAdmins": "Ждёт владельцев доступа или администраторов",
   "requests.waitingForAdmins": "Ждёт администраторов",
   "requests.summaryGranting": "Выдаётся в\u00a0{system}",

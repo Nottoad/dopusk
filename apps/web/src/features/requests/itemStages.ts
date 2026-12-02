@@ -72,7 +72,9 @@ export function buildItemStages(
         !approvers
           ? "status.pending"
           : approvers.kind === "owners"
-            ? "requests.waitingForOwners"
+            ? waitingEscalation === "no_other_owner"
+              ? "requests.waitingForSystemOwners"
+              : "requests.waitingForOwners"
             : approvers.kind === "owners_or_admins"
               ? "requests.waitingForOwnersOrAdmins"
               : "requests.waitingForAdmins",
