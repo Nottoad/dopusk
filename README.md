@@ -25,6 +25,8 @@ English · [Русский](README.ru.md)
 
 [Features](#features) · [Connectors](#connectors) · [Architecture](#architecture) · [Quick start](#quick-start) · [Documentation](#documentation) · [Contributing](#contributing)
 
+[![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/Nottoad/dopusk?quickstart=1)
+
 <img alt="dopusk web panel: an access request awaiting approval, the access catalog and the reconciliation report" src="docs/screens/readme/hero-light.png#gh-light-mode-only" width="100%">
 <img alt="dopusk web panel: an access request awaiting approval, the access catalog and the reconciliation report" src="docs/screens/readme/hero-dark.png#gh-dark-mode-only" width="100%">
 

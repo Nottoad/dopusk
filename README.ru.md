@@ -26,6 +26,8 @@ Self-hosted управление жизненным циклом доступо�
 
 [Возможности](#возможности) · [Архитектура](#архитектура) · [Быстрый старт](#быстрый-старт) · [Документация](#документация) · [Участие](#участие)
 
+[![Открыть в GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/Nottoad/dopusk?quickstart=1)
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screens/readme/hero-dark.png">
   <img alt="Веб-панель dopusk: заявка на доступ, ожидающая согласования, каталог доступов и отчёт сверки" src="docs/screens/readme/hero-light.png" width="100%">
