@@ -172,6 +172,7 @@ export function createContractMocks(options: ContractMockOptions = {}): Contract
       : DEFAULT_TASK_POLL_SEQUENCE;
 
   const taskPolls = new Map<number, number>();
+  const checkTaskIds = new Set<number>();
   let nextTaskId = 901;
   let profileLocale: "ru" | "en" = "en";
   let profileTheme: "light" | "dark" | "system" = "system";
@@ -185,6 +186,7 @@ export function createContractMocks(options: ContractMockOptions = {}): Contract
 
   const resetTaskPolls = (): void => {
     taskPolls.clear();
+    checkTaskIds.clear();
     nextTaskId = 901;
   };
 
@@ -265,7 +267,13 @@ export function createContractMocks(options: ContractMockOptions = {}): Contract
       const pollIndex = taskPolls.get(id) ?? 0;
       const status = sequence[Math.min(pollIndex, sequence.length - 1)] ?? "done";
       taskPolls.set(id, pollIndex + 1);
-      return HttpResponse.json(createTaskResponse({ id, status }));
+      return HttpResponse.json(
+        createTaskResponse({
+          id,
+          status,
+          ...(checkTaskIds.has(id) ? { operation: "check_connection" } : {}),
+        }),
+      );
     }),
 
     "catalog.list": http.get(url("catalog.list"), ({ request }) => {
@@ -901,7 +909,9 @@ export function createContractMocks(options: ContractMockOptions = {}): Contract
     "adminSystems.check": http.post(url("adminSystems.check"), () => {
       const err = maybeScenarioError("adminSystems.check");
       if (err) return err;
-      return HttpResponse.json(createTaskAccepted({ taskId: allocateTaskId() }), { status: 202 });
+      const taskId = allocateTaskId();
+      checkTaskIds.add(taskId);
+      return HttpResponse.json(createTaskAccepted({ taskId }), { status: 202 });
     }),
 
     "adminSystems.objects": http.get(url("adminSystems.objects"), () => {
