@@ -413,7 +413,7 @@ export function createApp(deps: ApiDeps): ApiApp {
       return updateMyProfile(deps.db, actor, body, clock);
     },
     "me.sessions": async ({ request }) =>
-      listMySessions(deps.db, assertUserActor(await resolveRequestActor(request))),
+      listMySessions(deps.db, assertUserActor(await resolveRequestActor(request)), clock),
     "me.revokeSession": async ({ request, params }) =>
       revokeMySessions(deps.db, assertUserActor(await resolveRequestActor(request)), {
         clock,

@@ -15,12 +15,14 @@ function currentSessionId(actor: UserActor): string {
 export async function listMySessions(
   db: DopuskDatabase,
   actor: UserActor,
+  clock: Clock,
 ): Promise<MySessionsResponse> {
   const sessionId = currentSessionId(actor);
   const rows = await db
     .selectFrom("auth_session")
     .select(["id", "created_at", "expires_at", "ip_address", "user_agent"])
     .where("user_id", "=", actor.userId)
+    .where("expires_at", ">", clock.now())
     .orderBy("created_at", "desc")
     .orderBy("id", "desc")
     .execute();
@@ -75,6 +77,7 @@ export async function revokeMySessions(
         .where("user_id", "=", actor.userId)
         .where("id", "!=", current);
       if (options.sessionId) query = query.where("id", "=", options.sessionId);
+      else query = query.where("expires_at", ">", options.clock.now());
       const deleted = await query.returning("id").execute();
       const revoked = deleted.length;
       const receipt = await audit({

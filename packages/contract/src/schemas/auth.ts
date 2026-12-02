@@ -15,7 +15,7 @@ export const themeSchema = z.enum(["light", "dark", "system"]);
 export type Theme = z.infer<typeof themeSchema>;
 
 export const meResponseSchema = z.object({
-  email: z.email(),
+  email: z.string().min(1),
   person: personSummarySchema,
   role: userRoleSchema,
   locale: localeSchema,

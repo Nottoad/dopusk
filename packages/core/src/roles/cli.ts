@@ -265,6 +265,10 @@ async function reactivate(
         );
       }
 
+      if (!cli && person.status !== "disabled") {
+        throw new AppError("conflict", "Person is not disabled");
+      }
+
       const previousStatus = person.status;
       const previousDisabledAt =
         person.disabled_at instanceof Date
