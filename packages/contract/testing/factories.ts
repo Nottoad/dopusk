@@ -675,16 +675,22 @@ export function createTaskAccepted(overrides: Partial<TaskAccepted> = {}): TaskA
 
 export function createTaskResponse(overrides: Partial<TaskResponse> = {}): TaskResponse {
   const status = overrides.status ?? "done";
+  const operation = overrides.operation ?? "refresh_snapshot";
+  const finishedAt = "2026-11-27T12:40:10Z";
+  const result =
+    operation === "check_connection"
+      ? { ok: true, checkedAt: finishedAt, reachable: true, missingPermissions: [], warnings: [] }
+      : { synced: 1 };
   return {
     id: 901,
-    operation: "refresh_snapshot",
+    operation,
     status,
     attempts: status === "queued" ? 0 : 1,
     createdAt: MOCK_NOW,
     ...(status === "done"
-      ? { result: { synced: 1 }, finishedAt: "2026-11-27T12:40:10Z" }
+      ? { result, finishedAt }
       : status === "failed"
-        ? { error: "system_unavailable", finishedAt: "2026-11-27T12:40:10Z" }
+        ? { error: "system_unavailable", finishedAt }
         : {}),
     ...overrides,
   };

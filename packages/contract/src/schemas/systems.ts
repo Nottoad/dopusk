@@ -40,7 +40,7 @@ export const connectionCheckWarningSchema = z.enum([
 ]);
 export type ConnectionCheckWarning = z.infer<typeof connectionCheckWarningSchema>;
 
-const systemLastCheckSchema = z.discriminatedUnion("ok", [
+export const systemLastCheckSchema = z.discriminatedUnion("ok", [
   z.object({
     ok: z.literal(true),
     checkedAt: isoDatetimeSchema,
