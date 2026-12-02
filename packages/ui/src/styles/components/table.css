@@ -120,7 +120,9 @@
       display: none;
     }
     .tbl:has(.tbl-meta) tbody td.col-p-low,
-    .tbl:has(.tbl-meta) tbody td.col-p-med {
+    .tbl:has(.tbl-meta) tbody td.col-p-med,
+    .tbl:has(.tbl-meta) tbody td.col-p-low[data-label]:not(:empty),
+    .tbl:has(.tbl-meta) tbody td.col-p-med[data-label]:not(:empty) {
       display: none;
     }
     .tbl-meta-med {
