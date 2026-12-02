@@ -23,6 +23,7 @@ import { useCallback, useMemo, useState } from "react";
 import { ApiError, getErrorDisplay } from "../../lib/errors";
 import { useI18n } from "../../lib/i18n";
 import { entitlementHoldersQueryOptions } from "../../services";
+import { InlineTableMeta } from "../lists/InlineTableMeta";
 import { ShowMoreButton } from "../lists/ShowMoreButton";
 import { useInfiniteList } from "../lists/useInfiniteList";
 import "../lists/row-link.css";
@@ -278,6 +279,14 @@ export function HoldersTab({ detail, canRevoke, accessVisibility }: HoldersTabPr
                         return (
                           <td key={cell.id} className={cls} data-label={meta?.label}>
                             <table.FlexRender cell={cell} />
+                            {cell.column.id === "person" ? (
+                              <InlineTableMeta
+                                cells={row.getAllCells()}
+                                classFor={(id) => columnMeta[id]?.priorityClass}
+                                labelFor={(id) => columnMeta[id]?.label}
+                                render={(item) => <table.FlexRender cell={item} />}
+                              />
+                            ) : null}
                           </td>
                         );
                       })}

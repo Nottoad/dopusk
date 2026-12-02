@@ -26,6 +26,7 @@ import { Fragment, useCallback, useMemo } from "react";
 import { ApiError, getErrorDisplay } from "../../lib/errors";
 import { useI18n } from "../../lib/i18n";
 import { meQueryOptions, requestsListQueryOptions, useEffectiveSettings } from "../../services";
+import { InlineTableMeta } from "../lists/InlineTableMeta";
 import { formatCountWithMore, ShowMoreButton } from "../lists/ShowMoreButton";
 import { useInfiniteList } from "../lists/useInfiniteList";
 import "../lists/row-link.css";
@@ -295,6 +296,14 @@ function RequestListTable({
                         return (
                           <td key={cell.id} className={cls} data-label={meta?.label}>
                             <table.FlexRender cell={cell} />
+                            {cell.column.id === "request" ? (
+                              <InlineTableMeta
+                                cells={row.getAllCells()}
+                                classFor={(id) => columnMeta[id]?.priorityClass}
+                                labelFor={(id) => columnMeta[id]?.label}
+                                render={(item) => <table.FlexRender cell={item} />}
+                              />
+                            ) : null}
                           </td>
                         );
                       })}
@@ -315,6 +324,14 @@ function RequestListTable({
                     return (
                       <td key={cell.id} className={cls} data-label={meta?.label}>
                         <table.FlexRender cell={cell} />
+                        {cell.column.id === "request" ? (
+                          <InlineTableMeta
+                            cells={row.getAllCells()}
+                            classFor={(id) => columnMeta[id]?.priorityClass}
+                            labelFor={(id) => columnMeta[id]?.label}
+                            render={(item) => <table.FlexRender cell={item} />}
+                          />
+                        ) : null}
                       </td>
                     );
                   })}

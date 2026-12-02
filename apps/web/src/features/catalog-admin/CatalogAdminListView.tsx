@@ -47,6 +47,7 @@ import {
   systemsQueryOptions,
   updateEntitlementMutationOptions,
 } from "../../services";
+import { InlineTableMeta } from "../lists/InlineTableMeta";
 import { OwnerNames } from "../lists/OwnerNames";
 import { formatCountWithMore, ShowMoreButton } from "../lists/ShowMoreButton";
 import { useInfiniteList } from "../lists/useInfiniteList";
@@ -989,6 +990,14 @@ export function CatalogAdminListView({ filters, onFiltersChange }: CatalogAdminL
                                     data-label={columnLabels[cell.column.id]}
                                   >
                                     <table.FlexRender cell={cell} />
+                                    {cell.column.id === "resource" ? (
+                                      <InlineTableMeta
+                                        cells={row.getAllCells()}
+                                        classFor={getCellClass}
+                                        labelFor={(id) => columnLabels[id]}
+                                        render={(item) => <table.FlexRender cell={item} />}
+                                      />
+                                    ) : null}
                                   </td>
                                 ))}
                               </tr>
@@ -1004,6 +1013,14 @@ export function CatalogAdminListView({ filters, onFiltersChange }: CatalogAdminL
                               data-label={columnLabels[cell.column.id]}
                             >
                               <table.FlexRender cell={cell} />
+                              {cell.column.id === "resource" ? (
+                                <InlineTableMeta
+                                  cells={row.getAllCells()}
+                                  classFor={getCellClass}
+                                  labelFor={(id) => columnLabels[id]}
+                                  render={(item) => <table.FlexRender cell={item} />}
+                                />
+                              ) : null}
                             </td>
                           ))}
                         </tr>

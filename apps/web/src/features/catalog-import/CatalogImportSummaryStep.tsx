@@ -5,6 +5,7 @@ import { Link } from "@tanstack/react-router";
 import { createColumnHelper, tableFeatures, useTable } from "@tanstack/react-table";
 import { useMemo } from "react";
 import { useI18n } from "../../lib/i18n";
+import { InlineTableMeta } from "../lists/InlineTableMeta";
 import "../lists/row-link.css";
 import {
   buildMembersReportCsv,
@@ -289,6 +290,14 @@ export function CatalogImportSummaryStep({
                         return (
                           <td key={cell.id} className={cls} data-label={label}>
                             <table.FlexRender cell={cell} />
+                            {colId === "resource" ? (
+                              <InlineTableMeta
+                                cells={row.getAllCells()}
+                                classFor={(id) => (id === "skipped" ? "col-p-med" : undefined)}
+                                labelFor={() => t("catalogImport.summary.colSkipped")}
+                                render={(item) => <table.FlexRender cell={item} />}
+                              />
+                            ) : null}
                           </td>
                         );
                       })}

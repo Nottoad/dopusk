@@ -28,6 +28,7 @@ import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { getErrorDisplay } from "../../lib/errors";
 import { useI18n } from "../../lib/i18n";
 import { grantsMineQueryOptions, useEffectiveSettings } from "../../services";
+import { InlineTableMeta } from "../lists/InlineTableMeta";
 import { formatCountWithMore, ShowMoreButton } from "../lists/ShowMoreButton";
 import { useInfiniteList } from "../lists/useInfiniteList";
 import "../lists/row-link.css";
@@ -783,6 +784,16 @@ export function MyAccessView({
                                       return (
                                         <td key={cell.id} className={cls} data-label={meta?.label}>
                                           <activeTable.FlexRender cell={cell} />
+                                          {cell.column.id === "access" ? (
+                                            <InlineTableMeta
+                                              cells={tableRow.getAllCells()}
+                                              classFor={(id) => activeColMeta[id]?.priorityClass}
+                                              labelFor={(id) => activeColMeta[id]?.label}
+                                              render={(item) => (
+                                                <activeTable.FlexRender cell={item} />
+                                              )}
+                                            />
+                                          ) : null}
                                         </td>
                                       );
                                     })}
@@ -804,6 +815,14 @@ export function MyAccessView({
                               return (
                                 <td key={cell.id} className={cls} data-label={meta?.label}>
                                   <activeTable.FlexRender cell={cell} />
+                                  {cell.column.id === "access" ? (
+                                    <InlineTableMeta
+                                      cells={row.getAllCells()}
+                                      classFor={(id) => activeColMeta[id]?.priorityClass}
+                                      labelFor={(id) => activeColMeta[id]?.label}
+                                      render={(item) => <activeTable.FlexRender cell={item} />}
+                                    />
+                                  ) : null}
                                 </td>
                               );
                             })}
@@ -885,6 +904,14 @@ export function MyAccessView({
                         return (
                           <td key={cell.id} className={cls} data-label={meta?.label}>
                             <historyTable.FlexRender cell={cell} />
+                            {cell.column.id === "access" ? (
+                              <InlineTableMeta
+                                cells={row.getAllCells()}
+                                classFor={(id) => historyColMeta[id]?.priorityClass}
+                                labelFor={(id) => historyColMeta[id]?.label}
+                                render={(item) => <historyTable.FlexRender cell={item} />}
+                              />
+                            ) : null}
                           </td>
                         );
                       })}

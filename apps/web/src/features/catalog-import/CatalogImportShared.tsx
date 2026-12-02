@@ -22,6 +22,7 @@ import {
 import { createColumnHelper, tableFeatures, useTable } from "@tanstack/react-table";
 import { type ReactElement, useMemo } from "react";
 import { useI18n } from "../../lib/i18n";
+import { InlineTableMeta } from "../lists/InlineTableMeta";
 
 export type ImportGroupState = ImportGroupPreviewItem["state"];
 type ImportOrphanReason = ImportMemberOrphan["reason"];
@@ -352,6 +353,14 @@ export function OrphansPanel({
                       return (
                         <td key={cell.id} className={cls} data-label={label}>
                           <table.FlexRender cell={cell} />
+                          {colId === "account" ? (
+                            <InlineTableMeta
+                              cells={row.getAllCells()}
+                              classFor={(id) => (id === "reason" ? "col-p-med" : undefined)}
+                              labelFor={() => t("catalogImport.step2.colReason")}
+                              render={(item) => <table.FlexRender cell={item} />}
+                            />
+                          ) : null}
                         </td>
                       );
                     })}

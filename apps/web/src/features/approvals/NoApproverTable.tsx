@@ -3,6 +3,7 @@ import { Avatar, StatusBadge, SystemMark, Tag } from "@dopusk/ui";
 import { Link } from "@tanstack/react-router";
 import { createColumnHelper, tableFeatures, useTable } from "@tanstack/react-table";
 import { useI18n } from "../../lib/i18n";
+import { InlineTableMeta } from "../lists/InlineTableMeta";
 import "../lists/row-link.css";
 import { formatElapsedDuration, formatRequestNumber, mapPersonKindToAvatar } from "./utils";
 
@@ -191,6 +192,14 @@ export function NoApproverTable({ items }: NoApproverTableProps) {
                 return (
                   <td key={cell.id} className={cls} data-label={meta?.label}>
                     <table.FlexRender cell={cell} />
+                    {cell.column.id === "access" ? (
+                      <InlineTableMeta
+                        cells={row.getAllCells()}
+                        classFor={(id) => columnMeta[id]?.priorityClass}
+                        labelFor={(id) => columnMeta[id]?.label}
+                        render={(item) => <table.FlexRender cell={item} />}
+                      />
+                    ) : null}
                   </td>
                 );
               })}

@@ -20,6 +20,7 @@ import { Link } from "@tanstack/react-router";
 import { createColumnHelper, tableFeatures, useTable } from "@tanstack/react-table";
 import { Fragment, useMemo } from "react";
 import { useI18n } from "../../lib/i18n";
+import { InlineTableMeta } from "../lists/InlineTableMeta";
 import "../lists/row-link.css";
 import {
   getAccountLabel,
@@ -431,6 +432,14 @@ export function DriftItemsTable({
                             data-label={driftColumnMeta[cell.column.id]?.label}
                           >
                             <table.FlexRender cell={cell} />
+                            {cell.column.id === "access" ? (
+                              <InlineTableMeta
+                                cells={tableRow.getAllCells()}
+                                classFor={getDriftCellClass}
+                                labelFor={(id) => driftColumnMeta[id]?.label}
+                                render={(item) => <table.FlexRender cell={item} />}
+                              />
+                            ) : null}
                           </td>
                         ))}
                       </tr>
@@ -447,6 +456,14 @@ export function DriftItemsTable({
                       data-label={driftColumnMeta[cell.column.id]?.label}
                     >
                       <table.FlexRender cell={cell} />
+                      {cell.column.id === "access" ? (
+                        <InlineTableMeta
+                          cells={row.getAllCells()}
+                          classFor={getDriftCellClass}
+                          labelFor={(id) => driftColumnMeta[id]?.label}
+                          render={(item) => <table.FlexRender cell={item} />}
+                        />
+                      ) : null}
                     </td>
                   ))}
                 </tr>
@@ -610,6 +627,14 @@ export function ReconcileRunsTable({ runs }: ReconcileRunsTableProps) {
                   data-label={runColumnMeta[cell.column.id]?.label}
                 >
                   <table.FlexRender cell={cell} />
+                  {cell.column.id === "system" ? (
+                    <InlineTableMeta
+                      cells={row.getAllCells()}
+                      classFor={(id) => runColumnMeta[id]?.className}
+                      labelFor={(id) => runColumnMeta[id]?.label}
+                      render={(item) => <table.FlexRender cell={item} />}
+                    />
+                  ) : null}
                 </td>
               ))}
             </tr>

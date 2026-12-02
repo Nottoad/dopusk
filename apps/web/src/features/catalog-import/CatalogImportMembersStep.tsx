@@ -25,6 +25,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { z } from "zod";
 import { getErrorDisplay } from "../../lib/errors";
 import { useI18n } from "../../lib/i18n";
+import { InlineTableMeta } from "../lists/InlineTableMeta";
 import "../lists/row-link.css";
 import {
   catalogKeys,
@@ -565,6 +566,14 @@ function MembersStepInner({
                         return (
                           <td key={cell.id} className={cls} data-label={label}>
                             <table.FlexRender cell={cell} />
+                            {colId === "resource" ? (
+                              <InlineTableMeta
+                                cells={row.getAllCells()}
+                                classFor={(id) => (id === "duration" ? "col-p-med" : undefined)}
+                                labelFor={() => t("catalogImport.step2.colDuration")}
+                                render={(item) => <table.FlexRender cell={item} />}
+                              />
+                            ) : null}
                           </td>
                         );
                       })}

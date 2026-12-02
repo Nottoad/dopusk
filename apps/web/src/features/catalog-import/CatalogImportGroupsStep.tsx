@@ -36,6 +36,7 @@ import {
   importGroupsApplyMutationOptions,
   importGroupsPreviewQueryOptions,
 } from "../../services";
+import { InlineTableMeta } from "../lists/InlineTableMeta";
 import { BlockErrorState, LostConnectionBanner } from "../shell/StateScreens";
 import { SnapshotData } from "../snapshot/SnapshotData";
 import {
@@ -746,6 +747,24 @@ function GroupsStepInner({
                                   return (
                                     <td key={cell.id} className={cls} data-label={label}>
                                       <table.FlexRender cell={cell} />
+                                      {colId === "group" ? (
+                                        <InlineTableMeta
+                                          cells={row.getAllCells()}
+                                          classFor={(id) =>
+                                            id === "roles"
+                                              ? "col-p-med"
+                                              : id === "members"
+                                                ? "col-p-low"
+                                                : undefined
+                                          }
+                                          labelFor={(id) =>
+                                            id === "roles"
+                                              ? t("catalogImport.step1.colRoles")
+                                              : t("catalogImport.step1.colMembers")
+                                          }
+                                          render={(item) => <table.FlexRender cell={item} />}
+                                        />
+                                      ) : null}
                                     </td>
                                   );
                                 })}
@@ -775,6 +794,24 @@ function GroupsStepInner({
                             return (
                               <td key={cell.id} className={cls} data-label={label}>
                                 <table.FlexRender cell={cell} />
+                                {colId === "group" ? (
+                                  <InlineTableMeta
+                                    cells={row.getAllCells()}
+                                    classFor={(id) =>
+                                      id === "roles"
+                                        ? "col-p-med"
+                                        : id === "members"
+                                          ? "col-p-low"
+                                          : undefined
+                                    }
+                                    labelFor={(id) =>
+                                      id === "roles"
+                                        ? t("catalogImport.step1.colRoles")
+                                        : t("catalogImport.step1.colMembers")
+                                    }
+                                    render={(item) => <table.FlexRender cell={item} />}
+                                  />
+                                ) : null}
                               </td>
                             );
                           })}

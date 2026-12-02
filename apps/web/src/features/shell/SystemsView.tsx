@@ -20,6 +20,7 @@ import { createColumnHelper, tableFeatures, useTable } from "@tanstack/react-tab
 import { useMemo, useState } from "react";
 import { ApiError, getErrorDisplay } from "../../lib/errors";
 import { useI18n } from "../../lib/i18n";
+import { InlineTableMeta } from "../lists/InlineTableMeta";
 import "../lists/row-link.css";
 import {
   adminSystemsQueryOptions,
@@ -481,6 +482,22 @@ export function SystemsView({ queryText = "", onQueryChange }: SystemsViewProps)
                         return (
                           <td key={cell.id} className={cls} data-label={label}>
                             <table.FlexRender cell={cell} />
+                            {colId === "system" ? (
+                              <InlineTableMeta
+                                cells={row.getAllCells()}
+                                classFor={(id) =>
+                                  id === "ceiling" || id === "check" ? "col-p-med" : undefined
+                                }
+                                labelFor={(id) =>
+                                  id === "ceiling"
+                                    ? t("systems.colCeiling")
+                                    : id === "check"
+                                      ? t("systems.colCheck")
+                                      : undefined
+                                }
+                                render={(item) => <table.FlexRender cell={item} />}
+                              />
+                            ) : null}
                           </td>
                         );
                       })}

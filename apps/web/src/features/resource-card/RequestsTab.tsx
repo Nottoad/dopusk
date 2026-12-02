@@ -16,6 +16,7 @@ import { createColumnHelper, tableFeatures, useTable } from "@tanstack/react-tab
 import { useMemo } from "react";
 import { getErrorDisplay } from "../../lib/errors";
 import { useI18n } from "../../lib/i18n";
+import { InlineTableMeta } from "../lists/InlineTableMeta";
 import "../lists/row-link.css";
 import { requestsListQueryOptions } from "../../services";
 import { BlockErrorState } from "../shell/StateScreens";
@@ -183,6 +184,14 @@ export function RequestsTab({ entitlementId }: RequestsTabProps) {
                       return (
                         <td key={cell.id} className={meta?.priorityClass} data-label={meta?.label}>
                           <table.FlexRender cell={cell} />
+                          {cell.column.id === "number" ? (
+                            <InlineTableMeta
+                              cells={row.getAllCells()}
+                              classFor={(id) => columnMeta[id]?.priorityClass}
+                              labelFor={(id) => columnMeta[id]?.label}
+                              render={(item) => <table.FlexRender cell={item} />}
+                            />
+                          ) : null}
                         </td>
                       );
                     })}

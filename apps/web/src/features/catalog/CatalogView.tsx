@@ -31,6 +31,7 @@ import {
   personDetailQueryOptions,
   systemsQueryOptions,
 } from "../../services";
+import { InlineTableMeta } from "../lists/InlineTableMeta";
 import { OwnerNames } from "../lists/OwnerNames";
 import { formatCountWithMore, ShowMoreButton } from "../lists/ShowMoreButton";
 import "../lists/row-link.css";
@@ -1080,6 +1081,14 @@ export function CatalogView({
                                   data-label={catalogColLabels[cell.column.id]}
                                 >
                                   <table.FlexRender cell={cell} />
+                                  {cell.column.id === "access" ? (
+                                    <InlineTableMeta
+                                      cells={row.getAllCells()}
+                                      classFor={getCatalogCellClass}
+                                      labelFor={(id) => catalogColLabels[id]}
+                                      render={(item) => <table.FlexRender cell={item} />}
+                                    />
+                                  ) : null}
                                 </td>
                               ))}
                             </tr>
@@ -1095,6 +1104,14 @@ export function CatalogView({
                               data-label={catalogColLabels[cell.column.id]}
                             >
                               <table.FlexRender cell={cell} />
+                              {cell.column.id === "access" ? (
+                                <InlineTableMeta
+                                  cells={row.getAllCells()}
+                                  classFor={getCatalogCellClass}
+                                  labelFor={(id) => catalogColLabels[id]}
+                                  render={(item) => <table.FlexRender cell={item} />}
+                                />
+                              ) : null}
                             </td>
                           ))}
                         </tr>

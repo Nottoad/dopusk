@@ -25,6 +25,7 @@ import { Fragment, useEffect, useMemo, useState } from "react";
 import { ApiError, getErrorDisplay } from "../../lib/errors";
 import { useI18n } from "../../lib/i18n";
 import { auditListQueryOptions, meQueryOptions } from "../../services";
+import { InlineTableMeta } from "../lists/InlineTableMeta";
 import { ShowMoreButton } from "../lists/ShowMoreButton";
 import "../lists/row-link.css";
 import { BlockErrorState, LostConnectionBanner, NoAccessState } from "../shell/StateScreens";
@@ -408,6 +409,28 @@ export function AuditView({ search, onSearchChange, onReset }: AuditViewProps) {
                             return (
                               <td key={cell.id} className={cls} data-label={label}>
                                 <table.FlexRender cell={cell} />
+                                {colId === "action" ? (
+                                  <InlineTableMeta
+                                    cells={row.getAllCells()}
+                                    classFor={(id) =>
+                                      id === "time" || id === "actor"
+                                        ? "col-p-med"
+                                        : id === "details"
+                                          ? "col-p-low"
+                                          : undefined
+                                    }
+                                    labelFor={(id) =>
+                                      id === "time"
+                                        ? t("audit.col.time")
+                                        : id === "actor"
+                                          ? t("audit.col.actor")
+                                          : id === "details"
+                                            ? t("audit.col.details")
+                                            : undefined
+                                    }
+                                    render={(item) => <table.FlexRender cell={item} />}
+                                  />
+                                ) : null}
                               </td>
                             );
                           })}

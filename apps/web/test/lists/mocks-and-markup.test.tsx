@@ -9,7 +9,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { SnapshotData } from "../../src/features/snapshot/SnapshotData";
 import { I18nProvider } from "../../src/lib/i18n";
 import { createQueryClient } from "../../src/lib/query";
@@ -28,6 +28,7 @@ afterEach(() => {
   resetMockState();
   window.localStorage.clear();
   window.sessionStorage.clear();
+  vi.unstubAllGlobals();
 });
 
 afterAll(() => {
@@ -69,6 +70,31 @@ function renderWithBrowserMocks(initialPath: string) {
 }
 
 describe("@dopusk/web dev mocks pagination and #45 table markup", () => {
+  it("keeps user role and last sign-in in the primary cell for narrower tables", async () => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(private readonly callback: ResizeObserverCallback) {}
+        observe(target: Element) {
+          this.callback(
+            [{ target, contentRect: { width: 900 } } as ResizeObserverEntry],
+            this as ResizeObserver,
+          );
+        }
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    const { container } = renderWithBrowserMocks("/admin/users");
+    await screen.findByRole("columnheader", { name: "Last sign-in" });
+    const row = container.querySelector("tbody tr:has(.row-link)");
+    expect(row).not.toBeNull();
+    const primary = row?.querySelector("td:first-child");
+    expect(primary?.querySelectorAll('.tbl-meta-inline[data-priority="med"]').length).toBe(2);
+    expect(
+      primary?.querySelector('.tbl-meta-inline[data-priority="low"]')?.textContent ?? "",
+    ).toContain("Last sign-in");
+  });
   it("offers approval as the primary action and rejection in the row menu", async () => {
     const { container } = renderWithBrowserMocks("/approvals");
     await screen.findByText("Grafana Editor");
