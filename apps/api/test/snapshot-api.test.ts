@@ -466,7 +466,10 @@ describe("Snapshot and task HTTP API (/api/tasks/:id, /api/admin/systems*)", () 
     expect(kcAfter?.lastCheck).toMatchObject({ ok: true, message: "Reachable" });
 
     const glAfter = systemsAfter.items.find((item) => item.code === "gitlab");
-    expect(glAfter?.lastCheck?.ok).toBe(false);
+    expect(glAfter?.lastCheck).toMatchObject({
+      ok: false,
+      error: { code: "system_denied" },
+    });
     expect(glAfter?.lastCheck?.message).toBe("Denied with *** inside raw error");
     expect(JSON.stringify(systemsAfter)).not.toContain("api-snapshot-oidc-secret-value");
 

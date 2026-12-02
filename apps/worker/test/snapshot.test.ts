@@ -4,6 +4,7 @@ import { ConnectorError } from "@dopusk/connector-kit";
 import { FakeConnector } from "@dopusk/connector-kit/testing";
 import {
   getTaskStatus,
+  listAdminSystems,
   listSnapshotObjects,
   requestSystemCheck,
   requestSystemRefresh,
@@ -302,12 +303,16 @@ describe("worker snapshot, check_connection, and favicon handlers", () => {
     });
 
     let failConnector = false;
-    let checkError: ConnectorError | null = null;
+    let checkError: Error | null = null;
+    let unreachable = false;
     const connectorProxy: FakeConnector = Object.assign(Object.create(fake), {
       describe: () => fake.describe(),
       check: async () => {
         if (checkError) {
           throw checkError;
+        }
+        if (unreachable) {
+          return { reachable: false, missingPermissions: [], warnings: ["connect ECONNREFUSED"] };
         }
         return {
           reachable: true,
@@ -361,7 +366,24 @@ describe("worker snapshot, check_connection, and favicon handlers", () => {
         reachable: true,
         version: "1.2.3",
         missingPermissions: ["groups:view"],
+        error: { code: "system_denied" },
       });
+      const deniedSystems = await listAdminSystems(tdb.appDb, adminActor, config);
+      expect(deniedSystems.items[0]?.lastCheck).toMatchObject({
+        ok: false,
+        error: { code: "system_denied" },
+      });
+
+      // An unreachable system is reported as system_unavailable
+      unreachable = true;
+      const unreachableCheck = await requestSystemCheck(tdb.appDb, apiBoss, adminActor, "fake-sys");
+      const unreachableRow = await waitForTask(tdb, unreachableCheck.taskId);
+      expect(unreachableRow.status).toBe("done");
+      expect(unreachableRow.result).toMatchObject({
+        ok: false,
+        error: { code: "system_unavailable" },
+      });
+      unreachable = false;
 
       // 2. Before snapshot, failed favicon scenarios leave target_system.icon/icon_at empty
       serverMode = "all-404";
@@ -547,6 +569,20 @@ describe("worker snapshot, check_connection, and favicon handlers", () => {
       expect(permCheckView.status).toBe("failed");
       expect(permCheckView.error).toBe("system_denied");
       expect(permCheckView.result).toBeUndefined();
+
+      // An error the connector did not classify is stored with a code too
+      checkError = new Error("connect ECONNREFUSED fake-connector-secret-999");
+      const plainCheck = await requestSystemCheck(tdb.appDb, apiBoss, adminActor, "fake-sys", {
+        retryLimit: 0,
+      });
+      const plainCheckRow = await waitForTask(tdb, plainCheck.taskId, 10_000, 1);
+      expect(plainCheckRow.status).toBe("failed");
+      expect(plainCheckRow.result).toEqual({ kind: "retryable", code: "system_unavailable" });
+      const failedSystems = await listAdminSystems(tdb.appDb, adminActor, config);
+      expect(failedSystems.items[0]?.lastCheck).toMatchObject({
+        ok: false,
+        error: { code: "system_unavailable" },
+      });
     } finally {
       await worker.stop();
     }

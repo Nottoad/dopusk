@@ -132,7 +132,9 @@ describe("Initial setup HTTP API (/api/admin/setup)", () => {
         idempotency_key: `setup-check:${taskSeq}`,
         status: ok ? "done" : "failed",
         attempts: 1,
-        result: ok ? JSON.stringify({ ok: true, checkedAt: clock.now().toISOString() }) : null,
+        result: ok
+          ? JSON.stringify({ ok: true, checkedAt: clock.now().toISOString() })
+          : JSON.stringify({ kind: "retryable", code: "system_unavailable" }),
         last_error: ok ? null : "Connection refused",
         finished_at: clock.now(),
       })

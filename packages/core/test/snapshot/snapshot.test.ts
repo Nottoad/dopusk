@@ -734,6 +734,7 @@ describe("core snapshot storage, reconciliation, and queries", () => {
           idempotency_key: "hist-check-2",
           status: "failed",
           attempts: 1,
+          result: JSON.stringify({ kind: "retryable", code: "system_unavailable" }),
           last_error: "Connection failed with super-secret-kc-value",
           finished_at: new Date("2026-08-01T12:30:00.000Z"),
         },
@@ -750,7 +751,7 @@ describe("core snapshot storage, reconciliation, and queries", () => {
       ok: false,
       checkedAt: "2026-08-01T12:30:00.000Z",
       message: "Connection failed with ***",
-      error: { code: "unknown" },
+      error: { code: "system_unavailable" },
     });
     expect(JSON.stringify(adminList)).not.toContain("super-secret-kc-value");
   });
@@ -837,7 +838,7 @@ describe("core snapshot storage, reconciliation, and queries", () => {
     await insertCheck({
       idempotency_key: "code-check-retrying",
       status: "failed",
-      result: JSON.stringify({ kind: "retryable" }),
+      result: JSON.stringify({ kind: "retryable", code: "system_unavailable" }),
       last_error: "fetch failed: super-secret-kc-value",
     });
     expect(await lastCheck()).toEqual({
@@ -869,6 +870,14 @@ describe("core snapshot storage, reconciliation, and queries", () => {
         missingPermissions: ["api"],
         checkedAt: "2026-08-02T12:06:00.000Z",
       }),
+    });
+    await expect(lastCheck()).rejects.toMatchObject({ code: "internal" });
+
+    await insertCheck({
+      idempotency_key: "code-failed-uncoded",
+      status: "failed",
+      result: JSON.stringify({ kind: "retryable" }),
+      last_error: "fetch failed",
     });
     await expect(lastCheck()).rejects.toMatchObject({ code: "internal" });
   });

@@ -11,6 +11,7 @@ import {
   enqueueOutboxTask,
   type OutboxRegistry,
   saveSystemFavicon,
+  TaskError,
   type WorkerLogger,
   type WorkerScheduleRegistration,
 } from "@dopusk/core";
@@ -53,6 +54,26 @@ function summarizeCheckMessage(
   return redactSecrets(parts.join("; "), secretValues);
 }
 
+// A failed check always stores a reason code: an error the connector did not classify
+// means the system is unavailable.
+function toCheckTaskError(
+  error: unknown,
+  secretValues: readonly string[],
+  systemCode: string,
+): never {
+  try {
+    toTaskError(error, secretValues, systemCode);
+  } catch (taskError) {
+    if (taskError instanceof TaskError && taskError.code === undefined) {
+      throw new TaskError(taskError.kind, taskError.message, {
+        code: "system_unavailable",
+        cause: taskError.cause,
+      });
+    }
+    throw taskError;
+  }
+}
+
 export function registerSnapshotHandlers(
   registry: OutboxRegistry,
   deps: SnapshotHandlerDeps,
@@ -67,7 +88,7 @@ export function registerSnapshotHandlers(
         checkResult = await connector.check();
       } catch (error) {
         await deps.onSecretRejected?.(systemCode, error);
-        toTaskError(error, secretValues, systemCode);
+        toCheckTaskError(error, secretValues, systemCode);
       }
 
       const missingPermissions = checkResult.missingPermissions.map((perm) =>
@@ -88,14 +109,18 @@ export function registerSnapshotHandlers(
         );
       }
 
+      const ok = checkResult.reachable && missingPermissions.length === 0;
       return {
-        ok: checkResult.reachable && missingPermissions.length === 0,
+        ok,
         reachable: checkResult.reachable,
         ...(version !== undefined ? { version } : {}),
         missingPermissions,
         warnings,
         checkedAt: ctx.clock.now().toISOString(),
         ...(message !== undefined ? { message } : {}),
+        ...(ok
+          ? {}
+          : { error: { code: checkResult.reachable ? "system_denied" : "system_unavailable" } }),
       };
     },
   });

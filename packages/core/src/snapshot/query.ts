@@ -291,18 +291,13 @@ export async function listSnapshotObjects(
   };
 }
 
-// Same rule as the task status endpoint for a failed task.
-function failedCheckCode(result: Json | null): ConnectorErrorReason {
-  if (isPlainRecord(result)) {
-    const stored = connectorErrorReasonSchema.safeParse(result.code);
-    if (stored.success) {
-      return stored.data;
-    }
-    if (result.kind === "retryable") {
-      return "system_unavailable";
-    }
+// A stored check that did not pass must name its reason: a missing code is a broken record.
+function storedCheckCode(code: unknown): ConnectorErrorReason {
+  const parsed = connectorErrorReasonSchema.safeParse(code);
+  if (!parsed.success) {
+    throw new AppError("internal", "Stored connection check result has no error code");
   }
-  return "unknown";
+  return parsed.data;
 }
 
 function buildLastCheckSummary(
@@ -315,8 +310,8 @@ function buildLastCheckSummary(
   },
   secretValues: readonly string[],
 ): SystemLastCheck {
+  const result = isPlainRecord(row.result) ? row.result : {};
   if (row.status === "done") {
-    const result = isPlainRecord(row.result) ? row.result : {};
     const ok =
       typeof result.ok === "boolean"
         ? result.ok
@@ -333,11 +328,7 @@ function buildLastCheckSummary(
       return { ok: true, ...summary };
     }
     const failure = isPlainRecord(result.error) ? result.error : undefined;
-    const code = connectorErrorReasonSchema.safeParse(failure?.code);
-    if (!code.success) {
-      throw new AppError("internal", "Stored connection check result has no error code");
-    }
-    return { ok: false, ...summary, error: { code: code.data } };
+    return { ok: false, ...summary, error: { code: storedCheckCode(failure?.code) } };
   }
 
   const checkedAt = toIsoString(row.finished_at ?? row.created_at);
@@ -345,7 +336,7 @@ function buildLastCheckSummary(
   return {
     ok: false,
     checkedAt,
-    error: { code: failedCheckCode(row.result) },
+    error: { code: storedCheckCode(result.code) },
     ...(message !== undefined ? { message } : {}),
   };
 }
