@@ -120,8 +120,11 @@ async function scanPage(
           const rel = el.getAttribute("rel") ?? "";
           add(el.getAttribute("href"), !/\b(?:canonical|alternate)\b/.test(rel));
         }
-        if (tag === "meta" && /^og:(?:url|image)$/.test(el.getAttribute("property") ?? "")) {
-          add(el.getAttribute("content"), true);
+        if (tag === "meta") {
+          const key = el.getAttribute("property") ?? el.getAttribute("name") ?? "";
+          if (/^(?:og:url|og:image|twitter:image)$/.test(key)) {
+            add(el.getAttribute("content"), true);
+          }
         }
         for (const attr of RESOURCE_ATTRS[tag] ?? []) {
           const value = el.getAttribute(attr);

@@ -9,10 +9,12 @@
     "build": "vite build",
     "preview": "vite preview",
     "check": "bun run scripts/check.ts",
+    "social": "bun run scripts/social.ts",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
     "@dopusk/ui": "workspace:*",
+    "@playwright/test": "catalog:",
     "@tailwindcss/vite": "catalog:",
     "@types/bun": "catalog:",
     "tailwindcss": "catalog:",
