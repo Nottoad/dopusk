@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import { generateKeyPairSync, sign } from "node:crypto";
 import { type AppConfig, loadConfig } from "@dopusk/config";
 import { type KeycloakFixture, startKeycloakFixture } from "@dopusk/connector-keycloak/testing";
 import { errorEnvelopeSchema, meResponseSchema } from "@dopusk/contract";
@@ -182,6 +183,93 @@ function requireValue<T>(value: T | null | undefined, label: string): T {
 
 const TEST_USER_PASSWORD = "test-user-password";
 const TEST_SESSION_SECRET = "test-session-secret-32-bytes-minimum";
+const WORKSPACE_CLIENT_ID = "workspace-test-client";
+
+interface WorkspaceProfile {
+  sub: string;
+  email: string;
+  hd?: string;
+}
+
+function startWorkspaceProvider() {
+  const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const exchanges = new Map<string, { nonce: string; profile: WorkspaceProfile | null }>();
+  const server = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    async fetch(request, server) {
+      switch (new URL(request.url).pathname) {
+        case "/.well-known/openid-configuration":
+          return Response.json({
+            issuer: server.url.origin,
+            authorization_endpoint: new URL("/authorize", server.url),
+            token_endpoint: new URL("/token", server.url),
+            userinfo_endpoint: new URL("/userinfo", server.url),
+            jwks_uri: new URL("/jwks", server.url),
+            id_token_signing_alg_values_supported: ["RS256"],
+          });
+        case "/jwks":
+          return Response.json({ keys: [publicKey.export({ format: "jwk" })] });
+        case "/token": {
+          const body = new URLSearchParams(await request.text());
+          const code = body.get("code") ?? "";
+          const exchange = exchanges.get(code);
+          if (!exchange) return new Response(null, { status: 400 });
+          exchanges.delete(code);
+          const { profile, nonce } = exchange;
+          if (!profile) {
+            return Response.json({ access_token: "userinfo-only", token_type: "Bearer" });
+          }
+          const issuedAt = Math.floor(Date.now() / 1000);
+          const payload = {
+            ...profile,
+            iss: server.url.origin,
+            aud: WORKSPACE_CLIENT_ID,
+            iat: issuedAt,
+            exp: issuedAt + 120,
+            nonce,
+            email_verified: true,
+            name: "Workspace Test User",
+          };
+          const header = Buffer.from(JSON.stringify({ alg: "RS256" })).toString("base64url");
+          const content = Buffer.from(JSON.stringify(payload)).toString("base64url");
+          const jws = `${header}.${content}`;
+          const signature = sign("RSA-SHA256", Buffer.from(jws), privateKey).toString("base64url");
+          return Response.json({ id_token: `${jws}.${signature}`, token_type: "Bearer" });
+        }
+        case "/userinfo":
+          return Response.json({
+            sub: "userinfo-only",
+            email: "userinfo@example.com",
+            email_verified: true,
+            hd: "example.com",
+            name: "UserInfo Test User",
+          });
+        default:
+          return new Response(null, { status: 404 });
+      }
+    },
+  });
+
+  return {
+    issuer: server.url.origin,
+    stop: () => server.stop(true),
+    callbackUrl(authorizeUrl: URL, profile: WorkspaceProfile | null): URL {
+      const code = crypto.randomUUID();
+      const nonce = requireValue(authorizeUrl.searchParams.get("nonce"), "OIDC nonce");
+      exchanges.set(code, { nonce, profile });
+      const callbackUrl = new URL(
+        requireValue(authorizeUrl.searchParams.get("redirect_uri"), "OIDC redirect URI"),
+      );
+      callbackUrl.searchParams.set("code", code);
+      callbackUrl.searchParams.set(
+        "state",
+        requireValue(authorizeUrl.searchParams.get("state"), "OIDC state"),
+      );
+      return callbackUrl;
+    },
+  };
+}
 
 async function createKeycloakUser(
   kc: KeycloakFixture,
@@ -240,34 +328,48 @@ describe("OIDC sign-in, matching, registration modes, and route guards", () => {
       .execute();
   }
 
-  function buildConfig(opts: { baseUrl: string }): AppConfig {
+  function buildConfig(opts: { baseUrl: string; workspaceIssuer?: string }): AppConfig {
     const env: Record<string, string> = {
       DOPUSK_ENV: "test",
       DOPUSK_APP_BASE_URL: opts.baseUrl,
-      DOPUSK_AUTH_ISSUER: `${kc.baseUrl}/realms/${kc.realm}`,
-      DOPUSK_AUTH_CLIENT_ID: kc.signInClient.clientId,
+      DOPUSK_AUTH_ISSUER: opts.workspaceIssuer ?? `${kc.baseUrl}/realms/${kc.realm}`,
+      DOPUSK_AUTH_CLIENT_ID: opts.workspaceIssuer ? WORKSPACE_CLIENT_ID : kc.signInClient.clientId,
       DOPUSK_AUTH_IDENTITY_SYSTEM: "keycloak",
       DOPUSK_DATABASE_URL: appUrlString,
       DOPUSK_AUTH_SECRET: TEST_SESSION_SECRET,
-      DOPUSK_OIDC_CLIENT_SECRET: kc.signInClient.clientSecret,
+      DOPUSK_OIDC_CLIENT_SECRET: opts.workspaceIssuer
+        ? "workspace-test-client-secret"
+        : kc.signInClient.clientSecret,
     };
 
     return loadConfig(env, {
       profile: "api",
-      yaml: ["systems:", "  - code: keycloak", "    name: Keycloak", "    type: keycloak"].join(
-        "\n",
-      ),
+      yaml: [
+        "systems:",
+        "  - code: keycloak",
+        "    name: Keycloak",
+        "    type: keycloak",
+        ...(opts.workspaceIssuer
+          ? [
+              "auth:",
+              "  providerId: google",
+              "  hostedDomain: EXAMPLE.COM",
+              "  scopes: [openid, email]",
+            ]
+          : []),
+      ].join("\n"),
     });
   }
 
   async function startTestServer(opts: {
     registration: "domain" | "closed" | "open";
     allowedDomains?: string[];
+    workspaceIssuer?: string;
   }) {
     await setRegistration(opts.registration, opts.allowedDomains);
     const port = allocateEphemeralPort();
     const baseUrl = `http://127.0.0.1:${port}`;
-    const config = buildConfig({ baseUrl });
+    const config = buildConfig({ baseUrl, workspaceIssuer: opts.workspaceIssuer });
     const capturedLogs: string[] = [];
     const logger = {
       error: (message: string, details?: unknown) => {
@@ -409,6 +511,118 @@ describe("OIDC sign-in, matching, registration modes, and route guards", () => {
 
   afterAll(async () => {
     await Promise.all([kc?.stop().catch(() => {}), testDb?.stop().catch(() => {})]);
+  }, 60_000);
+
+  it("checks the verified hosted domain before creating or signing in a Workspace user", async () => {
+    const provider = startWorkspaceProvider();
+    try {
+      const srv = await startTestServer({ registration: "open", workspaceIssuer: provider.issuer });
+      try {
+        const providerResponse = await fetch(`${srv.baseUrl}/api/auth/provider`);
+        expect(providerResponse.status).toBe(200);
+        const providerConfig = (await providerResponse.json()) as { providerId: string };
+        expect(providerConfig).toEqual({ providerId: "google" });
+
+        const signIn = async (profile: WorkspaceProfile | null) => {
+          const jar = new CookieJar();
+          const init = await fetch(`${srv.baseUrl}/api/auth/sign-in/social`, {
+            method: "POST",
+            headers: { "content-type": "application/json", origin: srv.baseUrl },
+            body: JSON.stringify({
+              provider: providerConfig.providerId,
+              callbackURL: "/",
+              errorCallbackURL: "/login",
+            }),
+            redirect: "manual",
+          });
+          expect(init.status).toBe(200);
+          jar.updateFromResponse(init);
+          const authorizeUrl = new URL(((await init.json()) as { url: string }).url);
+          expect(authorizeUrl.origin).toBe(provider.issuer);
+          expect(authorizeUrl.searchParams.get("hd")).toBe("example.com");
+          expect(authorizeUrl.searchParams.get("scope")).toBe("openid email");
+          const callbackUrl = provider.callbackUrl(authorizeUrl, profile);
+          expect(callbackUrl.pathname).toBe("/api/auth/callback/google");
+          const callback = await fetch(callbackUrl, {
+            headers: { cookie: jar.header() },
+            redirect: "manual",
+          });
+          expect(callback.status).toBe(302);
+          jar.updateFromResponse(callback);
+          return {
+            location: requireValue(callback.headers.get("location"), "Sign-in redirect"),
+            hasSession: jar.has("better-auth.session_token"),
+          };
+        };
+
+        const personal = { sub: "workspace-personal", email: "workspace.personal@example.net" };
+        const foreign = {
+          sub: "workspace-foreign",
+          email: "foreign@example.com",
+          hd: "example.org",
+        };
+        for (const profile of [personal, foreign]) {
+          const result = await signIn(profile);
+          const location = new URL(result.location, srv.baseUrl);
+          expect(location.pathname).toBe("/login");
+          expect(location.searchParams.get("error")).toBe("domain_not_allowed");
+          expect(result.hasSession).toBe(false);
+          expect(
+            await appDb
+              .selectFrom("auth_user")
+              .select("id")
+              .where("email", "=", profile.email)
+              .executeTakeFirst(),
+          ).toBeUndefined();
+          expect(
+            await appDb
+              .selectFrom("auth_account")
+              .select("id")
+              .where("account_id", "=", profile.sub)
+              .executeTakeFirst(),
+          ).toBeUndefined();
+        }
+
+        const userInfoOnly = await signIn(null);
+        expect(userInfoOnly.hasSession).toBe(false);
+        expect(new URL(userInfoOnly.location, srv.baseUrl).pathname).toBe("/login");
+        expect(
+          await appDb
+            .selectFrom("auth_user")
+            .select("id")
+            .where("email", "=", "userinfo@example.com")
+            .executeTakeFirst(),
+        ).toBeUndefined();
+
+        const member = { sub: "workspace-member", email: "member@example.com", hd: "Example.COM" };
+        expect(await signIn(member)).toEqual({ location: "/", hasSession: true });
+        const account = await appDb
+          .selectFrom("auth_account")
+          .innerJoin("auth_user", "auth_user.id", "auth_account.user_id")
+          .select(["auth_account.provider_id", "auth_user.person_id"])
+          .where("auth_account.account_id", "=", member.sub)
+          .executeTakeFirstOrThrow();
+        expect(account.provider_id).toBe("google");
+        const identity = await appDb
+          .selectFrom("external_account")
+          .select(["person_id", "login"])
+          .where("system_id", "=", keycloakSystemId)
+          .where("external_id", "=", member.sub)
+          .executeTakeFirstOrThrow();
+        expect(identity).toEqual({ person_id: account.person_id, login: null });
+        expect(account.person_id).not.toBeNull();
+
+        const moved = await signIn({ ...member, hd: "example.org" });
+        expect(new URL(moved.location, srv.baseUrl).searchParams.get("error")).toBe(
+          "domain_not_allowed",
+        );
+        expect(moved.hasSession).toBe(false);
+      } finally {
+        await srv.stop();
+      }
+    } finally {
+      await provider.stop();
+    }
   }, 60_000);
 
   it("handles initial & repeat OIDC sign-in, Accept-Language, PATCH /api/me, ownership, and clears IdP tokens", async () => {

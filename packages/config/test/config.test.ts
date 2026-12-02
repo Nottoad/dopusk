@@ -93,6 +93,9 @@ describe("packages/config", () => {
     const valid = loadConfig({}, { yaml: BASE_YAML });
     expect(valid.env).toBe("production");
     expect(valid.auth.sessionLifetime).toBe(12 * 60 * 60 * 1000);
+    expect(valid.auth.providerId).toBe("keycloak");
+    expect(valid.auth.hostedDomain).toBeUndefined();
+    expect(valid.auth.scopes).toEqual(["openid", "profile", "email"]);
     expect(valid.systems[1]?.reconcileCeiling).toBe("observe");
     expect(valid.observability.metricsPort).toBe(DEFAULT_METRICS_PORT);
     expect(valid.observability.otlpEndpoint).toBeUndefined();

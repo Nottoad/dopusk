@@ -402,6 +402,7 @@ export function createApp(deps: ApiDeps): ApiApp {
     },
   };
   const mergedHandlers: ContractHandlers = {
+    "auth.provider": () => ({ providerId: deps.config.auth.providerId }),
     ...(auth
       ? {
           "auth.handler": ({ request }) => auth.handler(request),

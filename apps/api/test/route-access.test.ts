@@ -794,6 +794,7 @@ describe("Route access matrix over the contract", () => {
     probes = {
       "probes.healthz": any("/healthz"),
       "probes.readyz": any("/readyz"),
+      "auth.provider": any("/api/auth/provider"),
       "auth.handler": any("/api/auth/get-session"),
       "me.get": any("/api/me"),
       "me.update": any("/api/me", { locale: "en" }),

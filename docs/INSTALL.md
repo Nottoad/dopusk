@@ -88,6 +88,10 @@ Keycloak 26.8.2 or newer: the service client is configured through fine-grained 
 
 **Sign-in client.** A confidential client (for example `dopusk-web`) with the standard flow enabled and the redirect URI `{app.baseUrl}/api/auth/callback/keycloak`. Its ID goes to `auth.clientId`, its secret to `DOPUSK_OIDC_CLIENT_SECRET`, the issuer of the realm to `auth.issuer`.
 
+For another OIDC issuer, set `auth.issuer`, `auth.clientId` and a stable `auth.providerId`. Register the exact redirect URI `{app.baseUrl}/api/auth/callback/{auth.providerId}` with the issuer. Keep the provider ID stable for existing installations because it is part of each stored sign-in account's identity.
+
+To require a Google Workspace domain, set `auth.hostedDomain` to that domain. The IdP must return a verified ID token with a matching `hd` claim, compared without regard to case. dopusk also sends `hd` as a hint in the authorization request. This check runs before bootstrap and registration rules.
+
 **Service client of the connector.** The recipe with every policy and permission is in [`adr/0002-keycloak-service-client.md`](adr/0002-keycloak-service-client.md); in short:
 
 - A confidential client (for example `dopusk-service`) with service accounts enabled, without the standard flow and without direct access grants, with full scope off, the `kc-admin-api` default client scope and only `realm-management:view-realm` on its service account.
@@ -535,10 +539,13 @@ The behavior and the secrets keys of [`deploy/chart/values.yaml`](../deploy/char
 
 | Key | Default | Sets |
 |---|---|---|
-| `app.baseUrl` | `https://dopusk.example.com` | Public URL of the panel: the base of links in notifications and of the OIDC redirect URI `{app.baseUrl}/api/auth/callback/keycloak` |
+| `app.baseUrl` | `https://dopusk.example.com` | Public URL of the panel, used for links in notifications and the OIDC redirect URI `{app.baseUrl}/api/auth/callback/{auth.providerId}` |
 | `bootstrapAdmin` | empty | Email of the first administrator; empty or an email address |
 | `reconcileCeiling` | empty | Emergency switch of reconciliation: lowers every system to at most this mode. `observe` or `off`; empty keeps the ceilings of the systems. `enforce` is rejected: it is set per system |
-| `auth.issuer` | `https://idp.example.com/realms/main` | OIDC issuer of the realm for sign-in |
+| `auth.issuer` | `https://idp.example.com/realms/main` | OIDC issuer for sign-in |
+| `auth.providerId` | `keycloak` | Stable ID of the sign-in provider, used in the callback URL and as part of the stored account identity |
+| `auth.hostedDomain` | unset | Required hosted domain for sign-in when set. The verified ID token must include a matching `hd` claim |
+| `auth.scopes` | `[openid, profile, email]` | OIDC scopes requested for sign-in |
 | `auth.clientId` | `dopusk-web` | OIDC sign-in client |
 | `auth.clientSecretEnv` | `DOPUSK_OIDC_CLIENT_SECRET` | Name of the variable that holds the secret of the sign-in client |
 | `auth.sessionSecretEnv` | `DOPUSK_AUTH_SECRET` | Name of the variable that holds the session secret |

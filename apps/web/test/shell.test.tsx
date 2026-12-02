@@ -252,13 +252,14 @@ describe("@dopusk/web shell, role navigation, sign-in, and systems", () => {
         }
         return HttpResponse.json({ items: [] });
       }),
+      http.get("*/api/auth/provider", () => HttpResponse.json({ providerId: "google" })),
       http.post("*/api/auth/sign-in/social", async ({ request }) => {
         const body = (await request.json()) as {
           provider?: string;
           callbackURL?: string;
           errorCallbackURL?: string;
         };
-        expect(body.provider).toBe("keycloak");
+        expect(body.provider).toBe("google");
         expect(body.callbackURL).toBe("/admin/systems?q=key");
         expect(body.errorCallbackURL).toBe("/login");
         socialSignInCalls += 1;

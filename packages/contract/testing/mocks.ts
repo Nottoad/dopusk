@@ -220,6 +220,11 @@ export function createContractMocks(options: ContractMockOptions = {}): Contract
       return HttpResponse.json({ status: "ready" as const });
     }),
 
+    "auth.provider": http.get(url("auth.provider"), () => {
+      const err = maybeScenarioError("auth.provider");
+      return err ?? HttpResponse.json({ providerId: "mock-oidc" });
+    }),
+
     "auth.handler": http.all(url("auth.handler"), () => {
       const err = maybeScenarioError("auth.handler");
       if (err) return err;
