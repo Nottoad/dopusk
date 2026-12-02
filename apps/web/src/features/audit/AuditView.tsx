@@ -433,7 +433,7 @@ export function AuditView({ search, onSearchChange, onReset }: AuditViewProps) {
           )}
         </PanelBody>
 
-        {events.length > 0 ? (
+        {events.length > 0 || canLoadMore ? (
           <PanelFooter
             count={t("audit.footerCount", { count: events.length })}
             note={
