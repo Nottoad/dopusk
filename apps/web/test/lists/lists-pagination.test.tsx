@@ -1,5 +1,6 @@
 import {
   createAdminCatalogItem,
+  createAdminEntitlementDetail,
   createAdminSystemSummary,
   createAdminUser,
   createApprovalQueueItem,
@@ -10,6 +11,7 @@ import {
   createEntitlementHolder,
   createMeResponse,
   createMyGrant,
+  createPersonDirectoryItem,
   createPersonSummary,
   createReconcileRun,
   createReconcileSummaryResponse,
@@ -83,6 +85,114 @@ function mockAdminContext() {
 }
 
 describe("@dopusk/web infinite lists pagination (#61)", () => {
+  it.each(["/admin/catalog/40", "/catalog/40?tab=edit"])(
+    "adds consecutive owners, removes one, and saves the remaining owner in %s",
+    async (path) => {
+      const first = createPersonDirectoryItem({
+        id: 71,
+        login: "first.owner",
+        fullName: "First Owner",
+      });
+      const second = createPersonDirectoryItem({
+        id: 72,
+        login: "second.owner",
+        fullName: "Second Owner",
+      });
+      const detail = createAdminEntitlementDetail({
+        id: 40,
+        name: "Owner Test Access",
+        owners: [],
+      });
+      let saved: unknown;
+      mockServer.use(
+        ...mockAdminContext(),
+        http.get("*/api/admin/systems", () =>
+          HttpResponse.json({ items: [createAdminSystemSummary()] }),
+        ),
+        http.get("*/api/admin/entitlements/40", () => HttpResponse.json(detail)),
+        http.get("*/api/catalog/40", () =>
+          HttpResponse.json(createCatalogDetail({ id: 40, name: "Owner Test Access", owners: [] })),
+        ),
+        http.patch("*/api/admin/entitlements/40", () => HttpResponse.json(detail)),
+        http.put("*/api/admin/entitlements/40/owners", async ({ request }) => {
+          saved = await request.json();
+          return HttpResponse.json({ owners: [] });
+        }),
+        http.get("*/api/people", ({ request }) => {
+          const q = new URL(request.url).searchParams.get("q") ?? "";
+          return HttpResponse.json({
+            items: q.startsWith("first") ? [first] : [second],
+            nextCursor: null,
+          });
+        }),
+      );
+      renderRoute(path);
+      const search = await screen.findByRole("searchbox", { name: "Add access owner" });
+      fireEvent.focus(search);
+      fireEvent.change(search, { target: { value: "first" } });
+      fireEvent.mouseDown(await screen.findByRole("option", { name: /First Owner/ }));
+      fireEvent.change(search, { target: { value: "second" } });
+      fireEvent.mouseDown(await screen.findByRole("option", { name: /Second Owner/ }));
+      fireEvent.click(screen.getByRole("button", { name: "Remove owner: First Owner" }));
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(saved).toEqual({ personIds: [72] }));
+    },
+  );
+
+  it("keeps consecutive system owner changes when each is saved", async () => {
+    const first = createPersonDirectoryItem({
+      id: 71,
+      login: "first.owner",
+      fullName: "First Owner",
+    });
+    const second = createPersonDirectoryItem({
+      id: 72,
+      login: "second.owner",
+      fullName: "Second Owner",
+    });
+    const saved: number[][] = [];
+    mockServer.use(
+      ...mockAdminContext(),
+      http.get("*/api/admin/systems", () =>
+        HttpResponse.json({ items: [createAdminSystemSummary({ owners: [] })] }),
+      ),
+      http.get("*/api/admin/catalog", () => HttpResponse.json({ items: [], nextCursor: null })),
+      http.get("*/api/people", ({ request }) => {
+        const q = new URL(request.url).searchParams.get("q") ?? "";
+        return HttpResponse.json({
+          items: q.startsWith("first") ? [first] : [second],
+          nextCursor: null,
+        });
+      }),
+      http.put("*/api/admin/systems/keycloak/owners", async ({ request }) => {
+        const body = (await request.json()) as { personIds: number[] };
+        saved.push(body.personIds);
+        return HttpResponse.json({
+          systemCode: "keycloak",
+          owners: body.personIds.map((id) => ({
+            ...(id === first.id ? first : second),
+            inherited: false,
+          })),
+        });
+      }),
+    );
+    renderRoute("/systems/keycloak");
+    const search = await screen.findByRole("combobox", { name: "Add owner" });
+    fireEvent.focus(search);
+    fireEvent.change(search, { target: { value: "first" } });
+    fireEvent.click(await screen.findByRole("option", { name: /First Owner/ }));
+    await waitFor(() => expect(saved).toEqual([[71]]));
+    fireEvent.change(search, { target: { value: "second" } });
+    fireEvent.click(await screen.findByRole("option", { name: /Second Owner/ }));
+    await waitFor(() => expect(saved).toEqual([[71], [71, 72]]));
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Remove owner: First Owner" }).hasAttribute("disabled"),
+      ).toBe(false),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Remove owner: First Owner" }));
+    await waitFor(() => expect(saved).toEqual([[71], [71, 72], [72]]));
+  });
   it("lays out request participants and an unspecified justification in the sidebar", async () => {
     const author = createPersonSummary({ id: 12, fullName: "First Author", login: "first.author" });
     const beneficiary = createPersonSummary({
