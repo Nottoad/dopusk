@@ -45,6 +45,23 @@ try {
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
     await expect(page).toHaveURL(`${origin}/catalog/10`, { timeout: 5000 });
 
+    await page.goto(`${origin}/admin/catalog`);
+    const adminRow = page
+      .getByRole("row")
+      .filter({ has: page.getByRole("link", { name: "Grafana Editor" }) });
+    const adminCell = adminRow.getByRole("cell").nth(2);
+    await adminCell.scrollIntoViewIfNeeded();
+    const adminBox = await adminCell.boundingBox();
+    if (!adminBox) throw new Error("Admin catalog cell is not visible");
+    const adminPoint = { x: adminBox.x + adminBox.width / 2, y: adminBox.y + adminBox.height / 2 };
+    const hoverTitle = await page.evaluate(
+      ({ x, y }) => document.elementFromPoint(x, y)?.closest("a")?.getAttribute("title") ?? null,
+      adminPoint,
+    );
+    expect(hoverTitle).toBeNull();
+    await page.mouse.click(adminPoint.x, adminPoint.y);
+    await expect(page).toHaveURL(`${origin}/catalog/10`, { timeout: 5000 });
+
     await page.goto(`${origin}/catalog`);
     const nextRow = page
       .getByRole("row")

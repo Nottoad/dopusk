@@ -258,39 +258,28 @@ export function CatalogView({
     loadAll: Boolean(search.hideOwned),
   });
 
-  const isFilteredOrPaged = Boolean(search.q || search.system || search.cursor);
-  const unfilteredCatalogQuery = useQuery({
-    ...catalogListQueryOptions({ for: activeRecipientId }),
-    enabled: Boolean(!picker && isFilteredOrPaged && draft.items.length > 0),
+  const { query: reconciliationQuery, items: reconciliationItems } = useInfiniteList({
+    getOptions: (cursor) => catalogListQueryOptions({ for: activeRecipientId, cursor }),
+    getItemKey: getCatalogItemKey,
+    enabled: Boolean(!picker && draft.items.length > 0),
+    loadAll: true,
   });
-
-  const unfilteredItems = useMemo(() => {
-    if (!isFilteredOrPaged) return catalogQuery.data?.items ?? [];
-    return unfilteredCatalogQuery.data?.items ?? [];
-  }, [isFilteredOrPaged, catalogQuery.data?.items, unfilteredCatalogQuery.data?.items]);
 
   const catalogItemsById = useMemo(() => {
     const map = new Map<number, CatalogItem>();
-    for (const item of unfilteredItems) {
-      map.set(item.id, item);
-    }
-    if (isFilteredOrPaged || search.hideOwned) {
-      for (const item of search.hideOwned ? allCatalogItems : (catalogQuery.data?.items ?? [])) {
+    if (!reconciliationQuery.isPlaceholderData) {
+      for (const item of reconciliationItems) {
         map.set(item.id, item);
       }
     }
     return map;
-  }, [
-    unfilteredItems,
-    isFilteredOrPaged,
-    catalogQuery.data?.items,
-    search.hideOwned,
-    allCatalogItems,
-  ]);
+  }, [reconciliationItems, reconciliationQuery.isPlaceholderData]);
 
-  const catalogReconciledLoaded = isFilteredOrPaged
-    ? unfilteredCatalogQuery.isSuccess
-    : catalogQuery.isSuccess;
+  const catalogReconciledLoaded =
+    reconciliationQuery.isSuccess &&
+    !reconciliationQuery.isPlaceholderData &&
+    !reconciliationQuery.hasNextPage &&
+    !reconciliationQuery.isFetching;
 
   const rawItems = search.hideOwned ? allCatalogItems : (catalogQuery.data?.items ?? []);
   const filteredItems = useMemo(() => {
@@ -1157,6 +1146,14 @@ export function CatalogView({
           draft={draft}
           catalogItemsById={catalogItemsById}
           catalogLoaded={catalogReconciledLoaded}
+          catalogError={reconciliationQuery.isError}
+          onRetryCatalog={() => {
+            if (reconciliationQuery.isFetchNextPageError) {
+              void reconciliationQuery.fetchNextPage();
+            } else {
+              void reconciliationQuery.refetch();
+            }
+          }}
           onChangeRecipientMode={handleChangeRecipientMode}
           onSelectRecipient={handleSelectRecipient}
           onClearRecipient={handleClearRecipient}

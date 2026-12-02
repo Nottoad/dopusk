@@ -502,11 +502,7 @@ export function CatalogAdminListView({ filters, onFiltersChange }: CatalogAdminL
                   size={32}
                 />
                 <div className="cell-cut catalog-admin-cut catalog-admin-name flex-1 min-w-0">
-                  <Link
-                    to={`/catalog/${item.id}` as "/"}
-                    className="b cut row-link"
-                    title={item.name}
-                  >
+                  <Link to={`/catalog/${item.id}` as "/"} className="b cut row-link">
                     {item.name}
                   </Link>
                   <span className="sm mu mono cut">

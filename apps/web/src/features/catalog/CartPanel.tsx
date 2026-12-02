@@ -42,6 +42,8 @@ export interface CartPanelProps {
   draft: RequestDraft;
   catalogItemsById: ReadonlyMap<number, CatalogItem>;
   catalogLoaded: boolean;
+  catalogError: boolean;
+  onRetryCatalog: () => void;
   onChangeRecipientMode: (mode: "me" | "other") => void;
   onSelectRecipient: (person: DraftPerson) => void;
   onClearRecipient: () => void;
@@ -60,6 +62,8 @@ export function CartPanel({
   draft,
   catalogItemsById,
   catalogLoaded,
+  catalogError,
+  onRetryCatalog,
   onChangeRecipientMode,
   onSelectRecipient,
   onClearRecipient,
@@ -213,7 +217,7 @@ export function CartPanel({
           {draft.items.length > 0 ? (
             <div className="row justify-between" style={{ gap: 8 }}>
               <span className="sm b">
-                {excludedCount > 0
+                {catalogLoaded && excludedCount > 0
                   ? t("cart.summaryWillSend", {
                       sendable: sendableCount,
                       total: draft.items.length,
@@ -222,8 +226,26 @@ export function CartPanel({
               </span>
             </div>
           ) : null}
+          {draft.items.length > 0 && !catalogLoaded ? (
+            catalogError ? (
+              <div className="row" style={{ gap: 8 }}>
+                <span className="hint err-tx">{t("common.availabilityCheckFailed")}</span>
+                <Button variant="tertiary" size="sm" onClick={onRetryCatalog}>
+                  {t("common.retry")}
+                </Button>
+              </div>
+            ) : (
+              <span className="hint">{t("common.checkingAvailability")}</span>
+            )
+          ) : null}
           {proceedError ? <p className="hint err-tx">{proceedError}</p> : null}
-          <Button variant="primary" size="md" className="w-full" onClick={handleProceedClick}>
+          <Button
+            variant="primary"
+            size="md"
+            className="w-full"
+            onClick={handleProceedClick}
+            disabled={draft.items.length > 0 && !catalogLoaded}
+          >
             {t("cart.nextStep")}
           </Button>
           <p className="foot">{t("cart.draftFootnote")}</p>

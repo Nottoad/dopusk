@@ -18,6 +18,8 @@ export const common = {
   "common.nextPage": "Next page",
   "common.showMore": "Show more",
   "common.loadingMore": "Loading…",
+  "common.checkingAvailability": "Checking access availability…",
+  "common.availabilityCheckFailed": "Could not check access availability.",
   "common.countPlus": "{count}+",
   "common.remove": "Remove",
   "common.refresh": "Refresh",

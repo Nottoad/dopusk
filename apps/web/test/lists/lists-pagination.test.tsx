@@ -85,6 +85,74 @@ function mockAdminContext() {
 }
 
 describe("@dopusk/web infinite lists pagination (#61)", () => {
+  it("waits for the full recipient catalog before proceeding and retries a failed page", async () => {
+    const first = createCatalogItem({ id: 1, name: "Available Access" });
+    let releasePage: (() => void) | undefined;
+    const pageReady = new Promise<void>((resolve) => {
+      releasePage = resolve;
+    });
+    let failPage = true;
+    mockServer.use(
+      ...mockAdminContext(),
+      http.get("*/api/catalog", async ({ request }) => {
+        if (!new URL(request.url).searchParams.has("cursor")) {
+          return HttpResponse.json({ items: [first], nextCursor: "next" });
+        }
+        await pageReady;
+        return failPage
+          ? new HttpResponse(null, { status: 500 })
+          : HttpResponse.json({ items: [], nextCursor: null });
+      }),
+    );
+    try {
+      renderRoute("/catalog");
+      const row = (await screen.findByText("Available Access")).closest("tr");
+      if (!(row instanceof HTMLElement)) throw new Error("Missing catalog row");
+      fireEvent.click(within(row).getByRole("button", { name: "Request" }));
+      const next = await screen.findByRole("button", { name: "Next: duration and justification" });
+      expect(next.hasAttribute("disabled")).toBe(true);
+      releasePage?.();
+      const retry = await screen.findByRole("button", { name: "Retry" });
+      expect(next.hasAttribute("disabled")).toBe(true);
+      failPage = false;
+      fireEvent.click(retry);
+      await waitFor(() => expect(next.hasAttribute("disabled")).toBe(false));
+    } finally {
+      releasePage?.();
+    }
+  });
+
+  it("keeps a second-page catalog item eligible when the owned filter is removed", async () => {
+    const first = createCatalogItem({ id: 1, name: "Already Owned", mine: { grantId: 1 } });
+    const second = createCatalogItem({ id: 2, name: "Later Available" });
+    mockServer.use(
+      ...mockAdminContext(),
+      http.get("*/api/catalog", ({ request }) => {
+        const cursor = new URL(request.url).searchParams.get("cursor");
+        return HttpResponse.json(
+          cursor ? { items: [second], nextCursor: null } : { items: [first], nextCursor: "next" },
+        );
+      }),
+    );
+    renderRoute("/catalog?hideOwned=true");
+    const title = await screen.findByText("Later Available");
+    const row = title.closest("tr");
+    if (!(row instanceof HTMLElement)) throw new Error("Missing catalog row");
+    fireEvent.click(within(row).getByRole("button", { name: "Request" }));
+    await screen.findByRole("button", { name: "Next: duration and justification" });
+    expect(screen.queryByText("Access unavailable · will not be included")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    const toggle = screen.getByRole("checkbox", { name: "Hide access I already have" });
+    const nativeInput =
+      toggle.parentElement?.querySelector<HTMLInputElement>("input[type=checkbox]");
+    if (!nativeInput) throw new Error("Missing checkbox input");
+    fireEvent.click(nativeInput);
+    await screen.findByText("Already Owned");
+    const cartButton = await screen.findByRole("button", { name: "In request: 1" });
+    fireEvent.click(cartButton);
+    await screen.findByRole("button", { name: "Next: duration and justification" });
+    expect(screen.queryByText("Access unavailable · will not be included")).toBeNull();
+  });
   it.each(["/admin/catalog/40", "/catalog/40?tab=edit"])(
     "adds consecutive owners, removes one, and saves the remaining owner in %s",
     async (path) => {
