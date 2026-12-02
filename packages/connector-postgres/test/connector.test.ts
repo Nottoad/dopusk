@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { ConnectorSecretRejectedError } from "@dopusk/connector-kit";
+import { ConnectorSecretRejectedError, type MutationResult } from "@dopusk/connector-kit";
 import { runConnectorContract } from "@dopusk/connector-kit/testing";
 import { startPostgres } from "@dopusk/testing";
 import { Client } from "pg";
@@ -516,18 +516,24 @@ test("JIT retry ends a session after a revoke committed but signaling failed", a
   }
 });
 
-async function waitForAdvisoryLockWaiters(): Promise<boolean> {
+async function waitForObservation(check: () => Promise<boolean>): Promise<boolean> {
   for (let attempt = 0; attempt < 100; attempt += 1) {
+    if (await check()) return true;
+    await Bun.sleep(10);
+  }
+  return false;
+}
+
+function waitForAdvisoryLockWaiters(expected: number): Promise<boolean> {
+  return waitForObservation(async () => {
     const { rows } = await admin.query<{ waiting: number }>(
       `SELECT count(*)::integer AS waiting
        FROM pg_locks l
        JOIN pg_stat_activity s ON s.pid = l.pid
        WHERE l.locktype = 'advisory' AND NOT l.granted AND s.usename = 'dopusk_conn'`,
     );
-    if (rows[0]?.waiting === 2) return true;
-    await Bun.sleep(10);
-  }
-  return false;
+    return rows[0]?.waiting === expected;
+  });
 }
 
 test("concurrent JIT grant and revoke serialize per account and preserve sign-in", async () => {
@@ -546,7 +552,7 @@ test("concurrent JIT grant and revoke serialize per account and preserve sign-in
   ]);
   let waited: boolean;
   try {
-    waited = await waitForAdvisoryLockWaiters();
+    waited = await waitForAdvisoryLockWaiters(2);
   } finally {
     await admin.query(`SELECT pg_advisory_unlock(${key})`, [name]);
   }
@@ -559,6 +565,69 @@ test("concurrent JIT grant and revoke serialize per account and preserve sign-in
   expect(await directGrantors(reportsRole.object, name)).toEqual(["dopusk_conn"]);
   expect(await canSignIn(name)).toBe(true);
   await granter.revoke(member, reportsRole);
+});
+
+test("JIT grant waits for session termination after the last revoke commits", async () => {
+  const connection = { accounts: "jit", roles: [role.object, reportsRole.object] };
+  const revoker = createConnector(connection);
+  const granter = createConnector(connection);
+  const name = "jit_terminating_session";
+  const { account: member } = await granter.ensureAccount(person(name));
+  await granter.grant(member, role);
+  await admin.query(`ALTER ROLE jit_terminating_session PASSWORD '${FIXTURE_PASSWORD}'`);
+  const session = new Client({ connectionString: urlFor(name) });
+  session.on("error", () => {});
+
+  try {
+    await session.connect();
+    const { rows } = await session.query<{ pid: number }>("SELECT pg_backend_pid() AS pid");
+    const pid = rows[0]?.pid;
+    if (pid === undefined || !Number.isSafeInteger(pid) || pid <= 1) {
+      throw new Error("Missing test PostgreSQL backend PID");
+    }
+
+    // Pause this test container's backend so termination waits for SIGCONT.
+    const signalBackend = (signal: "STOP" | "CONT") =>
+      target.exec(["sh", "-c", 'kill "-$1" "$2"', "sh", signal, String(pid)]);
+    expect((await signalBackend("STOP")).exitCode).toBe(0);
+    const revocation = Promise.allSettled([revoker.revoke(member, role)]);
+    let operations: Promise<PromiseSettledResult<MutationResult>[]> = revocation;
+    try {
+      const terminating = await waitForObservation(async () => {
+        const { rows } = await admin.query<{ active: boolean }>(
+          `SELECT EXISTS (
+             SELECT FROM pg_stat_activity
+             WHERE usename = 'dopusk_conn' AND state = 'active'
+               AND query LIKE '%pg_terminate_backend%'
+           ) AS active`,
+        );
+        return rows[0]?.active === true;
+      });
+      expect(terminating).toBe(true);
+      expect(await canSignIn(name)).toBe(false);
+      expect(await sessionCount(name)).toBe(1);
+
+      const grant = Promise.allSettled([granter.grant(member, reportsRole)]);
+      operations = Promise.all([revocation, grant]).then((outcomes) => outcomes.flat());
+      expect(await waitForAdvisoryLockWaiters(1)).toBe(true);
+      expect(await canSignIn(name)).toBe(false);
+      expect(await directGrantors(reportsRole.object, name)).toEqual([]);
+    } finally {
+      const resumed = await signalBackend("CONT");
+      await operations;
+      expect(resumed.exitCode).toBe(0);
+    }
+
+    expect(await operations).toEqual([
+      { status: "fulfilled", value: { result: "changed" } },
+      { status: "fulfilled", value: { result: "changed" } },
+    ]);
+    expect(await sessionCount(name)).toBe(0);
+    expect(await canSignIn(name)).toBe(true);
+    expect(await directGrantors(reportsRole.object, name)).toEqual(["dopusk_conn"]);
+  } finally {
+    await session.end();
+  }
 });
 
 test.each(["LOGIN", "NOLOGIN"])(
