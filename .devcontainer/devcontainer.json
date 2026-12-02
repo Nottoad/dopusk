@@ -1,0 +1,26 @@
+{
+  "name": "dopusk stand",
+  "image": "oven/bun:1.4.5-debian@sha256:3dddea58e1f8f2240eca906b023fedb944f9a8352515a35309fd0c879fe00aaa",
+  "features": {
+    "ghcr.io/devcontainers/features/git:1": {
+      "version": "os-provided",
+      "ppa": false
+    },
+    "ghcr.io/devcontainers/features/docker-in-docker:2": {
+      "moby": false
+    }
+  },
+  "containerEnv": {
+    "DOPUSK_STAND_IMAGE": "ghcr.io/nottoad/dopusk:main",
+    "DOPUSK_STAND_SKIP_BUILD": "1"
+  },
+  "forwardPorts": [3000, 8080, 8025],
+  "portsAttributes": {
+    "3000": { "label": "dopusk panel", "onAutoForward": "openBrowser" },
+    "8080": { "label": "Keycloak", "onAutoForward": "silent" },
+    "8025": { "label": "Mailpit", "onAutoForward": "silent" }
+  },
+  "otherPortsAttributes": { "onAutoForward": "ignore" },
+  "postCreateCommand": "bun install --frozen-lockfile",
+  "postStartCommand": "timeout 120 sh -c 'until docker info > /dev/null 2>&1; do sleep 2; done' && bun run stand:up && bun run stand:seed"
+}
