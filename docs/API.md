@@ -126,8 +126,8 @@ The `provisioning` and `failed` steps include `attempts` when the associated out
 
 | Method | Path | Caller | DTO |
 |---|---|---|---|
-| GET | `/api/admin/catalog/import/preview` | admin | `?system=` → `{ system, snapshotAt, snapshotMissing, groups }`, each group is `{ path, name, state: new|exists|excluded, skipReason? (forbidden_role — apply will skip the group), roles[], members }` |
-| POST | `/api/admin/catalog/import/apply` | admin | `{ system, paths[] }` → `{ created, skipped, disappeared }` |
+| GET | `/api/admin/catalog/import/preview` | admin | `?system=` → `{ system, snapshotAt, snapshotMissing, groups }`, each group is `{ path, name, state: new\|exists\|excluded, skipReason?, roles[], members, suggestedAccessLevel? }`. Apply skips groups marked `forbidden_role`. For GitLab, `suggestedAccessLevel` is the most common supported level among direct members in scope, or `null` when none exists. |
+| POST | `/api/admin/catalog/import/apply` | admin | `{ system, paths[], accessLevels? }` → `{ created, skipped, disappeared }`. For GitLab, `accessLevels` maps selected paths to `guest\|reporter\|developer\|maintainer\|owner`. A path without a choice uses the suggested level from the current snapshot, or is skipped if no level is suggested. |
 | GET | `/api/admin/catalog/import/members/preview` | admin | `?entitlement=` (repeatable) → `{ snapshotAt, snapshotMissing, grants, orphans[], termRange }` |
 | POST | `/api/admin/catalog/import/members/apply` | admin | `{ entitlementIds[] }` → report `{ created, skipped, byEntitlement, orphans, emptyEntitlements }` (JSON; `?format=csv`) |
 

@@ -1,9 +1,11 @@
-import type {
-  AdminSystemSummary,
-  ConnectorErrorReason,
-  ImportGroupPreviewItem,
-  ImportGroupsApplyResponse,
-  OutboxStatus,
+import {
+  type AdminSystemSummary,
+  type ConnectorErrorReason,
+  type GitLabImportAccessLevel,
+  gitlabImportAccessLevelSchema,
+  type ImportGroupPreviewItem,
+  type ImportGroupsApplyResponse,
+  type OutboxStatus,
 } from "@dopusk/contract";
 import { formatNumber, selectPlural } from "@dopusk/i18n";
 import {
@@ -113,6 +115,7 @@ export function CatalogImportGroupsStep({
   const form = useForm({
     defaultValues: {
       paths: [] as string[],
+      accessLevels: {} as Record<string, GitLabImportAccessLevel>,
     },
     onSubmit: async ({ value }) => {
       setFormError(null);
@@ -122,10 +125,29 @@ export function CatalogImportGroupsStep({
         return;
       }
 
+      const selectedPaths = new Set(parsed.data.paths);
+      const accessLevels: Record<string, GitLabImportAccessLevel> = {};
+      for (const group of previewQuery.data?.groups ?? []) {
+        if (
+          group.state !== "new" ||
+          group.suggestedAccessLevel === undefined ||
+          !selectedPaths.has(group.path)
+        ) {
+          continue;
+        }
+        const level = value.accessLevels[group.path] ?? group.suggestedAccessLevel;
+        if (level === null) {
+          setFormError(t("catalogImport.err.selectAccessLevels"));
+          return;
+        }
+        accessLevels[group.path] = level;
+      }
+
       try {
         const report = await applyMutation.mutateAsync({
           system: selectedSystemCode,
           paths: parsed.data.paths,
+          ...(Object.keys(accessLevels).length > 0 ? { accessLevels } : {}),
         });
 
         await Promise.all([
@@ -209,7 +231,7 @@ export function CatalogImportGroupsStep({
     if (initializedKeyRef.current !== initKey) {
       initializedKeyRef.current = initKey;
       const defaultSelected = preview.groups
-        .filter((g) => g.state === "new" && isGroupSelectable(g))
+        .filter((g) => g.state === "new" && isGroupSelectable(g) && g.suggestedAccessLevel !== null)
         .map((g) => g.path);
       form.setFieldValue("paths", defaultSelected);
       setFormError(null);
@@ -242,8 +264,8 @@ export function CatalogImportGroupsStep({
   const hasActiveFilters = Boolean(search.q || (search.state && search.state !== "all"));
 
   return (
-    <form.Subscribe selector={(s) => s.values.paths}>
-      {(selectedPaths) => {
+    <form.Subscribe selector={(s) => s.values}>
+      {({ paths: selectedPaths, accessLevels }) => {
         const selectedSet = new Set(selectedPaths);
         const allVisibleSelected =
           visibleSelectablePaths.length > 0 &&
@@ -299,6 +321,11 @@ export function CatalogImportGroupsStep({
             onRefreshSnapshot={onRefreshSnapshot}
             onToggleAllVisible={toggleAllVisible}
             onToggleOne={toggleOne}
+            accessLevels={accessLevels}
+            onAccessLevelChange={(path, level) => {
+              setFormError(null);
+              form.setFieldValue("accessLevels", (levels) => ({ ...levels, [path]: level }));
+            }}
             formError={formError}
             isSubmitting={applyMutation.isPending}
             onSubmit={() => void form.handleSubmit()}
@@ -331,6 +358,8 @@ function GroupsStepInner({
   onRefreshSnapshot,
   onToggleAllVisible,
   onToggleOne,
+  accessLevels,
+  onAccessLevelChange,
   formError,
   isSubmitting,
   onSubmit,
@@ -356,12 +385,45 @@ function GroupsStepInner({
   onRefreshSnapshot: () => void;
   onToggleAllVisible: () => void;
   onToggleOne: (path: string) => void;
+  accessLevels: Readonly<Record<string, GitLabImportAccessLevel>>;
+  onAccessLevelChange: (path: string, level: GitLabImportAccessLevel) => void;
   formError: string | null;
   isSubmitting: boolean;
   onSubmit: () => void;
   locale: ReturnType<typeof useI18n>["locale"];
   t: ReturnType<typeof useI18n>["t"];
 }) {
+  const isGitLab = selectedSystem?.type === "gitlab";
+  const rolesHeader = t(
+    isGitLab ? "catalogImport.step1.colAccessLevel" : "catalogImport.step1.colRoles",
+  );
+  const renderAccessLevel = (item: ImportGroupPreviewItem) => {
+    if (item.state !== "new" || item.suggestedAccessLevel === undefined) {
+      return <span className="mu">—</span>;
+    }
+    return (
+      <div className="fld c">
+        <select
+          aria-label={t("catalogImport.step1.accessLevelAria", { name: item.name })}
+          value={accessLevels[item.path] ?? item.suggestedAccessLevel ?? ""}
+          disabled={isSubmitting}
+          onChange={(event) => {
+            const level = gitlabImportAccessLevelSchema.safeParse(event.target.value);
+            if (level.success) onAccessLevelChange(item.path, level.data);
+          }}
+        >
+          <option value="" disabled>
+            {t("catalogImport.step1.chooseAccessLevel")}
+          </option>
+          {gitlabImportAccessLevelSchema.options.map((level) => (
+            <option key={level} value={level}>
+              {t(`catalogImport.accessLevel.${level}`)}
+            </option>
+          ))}
+        </select>
+      </div>
+    );
+  };
   const columns = useMemo(
     () => [
       columnHelper.display({
@@ -382,7 +444,12 @@ function GroupsStepInner({
           return (
             <TableCheckbox
               checked={selectedSet.has(item.path)}
-              ariaLabel={t("catalogImport.step1.selectRowAria", { name: item.name })}
+              ariaLabel={t(
+                isGitLab
+                  ? "catalogImport.step1.selectGitLabRowAria"
+                  : "catalogImport.step1.selectRowAria",
+                { name: item.name },
+              )}
               mobileLabel={t("catalogImport.selectRowLabel")}
               onToggle={() => onToggleOne(item.path)}
             />
@@ -391,7 +458,8 @@ function GroupsStepInner({
       }),
       columnHelper.display({
         id: "group",
-        header: () => t("catalogImport.step1.colGroup"),
+        header: () =>
+          t(isGitLab ? "catalogImport.step1.colGitLabObject" : "catalogImport.step1.colGroup"),
         cell: ({ row }) => {
           const item = row.original;
           return (
@@ -426,7 +494,7 @@ function GroupsStepInner({
       }),
       columnHelper.display({
         id: "roles",
-        header: () => t("catalogImport.step1.colRoles"),
+        header: () => rolesHeader,
         cell: ({ row }) => {
           const roles = row.original.roles;
           if (roles.length === 0) {
@@ -455,9 +523,11 @@ function GroupsStepInner({
     ],
     [
       allVisibleSelected,
+      isGitLab,
       locale,
       onToggleAllVisible,
       onToggleOne,
+      rolesHeader,
       selectedSet,
       t,
       visibleSelectableCount,
@@ -521,7 +591,9 @@ function GroupsStepInner({
 
       <Panel>
         <PanelHeader
-          title={t("catalogImport.step1.panelTitle")}
+          title={t(
+            isGitLab ? "catalogImport.step1.gitLabPanelTitle" : "catalogImport.step1.panelTitle",
+          )}
           actions={
             <SnapshotData
               snapshotAt={snapshotAt}
@@ -695,7 +767,7 @@ function GroupsStepInner({
                           className={
                             header.id === "members"
                               ? "num col-p-low"
-                              : header.id === "roles"
+                              : header.id === "roles" && !isGitLab
                                 ? "col-p-med"
                                 : undefined
                           }
@@ -733,14 +805,14 @@ function GroupsStepInner({
                                   const cls =
                                     colId === "members"
                                       ? "num col-p-low"
-                                      : colId === "roles"
+                                      : colId === "roles" && !isGitLab
                                         ? "col-p-med"
                                         : undefined;
                                   const label =
                                     colId === "state"
                                       ? t("catalogImport.step1.colState")
                                       : colId === "roles"
-                                        ? t("catalogImport.step1.colRoles")
+                                        ? rolesHeader
                                         : colId === "members"
                                           ? t("catalogImport.step1.colMembers")
                                           : undefined;
@@ -750,7 +822,11 @@ function GroupsStepInner({
                                       className={colId === "group" ? "col-main" : cls}
                                       data-label={label}
                                     >
-                                      <table.FlexRender cell={cell} />
+                                      {colId === "roles" && isGitLab ? (
+                                        renderAccessLevel(row.original)
+                                      ) : (
+                                        <table.FlexRender cell={cell} />
+                                      )}
                                       {colId === "group" ? (
                                         <TableMeta
                                           low={[
@@ -788,14 +864,14 @@ function GroupsStepInner({
                             const cls =
                               colId === "members"
                                 ? "num col-p-low"
-                                : colId === "roles"
+                                : colId === "roles" && !isGitLab
                                   ? "col-p-med"
                                   : undefined;
                             const label =
                               colId === "state"
                                 ? t("catalogImport.step1.colState")
                                 : colId === "roles"
-                                  ? t("catalogImport.step1.colRoles")
+                                  ? rolesHeader
                                   : colId === "members"
                                     ? t("catalogImport.step1.colMembers")
                                     : undefined;
@@ -805,7 +881,11 @@ function GroupsStepInner({
                                 className={colId === "group" ? "col-main" : cls}
                                 data-label={label}
                               >
-                                <table.FlexRender cell={cell} />
+                                {colId === "roles" && isGitLab ? (
+                                  renderAccessLevel(row.original)
+                                ) : (
+                                  <table.FlexRender cell={cell} />
+                                )}
                                 {colId === "group" ? (
                                   <TableMeta
                                     low={[
@@ -845,7 +925,9 @@ function GroupsStepInner({
               selected: selectedSet.size,
               total: selectableCount,
             })}
-            note={t("catalogImport.step1.footerNote")}
+            note={t(
+              isGitLab ? "catalogImport.step1.gitLabFooterNote" : "catalogImport.step1.footerNote",
+            )}
           />
         ) : null}
       </Panel>
