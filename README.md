@@ -1,32 +1,27 @@
 <div align="center">
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/design/logo/wordmark-dark.svg">
-  <img alt="dopusk" src="docs/design/logo/wordmark.svg" height="64">
-</picture>
+<img alt="dopusk" src="docs/design/logo/wordmark.svg#gh-light-mode-only" height="64">
+<img alt="dopusk" src="docs/design/logo/wordmark-dark.svg#gh-dark-mode-only" height="64">
 
-**Access that is requested, approved, granted and revoked on time.**
+**Access granted and revoked on time.**
 
 Self-hosted access lifecycle management for engineering teams:
-request → approval → automatic grant → expiry or extension → revocation → offboarding.
+request → approval → automatic grant → expiry or extension → revocation → offboarding, with an append-only audit log.
 
 [![CI](https://github.com/Nottoad/dopusk/actions/workflows/ci.yml/badge.svg)](https://github.com/Nottoad/dopusk/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
-[![Status: early development](https://img.shields.io/badge/status-early%20development-orange.svg)](#status)
 [![DCO](https://img.shields.io/badge/DCO-required-brightgreen.svg)](https://developercertificate.org/)
 [![Conventional Commits](https://img.shields.io/badge/Conventional%20Commits-1.0.0-fe5196.svg?logo=conventionalcommits&logoColor=white)](https://www.conventionalcommits.org/)
 <br>
-[![Bun](https://img.shields.io/badge/Bun-1.4-000000.svg?logo=bun&logoColor=white)](https://bun.sh/)
-[![TypeScript](https://img.shields.io/badge/TypeScript-7-3178c6.svg?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
-[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-18-4169e1.svg?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
-[![React](https://img.shields.io/badge/React-19-61dafb.svg?logo=react&logoColor=black)](https://react.dev/)
+[![Bun](https://img.shields.io/badge/Bun-000000.svg?logo=bun&logoColor=white)](https://bun.sh/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-3178c6.svg?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-4169e1.svg?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
+[![React](https://img.shields.io/badge/React-61dafb.svg?logo=react&logoColor=black)](https://react.dev/)
 
-[Features](#features) · [Architecture](#architecture) · [Quick start](#quick-start) · [Documentation](#documentation) · [Contributing](#contributing)
+[Features](#features) · [Connectors](#connectors) · [Architecture](#architecture) · [Quick start](#quick-start) · [Documentation](#documentation) · [Contributing](#contributing)
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screens/readme/hero-dark.png">
-  <img alt="dopusk web panel: an access request awaiting approval, the access catalog and the reconciliation report" src="docs/screens/readme/hero-light.png" width="100%">
-</picture>
+<img alt="dopusk web panel: an access request awaiting approval, the access catalog and the reconciliation report" src="docs/screens/readme/hero-light.png#gh-light-mode-only" width="100%">
+<img alt="dopusk web panel: an access request awaiting approval, the access catalog and the reconciliation report" src="docs/screens/readme/hero-dark.png#gh-dark-mode-only" width="100%">
 
 <sub>More screens: <a href="docs/screens/">docs/screens/</a> (Russian interface). Rebuild the picture above with <code>bun run screens:readme</code>.</sub>
 
@@ -36,7 +31,7 @@ request → approval → automatic grant → expiry or extension → revocation 
 
 ## Why
 
-In teams of a few dozen people, access is usually handed out by hand: a chat message, a group in the IdP, a member added in GitLab — and nobody remembers to take it back. dopusk keeps one source of truth for who should have which access, until when and who approved it, and brings the target systems to that state.
+In teams of a few dozen people, access is usually handed out by hand: a chat message, a group in an identity provider, a member added to a project — and nobody remembers to take it back. dopusk keeps one source of truth for who should have which access, until when and who approved it, and brings target systems to that state through connectors.
 
 dopusk is never in the sign-in path of your tools: if it is down, granted access keeps working.
 
@@ -50,9 +45,13 @@ dopusk is never in the sign-in path of your tools: if it is down, granted access
 - **Append-only audit log** enforced by database roles and a trigger.
 - **Web panel** in English and Russian, light and dark themes.
 
-**MVP connectors:** Keycloak (groups, group roles, membership, accounts) and GitLab (members with expiry, users). The connector kit lets you add more systems.
+## Connectors
 
-Sign-in requires Keycloak 26.8.2 or newer ([Installation](docs/INSTALL.md)).
+Connectors are idempotent and isolated inside `worker`, so new target systems can be added through the connector kit without changing request, approval or audit logic.
+
+- **Keycloak** — groups, group roles, membership and accounts. OIDC sign-in uses Keycloak ([Installation](docs/INSTALL.md)).
+- **GitLab** — project and group members with expiry, users.
+- **Connector kit** — extensible interface (`packages/connector-kit`) for adding more systems.
 
 ## Architecture
 
@@ -66,9 +65,9 @@ One image, one PostgreSQL database, one entry point `dopusk <command>`:
 | `dopusk admin` | break-glass commands |
 
 ```
- browser ──HTTPS──> api ──SQL──> PostgreSQL <──SQL── worker ──> IdP (accounts, groups)
-                     │                                 ├──────> GitLab
-                     └─OIDC──> IdP (sign-in only)      └──────> messenger
+ browser ──HTTPS──> api ──SQL──> PostgreSQL <──SQL── worker ──> target systems (via connectors)
+                     │                                 └──────> notifications (email, messenger)
+                     └─OIDC──> IdP (sign-in only)
 ```
 
 - `api` and `worker` talk only through the database.
@@ -83,18 +82,13 @@ Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 |---|---|
 | Runtime | Bun, TypeScript, Bun workspaces |
 | API | Elysia + Eden Treaty, zod |
-| Data | PostgreSQL 18, Kysely, pg-boss |
+| Data | PostgreSQL, Kysely, pg-boss |
 | Auth | better-auth (OIDC, admin plugin) |
-| Web | React 19, Vite, TanStack Router / Query / Form / Table, Base UI, Tailwind CSS 4 |
+| Web | React, Vite, TanStack Router / Query / Form / Table, Base UI, Tailwind CSS |
 | Observability | LogTape, OpenTelemetry, Prometheus metrics |
 | Delivery | container image on GHCR, Helm chart, Docker Compose |
 
 Exact pins: [docs/STACK.md](docs/STACK.md).
-
-## Status
-
-Early development: the MVP runs against a test realm; there is no release yet.
-Planned work: [open issues](../../issues); larger ideas: the [Later](../../milestones) milestone.
 
 ## Quick start
 
@@ -102,7 +96,7 @@ The local stand runs PostgreSQL, a Keycloak fixture realm, Mailpit, a GitLab stu
 
 **Before you start**
 
-- Bun 1.4 and Docker with Compose v2 (`docker compose version`); the Docker daemon is running.
+- Bun and Docker with Compose (`docker compose version`); the Docker daemon is running.
 - Free ports on `127.0.0.1` (the stand is not published to other machines): `3000` panel, `8080` Keycloak, `8025` Mailpit, `1025` SMTP, `5432` PostgreSQL, `8089` GitLab stub, `9464` metrics. If one is taken, set its `DOPUSK_STAND_*_PORT` variable ([list](deploy/compose/README.md#urls)).
 - A browser that opens private windows.
 
