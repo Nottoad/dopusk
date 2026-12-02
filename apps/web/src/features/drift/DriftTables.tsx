@@ -557,8 +557,7 @@ export function ReconcileRunsTable({ runs }: ReconcileRunsTableProps) {
       runColumnHelper.display({
         id: "object",
         header: () => t("drift.runs.colObject"),
-        cell: ({ row }) =>
-          renderRunMetric(t("drift.runs.colObject"), row.original.objectFound, locale),
+        cell: ({ row }) => renderRunMetric(row.original.objectFound, locale),
       }),
       runColumnHelper.display({
         id: "enforced",
