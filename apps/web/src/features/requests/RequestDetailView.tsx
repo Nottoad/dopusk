@@ -63,11 +63,13 @@ import {
   buildRequestActivity,
   formatActivityShowMoreLabel,
   formatAllGrantedLabel,
+  formatAttemptsCount,
   formatCurrentApprovers,
   formatRequestDetailTitle,
   formatRequestNumber,
   formatRequestNumberPrefix,
   formatSummaryGrantedUnit,
+  getApproversEscalation,
   getAvatarKind,
   getConnectorReasonDetail,
   getFailedReasonFromItem,
@@ -854,6 +856,13 @@ export function RequestDetailView({ requestId }: RequestDetailViewProps) {
                   if (item.status === "failed") {
                     const reason = getFailedReasonFromItem(item);
                     const detailReason = getConnectorReasonDetail(reason, locale, isAdmin);
+                    const failedStep = [...item.timeline]
+                      .reverse()
+                      .find((step) => step.stage === "failed");
+                    const failedAttempts =
+                      failedStep?.attempts && failedStep.attempts > 0
+                        ? formatAttemptsCount(failedStep.attempts, locale, t)
+                        : undefined;
                     const inlineError =
                       itemActionErrors[item.id] ??
                       (item.grantId ? grantTaskErrors[item.grantId] : undefined);
@@ -876,7 +885,9 @@ export function RequestDetailView({ requestId }: RequestDetailViewProps) {
                           </div>
                           {isAdmin ? (
                             <div className="col" style={{ gap: 4 }}>
-                              <span className="sm mu">{detailReason.short}</span>
+                              <span className="sm mu">
+                                {[detailReason.short, failedAttempts].filter(Boolean).join(" · ")}
+                              </span>
                               <AdminFailureGuidance
                                 reason={reason}
                                 actionText={detailReason.action}
@@ -902,6 +913,19 @@ export function RequestDetailView({ requestId }: RequestDetailViewProps) {
                   }
 
                   if (item.status === "approved") {
+                    const provisioningStep = [...item.timeline]
+                      .reverse()
+                      .find((step) => step.stage === "provisioning");
+                    const retrySummary = [
+                      provisioningStep?.attempts && provisioningStep.attempts > 0
+                        ? t("requests.grantAttempt", { count: provisioningStep.attempts })
+                        : "",
+                      provisioningStep?.reason
+                        ? getReasonText(locale, "connector", provisioningStep.reason)
+                        : "",
+                    ]
+                      .filter(Boolean)
+                      .join(" · ");
                     return (
                       <div key={`now-${item.id}`} className="li" style={{ flexWrap: "wrap" }}>
                         <SystemMark
@@ -918,7 +942,9 @@ export function RequestDetailView({ requestId }: RequestDetailViewProps) {
                               system: item.entitlement.system.name,
                             })}
                           </span>
-                          <span className="sm mu">{t("requests.nowGrantingHint")}</span>
+                          <span className="sm mu">
+                            {retrySummary || t("requests.nowGrantingHint")}
+                          </span>
                         </div>
                         <StatusBadge label={t("status.granting")} tone="now" shape="progress" />
                       </div>
@@ -931,6 +957,7 @@ export function RequestDetailView({ requestId }: RequestDetailViewProps) {
                   ).length;
                   const pendingStep =
                     item.currentStep ?? Math.min(item.stepsTotal, approvedCount + 1);
+                  const pendingEscalation = getApproversEscalation(item.currentApprovers);
                   const inlineError = itemActionErrors[item.id];
 
                   return (
@@ -968,6 +995,9 @@ export function RequestDetailView({ requestId }: RequestDetailViewProps) {
                           })}{" "}
                           · {formatCurrentApprovers(item, t)}
                         </span>
+                        {pendingEscalation === "no_other_owner" ? (
+                          <span className="sm mu">{t("requests.nowEscalatedNoOtherOwner")}</span>
+                        ) : null}
                         {inlineError ? (
                           <span className="sm hint err-tx" role="alert">
                             {inlineError}
