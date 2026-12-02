@@ -2,10 +2,8 @@
 
 <div align="center">
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/design/logo/wordmark-dark.svg">
-  <img alt="dopusk" src="docs/design/logo/wordmark.svg" height="64">
-</picture>
+<img alt="dopusk" src="docs/design/logo/wordmark.svg#gh-light-mode-only" width="190">
+<img alt="dopusk" src="docs/design/logo/wordmark-dark.svg#gh-dark-mode-only" width="190">
 
 **Доступы, которые запрашивают, согласуют, выдают и отзывают вовремя.**
 
