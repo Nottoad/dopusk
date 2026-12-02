@@ -15,6 +15,7 @@ export interface ForbiddenClientRole {
 export interface SetupPermissionsOptions {
   serviceClientId: string;
   protectedUsernames: readonly string[];
+  protectedGroups?: readonly string[];
   forbiddenRealmRoleNames: readonly string[];
   forbiddenClientRoles?: readonly ForbiddenClientRole[];
   smtp?: SmtpConfig;
@@ -39,6 +40,7 @@ export interface SetupStep {
 const ALLOW_POLICY = "dopusk-allow-service-account";
 const DENY_POLICY = "dopusk-deny-service-account";
 const PROTECTED_PERMISSION = "dopusk-users-deny-protected";
+const PRIVILEGED_GROUP_PERMISSION = "dopusk-groups-deny-privileged";
 
 // The realm is not in a state the recipe may take over; nothing was written.
 export class RealmRefusedError extends Error {
@@ -169,15 +171,17 @@ interface PermissionSpec {
 const EMAIL_PERMISSIONS = { view: ["admin", "user"], edit: ["admin"] };
 
 const PROTECTED_USER_SCOPES = [
-  "view",
   "manage",
-  "manage-group-membership",
   // Defense-in-depth; manage deny already blocks reset-password via fallback.
   "reset-password",
   "map-roles",
   "impersonate",
   "delegate",
 ];
+
+interface GroupRepresentation {
+  id: string;
+}
 
 function sameSet(a: Iterable<string>, b: Iterable<string>): boolean {
   const left = new Set(a);
@@ -600,6 +604,94 @@ export async function computeForbiddenRoleIds(
   ]);
 }
 
+export async function findPrivilegedTargets(
+  admin: KeycloakAdminClient,
+  catalog: RoleCatalog,
+  roleIds: readonly string[],
+  protectedGroups: readonly string[],
+  serviceAccountId: string,
+): Promise<{ users: string[]; groups: string[] }> {
+  const forbidden = new Set(roleIds);
+  const rolePaths = [
+    ...catalog.realmRoles
+      .filter((role) => forbidden.has(role.id))
+      .map((role) => `/roles/${encodeURIComponent(role.name)}`),
+    ...catalog.clients.flatMap((client) =>
+      (catalog.clientRoles.get(client.id) ?? [])
+        .filter((role) => forbidden.has(role.id))
+        .map((role) => `/clients/${client.id}/roles/${encodeURIComponent(role.name)}`),
+    ),
+  ];
+  const users = new Set<string>();
+  const groups = new Set<string>();
+  for (const path of rolePaths) {
+    const [roleUsers, roleGroups] = await Promise.all([
+      admin.list<UserRepresentation>(`${path}/users`),
+      admin.list<GroupRepresentation>(`${path}/groups`),
+    ]);
+    for (const user of roleUsers) users.add(user.id);
+    for (const group of roleGroups) groups.add(group.id);
+  }
+  for (const path of protectedGroups) {
+    const segments = path.split("/").filter((segment) => segment.length > 0);
+    if (
+      !path.startsWith("/") ||
+      segments.length === 0 ||
+      segments.some((segment) => segment === "." || segment === "..")
+    ) {
+      throw new Error(`Invalid protected group path: ${path}`);
+    }
+    const group = await admin.expectOk<GroupRepresentation>(
+      `/group-by-path/${segments.map(encodeURIComponent).join("/")}`,
+    );
+    groups.add(group.id);
+  }
+  const queue = [...groups];
+  for (let index = 0; index < queue.length; index++) {
+    const id = queue[index];
+    if (!id) continue;
+    const [members, children] = await Promise.all([
+      admin.list<UserRepresentation>(`/groups/${id}/members`),
+      admin.list<GroupRepresentation>(`/groups/${id}/children`),
+    ]);
+    for (const member of members) users.add(member.id);
+    for (const child of children) {
+      if (!groups.has(child.id)) {
+        groups.add(child.id);
+        queue.push(child.id);
+      }
+    }
+  }
+  users.delete(serviceAccountId);
+  return { users: [...users], groups: [...groups] };
+}
+
+async function ensurePrivilegedGroups(ctx: Context, groupIds: readonly string[]): Promise<void> {
+  if (groupIds.length > 0) {
+    await ensureScopePermission(ctx, {
+      name: PRIVILEGED_GROUP_PERMISSION,
+      resourceType: "Groups",
+      resources: groupIds,
+      scopes: ["manage", "manage-membership"],
+      policy: DENY_POLICY,
+    });
+    return;
+  }
+  const existing = await findByName(ctx, "permission", PRIVILEGED_GROUP_PERMISSION);
+  await record(
+    ctx,
+    `permission ${PRIVILEGED_GROUP_PERMISSION}`,
+    existing ? "update" : "unchanged",
+    existing ? "remove empty permission" : "",
+    async () => {
+      if (existing)
+        await ctx.admin.expectOk(authzPath(ctx, `permission/scope/${existing.id}`), {
+          method: "DELETE",
+        });
+    },
+  );
+}
+
 async function findClient(
   admin: KeycloakAdminClient,
   clientId: string,
@@ -666,8 +758,21 @@ async function resyncProtectedAccounts(
   }
   await checkServiceAccountRoles(ctx, svcClient, svcAccount, rmClient);
   ctx.policyIds.set(DENY_POLICY, denyPolicy.id);
+  const catalog = await loadRoleCatalog(ctx.admin);
+  const roleIds = await computeForbiddenRoleIds(ctx.admin, catalog, options);
+  const targets = await findPrivilegedTargets(
+    ctx.admin,
+    catalog,
+    roleIds,
+    options.protectedGroups ?? [],
+    svcAccount.id,
+  );
   const protectedUserIds = await resolveProtectedUserIds(ctx.admin, options.protectedUsernames);
-  await ensureScopePermission(ctx, protectedPermissionSpec(protectedUserIds));
+  await ensurePrivilegedGroups(ctx, targets.groups);
+  await ensureScopePermission(
+    ctx,
+    protectedPermissionSpec([...new Set([...protectedUserIds, ...targets.users])]),
+  );
 }
 
 // Applies the recipe of ADR-0002 to the realm and tells, step by step, what it changed. Every step
@@ -693,6 +798,13 @@ export async function setupKeycloakPermissions(
   const protectedUserIds = await resolveProtectedUserIds(admin, options.protectedUsernames);
   const forbiddenRoleIds = await computeForbiddenRoleIds(admin, catalog, options);
   const svcAccount = await serviceAccountOf(admin, svcClient);
+  const targets = await findPrivilegedTargets(
+    admin,
+    catalog,
+    forbiddenRoleIds,
+    options.protectedGroups ?? [],
+    svcAccount.id,
+  );
   await checkServiceAccountRoles(ctx, svcClient, svcAccount, rmClient);
 
   const permissionsPending = await ensureRealm(ctx, options.smtp);
@@ -705,6 +817,7 @@ export async function setupKeycloakPermissions(
 
   await ensureUserPolicy(ctx, { name: ALLOW_POLICY, logic: "POSITIVE", users: [svcAccount.id] });
   await ensureUserPolicy(ctx, { name: DENY_POLICY, logic: "NEGATIVE", users: [svcAccount.id] });
+  await ensurePrivilegedGroups(ctx, targets.groups);
 
   const permissions: PermissionSpec[] = [
     {
@@ -713,7 +826,7 @@ export async function setupKeycloakPermissions(
       scopes: ["view", "manage", "manage-group-membership"],
       policy: ALLOW_POLICY,
     },
-    protectedPermissionSpec(protectedUserIds),
+    protectedPermissionSpec([...new Set([...protectedUserIds, ...targets.users])]),
     {
       name: "dopusk-groups-allow",
       resourceType: "Groups",
