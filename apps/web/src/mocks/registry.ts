@@ -2,7 +2,7 @@ import { adminDevHandlers } from "./adminHandlers";
 import { approvalsDevHandlers } from "./approvals";
 import { createAuditMockHandlers } from "./auditHandlers";
 import { createCatalogAdminMock } from "./catalogAdmin";
-import { catalogMockHandlers } from "./catalogHandlers";
+import { createCatalogMockHandlers } from "./catalogHandlers";
 import { getMockController } from "./controller";
 import { createDriftDevHandlers } from "./driftHandlers";
 import { createMetricsMockHandlers } from "./metrics";
@@ -23,7 +23,7 @@ export const browserMockHandlers = [
   ...catalogAdminMock.handlers,
   ...adminDevHandlers,
   ...devPeopleHandlers,
-  ...catalogMockHandlers,
+  ...createCatalogMockHandlers(catalogAdminMock.getEntitlement),
   ...requestsDevHandlers,
   ...createResourceCardDevHandlers({ getAdminEntitlement: catalogAdminMock.getEntitlement }),
   ...createAuditMockHandlers(),

@@ -29,11 +29,14 @@ import {
 } from "../../services";
 import {
   formatTermSummary,
+  getApplyStateHint,
   getApprovalClassLabel,
   getModeLabel,
+  isApplyPending,
   renderApplyState,
   renderEntitlementState,
 } from "../catalog-admin/CatalogAdminShared";
+import { getConnectorActionHint } from "../drift/driftHelpers";
 import { BlockErrorState } from "../shell/StateScreens";
 import { useJobPoll } from "../tasks/useJobPoll";
 
@@ -90,7 +93,7 @@ export function ResourceSidebar({
   });
 
   useEffect(() => {
-    if (detail.applyState === "applied" || detail.applyState === "pending") {
+    if (detail.applyState === "applied" || isApplyPending(detail.applyState)) {
       setApplyError(null);
     }
   }, [detail.applyState]);
@@ -117,12 +120,20 @@ export function ResourceSidebar({
   const isLifecycleBusy =
     retireMutation.isPending || restoreMutation.isPending || deleteMutation.isPending;
 
-  const effectiveApplyState = applyPoll.isPolling
-    ? "pending"
-    : applyError
-      ? "failed"
-      : detail.applyState;
+  const effectiveApplyState =
+    applyPoll.isPolling && detail.applyState !== "retrying"
+      ? "pending"
+      : applyError
+        ? "failed"
+        : detail.applyState;
   const effectiveApplyError = applyError ?? detail.lastApplyError;
+  const applyHint =
+    effectiveApplyState === "failed"
+      ? isAdmin
+        ? getConnectorActionHint(locale, effectiveApplyError ?? "unknown")
+        : null
+      : effectiveApplyState && getApplyStateHint(effectiveApplyState, detail.system.name, t);
+  const effectiveMode = detail.effectiveMode ?? detail.reconcileMode;
 
   const handleLifecycleConfirm = () => {
     if (!lifecycleConfirm || !adminDetail) return;
@@ -234,6 +245,45 @@ export function ResourceSidebar({
               <dt>{t("resourceCard.sidebar.requestable")}</dt>
               <dd>{detail.isRequestable ? t("catalogAdmin.yes") : t("catalogAdmin.no")}</dd>
             </div>
+            {isOwnerOrAdmin && effectiveApplyState ? (
+              <div>
+                <dt>{t("resourceCard.sidebar.applyState")}</dt>
+                <dd>
+                  <div className="col gap-2">
+                    {detail.retired
+                      ? renderEntitlementState(
+                          {
+                            retired: Boolean(detail.retired),
+                            retiredAt: detail.retiredAt,
+                            draft: Boolean(detail.draft),
+                            applyState: effectiveApplyState,
+                            lastApplyError: effectiveApplyError,
+                          },
+                          locale,
+                          t,
+                        )
+                      : renderApplyState(effectiveApplyState, effectiveApplyError, locale, t)}
+                    {applyHint && !detail.retired ? <p className="sm mu">{applyHint}</p> : null}
+                    {isAdmin &&
+                    effectiveApplyState === "failed" &&
+                    !detail.retired &&
+                    !applyPoll.isPolling ? (
+                      <span className="acts">
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          busy={applyMutation.isPending || applyPoll.isPolling}
+                          busyLabel={t("common.sending")}
+                          onClick={handleRetryApply}
+                        >
+                          {t("common.retry")}
+                        </Button>
+                      </span>
+                    ) : null}
+                  </div>
+                </dd>
+              </div>
+            ) : null}
             {isOwnerOrAdmin && detail.reconcileMode ? (
               <div>
                 <dt>{t("resourceCard.sidebar.reconciliation")}</dt>
@@ -255,42 +305,9 @@ export function ResourceSidebar({
                         })}
                       </span>
                     ) : null}
-                  </span>
-                </dd>
-              </div>
-            ) : null}
-            {isOwnerOrAdmin && effectiveApplyState ? (
-              <div>
-                <dt>{t("resourceCard.sidebar.applyState")}</dt>
-                <dd>
-                  <span className="col" style={{ gap: 8 }}>
-                    {detail.retired
-                      ? renderEntitlementState(
-                          {
-                            retired: Boolean(detail.retired),
-                            retiredAt: detail.retiredAt,
-                            draft: Boolean(detail.draft),
-                            applyState: effectiveApplyState,
-                            lastApplyError: effectiveApplyError,
-                          },
-                          locale,
-                          t,
-                        )
-                      : renderApplyState(effectiveApplyState, effectiveApplyError, locale, t)}
-                    {isAdmin &&
-                    effectiveApplyState === "failed" &&
-                    !detail.retired &&
-                    !applyPoll.isPolling ? (
-                      <span className="acts">
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          busy={applyMutation.isPending || applyPoll.isPolling}
-                          busyLabel={t("common.sending")}
-                          onClick={handleRetryApply}
-                        >
-                          {t("common.retry")}
-                        </Button>
+                    {effectiveMode ? (
+                      <span className="sm mu">
+                        {t(`resourceCard.sidebar.modeHint.${effectiveMode}`)}
                       </span>
                     ) : null}
                   </span>

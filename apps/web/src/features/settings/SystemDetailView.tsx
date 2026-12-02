@@ -55,6 +55,7 @@ import {
   readConnectionCheckResult,
 } from "../snapshot/ConnectionCheckStatus";
 import { SnapshotData } from "../snapshot/SnapshotData";
+import { getConnectorError } from "../systems/connectionCheck";
 import { useJobPoll } from "../tasks/useJobPoll";
 
 const SECRET_KEY_RE = /secret|token|password|credential|private|apikey|api_key/i;
@@ -214,6 +215,7 @@ export function SystemDetailView({ code }: SystemDetailViewProps) {
     onError: (task, _error, info) => {
       setCheckTaskId(null);
       setCheckOutcome(connectionCheckPollFailure(task, info));
+      void queryClient.invalidateQueries({ queryKey: systemKeys.adminList });
     },
   });
 
@@ -355,9 +357,7 @@ export function SystemDetailView({ code }: SystemDetailViewProps) {
         setCheckTaskId(accepted.taskId);
       },
       onError: (err) => {
-        const reason =
-          err instanceof ApiError && err.reason ? (err.reason as ConnectorErrorReason) : "unknown";
-        setCheckOutcome({ kind: "failed", failure: { code: reason } });
+        setCheckOutcome({ kind: "failed", failure: { code: getConnectorError(err) } });
       },
     });
   };

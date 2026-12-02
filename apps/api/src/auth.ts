@@ -70,11 +70,11 @@ export interface CreateApiAuthOptions {
 }
 
 function buildOidcDiscoveryUrl(issuer: string): string {
-  const trimmed = issuer.trim().replace(/\/+$/, "");
-  if (trimmed.endsWith("/.well-known/openid-configuration")) {
-    return trimmed;
+  const discoveryPath = "/.well-known/openid-configuration";
+  if (issuer.endsWith(discoveryPath)) {
+    return issuer;
   }
-  return `${trimmed}/.well-known/openid-configuration`;
+  return `${issuer}${discoveryPath}`;
 }
 
 function extractRequestHeader(context: unknown, name: string): string | null {

@@ -1,4 +1,4 @@
-import type { AdminSystemSummary, ConnectorErrorReason, ReconcileMode } from "@dopusk/contract";
+import type { AdminSystemSummary, ReconcileMode } from "@dopusk/contract";
 import {
   Button,
   EmptyState,
@@ -35,6 +35,7 @@ import {
   readConnectionCheckResult,
 } from "../snapshot/ConnectionCheckStatus";
 import { SnapshotData } from "../snapshot/SnapshotData";
+import { getConnectorError } from "../systems/connectionCheck";
 import { type JobFailure, toJobFailure, useJobFailureText } from "../tasks/jobFailure";
 import { useJobPoll } from "../tasks/useJobPoll";
 import { BlockErrorState, LostConnectionBanner, NoAccessState } from "./StateScreens";
@@ -147,8 +148,7 @@ export function SystemsView({ queryText = "", onQueryChange }: SystemsViewProps)
         setCheckTaskIds((prev) => ({ ...prev, [sys.code]: accepted.taskId }));
       },
       onError: (err) => {
-        const code =
-          err instanceof ApiError && err.reason ? (err.reason as ConnectorErrorReason) : "unknown";
+        const code = getConnectorError(err);
         setCheckResults((prev) => ({
           ...prev,
           [sys.code]: { kind: "failed", failure: { code } },
@@ -322,11 +322,9 @@ export function SystemsView({ queryText = "", onQueryChange }: SystemsViewProps)
               ...prev,
               [sys.code]: outcome,
             }));
-            if (outcome.kind === "result") {
-              void queryClient.invalidateQueries({ queryKey: systemKeys.adminList });
-              if (outcome.result.ok) {
-                toast.showSuccess(t("systems.toastConnected", { system: sys.name }));
-              }
+            void queryClient.invalidateQueries({ queryKey: systemKeys.adminList });
+            if (outcome.kind === "result" && outcome.result.ok) {
+              toast.showSuccess(t("systems.toastConnected", { system: sys.name }));
             }
           }}
           onRefreshDone={(code) => {

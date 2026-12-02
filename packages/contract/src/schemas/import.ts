@@ -9,12 +9,22 @@ export type ImportGroupsPreviewQuery = z.infer<typeof importGroupsPreviewQuerySc
 const importGroupSkipReasonSchema = z.enum(["forbidden_role"]);
 export type ImportGroupSkipReason = z.infer<typeof importGroupSkipReasonSchema>;
 
+export const gitlabImportAccessLevelSchema = z.enum([
+  "guest",
+  "reporter",
+  "developer",
+  "maintainer",
+  "owner",
+]);
+export type GitLabImportAccessLevel = z.infer<typeof gitlabImportAccessLevelSchema>;
+
 const importGroupPreviewItemSchema = z.object({
   path: z.string().min(1),
   name: z.string().min(1),
   state: z.enum(["new", "exists", "excluded"]),
   roles: z.array(z.string()),
   members: z.number().int().nonnegative(),
+  suggestedAccessLevel: z.literal([...gitlabImportAccessLevelSchema.options, null]).optional(),
   // Set when apply skips the group although its state is new.
   skipReason: importGroupSkipReasonSchema.optional(),
 });
@@ -31,6 +41,7 @@ export type ImportGroupsPreviewResponse = z.infer<typeof importGroupsPreviewResp
 export const importGroupsApplyBodySchema = z.object({
   system: z.string().min(1),
   paths: z.array(z.string().min(1)).min(1),
+  accessLevels: z.record(z.string().min(1), gitlabImportAccessLevelSchema).optional(),
 });
 export type ImportGroupsApplyBody = z.infer<typeof importGroupsApplyBodySchema>;
 

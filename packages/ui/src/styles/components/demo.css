@@ -1,0 +1,58 @@
+@layer components {
+  /* The static demo only: a persistent strip above the top bar and the sign-in screen (docs/UI.md §2). */
+  .demo-bar {
+    flex: none;
+    padding: calc(var(--spacing) * 2) calc(var(--spacing) * 4);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: var(--spacing) calc(var(--spacing) * 3);
+    background: var(--ink);
+    color: var(--card);
+    text-align: center;
+  }
+
+  .demo-bar a {
+    color: inherit;
+    font-weight: 600;
+    text-decoration: underline;
+    text-decoration-color: currentColor;
+  }
+
+  .dk .demo-bar :focus-visible {
+    outline-color: var(--card);
+  }
+
+  /* The strip opens the auth shell; it bleeds over the shell's side padding. */
+  .demo-auth {
+    flex-direction: column;
+    padding-top: 0;
+  }
+
+  .demo-auth > .demo-bar {
+    align-self: stretch;
+    margin-inline: calc(var(--spacing) * -4);
+    margin-bottom: calc(var(--spacing) * 6);
+  }
+
+  .demo-auth > .auth-box {
+    margin-block: auto;
+  }
+
+  .demo-personas {
+    align-self: stretch;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    display: flex;
+    flex-direction: column;
+    gap: calc(var(--spacing) * 2);
+  }
+
+  .demo-personas > legend {
+    padding: 0;
+    margin-bottom: calc(var(--spacing) * 2);
+  }
+}

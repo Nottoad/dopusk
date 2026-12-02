@@ -7,7 +7,6 @@ import {
   type Clock,
   createOutbox,
   isUserBanned,
-  normalizeProtectedAccounts,
   type OutboxHandlerContext,
   type OutboxRegistry,
   runSystemReconcile,
@@ -163,25 +162,6 @@ export async function loadDefaultProtectedAccounts(
   };
 }
 
-export function protectedAccountsForSystem(
-  config: AppConfig,
-  systemCode: string,
-): readonly string[] {
-  const system = config.systems.find((entry) => entry.code === systemCode);
-  if (!system) {
-    return [];
-  }
-  const configured = system.connection.protectedAccounts;
-  const perSystem = Array.isArray(configured)
-    ? configured.filter((value): value is string => typeof value === "string")
-    : [];
-  const defaults =
-    system.type === GITLAB_CONNECTOR_TYPE ? [...DEFAULT_GITLAB_PROTECTED_ACCOUNTS] : [];
-  return [...new Set([...defaults, ...perSystem])]
-    .map((value) => value.trim().toLowerCase())
-    .filter((value) => value.length > 0);
-}
-
 export function withReconcileAfterSnapshot(
   registry: OutboxRegistry,
   deps: ReconcileHandlerDeps,
@@ -211,9 +191,9 @@ export function withReconcileAfterSnapshot(
     }
 
     const defaults = await loadDefaultProtectedAccounts(ctx.db, deps.config, systemId, ctx.clock);
-    const configured = protectedAccountsForSystem(deps.config, system.code);
-    const protectedAccounts = [
-      ...normalizeProtectedAccounts([...configured, ...defaults.identifiers]),
+    const membershipProtectedAccounts = [
+      ...defaults.tokenAccountExternalIds,
+      ...(systemConfig.type === GITLAB_CONNECTOR_TYPE ? DEFAULT_GITLAB_PROTECTED_ACCOUNTS : []),
     ];
 
     const result = await runSystemReconcile(ctx.db, systemId, {
@@ -222,8 +202,7 @@ export function withReconcileAfterSnapshot(
         systemConfig.reconcileCeiling,
         deps.config.reconcileCeiling,
       ),
-      protectedAccounts,
-      protectedPersonIds: [...defaults.adminPersonIds],
+      membershipProtectedAccounts,
       outbox,
       notify: (trx, event) => notifier.notify(trx, event),
       secretValues,

@@ -1,16 +1,17 @@
 import { type AppConfig, systemClock } from "@dopusk/config";
-import type {
-  AdminSettings,
-  DriftAcceptResponse,
-  ExternalAccount,
-  LinkExternalAccountBody,
-  TaskAccepted,
+import {
+  type AdminSettings,
+  type DriftAcceptResponse,
+  type ExternalAccount,
+  externalRefSchema,
+  type LinkExternalAccountBody,
+  type TaskAccepted,
 } from "@dopusk/contract";
 import type { DB, DopuskDatabase, Entitlement } from "@dopusk/db";
-import type { Selectable, Transaction } from "kysely";
+import { type Selectable, sql, type Transaction } from "kysely";
 import type { Actor } from "../actor";
 import { AUDIT_ACTION, AUDIT_OBJECT_TYPE, type AuditLogger, auditedTransaction } from "../audit";
-import { isUserBanned, requireAdmin } from "../auth";
+import { requireAdmin } from "../auth";
 import { toTerm } from "../catalog/service";
 import type { Clock } from "../clock";
 import { AppError } from "../errors";
@@ -57,7 +58,6 @@ export interface DriftAcceptOptions {
 export interface DriftEnforceOptions {
   config: AppConfig;
   outbox: OutboxService;
-  protectedAccounts?: readonly string[];
   clock?: Clock;
   correlationId?: string;
   logger?: AuditLogger;
@@ -138,65 +138,11 @@ function isSnapshotTokenAccount(attrs: unknown): boolean {
 async function assertNotProtectedAccountForEnforce(
   trx: Transaction<DB>,
   input: {
-    config: AppConfig;
-    clock: Clock;
-    system: { id: string; code: string; connector_type: string };
-    subjectPersonId: string | null;
+    system: { id: string; connector_type: string };
     targetAccount: { external_id: string; login: string | null } | undefined;
-    extraProtectedAccounts: readonly string[] | undefined;
   },
 ): Promise<void> {
-  const now = input.clock.now();
-  const adminRows = await trx
-    .selectFrom("auth_user")
-    .leftJoin("person", "person.id", "auth_user.person_id")
-    .select([
-      "auth_user.email as auth_email",
-      "auth_user.person_id as person_id",
-      "auth_user.banned as banned",
-      "auth_user.ban_expires as ban_expires",
-      "person.email as person_email",
-      "person.status as person_status",
-    ])
-    .where("auth_user.role", "=", "admin")
-    .execute();
-
-  const adminPersonIds = new Set<string>();
-  const adminIdentifiers: string[] = [];
-  for (const row of adminRows) {
-    if (row.person_status === "disabled") {
-      continue;
-    }
-    if (isUserBanned(row.banned, row.ban_expires, now)) {
-      continue;
-    }
-    if (row.person_id !== null) {
-      adminPersonIds.add(row.person_id);
-    }
-    for (const email of [row.auth_email, row.person_email]) {
-      const trimmed = email?.trim();
-      if (trimmed) {
-        adminIdentifiers.push(trimmed);
-      }
-    }
-  }
-  if (adminRows.length === 0 && input.config.bootstrapAdmin) {
-    const bootstrap = input.config.bootstrapAdmin.trim();
-    if (bootstrap.length > 0) {
-      adminIdentifiers.push(bootstrap);
-    }
-  }
-
-  if (input.subjectPersonId !== null && adminPersonIds.has(input.subjectPersonId)) {
-    throw new AppError("conflict", "Protected accounts cannot be modified", {
-      reason: "protected_account",
-    });
-  }
-
-  if (!input.targetAccount) {
-    return;
-  }
-
+  if (!input.targetAccount) return;
   const snapshotObj = await trx
     .selectFrom("external_object")
     .select("attrs")
@@ -205,43 +151,14 @@ async function assertNotProtectedAccountForEnforce(
     .where("parent_external_id", "=", "")
     .where("external_id", "=", input.targetAccount.external_id)
     .executeTakeFirst();
-
-  if (isSnapshotTokenAccount(snapshotObj?.attrs)) {
-    throw new AppError("conflict", "Protected accounts cannot be modified", {
-      reason: "protected_account",
-    });
-  }
-
-  if (adminPersonIds.size > 0) {
-    const adminExtAccounts = await trx
-      .selectFrom("external_account")
-      .select(["external_id", "login"])
-      .where("system_id", "=", input.system.id)
-      .where("person_id", "in", [...adminPersonIds])
-      .execute();
-    for (const account of adminExtAccounts) {
-      adminIdentifiers.push(account.external_id);
-      if (account.login !== null) {
-        adminIdentifiers.push(account.login);
-      }
-    }
-  }
-
-  const systemConfig = input.config.systems.find((entry) => entry.code === input.system.code);
-  const configuredProtected = systemConfig?.connection.protectedAccounts;
-  const perSystemProtected = Array.isArray(configuredProtected)
-    ? configuredProtected.filter((value): value is string => typeof value === "string")
-    : [];
-  const gitlabDefaults =
-    systemConfig?.type === "gitlab" || input.system.connector_type === "gitlab" ? ["root"] : [];
-  const protectedSet = normalizeProtectedAccounts([
-    ...gitlabDefaults,
-    ...perSystemProtected,
-    ...(input.extraProtectedAccounts ?? []),
-    ...adminIdentifiers,
-  ]);
-  const snapshotEmail = extractSnapshotEmail(snapshotObj?.attrs);
-  if (isProtectedAccount(input.targetAccount, snapshotEmail, protectedSet)) {
+  const isRoot =
+    input.system.connector_type === "gitlab" &&
+    isProtectedAccount(
+      input.targetAccount,
+      extractSnapshotEmail(snapshotObj?.attrs),
+      normalizeProtectedAccounts(["root"]),
+    );
+  if (isSnapshotTokenAccount(snapshotObj?.attrs) || isRoot) {
     throw new AppError("conflict", "Protected accounts cannot be modified", {
       reason: "protected_account",
     });
@@ -300,6 +217,7 @@ export async function acceptDrift(
           .selectFrom("entitlement")
           .selectAll()
           .where("id", "=", drift.entitlement_id)
+          .forShare()
           .executeTakeFirstOrThrow(),
       ]);
 
@@ -342,6 +260,26 @@ export async function acceptDrift(
         throw new AppError("conflict", "Cannot accept drift for a disabled person", {
           reason: "person_disabled",
         });
+      }
+
+      const ref = externalRefSchema.safeParse(entitlement.external_ref);
+      if (ref.success && ref.data.accessLevel !== undefined) {
+        const membership = await trx
+          .selectFrom("external_object")
+          .select(sql<string | null>`attrs ->> 'accessLevel'`.as("access_level"))
+          .where("system_id", "=", entitlement.system_id)
+          .where("kind", "=", "membership")
+          .where("parent_external_id", "=", ref.data.object)
+          .where("external_id", "=", account.external_id)
+          .executeTakeFirst();
+        if (
+          typeof membership?.access_level === "string" &&
+          membership.access_level !== ref.data.accessLevel
+        ) {
+          throw new AppError("conflict", "Membership level differs from the access item level", {
+            reason: "access_level_mismatch",
+          });
+        }
       }
 
       const [settings, system] = await Promise.all([
@@ -522,12 +460,8 @@ export async function enforceDrift(
           : undefined);
 
       await assertNotProtectedAccountForEnforce(trx, {
-        config: options.config,
-        clock,
         system,
-        subjectPersonId,
         targetAccount,
-        extraProtectedAccounts: options.protectedAccounts,
       });
 
       if (drift.kind === "extra") {

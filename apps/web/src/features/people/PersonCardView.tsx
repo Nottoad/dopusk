@@ -32,11 +32,13 @@ import {
   TermBar,
 } from "@dopusk/ui";
 import { useQuery } from "@tanstack/react-query";
-import { Link, useRouter } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import { createColumnHelper, tableFeatures, useTable } from "@tanstack/react-table";
-import { type ReactNode, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
 import { ApiError, getErrorDisplay } from "../../lib/errors";
 import { useI18n } from "../../lib/i18n";
+import { SpaHrefLink } from "../../lib/SpaHrefLink";
+import { useApplyWait } from "../../lib/useApplyWait";
 import {
   canRequestForOthers,
   effectiveSettingsQueryOptions,
@@ -124,36 +126,6 @@ const ownsColumnHelper = createColumnHelper<typeof ownsFeatures, OwnedResource>(
 
 const accountsFeatures = tableFeatures({});
 const accountsColumnHelper = createColumnHelper<typeof accountsFeatures, ExternalAccount>();
-
-function SpaHrefLink({
-  href,
-  className,
-  title,
-  children,
-}: {
-  href: string;
-  className?: string;
-  title?: string;
-  children: ReactNode;
-}) {
-  const router = useRouter();
-  return (
-    <a
-      href={href}
-      className={className}
-      title={title}
-      onClick={(e) => {
-        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) {
-          return;
-        }
-        e.preventDefault();
-        void router.navigate({ href });
-      }}
-    >
-      {children}
-    </a>
-  );
-}
 
 function getHistoryKindLabelKey(kind: PersonHistoryEntry["kind"]): TranslationKey {
   switch (kind) {
@@ -771,9 +743,6 @@ function AccountsTable({ accounts }: { accounts: readonly ExternalAccount[] }) {
   );
 }
 
-const MAX_POLL_COUNT = 60;
-const MAX_POLL_DURATION_MS = 5 * 60 * 1000;
-
 export function PersonCardView({ personId, tab, onTabChange }: PersonCardViewProps) {
   const { t, locale } = useI18n();
   const isCompact = useIsCompactViewport();
@@ -782,40 +751,17 @@ export function PersonCardView({ personId, tab, onTabChange }: PersonCardViewPro
   const [editOpen, setEditOpen] = useState(false);
   const [reactivateOpen, setReactivateOpen] = useState(false);
   const [offboardOpen, setOffboardOpen] = useState(false);
-  const pollMetaRef = useRef<{ personId: number; startedAt: number; baseCount: number } | null>(
-    null,
-  );
-
   const meQuery = useQuery(meQueryOptions());
   const isAdminUser = meQuery.data?.role === "admin";
   const settingsQuery = useQuery(effectiveSettingsQueryOptions());
+  const applyRefetchInterval = useApplyWait<PersonCard>({
+    key: personId,
+    isPending: (data) => isAdminUser && hasInFlightPersonOperations(data),
+  });
   const personQuery = useQuery({
     ...personDetailQueryOptions(isValidId ? personId : 1),
     enabled: isValidId,
-    refetchInterval: (q) => {
-      if (!isAdminUser || q.state.status === "error") {
-        pollMetaRef.current = null;
-        return false;
-      }
-      if (!hasInFlightPersonOperations(q.state.data)) {
-        pollMetaRef.current = null;
-        return false;
-      }
-      const current = pollMetaRef.current;
-      if (!current || current.personId !== personId) {
-        pollMetaRef.current = {
-          personId,
-          startedAt: Date.now(),
-          baseCount: q.state.dataUpdateCount,
-        };
-        return 2000;
-      }
-      const pollsDone = Math.max(0, q.state.dataUpdateCount - current.baseCount);
-      if (pollsDone >= MAX_POLL_COUNT || Date.now() - current.startedAt >= MAX_POLL_DURATION_MS) {
-        return false;
-      }
-      return pollsDone <= 1 ? 2000 : 5000;
-    },
+    refetchInterval: applyRefetchInterval,
   });
 
   if (!isValidId) {

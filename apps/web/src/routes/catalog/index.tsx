@@ -9,7 +9,6 @@ export interface CatalogSearch {
   for?: number;
   panel?: "cart" | "holders" | "sessions";
   holdersId?: number;
-  cursor?: string;
 }
 
 const catalogSearchSchema = z.object({
@@ -24,7 +23,6 @@ const catalogSearchSchema = z.object({
   for: z.coerce.number().int().positive().optional().catch(undefined),
   panel: z.enum(["cart", "holders", "sessions"]).optional().catch(undefined),
   holdersId: z.coerce.number().int().positive().optional().catch(undefined),
-  cursor: z.string().optional().catch(undefined),
 });
 
 export const Route = createFileRoute("/catalog/")({

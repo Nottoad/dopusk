@@ -21,7 +21,7 @@ One image (`dopusk`) runs five subcommands:
 | `dopusk worker` | Job queue (`pg-boss`), schedules, snapshots, reconciler, notifications, email, connector calls | DB URL (`dopusk_app`), connector secrets, messenger webhooks, SMTP password | 1 |
 | `dopusk migrate` | Schema migrations, `pgboss` schema/queues, `target_system` sync from config, bootstrap admin grant | DB URL (schema owner role) | 1 (one-shot job) |
 | `dopusk admin` | Break-glass CLI commands (`set-role`, `reactivate`, `list`) | DB URL (`dopusk_app`) | On demand |
-| `dopusk keycloak-setup` | Sets up the fine-grained permissions of the service client in the Keycloak realm (`--protect-only` re-syncs the protected accounts) and verifies them with denial probes ([ADR-0002](adr/0002-keycloak-service-client.md)); reads neither the configuration nor the database of dopusk | Credentials of the Keycloak setup administrator | On demand (one-shot job) |
+| `dopusk keycloak-setup` | Sets up the fine-grained permissions of the service client in the Keycloak realm (`--protect-only` re-syncs protected accounts and privileged groups) and verifies them with denial probes ([ADR-0002](adr/0002-keycloak-service-client.md)); reads neither the configuration nor the database of dopusk | Credentials of the Keycloak setup administrator | On demand (one-shot job) |
 
 ```text
 Browser ──HTTPS──> api ──SQL──> PostgreSQL <──SQL── worker ──> Keycloak (groups, roles, accounts)
@@ -192,7 +192,7 @@ stateDiagram-v2
 ### MVP Connectors
 
 - **Keycloak (`@dopusk/connector-keycloak`, Keycloak >= 26.8.2).** Manages groups, realm/client role mappings, group membership, account creation (`UPDATE_PASSWORD` action email), and account disable + session logout via a confidential service client under FGAP v2 ([ADR-0002](adr/0002-keycloak-service-client.md)). Enforces built-in and configured `forbiddenRoles` using whitespace-trimmed canonical role names (`canonicalRoleName`), both at catalog validation time and against transitive composite role closures marked during snapshot refresh.
-- **GitLab (`@dopusk/connector-gitlab`).** Manages `group:<path>` and `project:<path>` memberships with `expires_at` and a single `accessLevel` (`guest`..`owner`) per entitlement (**one object — one level**), plus optional OIDC-linked account creation and user blocking. Uses a dedicated admin PAT (`api`, plus `admin_mode` when enabled) with defense-in-depth `connection.scope` (`groups`, `projects`, `usernamePrefix`) and `protectedAccounts` (`root`, the account of the token and active dopusk administrators are always protected) ([ADR-0003](adr/0003-gitlab-admin-token.md)).
+- **GitLab (`@dopusk/connector-gitlab`).** Manages `group:<path>` and `project:<path>` memberships with `expires_at` and a single `accessLevel` (`guest`..`owner`) per entitlement (**one object — one level**), plus optional OIDC-linked account creation and user blocking. Uses a dedicated admin PAT (`api`, plus `admin_mode` when enabled) with defense-in-depth `connection.scope` (`groups`, `projects`, `usernamePrefix`) and `protectedAccounts` for account operations (ordinary memberships of active administrators and configured accounts remain reconcilable; `root` and the token account also remain protected from membership changes) ([ADR-0003](adr/0003-gitlab-admin-token.md)).
 
 ---
 

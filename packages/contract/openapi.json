@@ -19669,6 +19669,9 @@
                             "minimum": 0,
                             "maximum": 9007199254740991
                           },
+                          "suggestedAccessLevel": {
+                            "enum": ["guest", "reporter", "developer", "maintainer", "owner", null]
+                          },
                           "skipReason": {
                             "type": "string",
                             "enum": ["forbidden_role"]
@@ -19790,6 +19793,17 @@
                       "type": "string",
                       "minLength": 1
                     }
+                  },
+                  "accessLevels": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "additionalProperties": {
+                      "type": "string",
+                      "enum": ["guest", "reporter", "developer", "maintainer", "owner"]
+                    }
                   }
                 },
                 "required": ["system", "paths"],
@@ -19812,6 +19826,17 @@
                       "type": "string",
                       "minLength": 1
                     }
+                  },
+                  "accessLevels": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "additionalProperties": {
+                      "type": "string",
+                      "enum": ["guest", "reporter", "developer", "maintainer", "owner"]
+                    }
                   }
                 },
                 "required": ["system", "paths"],
@@ -19833,6 +19858,17 @@
                     "items": {
                       "type": "string",
                       "minLength": 1
+                    }
+                  },
+                  "accessLevels": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "additionalProperties": {
+                      "type": "string",
+                      "enum": ["guest", "reporter", "developer", "maintainer", "owner"]
                     }
                   }
                 },
@@ -24290,6 +24326,7 @@
                   "apply_running",
                   "already_resolved",
                   "missing_not_acceptable",
+                  "access_level_mismatch",
                   "open_grant_exists",
                   "protected_account",
                   "no_external_account",

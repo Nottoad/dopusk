@@ -2,6 +2,7 @@ import type {
   AdminCatalogItem,
   ApplyState,
   ApprovalClass,
+  CatalogDetail,
   ExternalRef,
   ReconcileMode,
 } from "@dopusk/contract";
@@ -60,7 +61,7 @@ export function renderEntitlementState(
     return <StatusBadge label={label} tone="muted" shape="circle" />;
   }
 
-  if (item.draft) {
+  if (item.draft && item.applyState === "imported") {
     return <StatusBadge label={t("catalogAdmin.state.draft")} tone="warn" shape="clock" />;
   }
 
@@ -74,19 +75,74 @@ export function renderApplyState(
   t: TranslateFn,
 ) {
   switch (applyState) {
+    case "imported":
+      return <StatusBadge label={t("catalogAdmin.state.imported")} tone="muted" shape="circle" />;
     case "pending":
-      return <StatusBadge label={t("catalogAdmin.state.pending")} tone="now" shape="progress" />;
-    case "failed":
+      return <StatusBadge label={t("catalogAdmin.state.pending")} shape="clock" />;
+    case "retrying":
       return (
-        <div className="col" style={{ gap: 4 }}>
-          <StatusBadge label={t("catalogAdmin.state.failed")} tone="err" shape="cross" />
-          <span className="sm mu">
-            {getReasonText(locale, "connector", lastApplyError ?? "unknown")}
-          </span>
-        </div>
+        <span className="block max-w-52 [&_.st]:whitespace-normal [&_svg]:shrink-0">
+          <StatusBadge
+            label={t("catalogAdmin.state.retrying", {
+              reason: getReasonText(locale, "connector", lastApplyError ?? "unknown"),
+            })}
+            tone="now"
+            shape="progress"
+          />
+        </span>
       );
     case "applied":
-      return <StatusBadge label={t("catalogAdmin.state.applied")} tone="default" shape="check" />;
+      return <StatusBadge label={t("catalogAdmin.state.applied")} shape="check" />;
+    case "not_needed":
+      return <StatusBadge label={t("catalogAdmin.state.notNeeded")} tone="muted" shape="circle" />;
+    case "failed":
+      return (
+        <span className="block max-w-52 [&_.st]:whitespace-normal [&_svg]:shrink-0">
+          <StatusBadge
+            label={t("catalogAdmin.state.failedReason", {
+              reason: getReasonText(locale, "connector", lastApplyError ?? "unknown"),
+            })}
+            tone="err"
+            shape="cross"
+          />
+        </span>
+      );
+  }
+}
+
+export function isApplyPending(state: ApplyState | undefined): boolean {
+  return state === "pending" || state === "retrying";
+}
+
+export const ENTITLEMENT_APPLY_WAIT_LIMITS = {
+  maxPolls: 30,
+  maxDurationMs: 2 * 60 * 1000,
+};
+
+export function isEntitlementApplyPending(
+  item: Pick<CatalogDetail, "retired" | "applyState"> | undefined,
+): boolean {
+  return item !== undefined && !item.retired && isApplyPending(item.applyState);
+}
+
+export function getApplyStateHint(
+  state: ApplyState,
+  system: string,
+  t: TranslateFn,
+): string | undefined {
+  switch (state) {
+    case "imported":
+      return t("catalogAdmin.stateHint.imported");
+    case "pending":
+      return t("catalogAdmin.stateHint.pending", { system });
+    case "retrying":
+      return t("catalogAdmin.stateHint.retrying");
+    case "applied":
+      return t("catalogAdmin.stateHint.applied", { system });
+    case "not_needed":
+      return t("catalogAdmin.stateHint.notNeeded", { system });
+    case "failed":
+      return undefined;
   }
 }
 

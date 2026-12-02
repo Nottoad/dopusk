@@ -16,7 +16,7 @@ import {
   type GrantOptions,
   type MutationResult,
 } from "@dopusk/connector-kit";
-import { scrubString } from "@dopusk/observability";
+import { getAppLogger, scrubString } from "@dopusk/observability";
 import {
   canonicalRoleName,
   createKeycloakConnectorSchema,
@@ -296,7 +296,7 @@ export class KeycloakConnector implements Connector<KeycloakExternalRef> {
     }
 
     const conn: KeycloakConnectionConfig = parsedConn.data;
-    this.baseUrl = conn.baseUrl.replace(/\/+$/, "");
+    this.baseUrl = conn.baseUrl;
     this.realm = conn.realm;
     this.clientId = conn.clientId;
     this.forbiddenRoles = conn.forbiddenRoles ?? { realm: [], clients: {} };
@@ -502,28 +502,7 @@ export class KeycloakConnector implements Connector<KeycloakExternalRef> {
       });
     }
 
-    const realmRoles = await this.paginate<KeycloakRoleRep>("/roles");
-    const listedRoles: ListedRole[] = realmRoles.map((rep) => ({
-      rep,
-      key: roleKey({ kind: "realm", name: rep.name }),
-      target: { kind: "realm", name: rep.name },
-    }));
-
-    const clients = await this.paginate<KeycloakClientRep>("/clients");
-    for (const client of clients) {
-      const clientRoles = await this.paginate<KeycloakRoleRep>(
-        `/clients/${encodeURIComponent(client.id)}/roles`,
-      );
-      for (const rep of clientRoles) {
-        const target: KeycloakRoleTarget = {
-          kind: "client",
-          client: client.clientId,
-          name: rep.name,
-        };
-        listedRoles.push({ rep, key: roleKey(target), target });
-      }
-    }
-
+    const { clients, listedRoles } = await this.listRoles();
     const forbiddenRoleKeys = await this.resolveForbiddenRoleKeys(listedRoles, clients);
     // Roles whose names differ only by surrounding spaces share one canonical key and become one
     // snapshot role, forbidden if any of them is; its details come from the role spelled exactly
@@ -556,7 +535,11 @@ export class KeycloakConnector implements Connector<KeycloakExternalRef> {
       });
     }
 
+    const tokenAccount = await this.getServiceAccountUser();
     const users = await this.paginate<KeycloakUserRep>("/users?briefRepresentation=false");
+    if (!users.some((user) => user.id === tokenAccount.id)) {
+      users.push(tokenAccount);
+    }
     for (const user of users) {
       const title = readUserAttribute(user.attributes, this.personAttributes.title);
       const team = readUserAttribute(user.attributes, this.personAttributes.team);
@@ -566,6 +549,7 @@ export class KeycloakConnector implements Connector<KeycloakExternalRef> {
         name: user.username,
         attrs: {
           login: user.username,
+          ...(user.id === tokenAccount.id ? { tokenAccount: true } : {}),
           enabled: Boolean(user.enabled),
           emailVerified: Boolean(user.emailVerified),
           ...(user.email !== undefined ? { email: user.email } : {}),
@@ -578,6 +562,70 @@ export class KeycloakConnector implements Connector<KeycloakExternalRef> {
     }
 
     return objects;
+  }
+
+  private async listRoles(): Promise<{ clients: KeycloakClientRep[]; listedRoles: ListedRole[] }> {
+    const realmRoles = await this.paginate<KeycloakRoleRep>("/roles");
+    const listedRoles: ListedRole[] = realmRoles.map((rep) => ({
+      rep,
+      key: roleKey({ kind: "realm", name: rep.name }),
+      target: { kind: "realm", name: rep.name },
+    }));
+    const clients = await this.paginate<KeycloakClientRep>("/clients");
+    for (const client of clients) {
+      const roles = await this.paginate<KeycloakRoleRep>(
+        `/clients/${encodeURIComponent(client.id)}/roles`,
+      );
+      for (const rep of roles) {
+        const target: KeycloakRoleTarget = {
+          kind: "client",
+          client: client.clientId,
+          name: rep.name,
+        };
+        listedRoles.push({ rep, key: roleKey(target), target });
+      }
+    }
+    return { clients, listedRoles };
+  }
+
+  private async assertMembershipGroupAllowed(
+    group: KeycloakGroupRep,
+    groupPath: string,
+  ): Promise<void> {
+    const segments = groupPath.slice(1).split("/");
+    const targets: KeycloakRoleTarget[] = [];
+    for (let index = 0; index < segments.length; index++) {
+      const current =
+        index === segments.length - 1
+          ? group
+          : await this.resolveGroupByPath(`/${segments.slice(0, index + 1).join("/")}`);
+      for (const name of normalizeGroupRealmRoles(current.realmRoles)) {
+        targets.push({ kind: "realm", name });
+      }
+      for (const { client, role } of normalizeGroupClientRoles(current.clientRoles)) {
+        targets.push({ kind: "client", client, name: role });
+      }
+    }
+    if (targets.length === 0) return;
+    const deny = () => {
+      throw new ConnectorError(
+        "permanent",
+        "system_denied",
+        `Keycloak group "${groupPath}" has privileged roles`,
+      );
+    };
+    if (targets.some((target) => isKeycloakRoleForbidden(target, this.forbiddenRoles))) deny();
+    const { clients, listedRoles } = await this.listRoles();
+    const listedKeys = new Set(listedRoles.map((role) => role.key));
+    if (targets.some((target) => !listedKeys.has(roleKey(target)))) {
+      throw new ConnectorError(
+        "retryable",
+        "unknown",
+        `Cannot verify roles of Keycloak group "${groupPath}"`,
+      );
+    }
+    const forbidden = await this.resolveForbiddenRoleKeys(listedRoles, clients);
+    if (targets.some((target) => forbidden.has(roleKey(target)))) deny();
   }
 
   // A composite role grants everything inside it, so a role containing a forbidden role,
@@ -634,6 +682,53 @@ export class KeycloakConnector implements Connector<KeycloakExternalRef> {
     return forbidden;
   }
 
+  private async getServiceAccountUser(): Promise<KeycloakUserRep> {
+    const clients = await this.realmRequestJson<KeycloakClientRep[]>(
+      `/clients?clientId=${encodeURIComponent(this.clientId)}`,
+      { method: "GET" },
+    );
+    const client = Array.isArray(clients)
+      ? clients.find((entry) => entry.clientId === this.clientId)
+      : undefined;
+    if (!client) {
+      throw new ConnectorError("permanent", "system_denied", "Keycloak service client is missing");
+    }
+    const user = await this.realmRequestJson<KeycloakUserRep>(
+      `/clients/${encodeURIComponent(client.id)}/service-account-user`,
+      { method: "GET" },
+    );
+    if (!user?.id || !user.username) {
+      throw new ConnectorError("retryable", "unknown", "Keycloak service account is missing");
+    }
+    return user;
+  }
+
+  async getTokenAccount(): Promise<
+    ConnectorAccount & { readonly login: string; readonly email?: string }
+  > {
+    const user = await this.getServiceAccountUser();
+    return {
+      externalId: user.id,
+      login: user.username,
+      ...(user.email !== undefined ? { email: user.email } : {}),
+    };
+  }
+
+  private async assertNotTokenAccount(account: ConnectorAccount): Promise<void> {
+    const tokenAccount = await this.getTokenAccount();
+    if (
+      tokenAccount.externalId === account.externalId ||
+      (account.login !== undefined &&
+        account.login.trim().toLowerCase() === tokenAccount.login.trim().toLowerCase())
+    ) {
+      throw new ConnectorError(
+        "permanent",
+        "protected_account",
+        "Keycloak service account is protected",
+      );
+    }
+  }
+
   async listMembers(object: string): Promise<readonly ExternalMember[]> {
     const group = await this.resolveGroupByPath(object);
     const members = await this.paginate<KeycloakUserRep>(
@@ -656,7 +751,9 @@ export class KeycloakConnector implements Connector<KeycloakExternalRef> {
     if (!account.externalId || account.externalId.trim() === "") {
       throw new ConnectorError("permanent", "account_missing", "Keycloak user ID is required");
     }
+    await this.assertNotTokenAccount(account);
     const group = await this.resolveGroupByPath(ref.object);
+    await this.assertMembershipGroupAllowed(group, ref.object);
     const alreadyMember = await this.isUserMemberOfGroup(account.externalId, group.id);
     if (alreadyMember) {
       return { result: "already" };
@@ -672,8 +769,10 @@ export class KeycloakConnector implements Connector<KeycloakExternalRef> {
     if (!account.externalId || account.externalId.trim() === "") {
       throw new ConnectorError("permanent", "account_missing", "Keycloak user ID is required");
     }
+    await this.assertNotTokenAccount(account);
     try {
       const group = await this.resolveGroupByPath(ref.object);
+      await this.assertMembershipGroupAllowed(group, ref.object);
       const isMember = await this.isUserMemberOfGroup(account.externalId, group.id);
       if (!isMember) {
         return { result: "already" };
@@ -789,13 +888,13 @@ export class KeycloakConnector implements Connector<KeycloakExternalRef> {
       account.login ?? account.externalId,
     );
 
-    await this.assertSmtpConfigured();
-
     const user = await this.realmRequestJson<KeycloakUserRep>(
       `/users/${encodeURIComponent(account.externalId)}`,
       { method: "GET", notFoundReason: "account_missing" },
     );
     this.assertNotProtected([user.id, user.username, user.email], user.username);
+    await this.assertNotPrivileged(user);
+    await this.assertSmtpConfigured();
     if (!user.email?.trim()) {
       throw new ConnectorError(
         "permanent",
@@ -821,6 +920,7 @@ export class KeycloakConnector implements Connector<KeycloakExternalRef> {
       { method: "GET", notFoundReason: "account_missing" },
     );
     this.assertNotProtected([user.id, user.username, user.email], user.username);
+    await this.assertNotPrivileged(user);
     if (user.enabled === false) {
       return { result: "already" };
     }
@@ -1167,6 +1267,37 @@ export class KeycloakConnector implements Connector<KeycloakExternalRef> {
     }
   }
 
+  private async assertNotPrivileged(user: KeycloakUserRep): Promise<void> {
+    const clients = await this.realmRequestJson<KeycloakClientRep[]>(
+      "/clients?clientId=realm-management",
+      { method: "GET" },
+    );
+    const management = Array.isArray(clients)
+      ? clients.find((client) => client.clientId === "realm-management")
+      : undefined;
+    if (!management) {
+      throw new ConnectorError(
+        "permanent",
+        "system_denied",
+        "Keycloak realm-management client is missing",
+      );
+    }
+    const roles = await this.realmRequestJson<KeycloakRoleRep[]>(
+      `/users/${encodeURIComponent(user.id)}/role-mappings/clients/${encodeURIComponent(management.id)}/composite`,
+      { method: "GET", notFoundReason: "account_missing" },
+    );
+    if (!Array.isArray(roles)) {
+      throw new ConnectorError("retryable", "unknown", "Unexpected Keycloak user roles response");
+    }
+    if (roles.length > 0) {
+      throw new ConnectorError(
+        "permanent",
+        "protected_account",
+        `Keycloak account "${user.username}" is protected`,
+      );
+    }
+  }
+
   private isProtectedAccount(identifiers: readonly (string | undefined)[]): boolean {
     if (this.protectedAccounts.size === 0) {
       return false;
@@ -1248,8 +1379,10 @@ export class KeycloakConnector implements Connector<KeycloakExternalRef> {
         method: "DELETE",
         notFoundReason: "account_missing",
       });
-    } catch {
-      // Best-effort cleanup so a retry can recreate the account and deliver the setup email.
+    } catch (error) {
+      getAppLogger("connector-keycloak").warn("Failed to roll back a new Keycloak account", {
+        reason: error instanceof ConnectorError ? error.reason : "unknown",
+      });
     }
   }
 

@@ -8,7 +8,7 @@ export const catalog = {
   "catalog.summarySystemsOne": "in {count} system",
   "catalog.summarySystemsFew": "in {count} systems",
   "catalog.summarySystemsOther": "in {count} systems",
-  "catalog.searchPlaceholder": "Name or group",
+  "catalog.searchPlaceholder": "Name or description",
   "catalog.searchAria": "Search the catalog",
   "catalog.systemFilterLabel": "System",
   "catalog.groupBy": "Group by",
@@ -34,10 +34,7 @@ export const catalog = {
   "catalog.mine.expires": "Expires {date}",
   "catalog.openRequest": "Open request",
   "catalog.labelsForBar": "Labels are shown for {person}",
-  "catalog.footerRange": "{from}–{to} of {total}",
   "catalog.footerMore": "Showing {count} items",
-  "catalog.prevPage": "Previous page",
-  "catalog.nextPage": "Next page",
   "catalog.footerNoteAll":
     "All employees can see owners and holder counts. This is set in Settings.",
   "catalog.footerNoteRestricted":

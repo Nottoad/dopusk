@@ -1,9 +1,26 @@
 import { describe, expect, it } from "bun:test";
-import { extractFaviconLinksFromHtml } from "../src/handlers/favicon";
+import { extractFaviconLinksFromHtml, fetchSystemFavicon } from "../src/handlers/favicon";
 
 const page = new URL("https://portal.example.com/");
 
 describe("favicon HTML discovery", () => {
+  it("normalizes the fallback URL while preserving the original page path", async () => {
+    const requestedUrls: string[] = [];
+    const result = await fetchSystemFavicon(" https://portal.example.com/tools/// ", {
+      fetch: async (input) => {
+        const url = input instanceof Request ? input.url : input.toString();
+        requestedUrls.push(url);
+        return new Response(null, { status: 404 });
+      },
+    });
+
+    expect(result.ok).toBe(false);
+    expect(requestedUrls).toEqual([
+      "https://portal.example.com/tools///",
+      "https://portal.example.com/tools/favicon.ico",
+    ]);
+  });
+
   it("ignores links hidden in comments and scripts and decodes entities once", async () => {
     const html = `<!-- <link rel="icon" href="/comment.png"> -->
       <script>"<link rel='icon' href='/script.png'>"</script >

@@ -1,4 +1,4 @@
-import type { AdminSystemSummary, ConnectorErrorReason, ReconcileMode } from "@dopusk/contract";
+import type { AdminSystemSummary, ReconcileMode } from "@dopusk/contract";
 import {
   Button,
   EmptyState,
@@ -14,7 +14,7 @@ import {
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
-import { ApiError, getErrorDisplay } from "../../lib/errors";
+import { getErrorDisplay } from "../../lib/errors";
 import { useI18n } from "../../lib/i18n";
 import {
   adminSettingsQueryOptions,
@@ -32,6 +32,7 @@ import {
   readConnectionCheckResult,
 } from "../snapshot/ConnectionCheckStatus";
 import { SnapshotData } from "../snapshot/SnapshotData";
+import { getConnectorError } from "../systems/connectionCheck";
 import { toJobFailure } from "../tasks/jobFailure";
 import { useJobPoll } from "../tasks/useJobPoll";
 import { HelpPanel, StepActions, StepFrame } from "./SetupLayout";
@@ -98,7 +99,7 @@ function SystemRow({ system, runAllSeq }: SystemRowProps) {
     setPhase({ kind: "snapshot" });
     refreshMutation.mutate(system.code, {
       onSuccess: (accepted) => setRefreshTaskId(accepted.taskId),
-      onError: (err) => fail({ kind: "failed", failure: { code: reasonOf(err) } }),
+      onError: (err) => fail({ kind: "failed", failure: { code: getConnectorError(err) } }),
     });
   };
 
@@ -125,7 +126,7 @@ function SystemRow({ system, runAllSeq }: SystemRowProps) {
     setPhase({ kind: "checking" });
     checkMutation.mutate(system.code, {
       onSuccess: (accepted) => setCheckTaskId(accepted.taskId),
-      onError: (err) => fail({ kind: "failed", failure: { code: reasonOf(err) } }),
+      onError: (err) => fail({ kind: "failed", failure: { code: getConnectorError(err) } }),
     });
   };
 
@@ -206,10 +207,6 @@ function SystemRow({ system, runAllSeq }: SystemRowProps) {
       </div>
     </div>
   );
-}
-
-function reasonOf(err: unknown): ConnectorErrorReason {
-  return err instanceof ApiError && err.reason ? (err.reason as ConnectorErrorReason) : "unknown";
 }
 
 export interface SetupSystemsStepProps {
