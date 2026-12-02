@@ -10,6 +10,8 @@ interface Ref {
 
 const siteDir = resolve(import.meta.dir, "..");
 const distDir = join(siteDir, "dist");
+/** The demo panel: a separate app with its own scripts and policy, built by `site.yml`. */
+const DEMO_DIR = "demo";
 const repoRoot = resolve(siteDir, "../..");
 const REPO_FILE_RE = new RegExp(`^${REPO_URL}/(blob|tree)/main/([^#?]+)(?:#(.+))?$`);
 const RESOURCE_ATTRS: Record<string, string[]> = {
@@ -151,7 +153,14 @@ async function main(): Promise<string[]> {
     return ["apps/site/dist/index.html is missing: run `bun run site:build` first"];
   }
   const errors: string[] = [];
-  const files = listFiles(distDir).map((f) => relative(distDir, f).replaceAll("\\", "/"));
+  if (!existsSync(join(distDir, DEMO_DIR, "index.html"))) {
+    errors.push(
+      `apps/site/dist/${DEMO_DIR}/index.html is missing: run \`bun run --cwd apps/web build --mode demo --outDir ../site/dist/${DEMO_DIR}\``,
+    );
+  }
+  const files = listFiles(distDir)
+    .map((f) => relative(distDir, f).replaceAll("\\", "/"))
+    .filter((f) => !f.startsWith(`${DEMO_DIR}/`));
   for (const file of files.filter((f) => f.endsWith(".js") || f.endsWith(".mjs"))) {
     errors.push(`dist/${file}: the site ships no script`);
   }
