@@ -66,7 +66,7 @@ describe("@dopusk/i18n", () => {
   });
 
   it("interpolates templates and looks up reason codes", () => {
-    expect(translate("en", "app.running.title", { name: "dopusk" })).toBe("dopusk is running");
+    expect(translate("en", "common.dataAsOf", { time: "12:00" })).toBe("Data as of 12:00");
     expect(getReasonText("ru", "cancel", "author_cancelled")).toBe("отменена автором");
     expect(getReasonText("en", "connector", "group_missing")).toBe("group not found in the system");
   });
@@ -80,13 +80,13 @@ describe("@dopusk/i18n", () => {
     expect(missingErrors.some((e) => e.includes("extra.onlyEn"))).toBe(true);
 
     const stopWordErrors = checkCatalogs(
-      { ...ru, "app.running.title": "{name} успешно работает" },
-      { ...en, "app.running.title": "Please wait, {name} is running" },
+      { ...ru, "common.dataAsOf": "данные успешно на {time}" },
+      { ...en, "common.dataAsOf": "Please wait, data as of {time}" },
     );
     expect(stopWordErrors.some((e) => e.includes("RU stop word"))).toBe(true);
     expect(stopWordErrors.some((e) => e.includes("EN stop word"))).toBe(true);
 
-    const nbspErrors = checkCatalogs({ ...ru, "common.inRequest": "в заявке" }, en);
+    const nbspErrors = checkCatalogs({ ...ru, "common.save": "в заявке" }, en);
     expect(nbspErrors.some((e) => e.includes("missing NBSP"))).toBe(true);
 
     const dir = makeTempDir();

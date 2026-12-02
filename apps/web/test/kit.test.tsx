@@ -142,7 +142,7 @@ describe("@dopusk/web kit and lint", () => {
       const { t, toggleLocale } = useI18n();
       return (
         <div>
-          <span data-testid="msg">{t("app.running.title", { name: "dopusk" })}</span>
+          <span data-testid="msg">{t("common.dataAsOf", { time: "12:00" })}</span>
           <button type="button" onClick={toggleLocale}>
             switch
           </button>
@@ -155,9 +155,9 @@ describe("@dopusk/web kit and lint", () => {
         <Probe />
       </I18nProvider>,
     );
-    expect(screen.getByTestId("msg").textContent).toBe("dopusk is running");
+    expect(screen.getByTestId("msg").textContent).toBe("Data as of 12:00");
     fireEvent.click(screen.getByRole("button", { name: "switch" }));
-    expect(screen.getByTestId("msg").textContent).toBe("dopusk работает");
+    expect(screen.getByTestId("msg").textContent).toBe("данные на\u00a012:00");
   });
 
   it("renders EmptyState art classes without inline display override and without nested panel-b", () => {

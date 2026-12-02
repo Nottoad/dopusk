@@ -33,7 +33,6 @@ export const common = {
   "common.sendReminder": "Напомнить",
   "common.awaitingAccount": "ждёт учётку",
   "common.alreadyGranted": "уже есть",
-  "common.inRequest": "в\u00a0заявке",
   "common.needsYourDecision": "Нужно Ваше решение",
   "common.snapshotOlder": "снимок старше часа",
   "common.dataAsOf": "данные на\u00a0{time}",

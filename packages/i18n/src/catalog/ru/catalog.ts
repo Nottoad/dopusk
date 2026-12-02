@@ -30,7 +30,6 @@ export const catalog = {
   "catalog.labelsForBar": "Отметки показаны для {person}",
   "catalog.footerRange": "{from}–{to}\u00a0из\u00a0{total}",
   "catalog.footerMore": "Показано: {count}",
-  "catalog.loadMore": "Показать ещё",
   "catalog.prevPage": "Предыдущая страница",
   "catalog.nextPage": "Следующая страница",
   "catalog.footerNoteAll":
