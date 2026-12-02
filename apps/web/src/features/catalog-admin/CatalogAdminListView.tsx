@@ -548,11 +548,11 @@ export function CatalogAdminListView({ filters, onFiltersChange }: CatalogAdminL
                     ) : null}
                     {!item.isRequestable ? <Tag>{t("common.notRequestableTag")}</Tag> : null}
                   </div>
-                  <span className="sm mu mono cut">
+                  <span className="sm mu mono whitespace-normal wrap-anywhere">
                     {item.system.name} · {item.code}
                   </span>
                   <span
-                    className="sm mu mono cut catalog-admin-ext-line"
+                    className="sm mu mono whitespace-normal wrap-anywhere catalog-admin-ext-line"
                     title={item.externalObject}
                   >
                     {item.externalObject}
@@ -585,7 +585,10 @@ export function CatalogAdminListView({ filters, onFiltersChange }: CatalogAdminL
         header: () => t("catalogAdmin.colExternalObject"),
         cell: ({ row }) => (
           <div className="cell-cut catalog-admin-cut">
-            <span className="mono cut" title={row.original.externalObject}>
+            <span
+              className="mono whitespace-normal wrap-anywhere"
+              title={row.original.externalObject}
+            >
               {row.original.externalObject}
             </span>
           </div>

@@ -46,15 +46,6 @@ export function parseDateStringUtcMs(dateStr: string): number | null {
   return ms;
 }
 
-export function utcCalendarDateForFormat(value: string | number): Date | null {
-  const ms = typeof value === "number" ? value : Date.parse(value);
-  if (!Number.isFinite(ms)) {
-    return null;
-  }
-  const d = new Date(ms);
-  return new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
-}
-
 function addDaysToDateString(dateStr: string, days: number): string {
   const baseMs = parseDateStringUtcMs(dateStr);
   if (baseMs === null) {

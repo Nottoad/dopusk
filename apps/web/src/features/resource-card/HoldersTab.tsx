@@ -4,7 +4,7 @@ import type {
   EntitlementHolder,
   GrantOrigin,
 } from "@dopusk/contract";
-import { formatDate, formatRelativeTime, formatUnitDays, getReasonText } from "@dopusk/i18n";
+import { formatRelativeTime, formatUnitDays, formatUtcDate, getReasonText } from "@dopusk/i18n";
 import {
   Avatar,
   Button,
@@ -27,11 +27,7 @@ import { ShowMoreButton } from "../lists/ShowMoreButton";
 import { TableMeta } from "../lists/TableMeta";
 import { useInfiniteList } from "../lists/useInfiniteList";
 import "../lists/row-link.css";
-import {
-  computeDaysLeft,
-  computeTotalDays,
-  utcCalendarDateForFormat,
-} from "../my-access/grantDates";
+import { computeDaysLeft, computeTotalDays } from "../my-access/grantDates";
 import { BlockErrorState } from "../shell/StateScreens";
 import { RetryRevokeButton } from "./RetryRevokeButton";
 import { RevokeHolderDialog } from "./RevokeHolderDialog";
@@ -124,11 +120,9 @@ export function HoldersTab({
       columnHelper.display({
         id: "granted",
         header: () => t("resourceCard.holders.colGranted"),
-        cell: ({ row }) => {
-          const dateVal =
-            utcCalendarDateForFormat(row.original.validFrom) ?? row.original.validFrom;
-          return <span className="mono">{formatDate(dateVal, locale, "short")}</span>;
-        },
+        cell: ({ row }) => (
+          <span className="mono">{formatUtcDate(row.original.validFrom, locale)}</span>
+        ),
       }),
       columnHelper.display({
         id: "expires",
@@ -152,19 +146,17 @@ export function HoldersTab({
             remaining: remainingText,
             total: formatUnitDays(totalDays, locale),
           });
-          const expiresDate = utcCalendarDateForFormat(holder.expiresAt) ?? holder.expiresAt;
+          const dateLabel = formatUtcDate(holder.expiresAt, locale);
           return (
             <div className="col gap-1">
               <TermBar
-                dateLabel={formatDate(expiresDate, locale, "short")}
+                dateLabel={dateLabel}
                 remainingLabel={remainingLabel}
                 ratio={ratio}
                 tone={tone}
               />
               {holder.origin === "import" && holder.status === "active" && daysLeft >= 0 ? (
-                <span className="sm mu">
-                  {t("status.autoRevokeOn", { date: formatDate(expiresDate, locale, "short") })}
-                </span>
+                <span className="sm mu">{t("status.autoRevokeOn", { date: dateLabel })}</span>
               ) : null}
             </div>
           );
@@ -329,12 +321,7 @@ export function HoldersTab({
                                 low={[
                                   t(getOriginLabelKey(row.original.origin)),
                                   t("common.grantedDate", {
-                                    date: formatDate(
-                                      utcCalendarDateForFormat(row.original.validFrom) ??
-                                        row.original.validFrom,
-                                      locale,
-                                      "short",
-                                    ),
+                                    date: formatUtcDate(row.original.validFrom, locale),
                                   }),
                                 ]}
                               />
