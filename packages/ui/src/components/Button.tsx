@@ -22,6 +22,7 @@ export interface ButtonProps extends Omit<ComponentPropsWithoutRef<"button">, "c
   variant?: ButtonVariant;
   size?: ButtonSize;
   iconOnly?: boolean;
+  inline?: boolean;
   busy?: boolean;
   busyLabel?: string;
   children?: ReactNode;
@@ -31,6 +32,7 @@ export function Button({
   variant = "secondary",
   size = "sm",
   iconOnly = false,
+  inline = false,
   busy = false,
   busyLabel,
   disabled = false,
@@ -44,6 +46,7 @@ export function Button({
     VARIANT_CLASS[variant],
     SIZE_CLASS[size],
     iconOnly ? "i" : "",
+    inline ? "inline" : "",
     disabled && !busy ? "off" : "",
     className ?? "",
   ]
@@ -56,6 +59,7 @@ export function Button({
       disabled={disabled || busy}
       aria-busy={busy ? true : undefined}
       className={classes}
+      title={typeof children === "string" ? children : undefined}
       {...rest}
     >
       {busy && busyLabel ? busyLabel : children}

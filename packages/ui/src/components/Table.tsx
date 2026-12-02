@@ -57,7 +57,11 @@ export function Table<T>({
           .filter(Boolean)
           .join(" ");
         return (
-          <td key={col.key} className={cls || undefined}>
+          <td
+            key={col.key}
+            className={cls || undefined}
+            data-label={col.isActions ? undefined : col.header}
+          >
             {col.isActions ? <span>{col.render(row)}</span> : col.render(row)}
           </td>
         );

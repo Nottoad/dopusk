@@ -45,6 +45,7 @@ export function SelectField<T extends string = string>({
         }}
       >
         <BaseSelect.Trigger
+          title={selectedOption?.label ?? value}
           id={id}
           className={["fld", compact ? "c" : "", invalid ? "bad" : ""].filter(Boolean).join(" ")}
           style={{ justifyContent: "space-between", cursor: "pointer" }}

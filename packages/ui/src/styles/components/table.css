@@ -1,0 +1,53 @@
+@layer components {
+  .tbl-scroll {
+    min-width: 0;
+    max-width: 100%;
+    overflow-x: auto;
+  }
+
+  .cell-cut {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    min-width: 0;
+  }
+
+  .tbl-meta-inline {
+    display: none;
+  }
+
+  @container app (max-width: 1279px) {
+    .tbl th.col-p-low,
+    .tbl td.col-p-low {
+      display: none;
+    }
+    .tbl-meta-inline {
+      display: block;
+    }
+    .tbl th,
+    .tbl td {
+      padding-inline: 8px;
+    }
+  }
+
+  @container app (max-width: 1023px) {
+    .tbl th.col-p-med,
+    .tbl td.col-p-med {
+      display: none;
+    }
+  }
+
+  @container app (max-width: 767px) {
+    .tbl td.col-p-low,
+    .tbl td.col-p-med {
+      display: block;
+    }
+    .tbl td.col-p-low[data-label],
+    .tbl td.col-p-med[data-label] {
+      display: flex;
+    }
+    .tbl-meta-inline,
+    .tbl td:empty {
+      display: none;
+    }
+  }
+}

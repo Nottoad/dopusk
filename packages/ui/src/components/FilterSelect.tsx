@@ -29,6 +29,7 @@ export function FilterSelect<T extends string = string>({
       }}
     >
       <BaseSelect.Trigger
+        title={selectedOption?.label ?? value}
         id={id}
         aria-label={ariaLabel}
         className="fld c"

@@ -1,9 +1,4 @@
 @layer components {
-  .tbl-scroll {
-    min-width: 0;
-    overflow-x: auto;
-  }
-
   /* A minmax(0, 1fr) track adds nothing to the column's minimum width, so long data is cut instead of widening the table. */
   .catalog-admin-cut {
     display: grid;
@@ -12,7 +7,7 @@
 
   /* A readable part of the name stays when the table is at its narrowest. */
   .catalog-admin-name {
-    min-width: 56px;
+    min-width: 180px;
   }
 
   .catalog-admin-ext-line {
