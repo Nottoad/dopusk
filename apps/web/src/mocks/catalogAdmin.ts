@@ -114,7 +114,7 @@ function createInitialSystems(): AdminSystemSummary[] {
       snapshotAt: MOCK_NOW,
       snapshotMissing: false,
       mark: 0,
-      lastCheck: { ok: true, checkedAt: MOCK_NOW },
+      lastCheck: { ok: true, checkedAt: MOCK_NOW, warnings: [] },
     }),
     createAdminSystemSummary({
       code: "gitlab",
@@ -126,7 +126,7 @@ function createInitialSystems(): AdminSystemSummary[] {
       snapshotAt: MOCK_NOW,
       snapshotMissing: false,
       mark: 1,
-      lastCheck: { ok: true, checkedAt: MOCK_NOW },
+      lastCheck: { ok: true, checkedAt: MOCK_NOW, warnings: [] },
     }),
   ];
 }
