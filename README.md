@@ -5,10 +5,10 @@
   <img alt="dopusk" src="docs/design/logo/wordmark.svg" height="64">
 </picture>
 
-**Access that is requested, approved, granted and revoked on time.**
+**Access granted and revoked on time.**
 
 Self-hosted access lifecycle management for engineering teams:
-request → approval → automatic grant → expiry or extension → revocation → offboarding.
+request → approval → automatic grant → expiry or extension → revocation → offboarding, with an append-only audit log.
 
 [![CI](https://github.com/Nottoad/dopusk/actions/workflows/ci.yml/badge.svg)](https://github.com/Nottoad/dopusk/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
@@ -21,7 +21,7 @@ request → approval → automatic grant → expiry or extension → revocation 
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-18-4169e1.svg?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
 [![React](https://img.shields.io/badge/React-19-61dafb.svg?logo=react&logoColor=black)](https://react.dev/)
 
-[Features](#features) · [Architecture](#architecture) · [Quick start](#quick-start) · [Documentation](#documentation) · [Contributing](#contributing)
+[Features](#features) · [Connectors](#connectors) · [Architecture](#architecture) · [Quick start](#quick-start) · [Documentation](#documentation) · [Contributing](#contributing)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screens/readme/hero-dark.png">
@@ -36,7 +36,7 @@ request → approval → automatic grant → expiry or extension → revocation 
 
 ## Why
 
-In teams of a few dozen people, access is usually handed out by hand: a chat message, a group in the IdP, a member added in GitLab — and nobody remembers to take it back. dopusk keeps one source of truth for who should have which access, until when and who approved it, and brings the target systems to that state.
+In teams of a few dozen people, access is usually handed out by hand: a chat message, a group in an identity provider, a member added to a project — and nobody remembers to take it back. dopusk keeps one source of truth for who should have which access, until when and who approved it, and brings target systems to that state through connectors.
 
 dopusk is never in the sign-in path of your tools: if it is down, granted access keeps working.
 
@@ -50,9 +50,13 @@ dopusk is never in the sign-in path of your tools: if it is down, granted access
 - **Append-only audit log** enforced by database roles and a trigger.
 - **Web panel** in English and Russian, light and dark themes.
 
-**MVP connectors:** Keycloak (groups, group roles, membership, accounts) and GitLab (members with expiry, users). The connector kit lets you add more systems.
+## Connectors
 
-Sign-in requires Keycloak 26.8.2 or newer ([Installation](docs/INSTALL.md)).
+Connectors are idempotent and isolated inside `worker`, so new target systems can be added through the connector kit without changing request, approval or audit logic.
+
+- **Keycloak** — groups, group roles, membership and accounts. OIDC sign-in requires Keycloak 26.8.2 or newer ([Installation](docs/INSTALL.md)).
+- **GitLab** — project and group members with expiry, users.
+- **Connector kit** — extensible interface (`packages/connector-kit`) for adding more systems.
 
 ## Architecture
 
@@ -66,9 +70,9 @@ One image, one PostgreSQL database, one entry point `dopusk <command>`:
 | `dopusk admin` | break-glass commands |
 
 ```
- browser ──HTTPS──> api ──SQL──> PostgreSQL <──SQL── worker ──> IdP (accounts, groups)
-                     │                                 ├──────> GitLab
-                     └─OIDC──> IdP (sign-in only)      └──────> messenger
+ browser ──HTTPS──> api ──SQL──> PostgreSQL <──SQL── worker ──> target systems (via connectors)
+                     │                                 └──────> notifications (email, messenger)
+                     └─OIDC──> IdP (sign-in only)
 ```
 
 - `api` and `worker` talk only through the database.

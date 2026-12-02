@@ -399,7 +399,7 @@ function checkManifest(
         key === "." ||
         key === "./testing" ||
         (isConnectorPkg(ws.name) && key === "./schema") ||
-        (ws.name === "@dopusk/ui" && key === "./styles.css");
+        (ws.name === "@dopusk/ui" && (key === "./styles.css" || key === "./art"));
       if (!allowedKey) {
         errors.push(`${relManifest}: disallowed export key "${key}"`);
       } else if (key === "." && target !== "./src/index.ts") {
@@ -410,6 +410,8 @@ function checkManifest(
         errors.push(`${relManifest}: export "./testing" must point to "./testing/index.ts"`);
       } else if (key === "./styles.css" && target !== "./src/styles/index.css") {
         errors.push(`${relManifest}: export "./styles.css" must point to "./src/styles/index.css"`);
+      } else if (key === "./art" && target !== "./src/art/dopusk-art.ts") {
+        errors.push(`${relManifest}: export "./art" must point to "./src/art/dopusk-art.ts"`);
       }
     }
   }

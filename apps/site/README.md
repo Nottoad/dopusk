@@ -4,6 +4,7 @@ Source of `https://dopusk.dev`: one page in English (`/`) and Russian (`/ru/`) a
 
 - **No script, no third-party requests.** Each page is plain HTML with one stylesheet. Its Content Security Policy forbids scripts and anything from another origin. Fonts, styles and pictures come from this repository.
 - **Styles from `@dopusk/ui`.** `src/site.css` imports `@dopusk/ui/styles.css`; the landing classes live in [`packages/ui/src/styles/components/site.css`](../../packages/ui/src/styles/components/site.css). The theme follows the system: the build repeats the `.dk.dark` palette of `tokens.css` under `prefers-color-scheme: dark` and fails if that block is missing.
+- **Graphics** come from `@dopusk/ui/art` (`heroArt`, `connectorMark`, `stateArt`), `src/icons.ts` (panel stroke icons), and `src/arch-diagram.ts` (localized responsive SVG architecture diagram), all themed with CSS tokens and zero inline `style` attributes.
 - **Copy** lives in `src/messages/en.ts` and `src/messages/ru.ts`, both of the shape in `src/messages/types.ts`, and follows [WRITING.md](../../docs/WRITING.md). Russian copy writes non-breaking spaces as `\u00a0`, like the panel catalogs. Backticks mark inline code.
 - **Pictures** are referenced from `docs/screens/` and `docs/design/logo/`, not copied. The link preview is `docs/screens/readme/hero-light.png`, published as `og.png`.
 - `index.html`, `ru/index.html` and `404.html` are stubs: `vite.config.ts` renders each page with `src/render.ts`.

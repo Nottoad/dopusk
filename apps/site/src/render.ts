@@ -1,4 +1,7 @@
-import type { Item, Messages, RepoLink } from "./messages/types.ts";
+import { connectorMark, heroArt, stateArt } from "@dopusk/ui/art";
+import { renderArchDiagram } from "./arch-diagram.ts";
+import { icon } from "./icons.ts";
+import type { Messages, RepoLink } from "./messages/types.ts";
 
 export const SITE_URL = "https://dopusk.dev";
 export const REPO_URL = "https://github.com/Nottoad/dopusk";
@@ -9,8 +12,8 @@ const CSP =
   "default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'";
 
 const STAND_COMMANDS = [
-  `git clone ${REPO_URL}.git && cd dopusk`,
-  "bun install",
+  `git clone ${REPO_URL}.git`,
+  "cd dopusk && bun install",
   "bun run stand:up",
   "bun run stand:seed",
 ];
@@ -30,14 +33,19 @@ function inline(text: string): string {
   return esc(text).replace(/`([^`]+)`/g, "<code>$1</code>");
 }
 
+function stripInlineStyle(svg: string): string {
+  return svg.replace(/\s+style="[^"]*"/g, "");
+}
+
 export function repoUrl(path: string): string {
   const [target = "", fragment] = path.split("#");
   const kind = target.endsWith("/") ? "tree" : "blob";
   return `${REPO_URL}/${kind}/main/${target.replace(/\/$/, "")}${fragment ? `#${fragment}` : ""}`;
 }
 
-function repoLink(link: RepoLink): string {
-  return `<a href="${repoUrl(link.path)}">${esc(link.label)}</a>`;
+function repoLink(link: RepoLink, extraClass = ""): string {
+  const cls = extraClass ? ` class="${extraClass}"` : "";
+  return `<a${cls} href="${repoUrl(link.path)}">${esc(link.label)}</a>`;
 }
 
 function themed(asset: AssetUrl, light: string, dark: string, img: string): string {
@@ -101,25 +109,20 @@ function head(
   ].join("\n");
 }
 
-function section(id: string, title: string, body: string, extraClass = ""): string {
-  return `<section id="${id}" class="panel site-sec${extraClass}" aria-labelledby="${id}-h">
+function sectionHead(id: string, eyebrow: string, title: string, lead?: string): string {
+  return `<div class="site-head">
+<span class="site-kicker">${esc(eyebrow)}</span>
 <h2 id="${id}-h" class="site-h2">${esc(title)}</h2>
-${body}
-</section>`;
-}
-
-function item(i: Item, extra = ""): string {
-  return `<div class="site-item"><h3 class="site-h3">${esc(i.title)}</h3><p class="site-tx">${inline(i.text)}</p>${extra}</div>`;
-}
-
-function list(points: readonly string[]): string {
-  return `<ul class="site-list">${points.map((p) => `<li>${inline(p)}</li>`).join("")}</ul>`;
+${lead ? `<p class="site-lead">${inline(lead)}</p>` : ""}
+</div>`;
 }
 
 export function renderHome(m: Messages, all: readonly Messages[], asset: AssetUrl): string {
   const other = all.filter((l) => l !== m);
   const nav = [
+    ["how-it-works", m.nav.how],
     ["features", m.nav.features],
+    ["connectors", m.nav.connectors],
     ["how-it-runs", m.nav.runs],
     ["install", m.nav.install],
     ["documentation", m.nav.docs],
@@ -129,22 +132,91 @@ export function renderHome(m: Messages, all: readonly Messages[], asset: AssetUr
   const languages = other
     .map(
       (l) =>
-        `<a class="site-lang" href="${l.path}" hreflang="${l.locale}" lang="${l.locale}">${esc(l.languageName)}</a>`,
+        `<a class="site-lang" href="${l.path}" hreflang="${l.locale}" lang="${l.locale}">${icon("globe", 16)}<span>${esc(l.languageName)}</span></a>`,
     )
     .join("");
-  const hero = themed(
-    asset,
-    "docs/screens/readme/hero-light.png",
-    "docs/screens/readme/hero-dark.png",
-    `class="site-shot" width="${OG_IMAGE.width}" height="${OG_IMAGE.height}" alt="${esc(m.hero.imageAlt)}"`,
-  );
-  const steps = m.lifecycle.steps
+
+  const heroGraphic = heroArt({ theme: "vars", label: m.hero.artLabel });
+
+  const stepsHtml = m.how.steps
+    .map(
+      (s, i) => `<li class="site-step">
+<div class="site-step-top"><span class="site-ic" aria-hidden="true">${icon(s.icon, 18)}</span><span class="site-step-n" aria-hidden="true">0${i + 1}</span></div>
+<h3 class="site-h3">${esc(s.title)}</h3>
+<p class="site-tx">${inline(s.text)}</p>
+</li>`,
+    )
+    .join("");
+
+  const screenRadios = m.panel.screens
     .map(
       (s, i) =>
-        `<li class="site-item"><span class="site-num" aria-hidden="true">${i + 1}</span><h3 class="site-h3">${esc(s.title)}</h3><p class="site-tx">${inline(s.text)}</p></li>`,
+        `<input class="site-shot-radio" type="radio" name="panel-screen" id="shot-${s.id}"${i === 0 ? " checked" : ""}>`,
     )
     .join("");
+  const screenTabs = m.panel.screens
+    .map(
+      (s) =>
+        `<label class="site-shot-tab" for="shot-${s.id}">${icon(s.icon, 16)}<span>${esc(s.label)}</span></label>`,
+    )
+    .join("");
+  const screenFigures = m.panel.screens
+    .map(
+      (s, i) => `<figure class="site-shot-panel" data-screen="${s.id}">
+<div class="site-window">
+<div class="site-window-bar" aria-hidden="true"><span class="site-dot"></span><span class="site-dot"></span><span class="site-dot"></span><span class="site-window-title">${esc(s.label)}</span></div>
+<img class="site-shot-img" src="${asset(s.src)}" width="1440" height="900" alt="${esc(s.alt)}"${i > 0 ? ' loading="lazy"' : ""}>
+</div>
+<figcaption class="site-shot-cap">${esc(s.caption)}</figcaption>
+</figure>`,
+    )
+    .join("");
+
+  const featureCards = m.features.cards
+    .map(
+      (c) => `<article class="site-card">
+<span class="site-ic" aria-hidden="true">${icon(c.icon, 18)}</span>
+<h3 class="site-h3">${esc(c.title)}</h3>
+<p class="site-tx">${inline(c.text)}</p>
+</article>`,
+    )
+    .join("");
+
+  const connectorCards = m.connectors.items
+    .map(
+      (c) => `<article class="site-conn">
+<div class="site-conn-top">
+<span class="site-conn-mark" aria-hidden="true">${connectorMark(c.kind, { size: 48, theme: "vars" })}</span>
+<span class="tag${c.kind === "kit" ? " now" : ""}">${esc(c.badge)}</span>
+</div>
+<h3 class="site-h3">${esc(c.title)}</h3>
+<p class="site-tx">${inline(c.text)}</p>
+</article>`,
+    )
+    .join("");
+
+  const archHtml = renderArchDiagram(m.runs.arch);
+  const archFacts = m.runs.facts.map((f) => `<li class="site-fact">${inline(f)}</li>`).join("");
+
   const commands = STAND_COMMANDS.map(esc).join("\n");
+  const deployOptions = m.install.options
+    .map(
+      (o) => `<div class="site-opt">
+<div class="site-opt-head"><span class="site-ic sm" aria-hidden="true">${icon(o.icon, 16)}</span><h3 class="site-h3">${esc(o.title)}</h3></div>
+<p class="site-tx">${inline(o.text)}</p>
+<p class="site-link-row">${repoLink(o.link, "site-link")}</p>
+</div>`,
+    )
+    .join("");
+
+  const docsGroups = m.docs.groups
+    .map(
+      (g) => `<div class="site-doc-col">
+<h3 class="site-doc-h">${esc(g.title)}</h3>
+<ul class="site-doc-list">${g.links.map((l) => `<li>${repoLink(l)}</li>`).join("")}</ul>
+</div>`,
+    )
+    .join("");
 
   return `<!doctype html>
 <html lang="${m.locale}" class="dk">
@@ -154,66 +226,108 @@ ${head(m, all, asset, { title: m.meta.title, description: m.meta.description, in
 <header class="site-bar"><div class="site-wrap site-top">
 ${wordmark(asset, m.path)}
 <nav class="site-nav" aria-label="${esc(m.nav.label)}">${nav}</nav>
-<div class="site-acts">${languages}<a class="btn s" href="${REPO_URL}">${esc(m.nav.github)}</a></div>
+<div class="site-acts">${languages}<a class="btn s" href="${REPO_URL}">${esc(m.nav.github)} ${icon("arrowUpRight", 14)}</a></div>
 </div></header>
-<main id="main" class="site-wrap site-main">
-<section class="panel" aria-labelledby="top-h">
-<div class="site-hero">
+
+<main id="main" class="site-main">
+<section class="site-band site-hero-band" aria-labelledby="top-h">
+<div class="site-wrap site-hero-grid">
+<div class="site-hero-copy">
+<span class="site-pill-eyebrow">${esc(m.hero.eyebrow)}</span>
 <h1 id="top-h" class="site-h1">${esc(m.hero.title)}</h1>
-<p class="site-lead">${inline(m.hero.lead)}</p>
-<div class="site-btns"><a class="btn p m" href="#install">${esc(m.hero.primary)}</a><a class="btn s m" href="${REPO_URL}">${esc(m.hero.secondary)}</a></div>
+<p class="site-hero-lead">${inline(m.hero.lead)}</p>
+<div class="site-btns">
+<a class="btn p l" href="#install">${esc(m.hero.primary)}</a>
+<a class="btn s l" href="${REPO_URL}">${esc(m.hero.secondary)}</a>
+</div>
 <p class="site-status">${esc(m.hero.status)}</p>
 </div>
-${hero}
+<div class="site-art-stage">${heroGraphic}</div>
+</div>
 </section>
-${section("why", m.why.title, `<div class="site-cols">${m.why.items.map((i) => item(i)).join("")}</div>`)}
-${section("lifecycle", m.lifecycle.title, `<ol class="site-steps">${steps}</ol>`)}
-${section(
-  "features",
-  m.features.title,
-  `<div class="site-cols">${m.features.groups
-    .map(
-      (g) =>
-        `<div class="site-item"><h3 class="site-h3">${esc(g.title)}</h3>${list(g.points)}</div>`,
-    )
-    .join("")}</div>`,
-)}
-${section("connectors", m.connectors.title, `<div class="site-cols">${m.connectors.items.map((i) => item(i)).join("")}</div>`)}
-${section(
-  "how-it-runs",
-  m.runs.title,
-  `<p class="site-lead">${inline(m.runs.lead)}</p>
-<pre class="site-pre" role="img" aria-label="${esc(m.runs.diagramLabel)}" tabindex="0">${esc(m.runs.diagram)}</pre>
-${list(m.runs.facts)}
-<p class="site-tx">${repoLink(m.runs.link)}</p>`,
-)}
-${section(
-  "install",
-  m.install.title,
-  `<div class="site-cols lead-wide">${item(
-    m.install.stand,
-    `<pre class="site-pre fill" tabindex="0"><code>${commands}</code></pre><p class="site-tx">${repoLink(m.install.stand.link)}</p>`,
-  )}${m.install.options.map((o) => item(o, `<p class="site-tx">${repoLink(o.link)}</p>`)).join("")}</div>`,
-)}
-${section(
-  "documentation",
-  m.docs.title,
-  `${m.docs.note ? `<p class="site-tx">${esc(m.docs.note)}</p>` : ""}<div class="site-cols">${m.docs.groups
-    .map(
-      (g) =>
-        `<div class="site-item"><h3 class="site-h3">${esc(g.title)}</h3><ul class="site-list plain">${g.links.map((l) => `<li>${repoLink(l)}</li>`).join("")}</ul></div>`,
-    )
-    .join("")}</div>`,
-)}
+
+<section id="how-it-works" class="site-band surface" aria-labelledby="how-it-works-h">
+<div class="site-wrap site-stack">
+${sectionHead("how-it-works", m.how.eyebrow, m.how.title, m.how.lead)}
+<ol class="site-steps">${stepsHtml}</ol>
+</div>
+</section>
+
+<section id="panel" class="site-band" aria-labelledby="panel-h">
+<div class="site-wrap site-stack">
+${sectionHead("panel", m.panel.eyebrow, m.panel.title, m.panel.lead)}
+<div class="site-shots">
+${screenRadios}
+<div class="site-shot-tabs" role="group" aria-label="${esc(m.panel.switcherLabel)}">${screenTabs}</div>
+<div class="site-shot-stage">${screenFigures}</div>
+</div>
+</div>
+</section>
+
+<section id="features" class="site-band divider" aria-labelledby="features-h">
+<div class="site-wrap site-stack">
+${sectionHead("features", m.features.eyebrow, m.features.title, m.features.lead)}
+<div class="site-cards">${featureCards}</div>
+</div>
+</section>
+
+<section id="connectors" class="site-band surface" aria-labelledby="connectors-h">
+<div class="site-wrap site-stack">
+${sectionHead("connectors", m.connectors.eyebrow, m.connectors.title, m.connectors.lead)}
+<div class="site-conns">${connectorCards}</div>
+</div>
+</section>
+
+<section id="how-it-runs" class="site-band" aria-labelledby="how-it-runs-h">
+<div class="site-wrap site-stack">
+${sectionHead("how-it-runs", m.runs.eyebrow, m.runs.title, m.runs.lead)}
+${archHtml}
+<ul class="site-facts">${archFacts}</ul>
+<p class="site-link-row">${repoLink(m.runs.link, "site-link")}</p>
+</div>
+</section>
+
+<section id="install" class="site-band site-cta-band" aria-labelledby="install-h">
+<div class="site-wrap">
+<div class="site-cta-box">
+<div class="site-cta-copy">
+${sectionHead("install", m.install.eyebrow, m.install.title, m.install.lead)}
+<div class="site-opts">${deployOptions}</div>
+</div>
+<div class="site-cta-term">
+<div class="site-term-head"><span class="site-ic sm" aria-hidden="true">${icon("terminal", 14)}</span><span>${esc(m.install.standHeader)}</span></div>
+<pre class="site-pre" tabindex="0"><code>${commands}</code></pre>
+<p class="site-term-note">${esc(m.install.standNote)}</p>
+<div class="site-btns">
+<a class="btn p m" href="${repoUrl(m.install.standLink.path)}">${esc(m.install.standCta)}</a>
+<a class="btn s m" href="${REPO_URL}">${esc(m.install.githubCta)}</a>
+</div>
+</div>
+</div>
+</div>
+</section>
 </main>
-<footer class="site-bar end"><div class="site-wrap site-foot">
+
+<footer id="documentation" class="site-footer" aria-labelledby="documentation-h">
+<div class="site-wrap">
+<div class="site-docs">
+<div class="site-docs-brand">
+${wordmark(asset, m.path)}
+<h2 id="documentation-h" class="site-doc-title">${esc(m.docs.title)}</h2>
+${m.docs.note ? `<p class="site-doc-note">${esc(m.docs.note)}</p>` : ""}
+</div>
+<div class="site-docs-grid">${docsGroups}</div>
+</div>
+<div class="site-foot">
 ${repoLink({ label: m.footer.license, path: "LICENSE" })}
 <span>${esc(m.footer.copyright)}</span>
 <span class="sp"></span>
 <a href="${REPO_URL}">${esc(m.footer.github)}</a>
 ${repoLink({ label: m.footer.security, path: "SECURITY.md" })}
 <span>${esc(m.footer.privacy)}</span>
-</div></footer>
+</div>
+</div>
+</footer>
 </body>
 </html>
 `;
@@ -222,10 +336,11 @@ ${repoLink({ label: m.footer.security, path: "SECURITY.md" })}
 export function renderNotFound(all: readonly Messages[], asset: AssetUrl): string {
   const [first] = all;
   if (!first) throw new Error("no locale to render the 404 page");
+  const art = stripInlineStyle(stateArt("notfound", { dir: "B", theme: "vars", size: "l" }));
   const blocks = all
     .map((m, i) => {
       const tag = i === 0 ? "h1" : "h2";
-      return `<section class="panel site-sec site-404" lang="${m.locale}">
+      return `<section class="site-404-block" lang="${m.locale}">
 <${tag} class="site-h2">${esc(m.notFound.title)}</${tag}>
 <p class="site-tx">${esc(m.notFound.text)}</p>
 <div class="site-btns"><a class="btn s m" href="${m.path}">${esc(m.notFound.home)}</a></div>
@@ -237,8 +352,9 @@ export function renderNotFound(all: readonly Messages[], asset: AssetUrl): strin
 ${head(first, all, asset, { title: `${first.notFound.title} — dopusk`, indexed: false })}
 <body>
 <header class="site-bar"><div class="site-wrap site-top">${wordmark(asset, first.path)}</div></header>
-<main class="site-wrap site-main">
-${blocks}
+<main class="site-wrap site-404-main">
+<div class="site-404-art">${art}</div>
+<div class="site-404-grid">${blocks}</div>
 </main>
 </body>
 </html>

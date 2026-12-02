@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./art": "./src/art/dopusk-art.ts",
     "./styles.css": "./src/styles/index.css"
   },
   "scripts": {

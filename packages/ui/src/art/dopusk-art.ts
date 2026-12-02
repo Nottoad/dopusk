@@ -515,3 +515,164 @@ export function signMark(size = 32, theme: Theme = "vars"): string {
       `<path d="M13 11.5a8.5 8.5 0 1 1 0 17a8.5 8.5 0 1 1 0-17ZM13 15.5a4.5 4.5 0 1 0 0 9a4.5 4.5 0 1 0 0-9ZM17.5 3H21.5V28H17.5Z" fill="${c.ink}"></path>`,
   );
 }
+
+export type ConnectorKind = "keycloak" | "gitlab" | "kit";
+
+export interface ConnectorMarkOptions {
+  size?: 24 | 32 | 40 | 48 | 56;
+  theme?: Theme;
+  label?: string;
+}
+
+function connectorGlyph(kind: ConnectorKind, c: Ink): string {
+  switch (kind) {
+    case "keycloak":
+      return (
+        path("M7.5 6.5H24.5V17.5L16 25.5L7.5 17.5Z", c.ink, 3.2) +
+        ring(16, 13.5, 3, 3, c.ink) +
+        rect(14.5, 16.5, 3, 4.5, c.ink)
+      );
+    case "gitlab":
+      return (
+        path("M10 13V16.5H22V13M16 16.5V19.5", c.ink, 3.2) +
+        ring(10, 9.5, 3, 3, c.ink) +
+        ring(22, 9.5, 3, 3, c.ink) +
+        ring(16, 22.5, 3, 3, c.ink)
+      );
+    case "kit":
+      return (
+        rect(6.5, 6.5, 7.5, 7.5, c.ink) +
+        rect(6.5, 18, 7.5, 7.5, c.ink) +
+        rect(18, 18, 7.5, 7.5, c.ink) +
+        bits(18, 6.5, c.accent, 0.9)
+      );
+  }
+}
+
+function cleanSvg(w: number, h: number, vb: string, body: string, label?: string): string {
+  const a11y = label ? `role="img" aria-label="${label}"` : 'aria-hidden="true"';
+  return `<svg ${a11y} width="${w}" height="${h}" viewBox="${vb}" fill="none">${body}</svg>`;
+}
+
+export function connectorMark(kind: ConnectorKind, o: ConnectorMarkOptions = {}): string {
+  const size = o.size ?? 40;
+  const c = INK[o.theme ?? "vars"];
+  const k = 32 / size;
+  const rx = (size === 24 ? 6 : 8) * k;
+  return cleanSvg(
+    size,
+    size,
+    "0 0 32 32",
+    `<rect width="32" height="32" rx="${n(rx)}" fill="${c.disc}"></rect>${connectorGlyph(kind, c)}`,
+    o.label,
+  );
+}
+
+export interface HeroArtOptions {
+  theme?: Theme;
+  label?: string;
+}
+
+export function heroArt(o: HeroArtOptions = {}): string {
+  const c = INK[o.theme ?? "vars"];
+  const stroke = (d: string, col = c.ink, sw = 2.5, dash = "") =>
+    `<path d="${d}" fill="none" stroke="${col}" stroke-width="${n(sw)}" stroke-linecap="butt" stroke-linejoin="miter"${dash ? ` stroke-dasharray="${dash}"` : ""}></path>`;
+
+  // Corner architectural registration marks
+  const corners =
+    stroke("M16 28V16H28", c.line, 1.5) +
+    stroke("M544 28V16H532", c.line, 1.5) +
+    stroke("M16 332V344H28", c.line, 1.5) +
+    stroke("M544 332V344H532", c.line, 1.5);
+
+  // Left: access catalog request card
+  const catalogCard =
+    `<rect x="34" y="108" width="136" height="144" rx="10" fill="${c.card}" stroke="${c.line}" stroke-width="2"></rect>` +
+    stroke("M34 140H170", c.line, 1.5) +
+    rect(50, 121, 56, 6, c.ink) +
+    rect(120, 121, 34, 6, c.tint) +
+    // Row 1: checked item (ink)
+    rect(50, 158, 14, 14, c.ink) +
+    stroke("M53.5 165L56.2 167.8L61 162", c.card, 2) +
+    rect(74, 162, 74, 6, c.ink) +
+    // Row 2: active requested item (terracotta)
+    rect(50, 188, 14, 14, c.accent) +
+    stroke("M53.5 195L56.2 197.8L61 192", c.card, 2) +
+    rect(74, 192, 58, 6, c.ink2) +
+    // Row 3: unselected item
+    `<rect x="51" y="219" width="12" height="12" fill="none" stroke="${c.tint}" stroke-width="2"></rect>` +
+    rect(74, 222, 66, 6, c.tint);
+
+  // Request -> centerpiece conduit
+  const leftConduit =
+    stroke("M170 180H202", c.ink, 2.5) + stroke("M195 173L202 180L195 187", c.ink, 2.5);
+
+  // Top-center: two-step approval gate
+  const approvalGate =
+    `<circle cx="252" cy="52" r="16" fill="${c.card}" stroke="${c.ink}" stroke-width="3"></circle>` +
+    stroke("M245 52L250 57L260 46", c.ink, 3) +
+    stroke("M268 52H292", c.ink, 3) +
+    `<circle cx="308" cy="52" r="16" fill="${c.card}" stroke="${c.ink}" stroke-width="3"></circle>` +
+    rect(301, 49.5, 14, 5, c.accent) +
+    stroke("M280 68V98", c.ink, 2.5) +
+    stroke("M273 91L280 98L287 91", c.ink, 2.5);
+
+  // Centerpiece: iconic d-key on architectural disc
+  const keyCenter =
+    `<circle cx="280" cy="180" r="76" fill="none" stroke="${c.line}" stroke-width="1.5" stroke-dasharray="4 6"></circle>` +
+    disc(280, 180, 64, c.disc) +
+    `<g transform="translate(238 139) scale(2.65)">` +
+    bits(19, 3, c.accent) +
+    `<path d="M13 11.5a8.5 8.5 0 1 1 0 17a8.5 8.5 0 1 1 0-17ZM13 15.5a4.5 4.5 0 1 0 0 9a4.5 4.5 0 1 0 0-9ZM17.5 3H21.5V28H17.5Z" fill="${c.ink}"></path>` +
+    `</g>`;
+
+  // Bottom-center: timed expiry hourglass
+  const expiryTimer =
+    stroke("M280 256V280", c.tint, 2.5) +
+    stroke("M264 286H296", c.ink, 3) +
+    stroke("M264 334H296", c.ink, 3) +
+    stroke("M268 286V294L280 310L268 326V334", c.ink, 2.5) +
+    stroke("M292 286V294L280 310L292 326V334", c.ink, 2.5) +
+    shape("M272 331H288L280 319Z", c.tint) +
+    rect(278, 312.5, 4, 6, c.accent);
+
+  // Right distribution bus -> target systems
+  const bus =
+    stroke("M344 180H384", c.ink, 2.5) +
+    stroke("M384 96V264", c.ink, 2.5) +
+    stroke("M384 96H412", c.ink, 2.5) +
+    stroke("M406 90L412 96L406 102", c.ink, 2.5) +
+    stroke("M384 180H412", c.ink, 2.5) +
+    stroke("M406 174L412 180L406 186", c.ink, 2.5) +
+    stroke("M384 264H412", c.tint, 2.5, "4 4") +
+    stroke("M406 258L412 264L406 270", c.tint, 2.5) +
+    // Reconciliation feedback loop from systems back to expiry/audit
+    stroke("M472 292V310H314", c.line, 1.5, "4 4") +
+    stroke("M320 305L314 310L320 315", c.tint, 2);
+
+  // Right column: 3 modular connector system cards
+  const systemCard = (y: number, kind: ConnectorKind, dashed: boolean) =>
+    `<rect x="418" y="${y}" width="108" height="56" rx="10" fill="${c.card}" stroke="${dashed ? c.tint : c.line}" stroke-width="2"${dashed ? ' stroke-dasharray="5 4"' : ""}></rect>` +
+    `<g transform="translate(430 ${y + 12})">` +
+    `<rect width="32" height="32" rx="8" fill="${c.disc}"></rect>${connectorGlyph(kind, c)}` +
+    `</g>` +
+    rect(472, y + 18, 40, 6, dashed ? c.tint : c.ink) +
+    rect(472, y + 31, 28, 5, c.tint);
+
+  return cleanSvg(
+    560,
+    360,
+    "0 0 560 360",
+    corners +
+      catalogCard +
+      leftConduit +
+      approvalGate +
+      keyCenter +
+      expiryTimer +
+      bus +
+      systemCard(68, "keycloak", false) +
+      systemCard(152, "gitlab", false) +
+      systemCard(236, "kit", true),
+    o.label,
+  );
+}

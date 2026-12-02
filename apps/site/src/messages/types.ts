@@ -1,3 +1,6 @@
+import type { ConnectorKind } from "@dopusk/ui/art";
+import type { IconName } from "../icons.ts";
+
 export type Locale = "en" | "ru";
 
 /** A file or, with a trailing slash, a directory of the repository. */
@@ -6,9 +9,62 @@ export interface RepoLink {
   path: string;
 }
 
-export interface Item {
+export interface StepItem {
+  icon: IconName;
   title: string;
   text: string;
+}
+
+export interface FeatureCard {
+  icon: IconName;
+  title: string;
+  text: string;
+}
+
+export interface ConnectorCard {
+  kind: ConnectorKind;
+  title: string;
+  badge: string;
+  text: string;
+}
+
+export interface ScreenTab {
+  id: string;
+  icon: IconName;
+  label: string;
+  caption: string;
+  src: string;
+  alt: string;
+}
+
+export interface ArchLabels {
+  ariaLabel: string;
+  https: string;
+  sql: string;
+  oidc: string;
+  browser: string;
+  browserSub: string;
+  api: string;
+  apiSub: string;
+  idp: string;
+  idpSub: string;
+  db: string;
+  dbSub: string;
+  dbNote: string;
+  worker: string;
+  workerSub: string;
+  systems: string;
+  systemsSub: string;
+  systemsExamples: string;
+  notify: string;
+  notifySub: string;
+}
+
+export interface DeployOption {
+  icon: IconName;
+  title: string;
+  text: string;
+  link: RepoLink;
 }
 
 /** Copy of one locale. Inline `code` in backticks is rendered in mono; everything else is text. */
@@ -21,38 +77,73 @@ export interface Messages {
   skip: string;
   nav: {
     label: string;
+    how: string;
     features: string;
+    connectors: string;
     runs: string;
     install: string;
     docs: string;
     github: string;
   };
   hero: {
+    eyebrow: string;
     title: string;
     lead: string;
     primary: string;
     secondary: string;
     status: string;
+    artLabel: string;
     imageAlt: string;
   };
-  why: { title: string; items: Item[] };
-  lifecycle: { title: string; steps: Item[] };
-  features: { title: string; groups: { title: string; points: string[] }[] };
-  connectors: { title: string; items: Item[] };
-  runs: {
+  how: {
+    eyebrow: string;
     title: string;
     lead: string;
-    diagram: string;
-    diagramLabel: string;
+    steps: StepItem[];
+  };
+  panel: {
+    eyebrow: string;
+    title: string;
+    lead: string;
+    switcherLabel: string;
+    screens: ScreenTab[];
+  };
+  features: {
+    eyebrow: string;
+    title: string;
+    lead: string;
+    cards: FeatureCard[];
+  };
+  connectors: {
+    eyebrow: string;
+    title: string;
+    lead: string;
+    items: ConnectorCard[];
+  };
+  runs: {
+    eyebrow: string;
+    title: string;
+    lead: string;
+    arch: ArchLabels;
     facts: string[];
     link: RepoLink;
   };
   install: {
+    eyebrow: string;
     title: string;
-    stand: Item & { link: RepoLink };
-    options: (Item & { link: RepoLink })[];
+    lead: string;
+    standHeader: string;
+    standNote: string;
+    standCta: string;
+    standLink: RepoLink;
+    githubCta: string;
+    options: DeployOption[];
   };
-  docs: { title: string; note?: string; groups: { title: string; links: RepoLink[] }[] };
+  docs: {
+    title: string;
+    note?: string;
+    groups: { title: string; links: RepoLink[] }[];
+  };
   footer: {
     license: string;
     copyright: string;
