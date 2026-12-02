@@ -278,7 +278,7 @@ const mailAddressSchema = z.email();
 
 export function parseMailbox(value: string): Mailbox | undefined {
   const trimmed = value.trim();
-  const named = /^(?:"([^"\r\n<>]*)"|([^"\r\n<>]*?))\s*<([^\s<>,;"]+)>$/.exec(trimmed);
+  const named = /^(?:"([^"\r\n<>]*)"\s*|([^"\r\n<>]*))<([^\s<>,;"]+)>$/.exec(trimmed);
   const address = named ? named[3] : trimmed;
   if (address === undefined || !mailAddressSchema.safeParse(address).success) {
     return undefined;

@@ -87,7 +87,7 @@ export async function getKeycloakGroupMemberUsernames(groupPath: string): Promis
 
 export async function createKeycloakUser(prefix: string): Promise<E2eUser> {
   const token = await getKeycloakMasterToken();
-  const suffix = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  const suffix = `${Date.now().toString(36)}${crypto.randomUUID().replaceAll("-", "")}`;
   const username = `e2e${prefix}${suffix}`;
   const firstName = "E2E";
   const lastName = `${prefix.toUpperCase()} ${suffix}`;
