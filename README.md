@@ -1,7 +1,7 @@
 <div align="center">
 
-<img alt="dopusk" src="docs/design/logo/wordmark.svg#gh-light-mode-only" height="64">
-<img alt="dopusk" src="docs/design/logo/wordmark-dark.svg#gh-dark-mode-only" height="64">
+<img alt="dopusk" src="docs/design/logo/wordmark.svg#gh-light-mode-only" width="190">
+<img alt="dopusk" src="docs/design/logo/wordmark-dark.svg#gh-dark-mode-only" width="190">
 
 **Access granted and revoked on time.**
 
