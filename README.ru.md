@@ -10,6 +10,9 @@
 Self-hosted управление жизненным циклом доступов для инженерных команд:
 заявка → согласование → автоматическая выдача → истечение срока или продление → отзыв → оффбординг.
 
+<img alt="Жизненный цикл доступа dopusk в виде циферблата: заявка, согласование, выдача, срок, который заканчивается вовремя, сверка" src="docs/screens/readme/dial-ru-light.svg#gh-light-mode-only" width="560">
+<img alt="Жизненный цикл доступа dopusk в виде циферблата: заявка, согласование, выдача, срок, который заканчивается вовремя, сверка" src="docs/screens/readme/dial-ru-dark.svg#gh-dark-mode-only" width="560">
+
 [![CI](https://github.com/Nottoad/dopusk/actions/workflows/ci.yml/badge.svg)](https://github.com/Nottoad/dopusk/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![Status: early development](https://img.shields.io/badge/status-early%20development-orange.svg)](#статус)
@@ -23,12 +26,14 @@ Self-hosted управление жизненным циклом доступо�
 
 [Возможности](#возможности) · [Архитектура](#архитектура) · [Быстрый старт](#быстрый-старт) · [Документация](#документация) · [Участие](#участие)
 
+[![Открыть в GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/Nottoad/dopusk?quickstart=1)
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screens/readme/hero-dark.png">
   <img alt="Веб-панель dopusk: заявка на доступ, ожидающая согласования, каталог доступов и отчёт сверки" src="docs/screens/readme/hero-light.png" width="100%">
 </picture>
 
-<sub>Другие экраны: <a href="docs/screens/">docs/screens/</a> (русский интерфейс). Картинку выше пересобирает <code>bun run screens:readme</code>.</sub>
+<sub>Другие экраны: <a href="docs/screens/">docs/screens/</a> (русский интерфейс). Картинку панели пересобирает <code>bun run screens:readme</code>, циферблат — <code>bun run --cwd apps/site readme-dial</code>.</sub>
 
 </div>
 

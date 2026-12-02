@@ -20,6 +20,7 @@ const STAND_TEST_DOMAIN = "example.com";
 const STAND_TEST_USER_PASS = "test-user-password";
 const STAND_ADMIN_USER = "dopusk-admin";
 const STAND_SIGNIN_PROVIDER = "keycloak";
+const STAND_SIGNIN_CALLBACK_PATH = `/api/auth/callback/${STAND_SIGNIN_PROVIDER}`;
 const STAND_DEFAULT_API_PORT = "3000";
 const STAND_BROWSER_HOSTS = ["localhost", "127.0.0.1"] as const;
 
@@ -66,22 +67,66 @@ interface StandContext {
   apiPort: string;
   kcPort: string;
   mailpitPort: string;
+  codespace?: { name: string; domain: string };
 }
 
-// The realm fixture only knows port 3000; the panel is published on DOPUSK_STAND_API_PORT.
-export function withStandApiPort(
+// GitHub Codespaces opens a forwarded port at its own HTTPS address, not on the browser's localhost.
+export function browserUrl(ctx: StandContext, port: string): string {
+  return ctx.codespace
+    ? `https://${ctx.codespace.name}-${port}.${ctx.codespace.domain}`
+    : `http://localhost:${port}`;
+}
+
+// Forwarded addresses sit behind GitHub sign-in; the stand scripts reach the same ports on loopback.
+function onLoopback(ctx: StandContext, url: string): string {
+  const parsed = new URL(url);
+  const port = [ctx.apiPort, ctx.kcPort].find(
+    (candidate) => new URL(browserUrl(ctx, candidate)).origin === parsed.origin,
+  );
+  return port === undefined ? url : `http://localhost:${port}${parsed.pathname}${parsed.search}`;
+}
+
+// The stand owns the loopback entries of the sign-in client and, inside Codespaces, those on the
+// forwarding domain: each run replaces them with the realm fixture's http://localhost:3000, the
+// current panel port and the forwarded address, so entries of an earlier port do not pile up.
+// The forwarded address leaves the machine, so it may redirect to the sign-in callback only.
+export function withStandBrowserOrigins(
   client: { redirectUris?: readonly string[]; webOrigins?: readonly string[] },
-  apiPort: string,
+  ctx: StandContext,
 ): { redirectUris: string[]; webOrigins: string[] } {
-  const origins = STAND_BROWSER_HOSTS.map((host) => `http://${host}:${apiPort}`);
+  const loopback = [...new Set([STAND_DEFAULT_API_PORT, ctx.apiPort])].flatMap((port) =>
+    STAND_BROWSER_HOSTS.map((host) => `http://${host}:${port}`),
+  );
+  const redirectUris = loopback.map((origin) => `${origin}/*`);
+  const origins = [...loopback];
+  const domain = ctx.codespace?.domain;
+  if (ctx.codespace) {
+    const forwarded = browserUrl(ctx, ctx.apiPort);
+    redirectUris.push(`${forwarded}${STAND_SIGNIN_CALLBACK_PATH}`);
+    origins.push(forwarded);
+  }
+  const ownedByStand = (value: string) => {
+    if (!URL.canParse(value)) {
+      return false;
+    }
+    const { hostname } = new URL(value);
+    return (
+      STAND_BROWSER_HOSTS.some((host) => host === hostname) ||
+      (domain !== undefined && hostname.endsWith(`.${domain}`))
+    );
+  };
+  const unrelated = (values: readonly string[] = []) =>
+    values.filter((value) => !ownedByStand(value));
   const unique = (values: readonly string[]) => [...new Set(values)];
   return {
-    redirectUris: unique([...(client.redirectUris ?? []), ...origins.map((o) => `${o}/*`)]),
-    webOrigins: unique([...(client.webOrigins ?? []), ...origins]),
+    redirectUris: unique([...unrelated(client.redirectUris), ...redirectUris]),
+    webOrigins: unique([...unrelated(client.webOrigins), ...origins]),
   };
 }
 
 export function getContext(): StandContext {
+  const codespaceName = process.env.CODESPACE_NAME;
+  const forwardingDomain = process.env.GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN;
   return {
     imageTag: process.env.DOPUSK_STAND_IMAGE ?? DEFAULT_IMAGE_TAG,
     projectName:
@@ -89,6 +134,9 @@ export function getContext(): StandContext {
     apiPort: process.env.DOPUSK_STAND_API_PORT ?? STAND_DEFAULT_API_PORT,
     kcPort: process.env.DOPUSK_STAND_KC_PORT ?? "8080",
     mailpitPort: process.env.DOPUSK_STAND_MAILPIT_PORT ?? "8025",
+    ...(codespaceName && forwardingDomain
+      ? { codespace: { name: codespaceName, domain: forwardingDomain } }
+      : {}),
   };
 }
 
@@ -180,6 +228,7 @@ function setupKeycloakPermissions(ctx: StandContext, run: typeof runCommand): vo
   const inlineScript = [
     'import { KeycloakAdminClient, requestPasswordToken } from "./apps/cli/src/keycloak-setup/keycloak-http.ts";',
     'import { setupKeycloakPermissions } from "./apps/cli/src/keycloak-setup/setup-permissions.ts";',
+    'import { ensureProbeFixture } from "./scripts/keycloak-setup/probe-fixture.ts";',
     "const baseUrl = process.env.STAND_KC_URL;",
     "if (!baseUrl) throw new Error('STAND_KC_URL is required');",
     `const adminApi = new KeycloakAdminClient(baseUrl, "${STAND_REALM}", () =>`,
@@ -191,6 +240,7 @@ function setupKeycloakPermissions(ctx: StandContext, run: typeof runCommand): vo
     `    password: "${STAND_KC_ADMIN_PASS}",`,
     "  }),",
     ");",
+    "await ensureProbeFixture(adminApi);",
     "await setupKeycloakPermissions(adminApi, {",
     `  serviceClientId: "${STAND_SERVICE_CLIENT_ID}",`,
     '  protectedUsernames: ["dopusk-admin", "break-glass"],',
@@ -207,10 +257,7 @@ function setupKeycloakPermissions(ctx: StandContext, run: typeof runCommand): vo
   });
 }
 
-async function allowStandApiPort(ctx: StandContext): Promise<void> {
-  if (ctx.apiPort === STAND_DEFAULT_API_PORT) {
-    return;
-  }
+async function allowStandBrowserOrigins(ctx: StandContext): Promise<void> {
   const kcBase = `http://127.0.0.1:${ctx.kcPort}`;
   const tokenRes = await fetch(`${kcBase}/realms/master/protocol/openid-connect/token`, {
     method: "POST",
@@ -244,11 +291,11 @@ async function allowStandApiPort(ctx: StandContext): Promise<void> {
   const updateRes = await fetch(`${clientsUrl}/${client.id}`, {
     method: "PUT",
     headers,
-    body: JSON.stringify(withStandApiPort(client, ctx.apiPort)),
+    body: JSON.stringify(withStandBrowserOrigins(client, ctx)),
   });
   if (!updateRes.ok) {
     throw new Error(
-      `Failed to allow API port ${ctx.apiPort} for ${STAND_SIGNIN_CLIENT_ID}: HTTP ${updateRes.status}`,
+      `Failed to allow ${browserUrl(ctx, ctx.apiPort)} for ${STAND_SIGNIN_CLIENT_ID}: HTTP ${updateRes.status}`,
     );
   }
 }
@@ -262,10 +309,16 @@ export async function standUp(
     run(["docker", "build", "-t", ctx.imageTag, "-f", "Dockerfile", "."]);
   }
 
-  run([...composeBaseArgs(ctx), "--profile", "app", "up", "-d", "--wait"]);
+  run([...composeBaseArgs(ctx), "--profile", "app", "up", "-d", "--wait"], {
+    env: {
+      ...process.env,
+      DOPUSK_STAND_APP_URL: browserUrl(ctx, ctx.apiPort),
+      DOPUSK_STAND_KC_URL: browserUrl(ctx, ctx.kcPort),
+    },
+  });
 
   setupKeycloakPermissions(ctx, run);
-  await allowStandApiPort(ctx);
+  await allowStandBrowserOrigins(ctx);
   await waitForReadyz(ctx);
 
   console.log(standSummary(ctx));
@@ -284,9 +337,9 @@ export function standSummary(ctx: StandContext): string {
   const accountWidth = Math.max(...STAND_ACCOUNT_NOTES.map(([login]) => login.length));
   return [
     "Stand is ready:",
-    `  dopusk panel:  http://localhost:${ctx.apiPort}`,
-    `  Keycloak:      http://localhost:${ctx.kcPort}/realms/${STAND_REALM}`,
-    `  Mailpit:       http://localhost:${ctx.mailpitPort}`,
+    `  dopusk panel:  ${browserUrl(ctx, ctx.apiPort)}`,
+    `  Keycloak:      ${browserUrl(ctx, ctx.kcPort)}/realms/${STAND_REALM}`,
+    `  Mailpit:       ${browserUrl(ctx, ctx.mailpitPort)}`,
     "",
     `Test accounts, the password of each is ${STAND_TEST_USER_PASS}:`,
     ...STAND_ACCOUNT_NOTES.map(([login, note]) => `  ${login.padEnd(accountWidth)}  ${note}`),
@@ -448,7 +501,7 @@ async function verifyKeycloakOidcLogin(ctx: StandContext): Promise<void> {
   if (!actionMatch?.[1]) {
     throw new Error("Could not find Keycloak login form action URL");
   }
-  const actionUrl = decodeHtmlEntities(actionMatch[1]);
+  const actionUrl = onLoopback(ctx, decodeHtmlEntities(actionMatch[1]));
 
   const loginRes = await fetch(actionUrl, {
     method: "POST",
@@ -649,9 +702,10 @@ async function standVerify(ctx: StandContext): Promise<void> {
     `  realm: "${STAND_REALM}",`,
     `  clientId: "${STAND_SERVICE_CLIENT_ID}",`,
     `  clientSecret: "${STAND_SERVICE_CLIENT_SECRET}",`,
-    '  protectedUsernames: ["dopusk-admin", "break-glass"],',
-    `  unprotectedUsername: "${STAND_TEST_USER}",`,
+    '  protectedUsernames: ["dopusk-verify-protected"],',
+    '  unprotectedUsername: "dopusk-verify-unprotected",',
     '  testGroupName: "dev-team",',
+    '  privilegedGroupName: "dopusk-verify-privileged",',
     '  forbiddenRealmRoleNames: ["realm-admin-custom"],',
     '  forbiddenCompositeRoleNames: ["composite-forbidden", "composite-forbidden-nested"],',
     '  benignCompositeRoleNames: ["composite-benign"],',
@@ -713,7 +767,7 @@ async function signInToStand(ctx: StandContext, username: string): Promise<strin
   }
   const apiCookies = extractCookieHeader(start.headers);
 
-  const authPageRes = await fetch(authorizeUrl, { redirect: "manual" });
+  const authPageRes = await fetch(onLoopback(ctx, authorizeUrl), { redirect: "manual" });
   if (authPageRes.status !== 200) {
     throw new Error(`Expected Keycloak login page HTTP 200, got ${authPageRes.status}`);
   }
@@ -723,7 +777,7 @@ async function signInToStand(ctx: StandContext, username: string): Promise<strin
   if (!actionMatch?.[1]) {
     throw new Error("Could not find Keycloak login form action URL");
   }
-  const loginRes = await fetch(decodeHtmlEntities(actionMatch[1]), {
+  const loginRes = await fetch(onLoopback(ctx, decodeHtmlEntities(actionMatch[1])), {
     method: "POST",
     redirect: "manual",
     headers: {
@@ -740,10 +794,10 @@ async function signInToStand(ctx: StandContext, username: string): Promise<strin
     throw new Error(`Expected Keycloak login redirect 302, got ${loginRes.status}`);
   }
   const callbackUrl = loginRes.headers.get("location");
-  if (!callbackUrl?.startsWith(`${apiBase}/api/auth/callback/keycloak`)) {
+  if (!callbackUrl?.startsWith(`${browserUrl(ctx, ctx.apiPort)}${STAND_SIGNIN_CALLBACK_PATH}`)) {
     throw new Error(`Unexpected callback redirect after Keycloak login: ${callbackUrl}`);
   }
-  const callbackRes = await fetch(callbackUrl, {
+  const callbackRes = await fetch(onLoopback(ctx, callbackUrl), {
     redirect: "manual",
     headers: { cookie: apiCookies },
   });

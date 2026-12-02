@@ -1,7 +1,6 @@
 import {
   createGitLabConnector,
   formatGitLabExpiresAt,
-  type GitLabConnectionCheck,
   type GitLabConnector,
   type GitLabExternalRef,
 } from "../../packages/connector-gitlab/src/index";
@@ -318,7 +317,7 @@ const STEPS: readonly Step[] = [
       const { group, checkPerms } = config.keycloak;
       const total =
         5 +
-        6 * checkPerms.protectedUsers.length +
+        9 * checkPerms.protectedUsers.length +
         checkPerms.forbiddenRealmRoles.length +
         checkPerms.forbiddenCompositeRoles.length +
         checkPerms.benignCompositeRoles.length;
@@ -343,12 +342,12 @@ const STEPS: readonly Step[] = [
     plan: () =>
       "GET /api/v4/version, /personal_access_tokens/self and /application/settings (read-only)",
     async run(state) {
-      const check: GitLabConnectionCheck = await gitlabConnector(state).check();
+      const check = await gitlabConnector(state).check();
       const result = checkResult(
         check,
-        check.tokenExpiresAt === undefined
+        check.credentialExpiresAt === undefined
           ? []
-          : [`token expires ${formatDate(check.tokenExpiresAt)}`],
+          : [`token expires ${formatDate(check.credentialExpiresAt)}`],
       );
       state.glCheckPassed = result.status === "PASS";
       return result;

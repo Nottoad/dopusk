@@ -22,13 +22,16 @@ import {
   Tag,
   TermBar,
 } from "@dopusk/ui";
-import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { createColumnHelper, tableFeatures, useTable } from "@tanstack/react-table";
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { getErrorDisplay } from "../../lib/errors";
 import { useI18n } from "../../lib/i18n";
 import { grantsMineQueryOptions, useEffectiveSettings } from "../../services";
+import { formatCountWithMore, ShowMoreButton } from "../lists/ShowMoreButton";
+import { TableMeta } from "../lists/TableMeta";
+import { useInfiniteList } from "../lists/useInfiniteList";
+import "../lists/row-link.css";
 import { BlockErrorState, LostConnectionBanner } from "../shell/StateScreens";
 import { ExtendGrantDialog } from "./ExtendGrantDialog";
 import { GiveUpGrantDialog } from "./GiveUpGrantDialog";
@@ -110,11 +113,30 @@ export function MyAccessView({
 }: MyAccessViewProps) {
   const { t, locale } = useI18n();
 
-  const activeQuery = useQuery(grantsMineQueryOptions());
-  const historyQuery = useQuery({
-    ...grantsMineQueryOptions({ history: true }),
-    enabled: tab === "history",
+  const getGrantKey = useCallback((grant: MyGrant) => grant.id, []);
+
+  const {
+    query: activeQuery,
+    items: allActive,
+    canLoadMore: activeCanLoadMore,
+  } = useInfiniteList({
+    getOptions: (cursor) => grantsMineQueryOptions(cursor ? { cursor } : undefined),
+    getItemKey: getGrantKey,
+    loadAll: tab === "active" && (Boolean(queryText.trim()) || filter !== "all"),
   });
+
+  const {
+    query: historyQuery,
+    items: allHistory,
+    canLoadMore: historyCanLoadMore,
+  } = useInfiniteList({
+    getOptions: (cursor) =>
+      grantsMineQueryOptions(cursor ? { history: true, cursor } : { history: true }),
+    getItemKey: getGrantKey,
+    enabled: tab === "history",
+    loadAll: tab === "history" && Boolean(queryText.trim()),
+  });
+
   const effectiveSettingsQuery = useEffectiveSettings();
 
   const [extendTargetGrants, setExtendTargetGrants] = useState<readonly MyGrant[]>([]);
@@ -122,12 +144,9 @@ export function MyAccessView({
   const [giveUpGrant, setGiveUpGrant] = useState<MyGrant | null>(null);
 
   const serverTimeMs = parseServerTimeMs(
-    activeQuery.data?.serverTime ?? historyQuery.data?.serverTime,
+    activeQuery.data?.pages[0]?.serverTime ?? historyQuery.data?.pages[0]?.serverTime,
     activeQuery.dataUpdatedAt || historyQuery.dataUpdatedAt,
   );
-
-  const allActive = activeQuery.data?.items ?? [];
-  const allHistory = historyQuery.data?.items ?? [];
 
   const sortedActive = useMemo(() => sortActiveGrants(allActive), [allActive]);
 
@@ -230,6 +249,21 @@ export function MyAccessView({
     return formatRelativeTime(daysLeft, "day", locale);
   };
 
+  const renderGrantMeta = (grant: MyGrant, history: boolean) => {
+    const validFrom = utcCalendarDateForFormat(grant.validFrom) ?? grant.validFrom;
+    const revokedAt = grant.revokedAt ?? grant.expiresAt ?? grant.validFrom;
+    const revoked = utcCalendarDateForFormat(revokedAt) ?? revokedAt;
+    return (
+      <TableMeta
+        low={[t("common.grantedDate", { date: formatDate(validFrom, locale, "short") })]}
+        med={
+          history ? [t("common.revokedDate", { date: formatDate(revoked, locale, "short") })] : []
+        }
+        lowFirst
+      />
+    );
+  };
+
   const activeColumns = [
     activeColumnHelper.display({
       id: "access",
@@ -238,26 +272,32 @@ export function MyAccessView({
         const grant = row.original;
         const subtitle = `${grant.system.name} · ${grant.entitlement.code}`;
         return (
-          <div className="row" style={{ gap: 12 }}>
-            <SystemMark
-              name={grant.system.name}
-              code={grant.system.code}
-              mark={grant.system.mark}
-              iconAt={grant.system.iconAt}
-              size={32}
-            />
-            <div className="col" style={{ minWidth: 0 }}>
-              <div className="row" style={{ gap: 8, minWidth: 0 }}>
-                <span className="b cut" title={grant.entitlement.name}>
-                  {grant.entitlement.name}
+          <div className="cell-cut">
+            <div className="row" style={{ gap: 12, minWidth: 0 }}>
+              <SystemMark
+                name={grant.system.name}
+                code={grant.system.code}
+                mark={grant.system.mark}
+                iconAt={grant.system.iconAt}
+                size={32}
+              />
+              <div className="col flex-1 min-w-0">
+                <div className="row" style={{ gap: 8, minWidth: 0 }}>
+                  <Link
+                    to={`/catalog/${grant.entitlement.id}` as "/"}
+                    className="b cut row-link"
+                    title={grant.entitlement.name}
+                  >
+                    {grant.entitlement.name}
+                  </Link>
+                  {grant.entitlement.approvalClass === "privileged" ? (
+                    <Tag>{t("common.privileged")}</Tag>
+                  ) : null}
+                </div>
+                <span className="sm mu mono cut" title={subtitle}>
+                  {subtitle}
                 </span>
-                {grant.entitlement.approvalClass === "privileged" ? (
-                  <Tag>{t("common.privileged")}</Tag>
-                ) : null}
               </div>
-              <span className="sm mu mono cut" title={subtitle}>
-                {subtitle}
-              </span>
             </div>
           </div>
         );
@@ -404,21 +444,27 @@ export function MyAccessView({
         const grant = row.original;
         const subtitle = `${grant.system.name} · ${grant.entitlement.code}`;
         return (
-          <div className="row" style={{ gap: 12 }}>
-            <SystemMark
-              name={grant.system.name}
-              code={grant.system.code}
-              mark={grant.system.mark}
-              iconAt={grant.system.iconAt}
-              size={32}
-            />
-            <div className="col" style={{ minWidth: 0 }}>
-              <span className="b cut" title={grant.entitlement.name}>
-                {grant.entitlement.name}
-              </span>
-              <span className="sm mu mono cut" title={subtitle}>
-                {subtitle}
-              </span>
+          <div className="cell-cut">
+            <div className="row" style={{ gap: 12, minWidth: 0 }}>
+              <SystemMark
+                name={grant.system.name}
+                code={grant.system.code}
+                mark={grant.system.mark}
+                iconAt={grant.system.iconAt}
+                size={32}
+              />
+              <div className="col flex-1 min-w-0">
+                <Link
+                  to={`/catalog/${grant.entitlement.id}` as "/"}
+                  className="b cut row-link"
+                  title={grant.entitlement.name}
+                >
+                  {grant.entitlement.name}
+                </Link>
+                <span className="sm mu mono cut" title={subtitle}>
+                  {subtitle}
+                </span>
+              </div>
             </div>
           </div>
         );
@@ -526,6 +572,18 @@ export function MyAccessView({
     onFilterChange("all");
   };
 
+  const activeColMeta: Record<string, { label?: string; priorityClass?: string }> = {
+    granted: { label: t("myAccess.col.granted"), priorityClass: "col-p-low" },
+    expires: { label: t("myAccess.col.expires"), priorityClass: "col-fit" },
+    status: { label: t("myAccess.col.status"), priorityClass: "col-fit" },
+  };
+
+  const historyColMeta: Record<string, { label?: string; priorityClass?: string }> = {
+    granted: { label: t("myAccess.col.granted"), priorityClass: "col-p-low" },
+    revoked: { label: t("myAccess.col.revoked"), priorityClass: "col-p-med" },
+    reason: { label: t("myAccess.col.reason") },
+  };
+
   return (
     <div className="stack">
       <PageHead
@@ -534,14 +592,22 @@ export function MyAccessView({
         summary={
           showSummary ? (
             <Summary
-              figure={allActive.length}
+              figure={formatCountWithMore(allActive.length, activeCanLoadMore, t)}
               unit={t("myAccess.summary.unit")}
               tone="default"
               ariaLabel={t("myAccess.summary.aria")}
-              segments={[
-                { tone: "ink", value: noExpiryCount, label: t("myAccess.summary.noExpiry") },
-                { tone: "warn", value: withExpiryCount, label: t("myAccess.summary.withExpiry") },
-              ]}
+              segments={
+                activeCanLoadMore
+                  ? []
+                  : [
+                      { tone: "ink", value: noExpiryCount, label: t("myAccess.summary.noExpiry") },
+                      {
+                        tone: "warn",
+                        value: withExpiryCount,
+                        label: t("myAccess.summary.withExpiry"),
+                      },
+                    ]
+              }
             />
           ) : undefined
         }
@@ -554,12 +620,12 @@ export function MyAccessView({
               {
                 value: "active",
                 label: t("myAccess.tabs.active"),
-                count: activeQuery.data ? allActive.length : undefined,
+                count: activeQuery.data && !activeCanLoadMore ? allActive.length : undefined,
               },
               {
                 value: "history",
                 label: t("myAccess.tabs.history"),
-                count: historyQuery.data ? allHistory.length : undefined,
+                count: historyQuery.data && !historyCanLoadMore ? allHistory.length : undefined,
               },
             ]}
           />
@@ -569,12 +635,20 @@ export function MyAccessView({
       {activeQueryInErrorWithData ? (
         <LostConnectionBanner
           lastDataAt={activeQuery.dataUpdatedAt}
-          onRetry={() => void activeQuery.refetch()}
+          onRetry={() =>
+            void (activeQuery.isFetchNextPageError
+              ? activeQuery.fetchNextPage()
+              : activeQuery.refetch())
+          }
         />
       ) : historyQueryInErrorWithData ? (
         <LostConnectionBanner
           lastDataAt={historyQuery.dataUpdatedAt}
-          onRetry={() => void historyQuery.refetch()}
+          onRetry={() =>
+            void (historyQuery.isFetchNextPageError
+              ? historyQuery.fetchNextPage()
+              : historyQuery.refetch())
+          }
         />
       ) : null}
 
@@ -654,6 +728,11 @@ export function MyAccessView({
                   </Link>
                 }
               />
+            ) : hasActiveFilters &&
+              activeCanLoadMore &&
+              !activeQuery.isFetchNextPageError &&
+              filteredActive.length === 0 ? (
+              <p>{t("common.searchingMore")}</p>
             ) : filteredActive.length === 0 ? (
               <EmptyState
                 art="search"
@@ -666,69 +745,103 @@ export function MyAccessView({
                 }
               />
             ) : (
-              <table className="tbl">
-                <thead>
-                  {activeTable.getHeaderGroups().map((headerGroup) => (
-                    <tr key={headerGroup.id}>
-                      {headerGroup.headers.map((header) => (
-                        <th
-                          key={header.id}
-                          className={header.column.id === "actions" ? "num" : undefined}
-                        >
-                          {header.isPlaceholder ? null : <activeTable.FlexRender header={header} />}
-                        </th>
-                      ))}
-                    </tr>
-                  ))}
-                </thead>
-                <tbody>
-                  {showGroupHeaders
-                    ? activeGroups
-                        .filter((group) => group.rows.length > 0)
-                        .map((group, gIdx) => (
-                          <Fragment key={group.id}>
-                            <tr className="grp-row">
-                              <td colSpan={activeColumns.length}>
-                                <GroupHeader
-                                  title={group.title}
-                                  count={group.rows.length}
-                                  note={group.note}
-                                  first={gIdx === 0}
-                                />
-                              </td>
-                            </tr>
-                            {group.rows.map((grant) => {
-                              const tableRow = activeRowMap.get(grant.id);
-                              if (!tableRow) return null;
+              <div className="tbl-scroll">
+                <table className="tbl">
+                  <thead>
+                    {activeTable.getHeaderGroups().map((headerGroup) => (
+                      <tr key={headerGroup.id}>
+                        {headerGroup.headers.map((header) => (
+                          <th
+                            key={header.id}
+                            className={
+                              header.column.id === "actions"
+                                ? "act col-fit"
+                                : activeColMeta[header.column.id]?.priorityClass
+                            }
+                          >
+                            {header.isPlaceholder ? null : (
+                              <activeTable.FlexRender header={header} />
+                            )}
+                          </th>
+                        ))}
+                      </tr>
+                    ))}
+                  </thead>
+                  <tbody>
+                    {showGroupHeaders
+                      ? activeGroups
+                          .filter((group) => group.rows.length > 0)
+                          .map((group, gIdx) => (
+                            <Fragment key={group.id}>
+                              <tr className="grp-row">
+                                <td colSpan={activeColumns.length}>
+                                  <GroupHeader
+                                    title={group.title}
+                                    count={group.rows.length}
+                                    note={group.note}
+                                    first={gIdx === 0}
+                                  />
+                                </td>
+                              </tr>
+                              {group.rows.map((grant) => {
+                                const tableRow = activeRowMap.get(grant.id);
+                                if (!tableRow) return null;
+                                return (
+                                  <tr key={tableRow.id}>
+                                    {tableRow.getAllCells().map((cell) => {
+                                      const meta = activeColMeta[cell.column.id];
+                                      const cls =
+                                        cell.column.id === "actions"
+                                          ? "act col-fit"
+                                          : meta?.priorityClass
+                                            ? meta.priorityClass
+                                            : undefined;
+                                      return (
+                                        <td
+                                          key={cell.id}
+                                          className={cell.column.id === "access" ? "col-main" : cls}
+                                          data-label={meta?.label}
+                                        >
+                                          <activeTable.FlexRender cell={cell} />
+                                          {cell.column.id === "access"
+                                            ? renderGrantMeta(tableRow.original, false)
+                                            : null}
+                                        </td>
+                                      );
+                                    })}
+                                  </tr>
+                                );
+                              })}
+                            </Fragment>
+                          ))
+                      : activeTable.getCoreRowModel().rows.map((row) => (
+                          <tr key={row.id}>
+                            {row.getAllCells().map((cell) => {
+                              const meta = activeColMeta[cell.column.id];
+                              const cls =
+                                cell.column.id === "actions"
+                                  ? "act col-fit"
+                                  : meta?.priorityClass
+                                    ? meta.priorityClass
+                                    : undefined;
                               return (
-                                <tr key={tableRow.id}>
-                                  {tableRow.getAllCells().map((cell) => (
-                                    <td
-                                      key={cell.id}
-                                      className={cell.column.id === "actions" ? "act" : undefined}
-                                    >
-                                      <activeTable.FlexRender cell={cell} />
-                                    </td>
-                                  ))}
-                                </tr>
+                                <td
+                                  key={cell.id}
+                                  className={cell.column.id === "access" ? "col-main" : cls}
+                                  data-label={meta?.label}
+                                >
+                                  <activeTable.FlexRender cell={cell} />
+                                  {cell.column.id === "access"
+                                    ? renderGrantMeta(row.original, false)
+                                    : null}
+                                </td>
                               );
                             })}
-                          </Fragment>
-                        ))
-                    : activeTable.getCoreRowModel().rows.map((row) => (
-                        <tr key={row.id}>
-                          {row.getAllCells().map((cell) => (
-                            <td
-                              key={cell.id}
-                              className={cell.column.id === "actions" ? "act" : undefined}
-                            >
-                              <activeTable.FlexRender cell={cell} />
-                            </td>
-                          ))}
-                        </tr>
-                      ))}
-                </tbody>
-              </table>
+                          </tr>
+                        ))}
+                  </tbody>
+                </table>
+              </div>
             )
           ) : historyQuery.isLoading ? (
             <SkeletonRows rows={3} />
@@ -749,6 +862,11 @@ export function MyAccessView({
                 </Link>
               }
             />
+          ) : hasActiveFilters &&
+            historyCanLoadMore &&
+            !historyQuery.isFetchNextPageError &&
+            filteredHistory.length === 0 ? (
+            <p>{t("common.searchingMore")}</p>
           ) : filteredHistory.length === 0 ? (
             <EmptyState
               art="search"
@@ -761,54 +879,115 @@ export function MyAccessView({
               }
             />
           ) : (
-            <table className="tbl">
-              <thead>
-                {historyTable.getHeaderGroups().map((headerGroup) => (
-                  <tr key={headerGroup.id}>
-                    {headerGroup.headers.map((header) => (
-                      <th
-                        key={header.id}
-                        className={header.column.id === "actions" ? "num" : undefined}
-                      >
-                        {header.isPlaceholder ? null : <historyTable.FlexRender header={header} />}
-                      </th>
-                    ))}
-                  </tr>
-                ))}
-              </thead>
-              <tbody>
-                {historyTable.getCoreRowModel().rows.map((row) => (
-                  <tr key={row.id}>
-                    {row.getAllCells().map((cell) => (
-                      <td
-                        key={cell.id}
-                        className={cell.column.id === "actions" ? "act" : undefined}
-                      >
-                        <historyTable.FlexRender cell={cell} />
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <div className="tbl-scroll">
+              <table className="tbl">
+                <thead>
+                  {historyTable.getHeaderGroups().map((headerGroup) => (
+                    <tr key={headerGroup.id}>
+                      {headerGroup.headers.map((header) => (
+                        <th
+                          key={header.id}
+                          className={
+                            header.column.id === "actions"
+                              ? "act col-fit"
+                              : historyColMeta[header.column.id]?.priorityClass
+                          }
+                        >
+                          {header.isPlaceholder ? null : (
+                            <historyTable.FlexRender header={header} />
+                          )}
+                        </th>
+                      ))}
+                    </tr>
+                  ))}
+                </thead>
+                <tbody>
+                  {historyTable.getCoreRowModel().rows.map((row) => (
+                    <tr key={row.id}>
+                      {row.getAllCells().map((cell) => {
+                        const meta = historyColMeta[cell.column.id];
+                        const cls =
+                          cell.column.id === "actions"
+                            ? "act col-fit"
+                            : meta?.priorityClass
+                              ? meta.priorityClass
+                              : undefined;
+                        return (
+                          <td
+                            key={cell.id}
+                            className={cell.column.id === "access" ? "col-main" : cls}
+                            data-label={meta?.label}
+                          >
+                            <historyTable.FlexRender cell={cell} />
+                            {cell.column.id === "access"
+                              ? renderGrantMeta(row.original, true)
+                              : null}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
         </PanelBody>
 
-        {tab === "active" && allActive.length > 0 ? (
+        {tab === "active" && (allActive.length > 0 || activeCanLoadMore) ? (
           <PanelFooter
             count={t("myAccess.footerCount", {
               shown: filteredActive.length,
-              total: allActive.length,
+              total: formatCountWithMore(allActive.length, activeCanLoadMore, t),
             })}
-            note={t("myAccess.footerNote")}
+            note={
+              activeQuery.isFetchNextPageError ? (
+                <span className="err-tx">
+                  {getErrorDisplay(activeQuery.error, locale).description}
+                </span>
+              ) : hasActiveFilters && activeCanLoadMore ? (
+                t("common.searchingMore")
+              ) : (
+                t("myAccess.footerNote")
+              )
+            }
+            actions={
+              activeCanLoadMore ? (
+                <ShowMoreButton
+                  hasMore={activeCanLoadMore}
+                  isFetchingNextPage={activeQuery.isFetchingNextPage}
+                  isFetchNextPageError={activeQuery.isFetchNextPageError}
+                  onLoadMore={() => void activeQuery.fetchNextPage()}
+                />
+              ) : undefined
+            }
           />
-        ) : tab === "history" && allHistory.length > 0 ? (
+        ) : tab === "history" && (allHistory.length > 0 || historyCanLoadMore) ? (
           <PanelFooter
             count={t("myAccess.footerCount", {
               shown: filteredHistory.length,
-              total: allHistory.length,
+              total: formatCountWithMore(allHistory.length, historyCanLoadMore, t),
             })}
-            note={t("myAccess.historyFooterNote")}
+            note={
+              historyQuery.isFetchNextPageError ? (
+                <span className="err-tx">
+                  {getErrorDisplay(historyQuery.error, locale).description}
+                </span>
+              ) : hasActiveFilters && historyCanLoadMore ? (
+                t("common.searchingMore")
+              ) : (
+                t("myAccess.historyFooterNote")
+              )
+            }
+            actions={
+              historyCanLoadMore ? (
+                <ShowMoreButton
+                  hasMore={historyCanLoadMore}
+                  isFetchingNextPage={historyQuery.isFetchingNextPage}
+                  isFetchNextPageError={historyQuery.isFetchNextPageError}
+                  onLoadMore={() => void historyQuery.fetchNextPage()}
+                />
+              ) : undefined
+            }
           />
         ) : null}
       </Panel>

@@ -13,7 +13,7 @@ import type {
   GrantOptions,
   MutationResult,
 } from "@dopusk/connector-kit";
-import { ConnectorError } from "@dopusk/connector-kit";
+import { ConnectorError, ConnectorSecretRejectedError } from "@dopusk/connector-kit";
 import { z } from "zod";
 import {
   formatGitLabAccessLevel,
@@ -35,10 +35,6 @@ import {
 const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
 const DEFAULT_PER_PAGE = 100;
 
-export interface GitLabConnectionCheck extends ConnectionCheck {
-  readonly tokenExpiresAt?: Date;
-}
-
 export class GitLabRetryableError extends ConnectorError {
   constructor(reason: ConnectorErrorReason, technical: string, retryAfterMs?: number) {
     super(
@@ -51,10 +47,9 @@ export class GitLabRetryableError extends ConnectorError {
   }
 }
 
-// Tells the worker a rejected token apart from other `system_denied` errors.
-export class GitLabSecretRejectedError extends ConnectorError {
+export class GitLabSecretRejectedError extends ConnectorSecretRejectedError {
   constructor(technical: string) {
-    super("permanent", "system_denied", technical);
+    super(technical);
     this.name = "GitLabSecretRejectedError";
   }
 }
@@ -273,7 +268,7 @@ export class GitLabConnector implements Connector<GitLabExternalRef> {
     return GITLAB_CONNECTOR_SCHEMA;
   }
 
-  async check(): Promise<GitLabConnectionCheck> {
+  async check(): Promise<ConnectionCheck> {
     const missingPermissions: string[] = [];
     const warnings: string[] = [];
 
@@ -306,7 +301,7 @@ export class GitLabConnector implements Connector<GitLabExternalRef> {
     }
 
     let scopes: string[] = [];
-    let tokenExpiresAt: Date | undefined;
+    let credentialExpiresAt: Date | undefined;
     try {
       const tokenResp = await this.rawRequest("GET", "/personal_access_tokens/self", {
         allowStatuses: [401, 403, 404],
@@ -326,7 +321,7 @@ export class GitLabConnector implements Connector<GitLabExternalRef> {
           "GET /personal_access_tokens/self",
         );
         scopes = tokenInfo.scopes;
-        tokenExpiresAt = parseGitLabDate(tokenInfo.expires_at);
+        credentialExpiresAt = parseGitLabDate(tokenInfo.expires_at);
         if (tokenInfo.revoked === true || tokenInfo.active === false) {
           missingPermissions.push("authentication");
           warnings.push("GitLab reports the token as inactive or revoked");
@@ -377,7 +372,7 @@ export class GitLabConnector implements Connector<GitLabExternalRef> {
           version,
           missingPermissions,
           warnings: [...warnings, error.message],
-          ...(tokenExpiresAt ? { tokenExpiresAt } : {}),
+          ...(credentialExpiresAt ? { credentialExpiresAt } : {}),
         };
       }
       throw error;
@@ -388,7 +383,7 @@ export class GitLabConnector implements Connector<GitLabExternalRef> {
       ...(version !== undefined ? { version } : {}),
       missingPermissions,
       warnings,
-      ...(tokenExpiresAt ? { tokenExpiresAt } : {}),
+      ...(credentialExpiresAt ? { credentialExpiresAt } : {}),
     };
   }
 
@@ -784,7 +779,9 @@ export class GitLabConnector implements Connector<GitLabExternalRef> {
   }
 
   private async assertAccountNotProtected(account: ConnectorAccount): Promise<void> {
-    if (this.isProtectedAccount([account.externalId, account.login])) {
+    const isRoot = (identifiers: readonly (string | undefined)[]) =>
+      identifiers.some((id) => id?.trim().toLowerCase() === "root");
+    if (isRoot([account.externalId, account.login])) {
       this.throwProtectedAccount(account.login ?? account.externalId);
     }
     const tokenUser = await this.getTokenUser();
@@ -800,7 +797,10 @@ export class GitLabConnector implements Connector<GitLabExternalRef> {
         gitlabUserSchema,
         `GET /users/${account.externalId}`,
       );
-      await this.assertResolvedUserNotProtected(user);
+      const identifiers = [String(user.id), user.username, user.email ?? undefined];
+      if (isRoot(identifiers) || this.isTokenUserMatch(tokenUser, identifiers)) {
+        this.throwProtectedAccount(user.username);
+      }
     }
   }
 

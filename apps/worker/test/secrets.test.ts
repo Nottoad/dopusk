@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { loadConfig } from "@dopusk/config";
-import type { GitLabConnectionCheck } from "@dopusk/connector-gitlab";
 import { createGitLabStub, type GitLabStub } from "@dopusk/connector-gitlab/testing";
+import type { ConnectionCheck } from "@dopusk/connector-kit";
 import { FakeConnector } from "@dopusk/connector-kit/testing";
 import { enqueueOutboxTask } from "@dopusk/core";
 import { createApiBoss, grantAppRolePrivileges, migratePgBoss } from "@dopusk/db";
@@ -518,7 +518,7 @@ systems:
 
     let failCheck = true;
     const dynamicConnector = new (class extends FakeConnector {
-      override async check(): Promise<GitLabConnectionCheck> {
+      override async check(): Promise<ConnectionCheck> {
         if (failCheck) {
           throw new Error("GitLab unreachable");
         }
@@ -526,7 +526,7 @@ systems:
           reachable: true,
           missingPermissions: [],
           warnings: [],
-          tokenExpiresAt: new Date("2027-02-05T00:00:00.000Z"),
+          credentialExpiresAt: new Date("2027-02-05T00:00:00.000Z"),
         };
       }
     })();

@@ -4,6 +4,7 @@ import {
   type ReconcileMode,
   redactSecrets,
 } from "@dopusk/config";
+import type { ConnectorSchema } from "@dopusk/connector-kit";
 import type { DB, DopuskDatabase, Json } from "@dopusk/db";
 import { sql, type Transaction } from "kysely";
 import type { Actor } from "../actor";
@@ -35,8 +36,8 @@ export interface ReconcileDriftDetails {
 export interface ReconcileRunOptions {
   readonly clock: Clock;
   readonly ceiling: ReconcileMode;
-  readonly protectedAccounts?: readonly string[];
-  readonly protectedPersonIds?: readonly string[];
+  readonly accountDirectory?: ConnectorSchema["accountDirectory"];
+  readonly membershipProtectedAccounts?: readonly string[];
   readonly outbox?: OutboxService;
   readonly notify?: ReconcileNotifier;
   readonly secretValues?: readonly string[];
@@ -141,14 +142,14 @@ function stringAttribute(attrs: Json, name: string): string | undefined {
 // `undefined` means the grant matches the snapshot.
 function missingDetails(
   groupMissing: boolean,
-  accountInSnapshot: boolean,
+  accountMissing: boolean,
   membershipAttrs: Json | undefined,
   expectedLevel: string | undefined,
 ): ReconcileDriftDetails | undefined {
   if (groupMissing) {
     return { group_missing: true };
   }
-  if (!accountInSnapshot) {
+  if (accountMissing) {
     return { account_missing: true };
   }
   if (membershipAttrs === undefined) {
@@ -196,7 +197,7 @@ async function observeDrift(
   systemId: string,
   targets: readonly ReconcileTarget[],
   protectedSet: ReadonlySet<string>,
-  protectedPersonIds: ReadonlySet<string>,
+  accountDirectory: ConnectorSchema["accountDirectory"],
 ): Promise<{ extra: Map<string, ExtraObservation>; missing: Map<string, MissingObservation> }> {
   const objects = [
     ...new Set(targets.flatMap((target) => (target.object === null ? [] : [target.object]))),
@@ -291,7 +292,6 @@ async function observeDrift(
         const account = accountByExternalId.get(externalId);
         if (
           !account ||
-          (account.person_id !== null && protectedPersonIds.has(account.person_id)) ||
           isProtectedAccount(account, snapshotEmails.get(account.external_id), protectedSet)
         ) {
           continue;
@@ -310,9 +310,6 @@ async function observeDrift(
     }
 
     for (const grant of activeGrantsByEntitlement.get(target.id) ?? []) {
-      if (protectedPersonIds.has(grant.personId)) {
-        continue;
-      }
       const account = accountByPersonId.get(grant.personId);
       if (
         account &&
@@ -322,7 +319,8 @@ async function observeDrift(
       }
       const details = missingDetails(
         groupMissing,
-        account !== undefined && snapshotAccounts.has(account.external_id),
+        accountDirectory !== "derived" &&
+          (account === undefined || !snapshotAccounts.has(account.external_id)),
         account === undefined ? undefined : members?.get(account.external_id),
         target.expectedLevel,
       );
@@ -547,8 +545,7 @@ export async function runSystemReconcile(
           .where("reconcile_mode", "!=", "off")
           .execute()
       ).map(parseTarget);
-      const protectedSet = normalizeProtectedAccounts(options.protectedAccounts ?? []);
-      const protectedPersonIds = new Set(options.protectedPersonIds ?? []);
+      const protectedSet = normalizeProtectedAccounts(options.membershipProtectedAccounts ?? []);
 
       let counts: ReconcileCounts = {
         entitlementsChecked: 0,
@@ -564,7 +561,7 @@ export async function runSystemReconcile(
           systemId,
           targets,
           protectedSet,
-          protectedPersonIds,
+          options.accountDirectory,
         );
         counts = await applyObservations(trx, {
           runId: run.id,

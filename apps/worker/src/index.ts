@@ -5,21 +5,18 @@ import {
   getConfigSecretValues,
   redactSecrets,
 } from "@dopusk/config";
-import { GITLAB_CONNECTOR_TYPE, gitlabConnectionSchema } from "@dopusk/connector-gitlab/schema";
-import {
-  KEYCLOAK_CONNECTOR_TYPE,
-  keycloakConnectionSchema,
-} from "@dopusk/connector-keycloak/schema";
 import type { Connector, ConnectorRegistry } from "@dopusk/connector-kit";
 import {
   type Clock,
   createAutoCancelSchedule,
   createOutboxRegistry,
   createWorkerRunner,
+  getConnectorSchema,
   type OutboxMetricsRecorder,
   type OutboxRegistry,
   recordStartupReconcileCeilings,
   type ScheduledTaskHandler,
+  validateConfiguredConnections,
   type WorkerScheduleOptions,
   type WorkerScheduleRegistration,
 } from "@dopusk/core";
@@ -155,11 +152,6 @@ export function collectConfigSecretValues(config: AppConfig): string[] {
   return getConfigSecretValues(config);
 }
 
-const EXPECTED_CONNECTOR_SECRET_KEY: Readonly<Record<string, string>> = {
-  [KEYCLOAK_CONNECTOR_TYPE]: "clientSecretEnv",
-  [GITLAB_CONNECTOR_TYPE]: "tokenEnv",
-};
-
 function throwConfigIssues(issues: readonly ConfigIssue[], secretValues: readonly string[]): void {
   if (issues.length > 0) {
     const summary = issues.map((issue) => `${issue.path}: ${issue.message}`).join("; ");
@@ -167,50 +159,26 @@ function throwConfigIssues(issues: readonly ConfigIssue[], secretValues: readonl
   }
 }
 
-function validateConfiguredConnections(config: AppConfig, secretValues: readonly string[]): void {
+function validateConfiguredSecrets(config: AppConfig, secretValues: readonly string[]): void {
   const issues: ConfigIssue[] = [];
-  for (let idx = 0; idx < config.systems.length; idx += 1) {
-    const system = config.systems[idx];
-    if (!system) continue;
-    const schema =
-      system.type === KEYCLOAK_CONNECTOR_TYPE
-        ? keycloakConnectionSchema
-        : system.type === GITLAB_CONNECTOR_TYPE
-          ? gitlabConnectionSchema
-          : undefined;
-    if (!schema) continue;
-    const parsed = schema.safeParse(system.connection);
-    if (!parsed.success) {
-      for (const issue of parsed.error.issues) {
+  for (const [index, system] of config.systems.entries()) {
+    const expectedKeys = getConnectorSchema(system.type)?.secretKeys;
+    if (!expectedKeys) continue;
+
+    for (const key of expectedKeys) {
+      if (!Object.hasOwn(system.secrets, key)) {
         issues.push({
-          path: ["systems", idx, "connection", ...issue.path].map(String).join("."),
-          message: redactSecrets(issue.message, secretValues),
+          path: `systems.${index}.secrets`,
+          message: `Missing required secret key "${key}" for ${system.type} connector`,
         });
       }
     }
-  }
-  throwConfigIssues(issues, secretValues);
-}
-
-function validateConfiguredSecrets(config: AppConfig, secretValues: readonly string[]): void {
-  const issues: ConfigIssue[] = [];
-  for (let idx = 0; idx < config.systems.length; idx += 1) {
-    const system = config.systems[idx];
-    if (!system) continue;
-    const expectedKey = EXPECTED_CONNECTOR_SECRET_KEY[system.type];
-    if (!expectedKey) continue;
-
-    if (!Object.hasOwn(system.secrets, expectedKey)) {
-      issues.push({
-        path: `systems.${idx}.secrets`,
-        message: `Missing required secret key "${expectedKey}" for ${system.type} connector`,
-      });
-    }
     for (const key of Object.keys(system.secrets)) {
-      if (key !== expectedKey) {
+      if (!expectedKeys.includes(key)) {
+        const expected = expectedKeys.map((key) => JSON.stringify(key)).join(", ");
         issues.push({
-          path: `systems.${idx}.secrets.${key}`,
-          message: `Unexpected secret key "${key}" for ${system.type} connector; expected "${expectedKey}"`,
+          path: `systems.${index}.secrets.${key}`,
+          message: `Unexpected secret key "${key}" for ${system.type} connector; expected ${expected || "no secret keys"}`,
         });
       }
     }
@@ -239,7 +207,7 @@ export function createWorker(deps: WorkerDeps): WorkerRuntime {
   validateConfiguredNotifyRoutes(deps.config, secretValues);
   if (!deps.registry && !deps.resolveConnector) {
     validateConfiguredConnectorTypes(deps.config, connectorRegistry);
-    validateConfiguredConnections(deps.config, secretValues);
+    validateConfiguredConnections(deps.config.systems, secretValues);
     validateConfiguredSecrets(deps.config, secretValues);
   }
   const resolveConnector =

@@ -106,7 +106,7 @@ export function computeTotalDays(validFromIso: string, expiresAtIso: string): nu
   return Math.max(1, utcDayIndex(expMs) - utcDayIndex(fromMs));
 }
 
-export function isExpiringSoon(grant: MyGrant, serverTimeMs: number): boolean {
+export function isExpiringSoon(grant: { expiresAt?: string }, serverTimeMs: number): boolean {
   if (!grant.expiresAt) {
     return false;
   }

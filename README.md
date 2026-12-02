@@ -8,6 +8,9 @@
 Self-hosted access lifecycle management for engineering teams:
 request → approval → automatic grant → expiry or extension → revocation → offboarding, with an append-only audit log.
 
+<img alt="The dopusk access lifecycle as a dial: request, approval, grant, a term that ends on time, reconciliation" src="docs/screens/readme/dial-en-light.svg#gh-light-mode-only" width="560">
+<img alt="The dopusk access lifecycle as a dial: request, approval, grant, a term that ends on time, reconciliation" src="docs/screens/readme/dial-en-dark.svg#gh-dark-mode-only" width="560">
+
 English · [Русский](README.ru.md)
 
 [![CI](https://github.com/Nottoad/dopusk/actions/workflows/ci.yml/badge.svg)](https://github.com/Nottoad/dopusk/actions/workflows/ci.yml)
@@ -22,10 +25,12 @@ English · [Русский](README.ru.md)
 
 [Features](#features) · [Connectors](#connectors) · [Architecture](#architecture) · [Quick start](#quick-start) · [Documentation](#documentation) · [Contributing](#contributing)
 
+[![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/Nottoad/dopusk?quickstart=1)
+
 <img alt="dopusk web panel: an access request awaiting approval, the access catalog and the reconciliation report" src="docs/screens/readme/hero-light.png#gh-light-mode-only" width="100%">
 <img alt="dopusk web panel: an access request awaiting approval, the access catalog and the reconciliation report" src="docs/screens/readme/hero-dark.png#gh-dark-mode-only" width="100%">
 
-<sub>More screens: <a href="docs/screens/">docs/screens/</a> (Russian interface). Rebuild the picture above with <code>bun run screens:readme</code>.</sub>
+<sub>More screens: <a href="docs/screens/">docs/screens/</a> (Russian interface). Rebuild the panel picture with <code>bun run screens:readme</code>, the dial with <code>bun run --cwd apps/site readme-dial</code>.</sub>
 
 </div>
 

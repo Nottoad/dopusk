@@ -1,10 +1,9 @@
 import type { AppConfig } from "@dopusk/config";
-import { GITLAB_CONNECTOR_TYPE } from "@dopusk/connector-gitlab";
-import { KEYCLOAK_CONNECTOR_TYPE } from "@dopusk/connector-keycloak";
 import { ConnectorError } from "@dopusk/connector-kit";
 import {
   type Clock,
   collectOutboxMetrics,
+  getConnectorSchema,
   OUTBOX_OPERATIONS,
   type OutboxMetricsRecorder,
   type OutboxOperation,
@@ -28,16 +27,8 @@ const REQUEST_STATUSES = [
 
 const DRIFT_KINDS = ["extra", "missing", "object"] as const;
 const CONNECTOR_FAILURE_KINDS = ["retryable", "permanent"] as const;
-const CREDENTIAL_LABELS: Readonly<Record<string, string>> = {
-  [GITLAB_CONNECTOR_TYPE]: "admin_token",
-  [KEYCLOAK_CONNECTOR_TYPE]: "client_secret",
-};
 const DEFAULT_REFRESH_INTERVAL_MS = 15_000;
 const DEFAULT_OUTCOME_REFRESH_MIN_INTERVAL_MS = 100;
-
-function credentialLabelFor(systemType: string): string {
-  return CREDENTIAL_LABELS[systemType] ?? "credential";
-}
 
 const connectorErrorCounters = new WeakMap<AppMeter, AppCounter>();
 const secretRejectedCounters = new WeakMap<AppMeter, AppCounter>();
@@ -156,7 +147,7 @@ export function createWorkerMetricsMonitor(deps: WorkerMetricsMonitorDeps): Work
     }
     secretRejected.add(0, {
       system: system.code,
-      credential: credentialLabelFor(system.type),
+      credential: getConnectorSchema(system.type)?.credentialLabel ?? "credential",
     });
   }
 

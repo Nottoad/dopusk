@@ -577,7 +577,7 @@ describe("core drift read, accept, and account linking", () => {
     expect(grantRow.expires_at).toBeNull();
   });
 
-  it("enforceDrift refuses dopusk admins, GitLab token accounts, and GitLab root without protectedAccounts configuration", async () => {
+  it("enforceDrift allows administrator membership changes while protecting GitLab token accounts and root", async () => {
     const db = tdb.ownerDb;
     const config = makeConfig();
     const failOutbox: OutboxService = {
@@ -736,7 +736,7 @@ describe("core drift read, accept, and account linking", () => {
       .returning("id")
       .executeTakeFirstOrThrow();
 
-    for (const driftId of [admin2Drift.id, tokenDrift.id, rootDrift.id, unlinkedAdminDrift.id]) {
+    for (const driftId of [tokenDrift.id, rootDrift.id]) {
       await expect(
         enforceDrift(tdb.appDb, adminActor(), Number(driftId), {
           config,
@@ -748,35 +748,6 @@ describe("core drift read, accept, and account linking", () => {
         details: { reason: "protected_account" },
       });
     }
-
-    // Admin with an expired ban remains active and protected.
-    await db
-      .updateTable("auth_user")
-      .set({ banned: true, ban_expires: new Date(clock.now().getTime() - 1000) })
-      .where("id", "=", "core-drift-admin2")
-      .execute();
-    await expect(
-      enforceDrift(tdb.appDb, adminActor(), Number(admin2Drift.id), {
-        config,
-        outbox: failOutbox,
-        clock,
-      }),
-    ).rejects.toMatchObject({
-      code: "conflict",
-      details: { reason: "protected_account" },
-    });
-
-    // Offboarded / banned admin (role still "admin") is no longer protected.
-    await db
-      .updateTable("person")
-      .set({ status: "disabled", disabled_at: clock.now() })
-      .where("id", "=", secondAdminPersonId)
-      .execute();
-    await db
-      .updateTable("auth_user")
-      .set({ banned: true, ban_expires: null })
-      .where("id", "=", "core-drift-admin2")
-      .execute();
 
     const enqueuedIds: string[] = [];
     const okOutbox: OutboxService = {
@@ -815,6 +786,13 @@ describe("core drift read, accept, and account linking", () => {
         clock,
       }),
     ).resolves.toEqual({ taskId: 999 });
-    expect(enqueuedIds).toEqual([admin2Drift.id]);
+    await expect(
+      enforceDrift(tdb.appDb, adminActor(), Number(unlinkedAdminDrift.id), {
+        config,
+        outbox: okOutbox,
+        clock,
+      }),
+    ).resolves.toEqual({ taskId: 999 });
+    expect(enqueuedIds).toEqual([admin2Drift.id, unlinkedAdminDrift.id]);
   });
 });

@@ -1,0 +1,29 @@
+.action-hint {
+  display: inline-block;
+  position: relative;
+  color: var(--muted);
+  vertical-align: middle;
+}
+
+.action-hint button {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.action-hint-popup {
+  position: fixed;
+  z-index: 100;
+  width: max-content;
+  max-width: calc(var(--panel-width) / 3);
+  padding: var(--panel-unit);
+  border: var(--panel-border-width) solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--raise);
+  box-shadow: var(--sh-pop);
+  color: var(--ink);
+  white-space: normal;
+}

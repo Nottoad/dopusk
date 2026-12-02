@@ -82,6 +82,7 @@ export {
   previewMemberImport,
 } from "./catalog-import/members";
 export type { Clock } from "./clock";
+export { getConnectorSchema, validateConfiguredConnections } from "./connector-schemas";
 export {
   acceptDrift,
   type DriftNotifier,

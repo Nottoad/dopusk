@@ -1,5 +1,4 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { ConnectorError } from "@dopusk/connector-kit";
 import { type ConnectorFixture, runConnectorContract } from "@dopusk/connector-kit/testing";
 import {
   GenericContainer,
@@ -503,7 +502,7 @@ describe("Keycloak 26.8.2 connector integration", () => {
     }
   });
 
-  it("rejects protected-account grant with permanent system_denied, does not guess by login, and never leaks secrets", async () => {
+  it("manages protected-account membership, does not guess by login, and never leaks secrets", async () => {
     const adminMatches = await fixture.adminApi.expectOk<UserRep[]>(
       "/users?username=dopusk-admin&exact=true",
     );
@@ -523,18 +522,18 @@ describe("Keycloak 26.8.2 connector integration", () => {
     const beforeMembers = await connector.listMembers("/qa-team");
     expect(beforeMembers.some((m) => m.account.externalId === protectedAdmin.id)).toBe(false);
 
-    let deniedErr: unknown;
-    try {
-      await connector.grant({ externalId: protectedAdmin.id }, { object: "/qa-team" });
-    } catch (error) {
-      deniedErr = error;
-    }
-    expect(deniedErr).toBeInstanceOf(ConnectorError);
-    expect(deniedErr).toMatchObject({ kind: "permanent", reason: "system_denied" });
-    expect((deniedErr as Error).message).not.toContain(fixture.serviceClient.clientSecret);
-
-    const afterMembers = await connector.listMembers("/qa-team");
-    expect(afterMembers).toEqual(beforeMembers);
+    await expect(
+      connector.grant({ externalId: protectedAdmin.id }, { object: "/qa-team" }),
+    ).resolves.toMatchObject({ result: "changed" });
+    expect(
+      (await connector.listMembers("/qa-team")).some(
+        (member) => member.account.externalId === protectedAdmin.id,
+      ),
+    ).toBe(true);
+    await expect(
+      connector.revoke({ externalId: protectedAdmin.id }, { object: "/qa-team" }),
+    ).resolves.toMatchObject({ result: "changed" });
+    expect(await connector.listMembers("/qa-team")).toEqual(beforeMembers);
 
     // Passing alice's login with a non-existent externalId must NOT resolve by login.
     await expect(

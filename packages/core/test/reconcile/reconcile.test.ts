@@ -214,7 +214,7 @@ describe("core reconcile run", () => {
     return runSystemReconcile(tdb.appDb, systemId, {
       clock: clock,
       ceiling,
-      protectedAccounts: ["Recon.SVC-Bot", "Recon.Jack@example.com"],
+      membershipProtectedAccounts: ["Recon.SVC-Bot", "Recon.Jack@example.com"],
       notify: async (_trx, event) => {
         notifications.push(event);
       },
@@ -545,7 +545,7 @@ describe("core reconcile run", () => {
       const enforceRun = await runSystemReconcile(tdb.appDb, systemId, {
         clock,
         ceiling: "enforce",
-        protectedAccounts: ["Recon.SVC-Bot", "Recon.Jack@example.com"],
+        membershipProtectedAccounts: ["Recon.SVC-Bot", "Recon.Jack@example.com"],
         outbox,
       });
       expect(enforceRun.status).toBe("done");
@@ -573,7 +573,7 @@ describe("core reconcile run", () => {
       const rerunUnchanged = await runSystemReconcile(tdb.appDb, systemId, {
         clock,
         ceiling: "enforce",
-        protectedAccounts: ["Recon.SVC-Bot", "Recon.Jack@example.com"],
+        membershipProtectedAccounts: ["Recon.SVC-Bot", "Recon.Jack@example.com"],
         outbox,
       });
       expect(rerunUnchanged.status).toBe("done");
@@ -600,7 +600,7 @@ describe("core reconcile run", () => {
       const rerunChanged = await runSystemReconcile(tdb.appDb, systemId, {
         clock,
         ceiling: "enforce",
-        protectedAccounts: ["Recon.SVC-Bot", "Recon.Jack@example.com"],
+        membershipProtectedAccounts: ["Recon.SVC-Bot", "Recon.Jack@example.com"],
         outbox,
       });
       expect(rerunChanged.status).toBe("done");
@@ -732,6 +732,106 @@ describe("core reconcile run", () => {
       expect(await loadCeilingAudits()).toHaveLength(4);
     } finally {
       await boss.stop().catch(() => {});
+    }
+  }, 60_000);
+
+  it("records missing memberships and re-grants derived accounts without directory rows", async () => {
+    await migratePgBoss(tdb.url);
+    await grantAppRolePrivileges(tdb.ownerDb);
+    const boss = createApiBoss(tdb.appUrl);
+    boss.on("error", () => {});
+    await boss.start();
+
+    try {
+      const db = tdb.ownerDb;
+      const system = await db
+        .insertInto("target_system")
+        .values({ code: "derived", name: "Derived", connector_type: "fake", mark: 0 })
+        .returning("id")
+        .executeTakeFirstOrThrow();
+      const entitlement = await db
+        .insertInto("entitlement")
+        .values({
+          system_id: system.id,
+          code: "derived-alpha",
+          name: "Alpha",
+          external_ref: JSON.stringify({ object: "/alpha" }),
+          reconcile_mode: "enforce",
+        })
+        .returning("id")
+        .executeTakeFirstOrThrow();
+      const [present, missing] = await db
+        .insertInto("access_grant")
+        .values(
+          [personIds.alice ?? "", personIds.bob ?? ""].map((personId) => ({
+            person_id: personId,
+            entitlement_id: entitlement.id,
+            origin: "import",
+            status: "active",
+            valid_from: clock.now(),
+          })),
+        )
+        .returning(["id", "person_id"])
+        .execute();
+      if (!present || !missing) {
+        throw new Error("Expected both derived grants");
+      }
+      await db
+        .insertInto("external_account")
+        .values([
+          { system_id: system.id, external_id: "alice", person_id: present.person_id },
+          { system_id: system.id, external_id: "bob", person_id: missing.person_id },
+        ])
+        .execute();
+      await db
+        .insertInto("external_object")
+        .values([
+          {
+            system_id: system.id,
+            kind: "group",
+            external_id: "/alpha",
+            name: "Alpha",
+            seen_at: clock.now(),
+          },
+          {
+            system_id: system.id,
+            kind: "membership",
+            external_id: "alice",
+            parent_external_id: "/alpha",
+            name: "Alice",
+            seen_at: clock.now(),
+          },
+        ])
+        .execute();
+
+      const options = {
+        clock,
+        ceiling: "enforce",
+        accountDirectory: "derived",
+        outbox: createOutbox({ boss }),
+      } as const;
+      expect(await runSystemReconcile(tdb.appDb, system.id, options)).toMatchObject({
+        status: "done",
+        missingFound: 1,
+        enforced: 1,
+      });
+      expect(
+        await tdb.appDb
+          .selectFrom("drift_event")
+          .select(["grant_id", "kind", "details"])
+          .where("entitlement_id", "=", entitlement.id)
+          .execute(),
+      ).toEqual([{ grant_id: missing.id, kind: "missing", details: {} }]);
+      expect(
+        await tdb.appDb
+          .selectFrom("outbox_task")
+          .select(["grant_id", "operation"])
+          .where("grant_id", "in", [present.id, missing.id])
+          .execute(),
+      ).toEqual([{ grant_id: missing.id, operation: "sync_grant" }]);
+      await db.deleteFrom("outbox_task").where("grant_id", "=", missing.id).execute();
+    } finally {
+      await boss.stop();
     }
   }, 60_000);
 
@@ -883,7 +983,7 @@ describe("core reconcile run", () => {
     }
   }, 60_000);
 
-  it("skips active grants for protectedPersonIds even when no external_account exists", async () => {
+  it("reports a missing administrator account and queues its grant", async () => {
     await migratePgBoss(tdb.url);
     await grantAppRolePrivileges(tdb.ownerDb);
     const boss: PgBoss = createApiBoss(tdb.appUrl);
@@ -917,8 +1017,7 @@ describe("core reconcile run", () => {
       const res = await runSystemReconcile(tdb.appDb, systemId, {
         clock,
         ceiling: "enforce",
-        protectedAccounts: ["Recon.SVC-Bot", "Recon.Jack@example.com"],
-        protectedPersonIds: [adminPerson.id],
+        membershipProtectedAccounts: ["Recon.SVC-Bot", "Recon.Jack@example.com"],
         outbox,
       });
       expect(res.status).toBe("done");
@@ -928,14 +1027,14 @@ describe("core reconcile run", () => {
         .select("id")
         .where("grant_id", "=", adminGrant.id)
         .execute();
-      expect(driftForGrant).toHaveLength(0);
+      expect(driftForGrant).toHaveLength(1);
 
       const syncTasks = await tdb.appDb
         .selectFrom("outbox_task")
         .select("id")
         .where("grant_id", "=", adminGrant.id)
         .execute();
-      expect(syncTasks).toHaveLength(0);
+      expect(syncTasks).toHaveLength(1);
     } finally {
       await tdb.ownerDb.deleteFrom("outbox_task").where("grant_id", "=", adminGrant.id).execute();
       await tdb.ownerDb.deleteFrom("drift_event").where("grant_id", "=", adminGrant.id).execute();

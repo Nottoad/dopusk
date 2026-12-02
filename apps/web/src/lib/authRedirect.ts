@@ -1,5 +1,14 @@
 const SIGN_IN_PATH = "/login";
 const SESSION_EXPIRED_KEY = "dopusk.sessionExpired";
+// The demo build routes through the URL hash under its base path.
+const HASH_ROUTING = import.meta.env.MODE === "demo";
+
+function routerHref(): string {
+  if (HASH_ROUTING) {
+    return window.location.hash.slice(1) || "/";
+  }
+  return `${window.location.pathname}${window.location.search}${window.location.hash}`;
+}
 
 export function markSessionExpired(): void {
   if (typeof window === "undefined") {
@@ -130,17 +139,16 @@ export function getCurrentReturnTo(): string {
   if (typeof window === "undefined") {
     return "/";
   }
-  return sanitizeReturnTo(
-    `${window.location.pathname}${window.location.search}${window.location.hash}`,
-  );
+  return sanitizeReturnTo(routerHref());
 }
 
 export function redirectToSignIn(returnTo = getCurrentReturnTo(), signInPath = SIGN_IN_PATH): void {
   if (typeof window === "undefined") {
     return;
   }
-  if (window.location.pathname === signInPath) {
+  if (routerHref().split(/[?#]/)[0] === signInPath) {
     return;
   }
-  window.location.assign(buildSignInUrl(returnTo, signInPath));
+  const signInUrl = buildSignInUrl(returnTo, signInPath);
+  window.location.assign(HASH_ROUTING ? `${import.meta.env.BASE_URL}#${signInUrl}` : signInUrl);
 }

@@ -11,6 +11,15 @@ export interface ConnectorSchema<TRef extends ExternalRef = ExternalRef> {
   readonly type: string;
   readonly capabilities: readonly ConnectorCapability[];
   readonly externalRef: z.ZodType<TRef>;
+  readonly accountDirectory?: "external" | "derived";
+  readonly credentialLabel?: string;
+  readonly credentialName?: string;
+  readonly supportsCredentialExpiryLookup?: boolean;
+  readonly supportsGroupImport?: boolean;
+  readonly groupImportRequiresAccessLevel?: boolean;
+  readonly membershipProtectedAccounts?: readonly string[];
+  readonly connectionSchema?: z.ZodType;
+  readonly secretKeys?: readonly string[];
 }
 
 export interface ConnectorAccount {
@@ -30,6 +39,7 @@ export interface ConnectionCheck {
   readonly version?: string;
   readonly missingPermissions: readonly string[];
   readonly warnings: readonly string[];
+  readonly credentialExpiresAt?: Date;
 }
 
 type ExternalObjectKind = "group" | "role" | "account";

@@ -519,7 +519,7 @@ describe("worker reconcile run after snapshot refresh", () => {
     expect(await runRows()).toHaveLength(runsBefore);
   }, 60_000);
 
-  it("skips dopusk admins and snapshot token accounts during reconcile without protectedAccounts configuration", async () => {
+  it("reconciles dopusk admins while skipping snapshot token accounts", async () => {
     const systemId = (
       await tdb.appDb
         .selectFrom("target_system")
@@ -665,14 +665,15 @@ describe("worker reconcile run after snapshot refresh", () => {
       expect((await refresh("fake-sys")).status).toBe("done");
       const open = await driftRows(true);
 
-      // Admin (with or without external_account) and token accounts produce zero drift; regular u-2 still produces extra drift.
+      // Administrator accounts and grants produce drift; the token account remains excluded.
       const protectedOrGrantDrift = open.filter(
         (d) =>
           [adminAccount.id, emailAdminAccount.id, tokenAccount.id].includes(
             d.external_account_id ?? "",
           ) || [adminGrant.id, noExtAdminGrant.id].includes(d.grant_id ?? ""),
       );
-      expect(protectedOrGrantDrift).toHaveLength(0);
+      expect(protectedOrGrantDrift).toHaveLength(4);
+      expect(open.some((d) => d.external_account_id === tokenAccount.id)).toBe(false);
       const regularBobAccount = await tdb.appDb
         .selectFrom("external_account")
         .select("id")
@@ -732,7 +733,7 @@ describe("worker reconcile run after snapshot refresh", () => {
     }
   }, 60_000);
 
-  it("updates protection dynamically when a user is promoted to admin and demoted back without restarting worker", async () => {
+  it("keeps membership drift when a user is promoted or demoted", async () => {
     const systemId = (
       await tdb.appDb
         .selectFrom("target_system")
@@ -784,7 +785,7 @@ describe("worker reconcile run after snapshot refresh", () => {
       let open = await driftRows(true);
       expect(open.some((d) => d.external_account_id === roleAccount.id)).toBe(true);
 
-      // Promote to admin -> next reconcile protects the account and closes open drift.
+      // Promotion does not hide membership drift.
       await tdb.ownerDb
         .updateTable("auth_user")
         .set({ role: "admin" })
@@ -792,7 +793,7 @@ describe("worker reconcile run after snapshot refresh", () => {
         .execute();
       expect((await refresh("fake-sys")).status).toBe("done");
       open = await driftRows(true);
-      expect(open.some((d) => d.external_account_id === roleAccount.id)).toBe(false);
+      expect(open.some((d) => d.external_account_id === roleAccount.id)).toBe(true);
 
       // Demote back to user -> next reconcile detects extra drift again.
       await tdb.ownerDb

@@ -1,10 +1,10 @@
 import { type AppConfig, redactSecrets, scheduleIntervalToCron } from "@dopusk/config";
-import { GitLabSecretRejectedError } from "@dopusk/connector-gitlab";
-import type {
-  ConnectionCheck,
-  Connector,
-  ExternalMember,
-  ExternalObject,
+import {
+  type ConnectionCheck,
+  type Connector,
+  ConnectorSecretRejectedError,
+  type ExternalMember,
+  type ExternalObject,
 } from "@dopusk/connector-kit";
 import {
   applySystemSnapshot,
@@ -82,7 +82,7 @@ export function registerSnapshotHandlers(
       if (checkResult.missingPermissions.includes("authentication")) {
         await deps.onSecretRejected?.(
           systemCode,
-          new GitLabSecretRejectedError(
+          new ConnectorSecretRejectedError(
             message ?? "Connector rejected credentials during connection check",
           ),
         );

@@ -13,6 +13,7 @@ import {
   type KeycloakFixture,
   startKeycloakFixture,
 } from "./fixture";
+import { ensureProbeFixture, PRIVILEGED_GROUP, PROTECTED_PROBE } from "./probe-fixture";
 
 const CONFIG = `
 realm: ${FIXTURE_REALM}
@@ -185,6 +186,7 @@ async function findAuthz<T extends { id: string }>(kind: string, name: string): 
 
 beforeAll(async () => {
   fixture = await startKeycloakFixture({ applyPermissions: false });
+  await ensureProbeFixture(fixture.adminApi);
   // The imported realm is already hardened; undo it so the command has the whole recipe to apply.
   await fixture.adminApi.expectOk("", {
     method: "PUT",
@@ -331,9 +333,10 @@ describe("keycloak:setup on a realm without the permissions", () => {
       realm: fixture.realm,
       clientId: fixture.serviceClient.clientId,
       clientSecret: fixture.serviceClient.clientSecret,
-      protectedUsernames: ["dopusk-admin", "break-glass"],
-      unprotectedUsername: "alice",
+      protectedUsernames: [PROTECTED_PROBE],
+      unprotectedUsername: "",
       testGroupName: "dev-team",
+      privilegedGroupName: PRIVILEGED_GROUP,
       forbiddenRealmRoleNames: ["realm-admin-custom"],
       forbiddenCompositeRoleNames: ["composite-forbidden", "composite-forbidden-nested"],
       benignCompositeRoleNames: ["composite-benign"],
@@ -373,7 +376,9 @@ describe("keycloak:setup on a realm without the permissions", () => {
     expect(added.exitCode).toBe(0);
     expect(added.lines.join("\n")).toContain("resources +1 -0");
     expect(adminWrites()).toHaveLength(1);
-    expect((await api.request(`/users/${aliceId}`)).status).toBe(403);
+    expect((await api.request(`/users/${aliceId}`)).status).toBe(200);
+    const change = { method: "PUT", body: JSON.stringify({ email: "invalid" }) };
+    expect((await api.request(`/users/${aliceId}`, change)).status).toBe(403);
 
     const eventsBefore = await adminEventCount();
     const again = await runSetup(["--protect-only"], CONFIG_WITH_ALICE);
@@ -383,6 +388,7 @@ describe("keycloak:setup on a realm without the permissions", () => {
     const removed = await runSetup(["--protect-only"]);
     expect(removed.lines.join("\n")).toContain("resources +0 -1");
     expect((await api.request(`/users/${aliceId}`)).status).toBe(200);
+    expect((await api.request(`/users/${aliceId}`, change)).status).toBe(400);
   }, 180_000);
 
   test("--protect-only refuses a client the deny policy does not belong to", async () => {
