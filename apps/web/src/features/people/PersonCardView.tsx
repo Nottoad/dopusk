@@ -458,7 +458,7 @@ function GrantsTable({
 
   return (
     <div className="tbl-scroll">
-      <table className="tbl">
+      <table className="tbl people-card-table people-card-grants">
         <thead>
           {table.getHeaderGroups().map((headerGroup) => (
             <tr key={headerGroup.id}>
@@ -550,7 +550,7 @@ function OwnsTable({ items }: { items: readonly OwnedResource[] }) {
 
   return (
     <div className="tbl-scroll">
-      <table className="tbl">
+      <table className="tbl people-card-table people-card-owns">
         <thead>
           {table.getHeaderGroups().map((headerGroup) => (
             <tr key={headerGroup.id}>
@@ -614,7 +614,10 @@ function AccountsTable({ accounts }: { accounts: readonly ExternalAccount[] }) {
                   </span>
                 </div>
                 <div className="cell-cut">
-                  <span className="sm mu mono cut" title={account.externalId}>
+                  <span
+                    className="sm mu mono cut people-card-external-id"
+                    title={account.externalId}
+                  >
                     {account.externalId}
                   </span>
                 </div>
@@ -736,7 +739,7 @@ function AccountsTable({ accounts }: { accounts: readonly ExternalAccount[] }) {
 
   return (
     <div className="tbl-scroll">
-      <table className="tbl">
+      <table className="tbl people-card-table people-card-accounts">
         <thead>
           {table.getHeaderGroups().map((headerGroup) => (
             <tr key={headerGroup.id}>
