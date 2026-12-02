@@ -10,6 +10,7 @@ export {
   type AgentTokenRecord,
   createAgentAuthenticator,
   digestAgentToken,
+  redactAgentTokens,
 } from "./agent-tokens";
 export {
   type ApprovalDecisionOptions,

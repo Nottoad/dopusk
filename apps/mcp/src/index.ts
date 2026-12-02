@@ -63,7 +63,8 @@ export function createMcpHttpHandler(
   const dispatch = createDispatcher(options);
   const origins = new Set(options.allowedOrigins);
   return async (request) => {
-    if (new URL(request.url).pathname !== "/mcp") {
+    const url = new URL(request.url);
+    if (url.pathname !== "/mcp") {
       return emptyResponse(404);
     }
     const origin = request.headers.get("origin");
@@ -73,8 +74,11 @@ export function createMcpHttpHandler(
     if (request.method !== "POST") {
       return emptyResponse(405, { Allow: "POST" });
     }
+    if (url.search !== "") {
+      return emptyResponse(400);
+    }
 
-    const token = request.headers.get("authorization")?.match(/^Bearer ([^\s,]+)$/i)?.[1];
+    const token = request.headers.get("authorization")?.match(/^Bearer +([^\s,]+)$/i)?.[1];
     if (!token) {
       return emptyResponse(401, { "WWW-Authenticate": 'Bearer realm="dopusk-mcp"' });
     }

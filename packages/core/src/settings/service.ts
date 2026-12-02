@@ -15,6 +15,7 @@ import { AUDIT_ACTION, AUDIT_OBJECT_TYPE, type AuditLogger, auditedTransaction }
 import { requireAdmin, requireAuth } from "../auth";
 import type { Clock } from "../clock";
 import { AppError } from "../errors";
+import { isDelegatedAgent } from "../requests/common";
 import {
   collectPatchedSettingKeys,
   DEFAULT_ADMIN_SETTINGS,
@@ -202,14 +203,15 @@ export async function getEffectiveSettings(
 ): Promise<EffectiveSettingsResponse> {
   const authed = requireAuth(actor);
   const settings = await getSettings(db);
+  const principal = authed.kind === "user" || isDelegatedAgent(authed) ? authed : undefined;
 
   let requestForOthers = false;
   if (settings.requestForOthers === "all") {
     requestForOthers = true;
-  } else if (authed.kind === "user" && authed.role === "admin") {
+  } else if (principal?.role === "admin") {
     requestForOthers = true;
-  } else if (settings.requestForOthers === "owners_admins" && authed.kind === "user") {
-    requestForOthers = await isAnyResourceOwner(db, authed.personId);
+  } else if (settings.requestForOthers === "owners_admins" && principal) {
+    requestForOthers = await isAnyResourceOwner(db, principal.personId);
   }
 
   return {

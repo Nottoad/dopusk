@@ -1,4 +1,4 @@
-import { type AgentIdentity, AppError } from "@dopusk/core";
+import { type AgentIdentity, AppError, redactAgentTokens } from "@dopusk/core";
 import { z } from "zod";
 import { createTools, type McpToolsOptions } from "./tools";
 
@@ -38,9 +38,12 @@ function rpcError(id: RequestId | null, code: number, message: string) {
 }
 
 function toolResult(structuredContent: object, isError = false) {
+  const raw = JSON.stringify(structuredContent);
+  const text = redactAgentTokens(raw);
+  const output: unknown = text === raw ? structuredContent : JSON.parse(text);
   return {
-    content: [{ type: "text", text: JSON.stringify(structuredContent) }],
-    structuredContent,
+    content: [{ type: "text", text }],
+    structuredContent: output,
     isError,
   };
 }
@@ -65,6 +68,9 @@ export function createDispatcher(options: McpToolsOptions) {
     const { id, method, params } = parsed.data;
     if (id === undefined) {
       return null;
+    }
+    if (typeof id === "string" && id !== redactAgentTokens(id)) {
+      return rpcError(null, -32600, "Invalid Request");
     }
     if (!agent) {
       return rpcError(id, -32001, "Authentication required");
@@ -114,10 +120,12 @@ export function createDispatcher(options: McpToolsOptions) {
         }
         usage.set(agent.actor.agentId, rate);
         try {
-          return rpcResult(
-            id,
-            toolResult(await tool.execute(agent.actor, call.data.arguments ?? {})),
-          );
+          const args = call.data.arguments ?? {};
+          const serialized = JSON.stringify(args);
+          if (serialized !== redactAgentTokens(serialized)) {
+            return rpcResult(id, toolResult({ code: "validation" }, true));
+          }
+          return rpcResult(id, toolResult(await tool.execute(agent.actor, args)));
         } catch (error) {
           if (error instanceof AppError && error.code !== "internal") {
             return rpcResult(

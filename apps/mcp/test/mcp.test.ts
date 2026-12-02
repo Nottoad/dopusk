@@ -258,8 +258,8 @@ describe("MCP Streamable HTTP", () => {
       "mcp:drift",
     ]);
     readToken = await issueToken(requester, ["mcp:read"]);
-    ownerToken = await issueToken(owner, ["mcp:approve"]);
-    adminToken = await issueToken(admin, ["mcp:read", "mcp:drift"]);
+    ownerToken = await issueToken(owner, ["mcp:approve", "mcp:request"]);
+    adminToken = await issueToken(admin, ["mcp:read", "mcp:drift", "mcp:request"]);
     ownGrantId = await seedGrant(requester.personId, await seedEntitlement("own-resource"));
     otherGrantId = await seedGrant(owner.personId, await seedEntitlement("other-resource"));
     server = Bun.serve({
@@ -362,6 +362,68 @@ describe("MCP Streamable HTTP", () => {
     expect(request.author.id).toBe(requester.personId);
     expect(request.beneficiary.id).toBe(requester.personId);
     await expectAudit(AUDIT_ACTION.REQUEST_SENT, request.id, requester.personId);
+  });
+
+  it("rejects a credential accidentally pasted into a tool argument", async () => {
+    const entitlementId = Number(await seedEntitlement("credential-argument"));
+    const reply = await call(requestToken, "create_request", {
+      items: [{ entitlementId }],
+      justification: `Required for the support rotation ${readToken}`,
+    });
+    expect(reply.result?.isError).toBe(true);
+    expect(reply.result?.structuredContent).toEqual({ code: "validation" });
+    expect(
+      await testDb.appDb
+        .selectFrom("request_item")
+        .select("id")
+        .where("entitlement_id", "=", String(entitlementId))
+        .executeTakeFirst(),
+    ).toBeUndefined();
+  });
+
+  it("uses the current request-for-others policy for delegated owners and admins", async () => {
+    const entitlementId = Number(await seedEntitlement("requested-for-others"));
+    const input = {
+      beneficiaryId: admin.personId,
+      items: [{ entitlementId }],
+      justification: "Required for the support rotation",
+    };
+    await testDb.appDb
+      .insertInto("setting")
+      .values({ key: "requestForOthers", value: JSON.stringify("owners_admins") })
+      .onConflict((conflict) =>
+        conflict.column("key").doUpdateSet({ value: JSON.stringify("owners_admins") }),
+      )
+      .execute();
+    try {
+      expect((await call(requestToken, "create_request", input)).result?.structuredContent).toEqual(
+        {
+          code: "forbidden",
+          reason: "request_for_others_off",
+        },
+      );
+      const byOwner = await call(ownerToken, "create_request", input);
+      expect(byOwner.result?.isError).toBe(false);
+      expect(requestDetailSchema.parse(byOwner.result?.structuredContent).author.id).toBe(
+        owner.personId,
+      );
+      await testDb.appDb
+        .updateTable("setting")
+        .set({ value: JSON.stringify("admins") })
+        .where("key", "=", "requestForOthers")
+        .execute();
+      const forRequester = { ...input, beneficiaryId: requester.personId };
+      expect(
+        (await call(ownerToken, "create_request", forRequester)).result?.structuredContent,
+      ).toEqual({ code: "forbidden", reason: "request_for_others_off" });
+      const byAdmin = await call(adminToken, "create_request", forRequester);
+      expect(byAdmin.result?.isError).toBe(false);
+      expect(requestDetailSchema.parse(byAdmin.result?.structuredContent).author.id).toBe(
+        admin.personId,
+      );
+    } finally {
+      await testDb.appDb.deleteFrom("setting").where("key", "=", "requestForOthers").execute();
+    }
   });
 
   it("lists only the delegated person's own grants", async () => {

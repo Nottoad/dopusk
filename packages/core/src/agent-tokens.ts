@@ -26,7 +26,13 @@ export interface AgentTokenRecord {
 
 export type AgentTokenLookup = (digest: string) => Promise<AgentTokenRecord | null>;
 
-const TOKEN = /^dpsk_ag_[A-Za-z0-9_-]{43}$/;
+const TOKEN_PATTERN = "dpsk_ag_[A-Za-z0-9_-]{43}";
+const TOKEN = new RegExp(`^${TOKEN_PATTERN}$`);
+const TOKEN_IN_TEXT = new RegExp(TOKEN_PATTERN, "g");
+
+export function redactAgentTokens(text: string): string {
+  return text.replace(TOKEN_IN_TEXT, "***");
+}
 
 export async function digestAgentToken(token: string): Promise<string | null> {
   if (!TOKEN.test(token)) {
