@@ -771,10 +771,11 @@
     display: block;
   }
 
+  /* Three equal rows even for two thumbnails, so every role keeps the same height. */
   .site-gal-thumbs {
     min-width: 0;
-    display: flex;
-    flex-direction: column;
+    display: grid;
+    grid-template-rows: repeat(3, 1fr);
     gap: calc(var(--panel-unit) * 3);
   }
 
@@ -809,6 +810,7 @@
 
   .site-thumb-tx {
     padding: 0 var(--panel-unit);
+    overflow-wrap: anywhere;
   }
 
   .site-grp-tab:hover,
@@ -879,7 +881,7 @@
     color: var(--muted);
   }
 
-  /* Frames share one shape, so switching screens never moves the page; tall pages show their top. */
+  /* Frames share one shape (tall pages show their top); with the thumbnail rows and the reserved caption lines on phones the showcase keeps its height when the role or screen changes. */
   .site-shot-img {
     display: block;
     width: 100%;
@@ -1401,7 +1403,7 @@
     }
 
     .site-gal-thumbs {
-      display: grid;
+      grid-template-rows: none;
       grid-template-columns: repeat(3, minmax(0, 1fr));
     }
 
@@ -1464,6 +1466,10 @@
     .site-acts {
       margin-left: auto;
       gap: 12px;
+      flex: 0 1 auto;
+      min-width: 0;
+      flex-wrap: wrap;
+      justify-content: flex-end;
     }
 
     .site-hero-band {
@@ -1530,6 +1536,20 @@
 
     .site-grp-tab {
       padding: calc(var(--panel-unit) * 3) calc(var(--panel-unit) * 4);
+    }
+
+    /* Two lines for every caption and thumbnail label, so a shorter one does not shift the page. */
+    .site-shot-cap,
+    .site-thumb-tx {
+      min-height: calc(var(--panel-unit) * 11);
+    }
+
+    .site-thumb {
+      padding: var(--panel-unit);
+    }
+
+    .site-thumb-tx {
+      padding: 0;
     }
 
     .site-result {
