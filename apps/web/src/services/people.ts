@@ -3,7 +3,6 @@ import type {
   OnboardingCheckQuery,
   OnboardingCreateBody,
   PeopleListQuery,
-  UpdatePersonBody,
 } from "@dopusk/contract";
 import { mutationOptions, queryOptions } from "@tanstack/react-query";
 import { api } from "../lib/api";
@@ -27,13 +26,6 @@ export function personDetailQueryOptions(id: number) {
   return queryOptions({
     queryKey: peopleKeys.detail(id),
     queryFn: async () => unwrapEden(await api.api.people({ id }).get()),
-  });
-}
-
-export function updatePersonMutationOptions() {
-  return mutationOptions({
-    mutationFn: async ({ id, body }: { id: number; body: UpdatePersonBody }) =>
-      unwrapEden(await api.api.admin.people({ id }).patch(body)),
   });
 }
 

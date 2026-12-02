@@ -228,6 +228,33 @@ Follow the service client setup in [ADR-0002](adr/0002-keycloak-service-client.m
 > [!NOTE]
 > Rotating the OIDC sign-in client secret (`DOPUSK_OIDC_CLIENT_SECRET`) or session secret (`DOPUSK_AUTH_SECRET`) affects `api`, not `worker`: update the Secret and restart `api`.
 
+## Metrics report and editing people via API
+
+Two admin-only endpoints do not have dedicated screens in the web panel and are called directly over HTTP with an authenticated administrator session cookie (`-b cookies.txt` from signing in via the panel):
+
+### Before / after metrics report (`GET /api/metrics/report`)
+
+Returns aggregated lifecycle metrics for a period (`from` and `to` as `YYYY-MM-DD` or ISO 8601 datetimes; defaults to the last 30 days). Pass `format=csv` for a `metric,before,after` CSV download and optional `baseline.<metric>=<number>` query parameters to populate the `before` column:
+
+```sh
+curl -fsS -b cookies.txt \
+  "https://dopusk.example.com/api/metrics/report?from=2026-11-01&to=2026-11-30&format=csv&baseline.manualStepsPerRequest=3" \
+  -o metrics-report.csv
+```
+
+Omit `format=csv` (or set `format=json`) for the JSON payload. The full list of `<metric>` names is documented in [API.md](API.md#audit-and-metrics).
+
+### Editing a person (`PATCH /api/admin/people/:id`)
+
+Updates a person's `fullName`, `title`, or `team` (`title` and `team` accept `null` to clear the field) and records a `person.updated` audit event:
+
+```sh
+curl -fsS -X PATCH -b cookies.txt \
+  -H "Content-Type: application/json" \
+  -d '{"fullName":"Elena Sokolova","title":"Lead Engineer","team":"Platform"}' \
+  "https://dopusk.example.com/api/admin/people/42"
+```
+
 ## Database backups and restore
 
 An installation **must** run automated **daily PostgreSQL backups** and complete **at least one verified restore test** before production or pilot rollout.
