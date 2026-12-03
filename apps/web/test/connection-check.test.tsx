@@ -23,13 +23,13 @@ const failedCheck = {
   checkedAt: "2026-11-27T12:40:10Z",
   error: { code: "system_denied" },
   missingPermissions: ["groups_view"],
-  warnings: ["version_unknown"],
+  warnings: ["admin_permissions_disabled"],
 } satisfies SystemLastCheck;
 
 const passedCheck = {
   ok: true,
   checkedAt: "2026-11-27T12:40:00Z",
-  warnings: ["version_unknown"],
+  warnings: ["admin_permissions_disabled"],
 } satisfies SystemLastCheck;
 
 beforeAll(() => mockServer.listen({ onUnhandledFrame: "error" }));
@@ -83,7 +83,7 @@ describe.each([
   ({ path, locale, action }) => {
     const reason = getReasonText(locale, "connector", "system_denied");
     const permission = getReasonText(locale, "checkPermission", "groups_view");
-    const warning = getReasonText(locale, "checkWarning", "version_unknown").replaceAll(
+    const warning = getReasonText(locale, "checkWarning", "admin_permissions_disabled").replaceAll(
       "\u00a0",
       " ",
     );
@@ -92,13 +92,13 @@ describe.each([
       renderCheck(path, locale, failedCheck);
       await screen.findAllByText(reason);
       expect(screen.queryAllByText(permission, { exact: false }).length).toBeGreaterThan(0);
-      expect(screen.queryAllByText(warning, { exact: false }).length).toBeGreaterThan(0);
+      expect(screen.getAllByText(warning).length).toBeGreaterThan(0);
     });
 
     it("shows warnings after a passed saved check", async () => {
       renderCheck(path, locale, passedCheck);
       await screen.findAllByText(translate(locale, "systems.connected"), { exact: false });
-      expect(screen.queryAllByText(warning, { exact: false }).length).toBeGreaterThan(0);
+      expect(screen.getAllByText(warning).length).toBeGreaterThan(0);
     });
 
     it("shows the failure from a completed task while the saved check still shows success", async () => {
@@ -111,7 +111,7 @@ describe.each([
       });
       expect(screen.queryAllByText(reason).length).toBeGreaterThan(0);
       expect(screen.queryAllByText(permission, { exact: false }).length).toBeGreaterThan(0);
-      expect(screen.queryAllByText(warning, { exact: false }).length).toBeGreaterThan(0);
+      expect(screen.getAllByText(warning).length).toBeGreaterThan(0);
       expect(screen.queryAllByText(translate(locale, "systems.connected"))).toHaveLength(0);
       expect(
         screen.queryByText(translate(locale, "systems.toastConnected", { system: "Keycloak" })),

@@ -258,13 +258,13 @@ export function SystemsView({ queryText = "", onQueryChange }: SystemsViewProps)
       cell: ({ row }) => {
         const sys = row.original;
         const isChecking = Boolean(checkTaskIds[sys.code]);
+        const isRefreshing = Boolean(refreshTaskIds[sys.code]);
         return (
           <span>
             <Button
               variant="secondary"
               size="sm"
-              busy={isChecking}
-              busyLabel={t("systems.checking")}
+              busy={isChecking || isRefreshing}
               onClick={() => handleTestConnection(sys)}
             >
               {t("systems.testConnection")}
