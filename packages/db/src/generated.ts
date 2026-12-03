@@ -30,6 +30,7 @@ export interface AccessGrant {
   entitlement_id: Int8;
   expires_at: Timestamp | null;
   id: Generated<Int8>;
+  level: string | null;
   origin: string;
   person_id: Int8;
   request_item_id: Int8 | null;
@@ -276,6 +277,7 @@ export interface RequestItem {
   grant_id: Int8 | null;
   id: Generated<Int8>;
   kind: Generated<string>;
+  level: string | null;
   request_id: Int8;
   requested_until: Timestamp | null;
   status: Generated<string>;
