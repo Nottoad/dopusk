@@ -9,6 +9,7 @@ import {
   MiniProgress,
   MoreHorizontalIcon,
   PageHead,
+  PageHeadSkeleton,
   Panel,
   PanelBody,
   PanelFooter,
@@ -16,7 +17,6 @@ import {
   PopoverMenu,
   SkeletonRows,
   StatusBadge,
-  Summary,
   type SummarySegment,
   SystemMark,
   Tag,
@@ -509,9 +509,18 @@ export function RequestDetailView({ requestId }: RequestDetailViewProps) {
     );
   }
 
+  const summaryLabel = t("requests.title");
+
   if (detailQuery.isLoading) {
     return (
       <div className="stack">
+        <PageHeadSkeleton
+          className="request-page-head"
+          summaryLabel={summaryLabel}
+          crumbs
+          who
+          actions="desktop"
+        />
         <Panel>
           <SkeletonRows rows={2} />
         </Panel>
@@ -558,12 +567,15 @@ export function RequestDetailView({ requestId }: RequestDetailViewProps) {
       }
     }
     return (
-      <Panel>
-        <BlockErrorState
-          description={getErrorDisplay(detailQuery.error, locale).description}
-          onRetry={() => void detailQuery.refetch()}
-        />
-      </Panel>
+      <div className="stack">
+        <PageHead title={summaryLabel} summary={{ state: "unavailable", label: summaryLabel }} />
+        <Panel>
+          <BlockErrorState
+            description={getErrorDisplay(detailQuery.error, locale).description}
+            onRetry={() => void detailQuery.refetch()}
+          />
+        </Panel>
+      </div>
     );
   }
 
@@ -710,6 +722,7 @@ export function RequestDetailView({ requestId }: RequestDetailViewProps) {
       ))}
 
       <PageHead
+        className="request-page-head"
         crumbs={
           <>
             <Link to="/requests">{t("requests.title")}</Link>
@@ -759,21 +772,21 @@ export function RequestDetailView({ requestId }: RequestDetailViewProps) {
           </>
         }
         summary={
-          detail.items.length > 0 ? (
-            <Summary
-              figure={grantedCount}
-              unit={formatSummaryGrantedUnit(grantedCount, detail.items.length, locale, t)}
-              tone={
-                (failedCount > 0 || detail.accountStep?.status === "failed") && isAdmin
-                  ? "err"
-                  : needsDecisionCount > 0
-                    ? "now"
-                    : "default"
+          detailQuery.isError || detail.items.length === 0
+            ? { state: "unavailable", label: summaryLabel }
+            : {
+                state: "ready",
+                label: summaryLabel,
+                figure: grantedCount,
+                unit: formatSummaryGrantedUnit(grantedCount, detail.items.length, locale, t),
+                tone:
+                  (failedCount > 0 || detail.accountStep?.status === "failed") && isAdmin
+                    ? "err"
+                    : needsDecisionCount > 0
+                      ? "now"
+                      : "default",
+                segments: summarySegments,
               }
-              segments={summarySegments}
-              ariaLabel={formatSummaryGrantedUnit(grantedCount, detail.items.length, locale, t)}
-            />
-          ) : undefined
         }
         actions={
           showHeaderActions ? (

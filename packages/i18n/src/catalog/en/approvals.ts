@@ -8,7 +8,6 @@ export const approvals = {
   "approvals.inRequestsFew": "in {count} requests",
   "approvals.inRequestsOther": "in {count} requests",
   "approvals.oldestWaited": "the oldest has waited {duration}",
-  "approvals.emptyLead": "No items await your decision right now.",
   "approvals.waitDaysOne": "{count} day",
   "approvals.waitDaysFew": "{count} days",
   "approvals.waitDaysOther": "{count} days",

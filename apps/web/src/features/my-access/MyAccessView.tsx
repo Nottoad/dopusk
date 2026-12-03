@@ -22,7 +22,6 @@ import {
   SearchIcon,
   SkeletonRows,
   StatusBadge,
-  Summary,
   SystemMark,
   Tabs,
   Tag,
@@ -560,7 +559,7 @@ export function MyAccessView({
 
   const activeRowMap = new Map(activeTable.getCoreRowModel().rows.map((r) => [r.original.id, r]));
 
-  const showSummary = !activeQuery.isLoading && !activeQuery.isError && allActive.length > 0;
+  const summaryLabel = t("myAccess.summary.aria");
   const activeQueryInErrorWithData =
     tab === "active" && activeQuery.isError && Boolean(activeQuery.data);
   const historyQueryInErrorWithData =
@@ -609,28 +608,32 @@ export function MyAccessView({
     <div className="stack">
       <PageHead
         title={t("myAccess.title")}
-        lead={!showSummary ? t("myAccess.leadEmpty") : undefined}
+        lead={t("myAccess.lead")}
         summary={
-          showSummary ? (
-            <Summary
-              figure={formatCountWithMore(allActive.length, activeCanLoadMore, t)}
-              unit={t("myAccess.summary.unit")}
-              tone="default"
-              ariaLabel={t("myAccess.summary.aria")}
-              segments={
-                activeCanLoadMore
-                  ? []
-                  : [
-                      { tone: "ink", value: noExpiryCount, label: t("myAccess.summary.noExpiry") },
-                      {
-                        tone: "warn",
-                        value: withExpiryCount,
-                        label: t("myAccess.summary.withExpiry"),
-                      },
-                    ]
-              }
-            />
-          ) : undefined
+          activeQuery.isLoading
+            ? { state: "loading", label: summaryLabel }
+            : activeQuery.isError || allActive.length === 0
+              ? { state: "unavailable", label: summaryLabel }
+              : {
+                  state: "ready",
+                  label: summaryLabel,
+                  figure: formatCountWithMore(allActive.length, activeCanLoadMore, t),
+                  unit: t("myAccess.summary.unit"),
+                  segments: activeCanLoadMore
+                    ? undefined
+                    : [
+                        {
+                          tone: "ink",
+                          value: noExpiryCount,
+                          label: t("myAccess.summary.noExpiry"),
+                        },
+                        {
+                          tone: "warn",
+                          value: withExpiryCount,
+                          label: t("myAccess.summary.withExpiry"),
+                        },
+                      ],
+                }
         }
         tabs={
           <Tabs

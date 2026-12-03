@@ -18,7 +18,6 @@ import {
   PillGroup,
   SearchIcon,
   SkeletonRows,
-  Summary,
   Tabs,
   useToast,
 } from "@dopusk/ui";
@@ -308,10 +307,17 @@ export function DriftView({ filters, onFiltersChange }: DriftViewProps) {
     setRefreshErrors((prev) => ({ ...prev, [code]: errorCode }));
   };
 
+  const summaryLabel = t("drift.summary.aria");
+  const leadText = t("drift.lead");
+
   if (meQuery.isLoading) {
     return (
       <div className="stack">
-        <PageHead title={t("drift.title")} lead={t("drift.leadEmpty")} />
+        <PageHead
+          title={t("drift.title")}
+          lead={leadText}
+          summary={{ state: "loading", label: summaryLabel }}
+        />
         <Panel>
           <PanelBody>
             <SkeletonRows rows={4} />
@@ -324,7 +330,11 @@ export function DriftView({ filters, onFiltersChange }: DriftViewProps) {
   if (meQuery.isError && !meQuery.data) {
     return (
       <div className="stack">
-        <PageHead title={t("drift.title")} />
+        <PageHead
+          title={t("drift.title")}
+          lead={leadText}
+          summary={{ state: "unavailable", label: summaryLabel }}
+        />
         <Panel>
           <BlockErrorState
             description={getErrorDisplay(meQuery.error, locale).description}
@@ -357,9 +367,6 @@ export function DriftView({ filters, onFiltersChange }: DriftViewProps) {
     !summaryQuery.isError &&
     totalOpenCount !== undefined &&
     totalOpenCount > 0;
-
-  const leadText =
-    summary?.globalCeiling === "off" ? t("drift.leadGlobalOff") : t("drift.leadEmpty");
 
   const hasActiveFilters = Boolean(
     filters.system ||
@@ -471,30 +478,23 @@ export function DriftView({ filters, onFiltersChange }: DriftViewProps) {
         title={t("drift.title")}
         lead={leadText}
         summary={
-          showSummaryFigure ? (
-            <Summary
-              figure={totalOpenCount}
-              unit={t("drift.summary.unit")}
-              tone="warn"
-              ariaLabel={t("drift.summary.aria")}
-              segments={
-                !openUnfilteredQuery.data?.nextCursor && extraOpenCount + missingOpenCount > 0
-                  ? [
-                      {
-                        tone: "warn",
-                        value: extraOpenCount,
-                        label: t("drift.summary.extra"),
-                      },
-                      {
-                        tone: "err",
-                        value: missingOpenCount,
-                        label: t("drift.summary.missing"),
-                      },
-                    ]
-                  : undefined
-              }
-            />
-          ) : undefined
+          summaryQuery.isLoading
+            ? { state: "loading", label: summaryLabel }
+            : showSummaryFigure
+              ? {
+                  state: "ready",
+                  label: summaryLabel,
+                  figure: totalOpenCount,
+                  unit: t("drift.summary.unit"),
+                  tone: "warn",
+                  segments: openUnfilteredQuery.data?.nextCursor
+                    ? undefined
+                    : [
+                        { tone: "warn", value: extraOpenCount, label: t("drift.summary.extra") },
+                        { tone: "err", value: missingOpenCount, label: t("drift.summary.missing") },
+                      ],
+                }
+              : { state: "unavailable", label: summaryLabel }
         }
         tabs={
           <Tabs

@@ -1,8 +1,7 @@
 export const drift = {
   // Сверка (/drift)
   "drift.title": "Сверка",
-  "drift.leadEmpty": "Прогоны сверки и\u00a0расхождения между dopusk и\u00a0целевыми системами.",
-  "drift.leadGlobalOff": "Сверка выключена для всех систем. Расхождения не\u00a0записываются.",
+  "drift.lead": "Прогоны сверки и\u00a0расхождения между dopusk и\u00a0целевыми системами.",
   "drift.summary.unit": "открыто",
   "drift.summary.aria": "Сводка открытых расхождений",
   "drift.summary.extra": "лишних",

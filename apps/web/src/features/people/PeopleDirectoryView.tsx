@@ -14,7 +14,7 @@ import {
   SearchIcon,
   SkeletonRows,
   StatusBadge,
-  Summary,
+  type SummaryProps,
 } from "@dopusk/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -98,6 +98,12 @@ export function PeopleDirectoryView({
     getItemKey: getPersonKey,
   });
 
+  const summaryPeople = useInfiniteList({
+    getOptions: (cursor) => peopleListQueryOptions({ cursor }),
+    getItemKey: getPersonKey,
+    enabled: Boolean(normalizedQuery || apiStatus || apiKind),
+  });
+
   const includeDisabled = showOffboarded || statusFilter === "disabled";
   const hasActiveFilters =
     normalizedQuery.length > 0 || statusFilter !== "all" || kindFilter !== "all" || showOffboarded;
@@ -129,41 +135,38 @@ export function PeopleDirectoryView({
 
   const showGroupHeaders = visiblePeople.length >= 7 && nonEmptyStatusGroups.length > 1;
 
-  const summarySegments = useMemo(() => {
-    if (
-      !peopleQuery.data ||
-      peopleQuery.isPlaceholderData ||
-      hasActiveFilters ||
-      visiblePeople.length === 0
-    ) {
-      return null;
+  const summary = useMemo<SummaryProps>(() => {
+    const label = t("people.title");
+    if (summaryPeople.query.isLoading) return { state: "loading", label };
+    const activePeople = summaryPeople.items.filter((p) => p.status === "active");
+    if (summaryPeople.query.isError || activePeople.length === 0) {
+      return { state: "unavailable", label };
     }
-    const activePeople = visiblePeople.filter((p) => p.status === "active");
-    if (activePeople.length === 0) return null;
-    const figure = formatCountWithMore(activePeople.length, canLoadMore, t);
-    if (canLoadMore) return { figure, segments: [] };
+
     const employees = activePeople.filter(
       (p) => p.kind === "employee" || p.kind === "legacy",
     ).length;
-    const otherKinds = activePeople.length - employees;
-    const segments = [
-      ...(employees > 0
-        ? [{ tone: "ink" as const, value: employees, label: t("people.summary.employees") }]
-        : []),
-      ...(otherKinds > 0
-        ? [{ tone: "neutral" as const, value: otherKinds, label: t("people.summary.otherKinds") }]
-        : []),
-    ];
     return {
-      figure,
-      segments,
+      state: "ready",
+      label,
+      figure: formatCountWithMore(activePeople.length, summaryPeople.canLoadMore, t),
+      unit: t("people.summary.unit"),
+      segments: summaryPeople.canLoadMore
+        ? undefined
+        : [
+            { tone: "ink", value: employees, label: t("people.summary.employees") },
+            {
+              tone: "neutral",
+              value: activePeople.length - employees,
+              label: t("people.summary.otherKinds"),
+            },
+          ],
     };
   }, [
-    peopleQuery.data,
-    peopleQuery.isPlaceholderData,
-    canLoadMore,
-    hasActiveFilters,
-    visiblePeople,
+    summaryPeople.items,
+    summaryPeople.canLoadMore,
+    summaryPeople.query.isError,
+    summaryPeople.query.isLoading,
     t,
   ]);
 
@@ -308,16 +311,7 @@ export function PeopleDirectoryView({
       <PageHead
         title={t("people.title")}
         lead={t(getDirectoryLeadKey(settingsQuery.data))}
-        summary={
-          summarySegments ? (
-            <Summary
-              figure={summarySegments.figure}
-              unit={t("people.summary.unit")}
-              segments={summarySegments.segments}
-              ariaLabel={t("people.title")}
-            />
-          ) : undefined
-        }
+        summary={summary}
       />
 
       {peopleQuery.isError && peopleQuery.data ? (

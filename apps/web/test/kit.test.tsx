@@ -207,6 +207,8 @@ describe("@dopusk/web kit and lint", () => {
     const { container } = render(
       <ThemeProvider>
         <Summary
+          state="ready"
+          label="Active"
           figure={9}
           unit="active"
           segments={[
