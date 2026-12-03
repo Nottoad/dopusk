@@ -18,6 +18,8 @@ export const gitlabImportAccessLevelSchema = z.enum([
 ]);
 export type GitLabImportAccessLevel = z.infer<typeof gitlabImportAccessLevelSchema>;
 
+const importAccessLevelSchema = z.string().min(1);
+
 const importGroupPreviewItemSchema = z.object({
   path: z.string().min(1),
   name: z.string().min(1),
@@ -25,7 +27,8 @@ const importGroupPreviewItemSchema = z.object({
   roles: z.array(z.string()),
   members: z.number().int().nonnegative(),
   warnings: z.array(z.enum(["nested_groups", "external_members"])).optional(),
-  suggestedAccessLevel: z.literal([...gitlabImportAccessLevelSchema.options, null]).optional(),
+  suggestedAccessLevel: importAccessLevelSchema.nullable().optional(),
+  accessLevels: z.array(importAccessLevelSchema).optional(),
   suggestedMaxLevel: z.literal([...gitlabImportAccessLevelSchema.options, null]).optional(),
   parentPath: z.string().nullable().optional(),
   covered: z.number().int().nonnegative().optional(),
@@ -48,7 +51,7 @@ export type ImportGroupsPreviewResponse = z.infer<typeof importGroupsPreviewResp
 export const importGroupsApplyBodySchema = z.object({
   system: z.string().min(1),
   paths: z.array(z.string().min(1)).min(1),
-  accessLevels: z.record(z.string().min(1), gitlabImportAccessLevelSchema).optional(),
+  accessLevels: z.record(z.string().min(1), importAccessLevelSchema).optional(),
   maxAccessLevels: z.record(z.string().min(1), gitlabImportAccessLevelSchema).optional(),
 });
 export type ImportGroupsApplyBody = z.infer<typeof importGroupsApplyBodySchema>;
@@ -72,7 +75,13 @@ const importMemberOrphanSchema = z.object({
   entitlementId: positiveIdSchema,
   externalId: z.string().min(1),
   login: z.string().optional(),
-  reason: z.enum(["disabled", "no_email", "level_not_allowed", "external_member"]),
+  reason: z.enum([
+    "disabled",
+    "no_email",
+    "unlinked_account",
+    "level_not_allowed",
+    "external_member",
+  ]),
 });
 export type ImportMemberOrphan = z.infer<typeof importMemberOrphanSchema>;
 

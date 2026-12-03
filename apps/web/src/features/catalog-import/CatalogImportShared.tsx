@@ -95,6 +95,7 @@ function renderOrphanReason(reason: ImportOrphanReason, t: TranslateFn): ReactEl
 const orphanReasonKeys = {
   disabled: "catalogImport.orphanReason.disabled",
   no_email: "catalogImport.orphanReason.no_email",
+  unlinked_account: "catalogImport.orphanReason.unlinked_account",
   level_not_allowed: "catalogImport.orphanReason.level_not_allowed",
   external_member: "catalogImport.orphanReason.external_member",
 } as const;
@@ -356,7 +357,15 @@ export function OrphansPanel({
           </div>
         )}
       </PanelBody>
-      {orphans.length > 0 ? <PanelFooter note={t("catalogImport.step2.orphansNote")} /> : null}
+      {orphans.length > 0 ? (
+        <PanelFooter
+          note={t(
+            orphans.some(({ reason }) => reason === "unlinked_account")
+              ? "catalogImport.step2.kubernetesOrphansNote"
+              : "catalogImport.step2.orphansNote",
+          )}
+        />
+      ) : null}
     </Panel>
   );
 }

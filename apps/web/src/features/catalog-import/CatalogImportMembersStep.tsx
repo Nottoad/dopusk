@@ -47,6 +47,7 @@ type GrantPreviewRow = ImportMembersPreviewResponse["grants"][number];
 export interface CatalogImportMembersStepProps {
   entitlementIds: readonly number[];
   systemName: string;
+  isKubernetes: boolean;
   hasGroupsReport: boolean;
   isRefreshingSnapshot: boolean;
   refreshErrorCode: ConnectorErrorReason | null;
@@ -66,6 +67,7 @@ const columnHelper = createColumnHelper<typeof grantsTableFeatures, GrantPreview
 export function CatalogImportMembersStep({
   entitlementIds,
   systemName,
+  isKubernetes,
   hasGroupsReport,
   isRefreshingSnapshot,
   refreshErrorCode,
@@ -278,9 +280,11 @@ export function CatalogImportMembersStep({
                 few: t("catalogImport.step2.confirmTitleFew", { count: totalSelectedGrants }),
                 other: t("catalogImport.step2.confirmTitleOther", { count: totalSelectedGrants }),
               })}
-              description={t("catalogImport.step2.confirmBody", {
-                resources: selectedSet.size,
-              })}
+              description={
+                isKubernetes
+                  ? t("catalogImport.step2.kubernetesConfirmBody")
+                  : t("catalogImport.step2.confirmBody", { resources: selectedSet.size })
+              }
               confirmLabel={t("catalogImport.step2.submit")}
               cancelLabel={t("common.back")}
               intent="default"

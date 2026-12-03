@@ -27321,14 +27321,18 @@
                             }
                           },
                           "suggestedAccessLevel": {
-                            "enum": [
-                              "guest",
-                              "reporter",
-                              "developer",
-                              "maintainer",
-                              "owner",
-                              null
-                            ]
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "minLength": 1
+                          },
+                          "accessLevels": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1
+                            }
                           },
                           "suggestedMaxLevel": {
                             "enum": [
@@ -27497,13 +27501,7 @@
                     },
                     "additionalProperties": {
                       "type": "string",
-                      "enum": [
-                        "guest",
-                        "reporter",
-                        "developer",
-                        "maintainer",
-                        "owner"
-                      ]
+                      "minLength": 1
                     }
                   },
                   "maxAccessLevels": {
@@ -27556,13 +27554,7 @@
                     },
                     "additionalProperties": {
                       "type": "string",
-                      "enum": [
-                        "guest",
-                        "reporter",
-                        "developer",
-                        "maintainer",
-                        "owner"
-                      ]
+                      "minLength": 1
                     }
                   },
                   "maxAccessLevels": {
@@ -27615,13 +27607,7 @@
                     },
                     "additionalProperties": {
                       "type": "string",
-                      "enum": [
-                        "guest",
-                        "reporter",
-                        "developer",
-                        "maintainer",
-                        "owner"
-                      ]
+                      "minLength": 1
                     }
                   },
                   "maxAccessLevels": {
@@ -27871,6 +27857,7 @@
                             "enum": [
                               "disabled",
                               "no_email",
+                              "unlinked_account",
                               "level_not_allowed",
                               "external_member"
                             ]
@@ -28154,6 +28141,7 @@
                             "enum": [
                               "disabled",
                               "no_email",
+                              "unlinked_account",
                               "level_not_allowed",
                               "external_member"
                             ]

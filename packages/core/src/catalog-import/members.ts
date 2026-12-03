@@ -24,6 +24,7 @@ import { toTerm } from "../catalog/service";
 import type { Clock } from "../clock";
 import { getConnectorSchema } from "../connector-schemas";
 import { AppError } from "../errors";
+import type { OutboxService } from "../outbox";
 import { getSettings } from "../settings";
 import { getSystemSnapshotMeta } from "../snapshot";
 import { forbiddenGroupNames, isForbiddenGroup } from "./group-policy";
@@ -49,6 +50,7 @@ type AccessRow = Pick<
 
 export interface MemberImportOptions {
   config: AppConfig;
+  outbox?: OutboxService;
   clock?: Clock;
   correlationId?: string;
   secretValues?: readonly string[];
@@ -64,6 +66,8 @@ interface ImportRules {
   external: ReadonlySet<string>;
   usernamePrefix: string | null;
   linkedAccountsOnly: boolean;
+  linkedLoginAllowed?: (login: string) => boolean;
+  materializeImportedGrants: boolean;
 }
 
 interface PlannedMember {
@@ -192,7 +196,8 @@ function importRules(accesses: LoadedAccesses, config: AppConfig): ImportRules {
     );
   };
   const excluded = list("excludeAccounts");
-  if (linkedScope) {
+  const importLoginAllowed = schema?.importLoginAllowed;
+  if (linkedScope && !importLoginAllowed) {
     for (const name of schema?.membershipProtectedAccounts ?? []) {
       excluded.add(normalizeIdentifier(name));
     }
@@ -206,7 +211,18 @@ function importRules(accesses: LoadedAccesses, config: AppConfig): ImportRules {
     external: list("externalAccounts"),
     usernamePrefix: isPlainRecord(scope) ? nonEmpty(scope.usernamePrefix) : null,
     linkedAccountsOnly: linkedScope !== undefined,
+    linkedLoginAllowed:
+      linkedScope && importLoginAllowed
+        ? (login) => importLoginAllowed(connection, login)
+        : undefined,
+    materializeImportedGrants: schema?.materializeImportedGrants === true,
   };
+}
+
+function memberImportOutbox(rules: ImportRules, outbox?: OutboxService): OutboxService | undefined {
+  if (!rules.materializeImportedGrants) return undefined;
+  if (!outbox) throw new AppError("internal", "Member import requires an outbox");
+  return outbox;
 }
 
 function listed(set: ReadonlySet<string>, ...identifiers: Array<string | null>): boolean {
@@ -470,6 +486,7 @@ async function loadPlans(
       if (
         attrs.bot === true ||
         listed(rules.excluded, login, member.external_id) ||
+        rules.linkedLoginAllowed?.(member.external_id) === false ||
         (rules.linkedAccountsOnly &&
           (attrs.tokenAccount === true ||
             account?.disabled_at != null ||
@@ -505,7 +522,7 @@ async function loadPlans(
       }
       const missingIdentity = rules.linkedAccountsOnly ? personId === null : email === null;
       if (missingIdentity && (!hierarchy || personId === null)) {
-        orphan("no_email");
+        orphan(rules.materializeImportedGrants ? "unlinked_account" : "no_email");
         continue;
       }
       if (!missingIdentity && personId !== null && openPairs.has(`${personId}:${row.id}`)) {
@@ -521,7 +538,11 @@ async function loadPlans(
         : "MEMBER";
       const levelAllowed =
         policy === undefined || (actualLevel !== null && policy.levels.includes(actualLevel));
-      if ((!levelAllowed && !hierarchy) || (actualRole !== null && actualRole !== expectedRole)) {
+      if (
+        (rules.materializeImportedGrants && policy === undefined) ||
+        (!levelAllowed && !hierarchy) ||
+        (actualRole !== null && actualRole !== expectedRole)
+      ) {
         orphan("level_not_allowed");
         continue;
       }
@@ -888,6 +909,7 @@ export async function applyMemberImport(
       const ids = [...new Set(entitlementIds)];
       const accesses = await loadAccesses(trx, ids, true);
       const rules = importRules(accesses, options.config);
+      const outbox = memberImportOutbox(rules, options.outbox);
       const meta = await getSystemSnapshotMeta(trx, accesses.systemId);
       if (meta.snapshotMissing || meta.snapshotAt === null) {
         throw new AppError(
@@ -964,6 +986,13 @@ export async function applyMemberImport(
             })
             .returning("id")
             .executeTakeFirstOrThrow();
+          await outbox?.enqueue(trx, {
+            operation: "sync_grant",
+            grantId: grant.id,
+            grantStatus: "active",
+            expiresAt,
+            requestedBy: admin.personId,
+          });
           plan.openPairs.add(pair);
           recordImportedLevel(hierarchy, access, member);
           createdCount += 1;

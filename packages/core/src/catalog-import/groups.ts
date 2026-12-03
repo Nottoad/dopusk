@@ -68,7 +68,7 @@ interface MembershipSummary {
   covered: number;
   elevated: number;
   onlyHere: number;
-  level: GitLabImportAccessLevel | null;
+  level: string | null;
   maxLevel: GitLabImportAccessLevel | null;
 }
 
@@ -212,12 +212,15 @@ async function summarizeMemberships(
 
     let best = 0;
     for (const entry of ladder) {
-      const level = gitlabImportAccessLevelSchema.safeParse(entry).data;
       const count = counts.get(entry) ?? 0;
-      if (!level || level === "owner" || count === 0) continue;
-      summary.maxLevel = level;
+      if (count === 0) continue;
+      if (schema.type === "gitlab") {
+        const level = gitlabImportAccessLevelSchema.safeParse(entry).data;
+        if (!level || level === "owner") continue;
+        summary.maxLevel = level;
+      }
       if (count > best) {
-        summary.level = level;
+        summary.level = entry;
         best = count;
       }
     }
@@ -226,7 +229,7 @@ async function summarizeMemberships(
   return result;
 }
 
-function gitlabExternalRef(
+function groupImportLevelRef(
   options: CatalogImportOptions,
   systemCode: string,
   path: string,
@@ -445,9 +448,14 @@ export async function previewGroupImport(
       roles: displayRoles(group.roles),
       members: memberCounts.get(path) ?? 0,
       ...(warnings.length > 0 ? { warnings } : {}),
-      ...(summaries
+      ...(requiresLevel
         ? {
             suggestedAccessLevel: summary?.level ?? null,
+            accessLevels: [...(schema.levels?.(path) ?? [])],
+          }
+        : {}),
+      ...(requiresLevel && schema.type === "gitlab"
+        ? {
             suggestedMaxLevel: summary?.maxLevel ?? null,
             parentPath: ancestors.find((ancestor) => visible.has(ancestor)) ?? null,
             covered: summary?.covered ?? 0,
@@ -525,12 +533,14 @@ export async function applyGroupImport(
       const suppliedLevel = input.accessLevels?.[path];
       const summary = summaries?.get(path);
       const maxLevel =
-        input.maxAccessLevels?.[path] ??
-        (suppliedLevel === undefined && summary?.maxLevel !== summary?.level
-          ? (summary?.maxLevel ?? undefined)
-          : undefined);
+        schema.type === "gitlab"
+          ? (input.maxAccessLevels?.[path] ??
+            (suppliedLevel === undefined && summary?.maxLevel !== summary?.level
+              ? (summary?.maxLevel ?? undefined)
+              : undefined))
+          : undefined;
       const externalRef = requiresLevel
-        ? gitlabExternalRef(
+        ? groupImportLevelRef(
             options,
             system.code,
             path,

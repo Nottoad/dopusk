@@ -394,7 +394,7 @@ Approver rejections carry user comments verbatim rather than system reason codes
 
 ### 4.7. Import
 
-Source: `skipReason` on `GET /api/admin/catalog/import/preview`.
+Sources are `skipReason` and `warnings` on `GET /api/admin/catalog/import/preview` and `orphans[].reason` on member import.
 
 | Code | EN text | Where shown |
 |---|---|---|
@@ -402,6 +402,7 @@ Source: `skipReason` on `GET /api/admin/catalog/import/preview`.
 | `nested_groups` | Indirect members · Observe only | Import · Group warning |
 | `external_members` | External members · Review in Reconciliation | Import · Group warning |
 | `external_member` | External member | Import · Unlinked account reason |
+| `unlinked_account` | No linked person | Import · Unlinked Kubernetes account |
 | `level_not_allowed` | Access level not allowed | Import · Unlinked account reason |
 
 ---

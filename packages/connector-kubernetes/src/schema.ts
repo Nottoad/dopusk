@@ -98,32 +98,46 @@ function schemaFor(connection?: KubernetesConnection): ConnectorSchema<Kubernete
   return {
     type: KUBERNETES_CONNECTOR_TYPE,
     capabilities: ["ensureAccount"],
-    externalRef: refSchema.superRefine(({ object, level, maxLevel }, ctx) => {
-      const ladder = levels(object);
-      if (!ladder) {
-        ctx.addIssue({ code: "custom", path: ["object"], message: "Namespace is outside scope" });
-        return;
-      }
-      const minimum = ladder.indexOf(level);
-      if (minimum === -1) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["level"],
-          message: "Invalid Kubernetes access level",
-        });
-      }
-      if (maxLevel !== undefined && ladder.indexOf(maxLevel) < Math.max(0, minimum)) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["maxLevel"],
-          message: "Invalid Kubernetes maximum level",
-        });
-      }
-    }),
+    externalRef: refSchema
+      .superRefine(({ object, level, maxLevel }, ctx) => {
+        const ladder = levels(object);
+        if (!ladder) {
+          ctx.addIssue({ code: "custom", path: ["object"], message: "Namespace is outside scope" });
+          return;
+        }
+        const minimum = ladder.indexOf(level);
+        if (minimum === -1) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["level"],
+            message: "Invalid Kubernetes access level",
+          });
+        }
+        if (maxLevel !== undefined && ladder.indexOf(maxLevel) < Math.max(0, minimum)) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["maxLevel"],
+            message: "Invalid Kubernetes maximum level",
+          });
+        }
+      })
+      .meta({
+        linkedMemberImportScope:
+          connection?.scope.namespaces.map((namespace) => `ns:${namespace}`) ?? [],
+      }),
     levels,
+    importLoginAllowed: (_connection, login) =>
+      connection !== undefined &&
+      login !== null &&
+      !login.startsWith("system:") &&
+      login.startsWith(connection.subject.prefix) &&
+      login.length > connection.subject.prefix.length &&
+      !connection.protectedSubjects.includes(login),
     accountDirectory: "derived",
     membershipProtectedAccounts: connection?.protectedSubjects,
     supportsGroupImport: true,
+    groupImportRequiresAccessLevel: true,
+    materializeImportedGrants: true,
     supportsCredentialExpiryLookup: true,
     credentialName: "Kubernetes service account token",
     connectionSchema: kubernetesConnectionSchema,

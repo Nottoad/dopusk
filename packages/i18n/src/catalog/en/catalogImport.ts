@@ -1,12 +1,14 @@
 export const catalogImport = {
   // Catalog import wizard (32_catalog-import)
   "catalogImport.title": "Import groups and memberships",
-  "catalogImport.lead":
-    "Initial catalog population from a system snapshot. External systems are not changed.",
+  "catalogImport.kubernetesTitle": "Import namespaces and memberships",
+  "catalogImport.lead": "Create catalog drafts and import memberships from a system snapshot.",
   "catalogImport.crumbsCurrent": "Import",
   "catalogImport.stepsAria": "Import steps",
   "catalogImport.step.groups": "Groups",
   "catalogImport.step.groupsCaption": "Select groups from snapshot",
+  "catalogImport.step.namespaces": "Namespaces",
+  "catalogImport.step.namespacesCaption": "Select namespaces from snapshot",
   "catalogImport.step.members": "Members",
   "catalogImport.step.membersCaption": "Grant preview and durations",
   "catalogImport.step.summary": "Summary",
@@ -14,19 +16,20 @@ export const catalogImport = {
   "catalogImport.stepAnnounce": "Step {step} of 3: {label}",
   "catalogImport.snapshotMissingTitle": "Snapshot not received yet",
   "catalogImport.snapshotMissingBody":
-    "Refresh the snapshot to load groups and members from {system}.",
+    "Refresh the snapshot to load items and memberships from {system}.",
   "catalogImport.refresh.inProgress": "Refreshing snapshot",
   "catalogImport.refresh.failed": "Snapshot not updated",
   "catalogImport.selectRowLabel": "Select",
   "catalogImport.step1.panelTitle": "Groups from snapshot",
   "catalogImport.step1.gitLabPanelTitle": "Groups and projects from snapshot",
-  "catalogImport.step1.searchPlaceholder": "Group name, path or role",
-  "catalogImport.step1.searchAria": "Search groups in snapshot",
-  "catalogImport.step1.filterStateAria": "Filter by group state",
+  "catalogImport.step1.kubernetesPanelTitle": "Namespaces from snapshot",
+  "catalogImport.step1.searchPlaceholder": "Name, path, or role",
+  "catalogImport.step1.searchAria": "Search the snapshot",
+  "catalogImport.step1.filterStateAria": "Filter by state",
   "catalogImport.step1.filterNew": "New",
   "catalogImport.step1.filterExists": "In catalog",
   "catalogImport.step1.filterExcluded": "Excluded",
-  "catalogImport.step1.selectAllAria": "Select all available groups",
+  "catalogImport.step1.selectAllAria": "Select all available items",
   "catalogImport.step1.selectRowAria": "Select group: {name}",
   "catalogImport.step1.selectGitLabRowAria": "Select GitLab object: {name}",
   "catalogImport.step1.colGroup": "Group",
@@ -50,17 +53,16 @@ export const catalogImport = {
   "catalogImport.step1.grpExcludedNote": "excluded by configuration",
   "catalogImport.skipReason.forbidden_role":
     "Not imported: the group has a forbidden role. Remove the role in the system or add the group to the exclusion list.",
-  "catalogImport.step1.emptyTitle": "No groups in snapshot",
+  "catalogImport.step1.emptyTitle": "No items in the snapshot",
   "catalogImport.step1.emptyBody": "Refresh the snapshot or choose another system.",
   "catalogImport.step1.selectionCount": "{selected} of {total} available selected",
   "catalogImport.step1.footerNote":
     "Preview creates nothing. Selected new groups are created as drafts with their roles.",
-  "catalogImport.step1.gitLabFooterNote":
-    "Each new group or project is imported as a draft with the selected access level.",
+  "catalogImport.step1.accessLevelFooterNote":
+    "Each new item is imported as a draft with the selected access level.",
   "catalogImport.step1.submit": "Import",
-  "catalogImport.err.selectGroups": "Select at least one group to continue.",
-  "catalogImport.err.selectAccessLevels":
-    "Choose an access level for every selected GitLab group or project.",
+  "catalogImport.err.selectGroups": "Select at least one item to continue.",
+  "catalogImport.err.selectAccessLevels": "Choose an access level for each selected item.",
   "catalogImport.err.selectResources": "Select at least one resource to import members.",
   "catalogImport.toast.groupsImported": "Drafts created: {created}, skipped: {skipped}",
   "catalogImport.step2.grantsTitle": "Future grants",
@@ -77,18 +79,21 @@ export const catalogImport = {
   "catalogImport.step2.orphansEmpty": "All members matched to people.",
   "catalogImport.step2.orphansNote":
     "These accounts will not be imported. Enable the account, fix its email, or match the access level in the source system.",
+  "catalogImport.step2.kubernetesOrphansNote":
+    "Check that the accounts are linked to people in dopusk and that the catalog item allows their levels.",
   "catalogImport.step2.colAccount": "Account",
   "catalogImport.step2.colReason": "Reason",
   "catalogImport.orphanReason.disabled": "Disabled in source",
   "catalogImport.orphanReason.no_email": "No email",
+  "catalogImport.orphanReason.unlinked_account": "No linked person",
   "catalogImport.warning.nested_groups": "Indirect members · Observe only",
   "catalogImport.warning.external_members": "External members · Review in Reconciliation",
   "catalogImport.orphanReason.external_member": "External member",
   "catalogImport.orphanReason.level_not_allowed": "Access level not allowed",
   "catalogImport.step2.noSelectionTitle": "No resources selected",
   "catalogImport.step2.noSelectionBody":
-    "Select groups in step 1 to preview and import memberships.",
-  "catalogImport.step2.backToGroups": "Back to groups",
+    "Select items in step 1 to preview and import memberships.",
+  "catalogImport.step2.backToGroups": "Back to selection",
   "catalogImport.step2.skipMembers": "Finish without members",
   "catalogImport.step2.submit": "Import members",
   "catalogImport.step2.confirmTitleOne": "Import {count} access grant?",
@@ -96,6 +101,8 @@ export const catalogImport = {
   "catalogImport.step2.confirmTitleOther": "Import {count} access grants?",
   "catalogImport.step2.confirmBody":
     "Resources: {resources} — active access grants (origin “imported”) will be created. Reconciliation switches to Observe; re-importing creates no duplicates.",
+  "catalogImport.step2.kubernetesConfirmBody":
+    "dopusk creates a RoleBinding with the observed ClusterRole for each imported grant. Keep the original bindings until you verify the new ones.",
   "catalogImport.step2.toastMembersImported": "Grants created: {created}, skipped: {skipped}",
   "catalogImport.summary.doneBodyBoth":
     "Drafts created: {drafts}, grants created: {grants}. See the report below.",
