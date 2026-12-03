@@ -143,7 +143,7 @@ function renderByEvent<K extends NotificationEventName>(
           term: formatTerm(p.expiresAt, locale),
         }),
         linkLabel: translate(locale, "notify.link.openMyAccess"),
-        link: buildUiLink(baseUrl, "/"),
+        link: buildUiLink(baseUrl, "/access"),
       };
     }
     case "grant.level_change_failed": {
@@ -199,7 +199,7 @@ function renderByEvent<K extends NotificationEventName>(
           date: formatDate(p.expiresAt, locale, "long"),
         }),
         linkLabel: translate(locale, "notify.link.openMyAccess"),
-        link: buildUiLink(baseUrl, `/?extend=${p.grantId}`),
+        link: buildUiLink(baseUrl, `/access?extend=${p.grantId}`),
       };
     }
     case "grant.revoked": {
@@ -212,7 +212,7 @@ function renderByEvent<K extends NotificationEventName>(
           reason: getReasonText(locale, "revoke", p.reasonCode),
         }),
         linkLabel: translate(locale, "notify.link.openMyAccess"),
-        link: buildUiLink(baseUrl, "/"),
+        link: buildUiLink(baseUrl, "/access"),
       };
     }
     case "request.auto_cancelled": {

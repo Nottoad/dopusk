@@ -1040,7 +1040,7 @@ export function PersonCardView({ personId, tab, onTabChange }: PersonCardViewPro
             <span>{t(getPersonKindLabelKey(person.kind))}</span>
             <span className="mono">{person.login}</span>
             {departmentRole ? <span>{departmentRole}</span> : null}
-            {isOwnPage ? <Link to="/">{t("nav.myAccess")}</Link> : null}
+            {isOwnPage ? <Link to="/access">{t("nav.myAccess")}</Link> : null}
           </>
         }
         summary={
@@ -1091,7 +1091,7 @@ export function PersonCardView({ personId, tab, onTabChange }: PersonCardViewPro
                   title={t("people.tab.access")}
                   actions={
                     isOwnPage ? (
-                      <Link to="/" className="btn t">
+                      <Link to="/access" className="btn t">
                         {t("nav.myAccess")}
                       </Link>
                     ) : undefined

@@ -12,7 +12,7 @@ Open the account menu in the header and choose **My sessions** to see your devic
 
 ## My access
 
-**My access** (`/`) is your home page. It lists every active access item you hold, when it was granted, and when it expires.
+**My access** (`/access`) lists every active access item you hold, when it was granted, and when it expires.
 
 - **With an expiry date:** dopusk sends reminders before expiry (by default 14, 7, and 1 days prior). Click **Extend** (or open the **Now** block when an item expires soon) to choose a new duration up to the allowed maximum and send an extension request. Once submitted, the grant shows **Extension pending**.
 - **No expiry:** requires no extension.
