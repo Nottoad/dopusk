@@ -17,6 +17,7 @@ permissions:
   contents: read
 
 env:
+  # Exercise the checked-out deployment files against the public release image.
   DOPUSK_VERSION: latest
 
 jobs:
