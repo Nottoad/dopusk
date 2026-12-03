@@ -1,5 +1,6 @@
 import type {
   ExternalAccount,
+  MeResponse,
   PersonCard,
   PersonGrant,
   PersonHistoryEntry,
@@ -24,6 +25,7 @@ import {
   PanelFooter,
   PanelHeader,
   PopoverMenu,
+  type PopoverMenuItem,
   SkeletonRows,
   StatusBadge,
   SystemMark,
@@ -32,7 +34,7 @@ import {
   Tag,
   TermBar,
 } from "@dopusk/ui";
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { createColumnHelper, tableFeatures, useTable } from "@tanstack/react-table";
 import { useMemo, useState, useSyncExternalStore } from "react";
@@ -42,10 +44,12 @@ import { SpaHrefLink } from "../../lib/SpaHrefLink";
 import { useApplyWait } from "../../lib/useApplyWait";
 import {
   canRequestForOthers,
+  catalogDetailQueryOptions,
   effectiveSettingsQueryOptions,
   meQueryOptions,
   personDetailQueryOptions,
 } from "../../services";
+import { ChangeGrantLevelDialog, hasAlternateLevel } from "../my-access/ChangeGrantLevelDialog";
 import {
   hasInFlightPersonOperations,
   isLastAdminTarget,
@@ -55,6 +59,7 @@ import {
   OffboardPersonDialog,
   summarizeOffboarding,
 } from "../offboarding";
+import { accessLevelLabel } from "../request-form/accessLevel";
 import {
   BlockErrorState,
   LostConnectionBanner,
@@ -226,14 +231,27 @@ function ActivityFeed({
 
 function GrantsTable({
   grants,
-  isAdmin,
+  me,
   onRevokeGrant,
+  onChangeLevel,
 }: {
   grants: readonly PersonGrant[];
-  isAdmin: boolean;
+  me: MeResponse | undefined;
   onRevokeGrant: (grant: PersonGrant) => void;
+  onChangeLevel: (grant: PersonGrant) => void;
 }) {
   const { t, locale } = useI18n();
+  const isAdmin = me?.role === "admin";
+  const manageable = grants.filter(
+    (grant) => grant.status === "active" && (isAdmin || me?.owns.includes(grant.entitlement.id)),
+  );
+  const changeable = useQueries({
+    queries: manageable.map((grant) => catalogDetailQueryOptions(grant.entitlement.id)),
+    combine: (details) =>
+      manageable.flatMap((grant, index) =>
+        hasAlternateLevel(details[index]?.data, grant.level) ? [grant.id] : [],
+      ),
+  });
 
   const columns = useMemo(
     () => [
@@ -243,7 +261,13 @@ function GrantsTable({
         cell: ({ row }) => {
           const grant = row.original;
           const sys = grant.entitlement.system;
-          const subtitle = `${sys.name} · ${grant.entitlement.code}`;
+          const levelLabel =
+            grant.level === undefined
+              ? undefined
+              : t("common.accessLevelValue", { level: accessLevelLabel(grant.level, t) });
+          const subtitle = [sys.name, grant.entitlement.code, levelLabel]
+            .filter(Boolean)
+            .join(" · ");
           return (
             <div className="row gap-ui-12 min-w-0">
               <SystemMark
@@ -268,6 +292,7 @@ function GrantsTable({
                     {sys.name}
                     {"\u00a0· "}
                     <span className="mono">{grant.entitlement.code}</span>
+                    {levelLabel ? ` · ${levelLabel}` : null}
                   </span>
                 </div>
                 <span className="tbl-meta tbl-meta-low tbl-meta-med">
@@ -354,7 +379,7 @@ function GrantsTable({
           return <StatusBadge label={t(badge.labelKey)} tone={badge.tone} shape={badge.shape} />;
         },
       }),
-      ...(isAdmin
+      ...(isAdmin || changeable.length > 0
         ? [
             grantColumnHelper.display({
               id: "actions",
@@ -364,6 +389,23 @@ function GrantsTable({
                 if (grant.status !== "active") {
                   return null;
                 }
+                const items: PopoverMenuItem[] = [];
+                if (changeable.includes(grant.id)) {
+                  items.push({
+                    id: "change-level",
+                    label: t("myAccess.level.action"),
+                    onSelect: () => onChangeLevel(grant),
+                  });
+                }
+                if (isAdmin) {
+                  items.push({
+                    id: "revoke",
+                    label: t("common.revoke"),
+                    danger: true,
+                    onSelect: () => onRevokeGrant(grant),
+                  });
+                }
+                if (!items.length) return null;
                 return (
                   <span>
                     <PopoverMenu
@@ -372,14 +414,7 @@ function GrantsTable({
                       triggerLabel={t("people.admin.grantMoreAria", {
                         resource: grant.entitlement.name,
                       })}
-                      items={[
-                        {
-                          id: "revoke",
-                          label: t("common.revoke"),
-                          danger: true,
-                          onSelect: () => onRevokeGrant(grant),
-                        },
-                      ]}
+                      items={items}
                     />
                   </span>
                 );
@@ -388,7 +423,7 @@ function GrantsTable({
           ]
         : []),
     ],
-    [t, locale, isAdmin, onRevokeGrant],
+    [t, locale, isAdmin, changeable, onChangeLevel, onRevokeGrant],
   );
 
   const table = useTable({
@@ -760,6 +795,7 @@ export function PersonCardView({ personId, tab, onTabChange }: PersonCardViewPro
   const isCompact = useIsCompactViewport();
   const isValidId = Number.isInteger(personId) && personId > 0;
   const [revokeTarget, setRevokeTarget] = useState<PersonGrant | null>(null);
+  const [levelTarget, setLevelTarget] = useState<PersonGrant | null>(null);
   const [editOpen, setEditOpen] = useState(false);
   const [reactivateOpen, setReactivateOpen] = useState(false);
   const [offboardOpen, setOffboardOpen] = useState(false);
@@ -1077,8 +1113,9 @@ export function PersonCardView({ personId, tab, onTabChange }: PersonCardViewPro
                   ) : (
                     <GrantsTable
                       grants={activeGrants}
-                      isAdmin={isAdmin}
-                      onRevokeGrant={(grant) => setRevokeTarget(grant)}
+                      me={meQuery.data}
+                      onRevokeGrant={setRevokeTarget}
+                      onChangeLevel={setLevelTarget}
                     />
                   )}
                 </PanelBody>
@@ -1331,6 +1368,15 @@ export function PersonCardView({ personId, tab, onTabChange }: PersonCardViewPro
           </Panel>
         </aside>
       </div>
+
+      {levelTarget ? (
+        <ChangeGrantLevelDialog
+          key={levelTarget.id}
+          grant={levelTarget}
+          person={person}
+          onClose={() => setLevelTarget(null)}
+        />
+      ) : null}
 
       {isAdmin ? (
         <>

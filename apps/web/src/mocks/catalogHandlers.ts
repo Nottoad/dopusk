@@ -387,6 +387,7 @@ export const createCatalogMockHandlers = (
         ...(adminDetail && {
           description: adminDetail.description,
           details: adminDetail.details,
+          owners: adminDetail.owners,
           tags: adminDetail.draft && role !== "admin" && !owns.includes(id) ? [] : adminDetail.tags,
           applyState: adminDetail.applyState,
           lastApplyError: adminDetail.lastApplyError,
@@ -401,6 +402,7 @@ export const createCatalogMockHandlers = (
   http.get("*/api/entitlements/:id/holders", ({ params, request }) => {
     if (getMockScenario() !== "default") return undefined;
     const id = Number(params.id);
+    if (id === 11) return undefined;
     if (id === 16) {
       return HttpResponse.json({ items: [], nextCursor: null });
     }

@@ -55,9 +55,12 @@ export function buildItemStages(
   const submissionAt = submitted?.at ?? request.createdAt;
   const submitter = submitted?.actor ?? request.author;
   const system = item.entitlement.system.name;
-  const term = item.requestedUntil
-    ? t("requests.activeUntil", { date: formatUtcDate(item.requestedUntil, locale) })
-    : t("common.noExpiry");
+  const isLevelChange = item.kind === "level";
+  const term = isLevelChange
+    ? ""
+    : item.requestedUntil
+      ? t("requests.activeUntil", { date: formatUtcDate(item.requestedUntil, locale) })
+      : t("common.noExpiry");
   const lastDecision = decisions.at(-1);
   const stepsTotal = awaiting?.stepsTotal ?? item.stepsTotal;
   const approvalStep =
@@ -128,7 +131,7 @@ export function buildItemStages(
   };
   const grant: ItemStage = {
     id: "granting",
-    label: t("requests.stepGranting"),
+    label: t(isLevelChange ? "requests.levelApplying" : "requests.stepGranting"),
     state: "upcoming",
     detail: system,
   };
@@ -192,7 +195,7 @@ export function buildItemStages(
       grant.detail = summarize(system, retryAttempt, retryReason);
       grant.at = granting?.at;
       summary = summarize(
-        t("requests.summaryGranting", { system }),
+        isLevelChange ? grant.label : t("requests.summaryGranting", { system }),
         retryAttempt,
         retryReason,
         stamp(grant.at),
@@ -205,12 +208,13 @@ export function buildItemStages(
         failed?.attempts && failed.attempts > 0
           ? formatAttemptsCount(failed.attempts, locale, t)
           : "";
-      grant.label = t("requests.stepFailed");
+      grant.label = t(isLevelChange ? "requests.levelFailed" : "requests.stepFailed");
       grant.state = "failed";
       grant.detail = summarize(failureReason, system, failedAttempts);
       grant.at = failed?.at;
       summary = summarize(
-        t("requests.notGrantedReason", { reason: failureReason }),
+        isLevelChange ? grant.label : t("requests.notGrantedReason", { reason: failureReason }),
+        isLevelChange ? failureReason : "",
         system,
         failedAttempts,
         stamp(grant.at),
@@ -218,7 +222,7 @@ export function buildItemStages(
       break;
     }
     case "provisioned":
-      grant.label = t("requests.activityGranted");
+      grant.label = t(isLevelChange ? "requests.levelApplied" : "requests.activityGranted");
       grant.state = "done";
       grant.detail = summarize(
         system,
@@ -242,7 +246,7 @@ export function buildItemStages(
         : undefined;
     grant.steps = [
       {
-        label: t("requests.activityGranting"),
+        label: t(isLevelChange ? "requests.levelApplying" : "requests.activityGranting"),
         ...(grantingAttempts ? { detail: grantingAttempts } : {}),
         at: granting.at,
       },

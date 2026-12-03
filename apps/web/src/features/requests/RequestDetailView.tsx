@@ -48,7 +48,6 @@ import {
   OnboardingNowAccountRow,
   OnboardingStepsPanel,
 } from "../onboarding/OnboardingRequestSection";
-import { accessLevelLabel } from "../request-form/accessLevel";
 import { BlockErrorState, LostConnectionBanner } from "../shell/StateScreens";
 import { useJobPoll } from "../tasks/useJobPoll";
 import { ItemStageTimeline } from "./ItemStageTimeline";
@@ -67,6 +66,7 @@ import {
   formatAttemptsCount,
   formatCurrentApprovers,
   formatRequestDetailTitle,
+  formatRequestItemLevel,
   formatRequestNumber,
   formatRequestNumberPrefix,
   formatSummaryGrantedUnit,
@@ -452,7 +452,7 @@ export function RequestDetailView({ requestId }: RequestDetailViewProps) {
   };
 
   const renderGrantActions = (item: RequestItemDetail, primary: boolean) => {
-    if (!isAdmin || item.grantId === undefined) return null;
+    if (!isAdmin || item.grantId === undefined || item.kind === "level") return null;
     const task = grantTasks[item.grantId];
     if (task) {
       return (
@@ -651,23 +651,28 @@ export function RequestDetailView({ requestId }: RequestDetailViewProps) {
     (item) =>
       (item.status === "failed" &&
         isAdmin &&
+        item.kind !== "level" &&
         item.grantId !== undefined &&
         !grantTasks[item.grantId]) ||
       (item.status === "pending" && item.canDecide),
   )?.id;
 
   const visibleActivity = showAllActivity ? activityEntries : activityEntries.slice(0, 8);
-  const requestTypeLabel = getRequestTypeLabel(
-    detail.kind,
-    detail.items.some((i) => i.kind === "extension"),
-    t,
-  );
+  const isLevelChange = detail.items.length > 0 && detail.items.every((i) => i.kind === "level");
+  const requestTypeLabel = isLevelChange
+    ? t("requests.typeLevelChange")
+    : getRequestTypeLabel(
+        detail.kind,
+        detail.items.some((i) => i.kind === "extension"),
+        t,
+      );
 
   const isApprover =
     needsDecisionCount > 0 ||
     detail.items.some((i) => i.decisions.some((d) => d.approver.id === me?.person.id));
   const isReadOnlyViewer = !isRequester && !isRecipient && !isApprover && !isAdmin;
-  const canRequestAgain = !isReadOnlyViewer && detail.kind === "access" && detail.items.length > 0;
+  const canRequestAgain =
+    !isReadOnlyViewer && detail.kind === "access" && detail.items.length > 0 && !isLevelChange;
   const showHeaderActions = detail.canCancel || canRequestAgain;
 
   const requestAgainIds = detail.items.map((item) => item.entitlement.id).join(",");
@@ -1090,6 +1095,11 @@ export function RequestDetailView({ requestId }: RequestDetailViewProps) {
                 const failedReason =
                   item.status === "failed" ? getFailedReasonFromItem(item) : undefined;
                 const inlineItemError = itemActionErrors[item.id];
+                const applied = item.timeline.find((step) => step.stage === "provisioned");
+                const levelLabel = formatRequestItemLevel(
+                  { ...item, currentLevel: applied?.previousLevel ?? item.currentLevel },
+                  t,
+                );
 
                 return (
                   <div key={item.id} className={idx === 0 ? undefined : "border-t border-line"}>
@@ -1113,20 +1123,19 @@ export function RequestDetailView({ requestId }: RequestDetailViewProps) {
                           {item.kind === "extension" ? (
                             <Tag>{t("requests.typeExtension")}</Tag>
                           ) : null}
+                          {item.kind === "level" ? (
+                            <Tag>{t("requests.typeLevelChange")}</Tag>
+                          ) : null}
                         </div>
 
                         <div className="request-item-meta sm mu">
                           <span>{item.entitlement.system.name}</span>
                           <span aria-hidden="true">·</span>
                           <span className="mono">{item.entitlement.code}</span>
-                          {item.level !== undefined ? (
+                          {levelLabel ? (
                             <>
                               <span aria-hidden="true">·</span>
-                              <span>
-                                {t("common.accessLevelValue", {
-                                  level: accessLevelLabel(item.level, t),
-                                })}
-                              </span>
+                              <span>{levelLabel}</span>
                             </>
                           ) : null}
                         </div>
@@ -1236,7 +1245,7 @@ export function RequestDetailView({ requestId }: RequestDetailViewProps) {
                           )
                         }
                         rejectedAction={
-                          isReadOnlyViewer ? undefined : (
+                          isReadOnlyViewer || item.kind === "level" ? undefined : (
                             <CatalogCartLink itemIds={String(item.entitlement.id)}>
                               {t("requests.requestAgainItem")}
                             </CatalogCartLink>

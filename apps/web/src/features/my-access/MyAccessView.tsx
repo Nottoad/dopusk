@@ -40,6 +40,7 @@ import { useInfiniteList } from "../lists/useInfiniteList";
 import { accessLevelLabel } from "../request-form/accessLevel";
 import { RetryRevokeButton } from "../resource-card/RetryRevokeButton";
 import { BlockErrorState, LostConnectionBanner } from "../shell/StateScreens";
+import { ChangeGrantLevelDialog } from "./ChangeGrantLevelDialog";
 import { ExtendGrantDialog } from "./ExtendGrantDialog";
 import { GiveUpGrantDialog } from "./GiveUpGrantDialog";
 import {
@@ -148,6 +149,7 @@ export function MyAccessView({
 
   const [extendTargetGrants, setExtendTargetGrants] = useState<readonly MyGrant[]>([]);
   const [extendDialogOpen, setExtendDialogOpen] = useState(false);
+  const [levelTarget, setLevelTarget] = useState<MyGrant | null>(null);
   const [giveUpGrant, setGiveUpGrant] = useState<MyGrant | null>(null);
 
   const serverTimeMs = parseServerTimeMs(
@@ -388,15 +390,22 @@ export function MyAccessView({
         if (grant.status === "failed") {
           return <StatusBadge label={t("status.notGranted")} tone="err" shape="cross" />;
         }
-        if (grant.pendingExtensionItemId) {
+        const pendingRequestId = grant.pendingLevelRequestId ?? grant.pendingExtensionRequestId;
+        if (grant.pendingExtensionItemId || grant.pendingLevelItemId) {
           return (
             <div className="col gap-ui-4">
-              <StatusBadge label={t("status.extensionPending")} tone="warn" shape="clock" />
-              {grant.pendingExtensionRequestId ? (
-                <Link to={`/requests/${grant.pendingExtensionRequestId}` as "/"} className="sm">
-                  {t("myAccess.pendingRequestLink", {
-                    id: grant.pendingExtensionRequestId,
-                  })}
+              <StatusBadge
+                label={t(
+                  grant.pendingLevelItemId
+                    ? "status.levelChangePending"
+                    : "status.extensionPending",
+                )}
+                tone="warn"
+                shape="clock"
+              />
+              {pendingRequestId ? (
+                <Link to={`/requests/${pendingRequestId}` as "/"} className="sm">
+                  {t("myAccess.pendingRequestLink", { id: pendingRequestId })}
                 </Link>
               ) : null}
             </div>
@@ -450,6 +459,11 @@ export function MyAccessView({
             {isGrantEligibleForExtendButton(grant, serverTimeMs) ? (
               <Button variant="secondary" size="sm" onClick={() => openExtendDialog([grant])}>
                 {t("common.extend")}
+              </Button>
+            ) : null}
+            {grant.canChangeLevel ? (
+              <Button variant="secondary" size="sm" onClick={() => setLevelTarget(grant)}>
+                {t("myAccess.level.action")}
               </Button>
             ) : null}
             <PopoverMenu
@@ -1045,6 +1059,14 @@ export function MyAccessView({
         effectiveSettings={effectiveSettingsQuery.data}
         onOpenChange={handleExtendOpenChange}
       />
+
+      {levelTarget ? (
+        <ChangeGrantLevelDialog
+          key={levelTarget.id}
+          grant={levelTarget}
+          onClose={() => setLevelTarget(null)}
+        />
+      ) : null}
 
       <GiveUpGrantDialog
         grant={giveUpGrant}

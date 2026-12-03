@@ -10,6 +10,7 @@ export const reactivatePersonResponseSchema = z.object({
 export type ReactivatePersonResponse = z.infer<typeof reactivatePersonResponseSchema>;
 
 import {
+  accessLevelSchema,
   connectorErrorReasonSchema,
   createListQuerySchema,
   createListResponseSchema,
@@ -82,6 +83,7 @@ const personGrantSchema = z.object({
     system: systemSummaryRefSchema,
   }),
   status: grantStatusSchema,
+  level: accessLevelSchema.optional(),
   lastRevokeError: connectorErrorReasonSchema.optional(),
   origin: grantOriginSchema,
   validFrom: isoDatetimeSchema,

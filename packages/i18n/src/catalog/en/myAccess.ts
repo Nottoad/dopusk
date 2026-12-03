@@ -1,6 +1,21 @@
 export const myAccess = {
   // My access (/)
   "myAccess.title": "My access",
+  "myAccess.level.action": "Change level",
+  "myAccess.level.title": "Change access level for {resource}",
+  "myAccess.level.forPerson": "Access holder: {name}",
+  "myAccess.level.choose": "Choose a level",
+  "myAccess.level.current": "{level} (current)",
+  "myAccess.level.justificationRequired": "Enter a reason for changing this level.",
+  "myAccess.level.justificationOptional": "Optional",
+  "myAccess.level.directHint": "The lower level will apply without approval.",
+  "myAccess.level.approvalHint":
+    "The current level stays in place until the change is approved and applied.",
+  "myAccess.level.lower": "Lower level",
+  "myAccess.level.sendForApproval": "Send for approval",
+  "myAccess.level.unavailable": "This access has no other available levels.",
+  "myAccess.level.sent": "Level change sent for approval",
+  "myAccess.level.queued": "Level change queued",
   "myAccess.lead": "Your active access with expiry dates and extension requests.",
   "myAccess.summary.unit": "active",
   "myAccess.summary.aria": "Active access summary",

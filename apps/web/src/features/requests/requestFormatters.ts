@@ -20,8 +20,24 @@ import {
   type TranslationParams,
 } from "@dopusk/i18n";
 import type { ActivityLogEntry, AvatarKind, StatusShape, StatusTone } from "@dopusk/ui";
+import { accessLevelLabel } from "../request-form/accessLevel";
 
 export type TranslatorFn = (key: TranslationKey, params?: TranslationParams) => string;
+
+export function formatRequestItemLevel(
+  item: Pick<RequestItemDetail, "kind" | "level" | "currentLevel">,
+  t: TranslatorFn,
+): string | undefined {
+  if (item.level === undefined) return undefined;
+  const level = accessLevelLabel(item.level, t);
+  if (item.kind === "level" && item.currentLevel !== undefined) {
+    return t("requests.levelChangeValue", {
+      previous: accessLevelLabel(item.currentLevel, t),
+      level,
+    });
+  }
+  return t("common.accessLevelValue", { level });
+}
 
 export function formatRequestNumber(id: number): string {
   return String(id).padStart(4, "0");
@@ -72,6 +88,7 @@ export function getItemStatusBadgeProps(
   item: RequestItemDetail,
   t: TranslatorFn,
 ): { label: string; tone: StatusTone; shape: StatusShape } {
+  const isLevelChange = item.kind === "level";
   switch (item.status) {
     case "pending":
       if (item.canDecide) {
@@ -79,15 +96,27 @@ export function getItemStatusBadgeProps(
       }
       return { label: t("status.pending"), tone: "default", shape: "clock" };
     case "approved":
-      return { label: t("status.granting"), tone: "now", shape: "progress" };
+      return {
+        label: t(isLevelChange ? "requests.levelApplying" : "status.granting"),
+        tone: "now",
+        shape: "progress",
+      };
     case "provisioned":
-      return { label: t("status.granted"), tone: "default", shape: "check" };
+      return {
+        label: t(isLevelChange ? "requests.levelApplied" : "status.granted"),
+        tone: "default",
+        shape: "check",
+      };
     case "rejected":
       return { label: t("status.rejected"), tone: "err", shape: "cross" };
     case "cancelled":
       return { label: t("status.cancelled"), tone: "muted", shape: "circle" };
     case "failed":
-      return { label: t("status.notGranted"), tone: "err", shape: "cross" };
+      return {
+        label: t(isLevelChange ? "requests.levelFailed" : "status.notGranted"),
+        tone: "err",
+        shape: "cross",
+      };
   }
 }
 
@@ -360,7 +389,7 @@ export function buildRequestActivity(
           itemId: item.id,
           at: step.at,
           marker: "system",
-          title: `${t("requests.activityGranting")} · ${itemName}`,
+          title: `${t(item.kind === "level" ? "requests.levelApplying" : "requests.activityGranting")} · ${itemName}`,
           subtitle: [
             t("requests.activityAutomatically"),
             item.entitlement.system.name,
@@ -378,7 +407,7 @@ export function buildRequestActivity(
           itemId: item.id,
           at: step.at,
           marker: "system",
-          title: `${t("requests.activityGranted")} · ${itemName}`,
+          title: `${t(item.kind === "level" ? "requests.levelApplied" : "requests.activityGranted")} · ${itemName}`,
           subtitle: [
             t("requests.activityAutomatically"),
             item.entitlement.system.name,

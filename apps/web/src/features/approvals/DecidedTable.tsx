@@ -5,7 +5,7 @@ import { Link } from "@tanstack/react-router";
 import { createColumnHelper, tableFeatures, useTable } from "@tanstack/react-table";
 import { useI18n } from "../../lib/i18n";
 import { TableMeta } from "../lists/TableMeta";
-import { accessLevelLabel } from "../request-form/accessLevel";
+import { formatRequestItemLevel } from "../requests/requestFormatters";
 import { formatRequestNumber, mapPersonKindToAvatar } from "./utils";
 
 const decidedFeatures = tableFeatures({});
@@ -24,13 +24,11 @@ export function DecidedTable({ items }: DecidedTableProps) {
       header: () => t("approvals.colAccess"),
       cell: ({ row }) => {
         const entry = row.original;
-        const { entitlement, requestId, level } = entry.item;
+        const { entitlement, requestId } = entry.item;
         const subtitle = [
           entitlement.system.name,
           entitlement.code,
-          level === undefined
-            ? undefined
-            : t("common.accessLevelValue", { level: accessLevelLabel(level, t) }),
+          formatRequestItemLevel(entry.item, t),
         ]
           .filter(Boolean)
           .join(" · ");
