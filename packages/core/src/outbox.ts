@@ -62,6 +62,15 @@ type OutboxTaskSubject =
       driftEventId?: never;
     }
   | {
+      operation: "issue_vpn_profile";
+      grantId: DbId;
+      personId?: never;
+      systemId?: never;
+      entitlementId?: never;
+      notificationId?: never;
+      driftEventId?: never;
+    }
+  | {
       operation: "ensure_account";
       personId: DbId;
       systemId: DbId;
@@ -189,6 +198,7 @@ interface OutboxTaskBase {
 
 interface OutboxTaskByOperation {
   sync_grant: OutboxTaskBase & { operation: "sync_grant"; grantId: string };
+  issue_vpn_profile: OutboxTaskBase & { operation: "issue_vpn_profile"; grantId: string };
   ensure_account: OutboxTaskBase & {
     operation: "ensure_account";
     personId: string;
@@ -242,6 +252,7 @@ function formatExpiresAtKey(expiresAt?: Date | string | null): string {
 export const outboxIdempotencyKey = {
   syncGrant: (grantId: DbId, status: string, expiresAt?: Date | string | null): string =>
     `sync_grant:${String(grantId)}:${status}:${formatExpiresAtKey(expiresAt)}`,
+  issueVpnProfile: (grantId: DbId): string => `issue_vpn_profile:${String(grantId)}`,
   ensureAccount: (personId: DbId, systemId: DbId, inviteOnly = false): string =>
     inviteOnly
       ? `ensure_account:${String(personId)}:${String(systemId)}:invite`
@@ -275,6 +286,8 @@ function deriveIdempotencyKey(task: OutboxTaskInput): string {
         );
       }
       return outboxIdempotencyKey.syncGrant(task.grantId, task.grantStatus, task.expiresAt);
+    case "issue_vpn_profile":
+      return outboxIdempotencyKey.issueVpnProfile(task.grantId);
     case "ensure_account":
       return outboxIdempotencyKey.ensureAccount(task.personId, task.systemId, task.inviteOnly);
     case "disable_account":
@@ -374,6 +387,11 @@ const TASK_BUILDERS: {
     operation: "sync_grant",
     grantId: assertSubjectId(row.grant_id, "grant_id", "sync_grant"),
   }),
+  issue_vpn_profile: (row) => ({
+    ...mapBaseRow(row),
+    operation: "issue_vpn_profile",
+    grantId: assertSubjectId(row.grant_id, "grant_id", "issue_vpn_profile"),
+  }),
   ensure_account: (row) => ({
     ...mapBaseRow(row),
     operation: "ensure_account",
@@ -452,6 +470,7 @@ function subjectColumnsForInput(task: OutboxTaskInput): {
   };
   switch (task.operation) {
     case "sync_grant":
+    case "issue_vpn_profile":
       return { ...base, grant_id: String(task.grantId) };
     case "ensure_account":
     case "disable_account":

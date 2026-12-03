@@ -265,3 +265,9 @@ export {
   canPersonSee,
   type VisibilitySubject,
 } from "./visibility";
+export {
+  issueVpnProfile,
+  revokeUndeliveredVpnProfile,
+  type VpnProfileDelivery,
+  type VpnProfileOptions,
+} from "./vpn/issue";

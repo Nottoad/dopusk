@@ -15,6 +15,7 @@ Goal — finish the MVP quickly rather than chase coverage. Test only what is ex
   - durations and revocation on expiry;
   - `sync_grant`: granting, revocation, race "revoked while grant is in flight";
   - VPN devices — test the active device set sent to capable connectors, atomic revocation through the connector and on local expiry, the grant-only subject of `issue_vpn_profile`, OpenVPN imports without a public key or certificate PEM, the serial requirement for emailed OpenVPN, and the origin and public-key constraints for WireGuard and AmneziaWG;
+  - VPN profile issuance — test that the private key and PSK stay out of PostgreSQL, logs, and audit; the worker applies the device before sending email; an SMTP retry revokes the undelivered device and generates fresh keys; disabled holders receive neither a device nor email; WireGuard and AmneziaWG 1.0 profiles match their expected configuration.
   - SSH certificates: only active people with their own active grants receive certificates; revoking a grant or disabling the holder while issuance is queued prevents issuance; certificate validity never exceeds grant expiry or system TTL, and principals are nonempty;
   - outbox: a job from a rolled-back transaction does not run, handler failure retries, idempotency key;
   - offboarding and its race with granting;

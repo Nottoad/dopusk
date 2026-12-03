@@ -25,8 +25,23 @@ const publicCertificateBundle = z
   .string()
   .trim()
   .regex(/^(?:-----BEGIN CERTIFICATE-----\s+[A-Za-z0-9+/=\s]+?-----END CERTIFICATE-----\s*)+$/);
-const vpnEndpointSchema = z.discriminatedUnion("protocol", [
-  z.strictObject({ protocol: tunnelProtocolSchema }),
+const tunnelEndpointSchema = z.strictObject({ protocol: tunnelProtocolSchema });
+export const vpnProfileEndpointSchema = tunnelEndpointSchema.extend({
+  addressPool: z.cidrv4(),
+  publicAddress: z.string().refine((value) => {
+    const match = /^(?:[a-zA-Z0-9._-]+|\[[a-fA-F0-9:.]+\]):([0-9]{1,5})$/.exec(value);
+    const port = Number(match?.[1]);
+    return port > 0 && port <= 65535;
+  }, "Expected a host and port"),
+  routes: z.array(z.union([z.cidrv4(), z.cidrv6()])).min(1),
+  dns: z.array(z.union([z.ipv4(), z.ipv6()])).optional(),
+  keepalive: z.int().min(0).max(65535).optional(),
+});
+export type VpnProfileEndpoint = z.output<typeof vpnProfileEndpointSchema>;
+
+const vpnEndpointSchema = z.union([
+  vpnProfileEndpointSchema,
+  tunnelEndpointSchema,
   z.strictObject({ protocol: z.literal("openvpn"), caCertificate: publicCertificate }),
 ]);
 
@@ -189,6 +204,12 @@ export const agentErrorSchema = z.object({
 export type TunnelCredential = z.output<typeof tunnelCredentialSchema>;
 export type TunnelMemberCredential = z.output<typeof tunnelMemberCredentialSchema>;
 export type TunnelServer = z.output<typeof tunnelServerSchema>;
+export const tunnelProfileSnapshotSchema = z.object({
+  protocol: tunnelProtocolSchema,
+  server: tunnelServerSchema,
+});
+
+export { renderTunnelProfile } from "./profile";
 export type AgentInfo = z.output<typeof agentInfoSchema>;
 export type AgentMembers = z.output<typeof agentMembersSchema>;
 export type AgentMutation = z.output<typeof agentMutationSchema>;
