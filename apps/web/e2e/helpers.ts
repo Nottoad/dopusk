@@ -219,8 +219,9 @@ export async function submitAccessRequest(
     .locator("tbody tr")
     .filter({ has: page.getByText(systemAndCode, { exact: true }) });
   await expect(row).toBeVisible();
-  await row.getByRole("button", { name: "Request" }).click();
+  await row.getByRole("button", { name: /^Add to request: / }).click();
 
+  await page.getByRole("button", { name: "Continue to request" }).click();
   await page.getByRole("button", { name: "Next: duration and justification" }).click();
   await expect(page).toHaveURL(/\/requests\/new/);
 

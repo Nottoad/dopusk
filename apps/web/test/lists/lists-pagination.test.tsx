@@ -144,11 +144,11 @@ describe("@dopusk/web infinite lists pagination (#61)", () => {
     expect(
       permanent.getByText("Already granted").closest(".st")?.querySelector("svg"),
     ).toBeTruthy();
-    expect(permanent.queryByRole("button", { name: "Request" })).toBeNull();
+    expect(permanent.queryByRole("button", { name: /^Add to request: / })).toBeNull();
     const later = await rowFor("Granted Later");
     expect(later.getByText(/^Already granted until /).closest(".st.warn")).toBeNull();
     expect(later.queryByRole("link", { name: "Extend" })).toBeNull();
-    expect(later.queryByRole("button", { name: "Request" })).toBeNull();
+    expect(later.queryByRole("button", { name: /^Add to request: / })).toBeNull();
     const expiring = await rowFor("Expiring");
     expect(
       expiring
@@ -187,11 +187,13 @@ describe("@dopusk/web infinite lists pagination (#61)", () => {
       "/requests/45",
     );
     expect(
-      (await rowFor("Pending without request")).queryByRole("button", { name: "Request" }),
+      (await rowFor("Pending without request")).queryByRole("button", {
+        name: /^Add to request: /,
+      }),
     ).toBeNull();
     const available = await rowFor("Available");
-    fireEvent.click(available.getByRole("button", { name: "Request" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Close" }));
+    fireEvent.click(available.getByRole("button", { name: "Add to request: Available" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(
       available.getByRole("button", { name: "Remove from request: Available" }).textContent?.trim(),
     ).toBe("In request");
@@ -224,7 +226,9 @@ describe("@dopusk/web infinite lists pagination (#61)", () => {
     await waitFor(() => expect(loadedRecipient).toBe(true));
     const row = (await screen.findByRole("link", { name: "Other Person Access" })).closest("tr");
     if (!(row instanceof HTMLElement)) throw new Error("Missing catalog row");
-    await waitFor(() => expect(within(row).queryByRole("button", { name: "Request" })).toBeNull());
+    await waitFor(() =>
+      expect(within(row).queryByRole("button", { name: /^Add to request: / })).toBeNull(),
+    );
     expect(within(row).queryByRole("link", { name: "Extend" })).toBeNull();
     expect(within(row).getByText(/^Expires /)).toBeTruthy();
   });
@@ -287,7 +291,10 @@ describe("@dopusk/web infinite lists pagination (#61)", () => {
       renderRoute("/catalog");
       const row = (await screen.findByText("Available Access")).closest("tr");
       if (!(row instanceof HTMLElement)) throw new Error("Missing catalog row");
-      fireEvent.click(within(row).getByRole("button", { name: "Request" }));
+      fireEvent.click(
+        within(row).getByRole("button", { name: "Add to request: Available Access" }),
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Continue to request" }));
       const next = await screen.findByRole("button", { name: "Next: duration and justification" });
       expect(next.hasAttribute("disabled")).toBe(true);
       releasePage?.();
@@ -317,7 +324,8 @@ describe("@dopusk/web infinite lists pagination (#61)", () => {
     const title = await screen.findByText("Later Available");
     const row = title.closest("tr");
     if (!(row instanceof HTMLElement)) throw new Error("Missing catalog row");
-    fireEvent.click(within(row).getByRole("button", { name: "Request" }));
+    fireEvent.click(within(row).getByRole("button", { name: "Add to request: Later Available" }));
+    fireEvent.click(screen.getByRole("button", { name: "Continue to request" }));
     await screen.findByRole("button", { name: "Next: duration and justification" });
     expect(screen.queryByText("Access unavailable · will not be included")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Close" }));

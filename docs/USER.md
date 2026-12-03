@@ -31,7 +31,7 @@ Open **Catalog** (`/catalog`) to browse requestable access items across connecte
 
 Requests take three steps, and your browser keeps the draft until you send it:
 
-1. **Who and what (`/catalog`):** choose **For me** or **For someone else** (if enabled in Settings), search or filter by system, and click **Request** on one or more items. Items you already have or that have a pending request are marked in the catalog and excluded from submission.
+1. **Who and what (`/catalog`):** search or filter by system, click **Add** on one or more items, then click **Continue to request** in the selection bar. In the cart, choose **For me** or **For someone else** (if enabled in Settings). Access already granted to the recipient or covered by a pending request is marked in the catalog and excluded from submission.
 
 ![Catalog and request cart](screens/03-catalog.png)
 

@@ -436,7 +436,7 @@ Canonical equivalents for UI, notifications, and docs. Only UI copy is translate
 | получатель | recipient | Catalog, Requests | Code/API: `beneficiary` |
 | автор (заявки) | requester | Requests | Code: `author`; `"Requested by"` on cards |
 | «Для кого» | Request for | Catalog cart | Options: `"For me"` / `"For someone else"` |
-| корзина | cart | Catalog | Catalog row button: `"Request"`, in cart: `"In request"` |
+| корзина | cart | Catalog | Row actions `"Add"` and `"In request"`. Selection bar action `"Continue to request"`. |
 | черновик | draft | Catalog | `"Draft is saved in this browser"` |
 | обоснование | justification | API, Request form, Settings | Field label: `"Justification"`; hint: `"Why is this access needed?"` |
 | согласование | approval | Approvals | Nav section: `"Approvals"` |
