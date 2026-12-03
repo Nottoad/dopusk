@@ -19,6 +19,17 @@ const SAMPLE_EXPIRES = "2027-02-25T00:00:00.000Z";
 function makeSampleEvents(): NotifyEventInput[] {
   return [
     {
+      event: "vpn.device_created",
+      dedupeKey: "evt-vpn-device",
+      payload: {
+        grantId: "301",
+        deviceId: "302",
+        deviceName: "Browser device",
+        resource: "Example VPN",
+        occurredAt: SAMPLE_DATE,
+      },
+    },
+    {
       event: "vpn.profile_failed",
       dedupeKey: "evt-vpn-profile",
       payload: {
@@ -956,9 +967,9 @@ notify:
         return out;
       });
 
-      // request.submitted goes by email only, so it has no channel row.
+      const emailOnly = new Set(["request.submitted", "vpn.device_created"]);
       for (const item of results) {
-        expect(item.res.status).toBe(item.event === "request.submitted" ? "unrouted" : "enqueued");
+        expect(item.res.status).toBe(emailOnly.has(item.event) ? "unrouted" : "enqueued");
       }
 
       const persisted = await tdb.appDb
@@ -966,7 +977,7 @@ notify:
         .select("event")
         .where("dedupe_key", "like", "all-events-%")
         .execute();
-      expect(persisted.length).toBe(NOTIFICATION_EVENTS.length - 1);
+      expect(persisted.length).toBe(NOTIFICATION_EVENTS.length - emailOnly.size);
     } finally {
       await apiBoss.stop();
     }
