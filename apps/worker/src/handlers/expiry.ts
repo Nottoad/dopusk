@@ -34,6 +34,7 @@ export function createExpirySchedule(deps: ExpiryScheduleDeps): WorkerScheduleRe
       const result = await expireGrants(ctx.db, {
         clock: ctx.clock,
         outbox,
+        reconcileConfig: deps.config,
         logger: deps.logger,
         secretValues: deps.secretValues,
         notify: (trx, event) => notifier.notify(trx, event),

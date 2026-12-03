@@ -1920,7 +1920,7 @@ describe("worker reconcile enforcement", () => {
     }
   }, 60_000);
 
-  it("still executes automatic expiry revocation for a revoking grant when an open missing drift exists under observe", async () => {
+  it("closes a queued expiry revocation without calling the connector under the global observe ceiling", async () => {
     await resetDynamicState();
 
     const user = await createPersonAndAccount(enforceSysId, "exp.revoking", "er-1");
@@ -1932,7 +1932,7 @@ describe("worker reconcile enforcement", () => {
           code: "er-ent",
           name: "Expiry Revoking",
           external_ref: JSON.stringify({ object: "/er-group" }),
-          reconcile_mode: "observe",
+          reconcile_mode: "enforce",
         })
         .returning("id")
         .executeTakeFirstOrThrow()
@@ -1982,6 +1982,7 @@ describe("worker reconcile enforcement", () => {
     const conn = new EnforceConnector({
       accounts: [{ externalId: "er-1", login: "exp.revoking" }],
       groups: { "/er-group": "Expiry Revoking" },
+      members: { "/er-group": ["er-1"] },
     });
 
     const ovrConfig = buildConfig(tdb.appUrl, { DOPUSK_RECONCILE_CEILING: "observe" });
@@ -1992,8 +1993,9 @@ describe("worker reconcile enforcement", () => {
     try {
       const doneTask = await waitForTask(tdb, Number(task.id));
       expect(doneTask.status).toBe("done");
-      expect(doneTask.result).toEqual({ status: "revoked", result: "already" });
-      expect(conn.revokedCalls).toEqual([{ externalId: "er-1", object: "/er-group" }]);
+      expect(conn.revokedCalls).toEqual([]);
+      expect(conn.memberships.get("/er-group")?.has("er-1")).toBe(true);
+      expect(doneTask.result).toEqual({ status: "revoked", result: "noop" });
 
       const grantAfter = await tdb.appDb
         .selectFrom("access_grant")

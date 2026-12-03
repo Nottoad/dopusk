@@ -400,6 +400,38 @@ describe("grant withdrawn before it is granted", () => {
     expect(notifications.map((event) => event.event)).toEqual(["grant.revoked"]);
   }, 20_000);
 
+  it("closes an expired pending grant in observe mode without another sync task", async () => {
+    const holder = await createHolder();
+    const expiresAt = new Date(clock.now().getTime() + 60_000);
+    const seeded = await seedApprovedItem(holder.personId, expiresAt);
+    clock.set(expiresAt);
+    const connectorResolutions: string[] = [];
+
+    const outcome = await executeSyncGrant(syncCtx(), seeded.task, {
+      resolveConnector: (systemCode) => {
+        connectorResolutions.push(systemCode);
+        return holder.connector;
+      },
+      outbox,
+      notify: async () => {},
+      reconcileConfig: { systems: [{ code: "life-sys", reconcileCeiling: "observe" }] },
+    });
+
+    const state = await readState(seeded);
+    expect(state.grant).toEqual({ status: "revoked", revoke_reason: "expired" });
+    expect(state.item).toEqual({ status: "cancelled", cancel_reason: "term_passed" });
+    expect(state.request.status).toBe("cancelled");
+    const tasks = await tdb.appDb
+      .selectFrom("outbox_task")
+      .select("id")
+      .where("grant_id", "=", seeded.grantId)
+      .where("operation", "=", "sync_grant")
+      .execute();
+    expect(tasks).toEqual([{ id: seeded.task.id }]);
+    expect(connectorResolutions).toEqual([]);
+    expect(outcome).toEqual({ status: "revoked", result: "noop" });
+  }, 20_000);
+
   it("does not grant to a disabled holder and revokes the pending or active grant instead", async () => {
     const holder = await createHolder();
     const seeded = await seedApprovedItem(holder.personId);
