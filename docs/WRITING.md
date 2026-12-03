@@ -210,7 +210,7 @@ Prefixed by operation outcome: `Not granted`, `Not revoked`, `Not applied`, `Acc
 | `system_unavailable` | the system is unavailable | Retry later |
 | `unknown` | cause not identified | See the audit log for details |
 
-A connection check (`GET /api/admin/systems`, `lastCheck`) reports a failed check with the same failure codes in `error.code` and adds two closed lists that the panel shows by code: the permissions the service account lacks (`missingPermissions[]`, keys `reason.checkPermission.<code>`) and the notices of the check (`warnings[]`, keys `reason.checkWarning.<code>`), also present on a passed check. The check carries no free text.
+A connection check (`GET /api/admin/systems`, `lastCheck`) reports a failed check with the same failure codes in `error.code` and adds two closed lists that the panel shows by code: the permissions the service account lacks (`missingPermissions[]`, keys `reason.checkPermission.<code>`) and the notices of the check (`warnings[]`, keys `reason.checkWarning.<code>`), also present on a passed check. The check carries no free text. A warning code outside the list below is dropped when a stored check is read.
 
 When polling a connection check, the systems list, system detail and setup show the localized outcome as soon as the task returns it. The success notice and setup snapshot refresh require `result.ok: true`.
 

@@ -2,6 +2,7 @@ import { type AppConfig, getEffectiveSystemCeiling } from "@dopusk/config";
 import {
   type AdminSystemSummary,
   type AdminSystemsListResponse,
+  type ConnectionCheckWarning,
   connectionCheckPermissionSchema,
   connectionCheckWarningSchema,
   connectorErrorReasonSchema,
@@ -292,7 +293,9 @@ export async function listSnapshotObjects(
   };
 }
 
-// A stored check result must match its shape and codes: anything else is a broken record.
+// A stored check result must match its shape and codes: anything else is a broken record. Warnings
+// are hints, so a code this build does not know, such as one written by an older worker during an
+// upgrade, is dropped instead of failing the whole list.
 function brokenCheck(): never {
   throw new AppError("internal", "Stored connection check result does not match its codes");
 }
@@ -314,7 +317,11 @@ function buildLastCheckSummary(row: {
       : toIsoString(row.finished_at ?? row.created_at);
   if (row.status === "done") {
     const ok = typeof result.ok === "boolean" ? result.ok : brokenCheck();
-    const warnings = storedCheck(connectionCheckWarningSchema.array().safeParse(result.warnings));
+    const storedWarnings = Array.isArray(result.warnings) ? result.warnings : brokenCheck();
+    const warnings = storedWarnings.filter(
+      (code: unknown): code is ConnectionCheckWarning =>
+        connectionCheckWarningSchema.safeParse(code).success,
+    );
     if (ok) {
       return { ok: true, checkedAt, warnings };
     }

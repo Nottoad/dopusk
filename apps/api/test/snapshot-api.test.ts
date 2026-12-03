@@ -721,4 +721,34 @@ describe("Snapshot and task HTTP API (/api/tasks/:id, /api/admin/systems*)", () 
       }
     },
   );
+
+  it("serves a stored check with a warning code unknown to this build and drops the code", async () => {
+    const task = await db
+      .insertInto("outbox_task")
+      .values({
+        operation: "check_connection",
+        system_id: keycloakSystemId,
+        status: "done",
+        idempotency_key: "unknown-check-warning",
+        // The shape an older worker leaves behind during an upgrade.
+        result: JSON.stringify({
+          ok: true,
+          checkedAt: "2026-11-27T12:40:00Z",
+          warnings: ["version_unsupported", "retired_warning"],
+        }),
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+
+    try {
+      const response = await call("GET", "/api/admin/systems", "admin");
+      expect(response.status).toBe(200);
+      const system = adminSystemsListResponseSchema
+        .parse(response.body)
+        .items.find((item) => item.code === "keycloak");
+      expect(system?.lastCheck).toMatchObject({ ok: true, warnings: ["version_unsupported"] });
+    } finally {
+      await db.deleteFrom("outbox_task").where("id", "=", task.id).execute();
+    }
+  });
 });
