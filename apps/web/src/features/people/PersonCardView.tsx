@@ -37,7 +37,7 @@ import {
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { createColumnHelper, tableFeatures, useTable } from "@tanstack/react-table";
-import { useMemo, useState, useSyncExternalStore } from "react";
+import { Fragment, useMemo, useState, useSyncExternalStore } from "react";
 import { ApiError, getErrorDisplay } from "../../lib/errors";
 import { useI18n } from "../../lib/i18n";
 import { SpaHrefLink } from "../../lib/SpaHrefLink";
@@ -49,6 +49,7 @@ import {
   meQueryOptions,
   personDetailQueryOptions,
 } from "../../services";
+import { type EntityLinkViewer, linkInText, PersonLink } from "../links";
 import { ChangeGrantLevelDialog, hasAlternateLevel } from "../my-access/ChangeGrantLevelDialog";
 import {
   hasInFlightPersonOperations,
@@ -146,12 +147,31 @@ function getHistoryKindLabelKey(kind: PersonHistoryEntry["kind"]): TranslationKe
   }
 }
 
+function ApprovedBy({
+  people,
+  viewer,
+}: {
+  people: Readonly<PersonGrant["approvedBy"]>;
+  viewer: EntityLinkViewer;
+}) {
+  const { t } = useI18n();
+  const names = people.map((person, index) => (
+    <Fragment key={person.id}>
+      {index > 0 ? ", " : null}
+      <PersonLink person={person} viewer={viewer} variant="inline" />
+    </Fragment>
+  ));
+  return linkInText(t("people.approvedBy"), "names", names);
+}
+
 function ActivityFeed({
   entries,
   limit,
+  viewer,
 }: {
   entries: readonly PersonHistoryEntry[];
   limit?: number;
+  viewer: EntityLinkViewer;
 }) {
   const { t, locale } = useI18n();
 
@@ -171,13 +191,6 @@ function ActivityFeed({
           entry.revokeReason === "offboarding";
         const isHumanMarker = Boolean(entry.actor) && !isErrorMarker;
         const timeText = formatDateTime(entry.at, locale);
-        const actorText = entry.actor ? entry.actor.fullName : t("people.historyAuto");
-        const approversText =
-          entry.approvedBy && entry.approvedBy.length > 0
-            ? t("people.approvedBy", {
-                names: entry.approvedBy.map((a) => a.fullName).join(", "),
-              })
-            : null;
         const revokeReasonText = entry.revokeReason
           ? getReasonText(locale, "revoke", entry.revokeReason)
           : null;
@@ -212,8 +225,16 @@ function ActivityFeed({
               </div>
               <div className="sm mu flex flex-wrap items-center gap-x-2 gap-y-1">
                 <span className="m-flex mono">{timeText}</span>
-                <span>{actorText}</span>
-                {approversText ? <span>· {approversText}</span> : null}
+                {entry.actor ? (
+                  <PersonLink person={entry.actor} viewer={viewer} variant="inline" />
+                ) : (
+                  <span>{t("people.historyAuto")}</span>
+                )}
+                {entry.approvedBy && entry.approvedBy.length > 0 ? (
+                  <span>
+                    · <ApprovedBy people={entry.approvedBy} viewer={viewer} />
+                  </span>
+                ) : null}
                 {entry.requestId !== undefined ? (
                   <SpaHrefLink href={`/requests/${entry.requestId}`} className="nom">
                     {t("people.historyRequestLink")}
@@ -234,11 +255,13 @@ function GrantsTable({
   me,
   onRevokeGrant,
   onChangeLevel,
+  viewer,
 }: {
   grants: readonly PersonGrant[];
   me: MeResponse | undefined;
   onRevokeGrant: (grant: PersonGrant) => void;
   onChangeLevel: (grant: PersonGrant) => void;
+  viewer: EntityLinkViewer;
 }) {
   const { t, locale } = useI18n();
   const isAdmin = me?.role === "admin";
@@ -351,9 +374,7 @@ function GrantsTable({
               </div>
               {grant.approvedBy.length > 0 ? (
                 <span className="sm mu">
-                  {t("people.approvedBy", {
-                    names: grant.approvedBy.map((a) => a.fullName).join(", "),
-                  })}
+                  <ApprovedBy people={grant.approvedBy} viewer={viewer} />
                 </span>
               ) : null}
             </div>
@@ -423,7 +444,7 @@ function GrantsTable({
           ]
         : []),
     ],
-    [t, locale, isAdmin, changeable, onChangeLevel, onRevokeGrant],
+    [t, locale, isAdmin, changeable, onChangeLevel, onRevokeGrant, viewer],
   );
 
   const table = useTable({
@@ -880,6 +901,7 @@ export function PersonCardView({ personId, tab, onTabChange }: PersonCardViewPro
   }
 
   const { person } = card;
+  const viewer = { me: meQuery.data, settings: settingsQuery.data };
   const isAdmin = meQuery.data?.role === "admin";
   const isOwnPage = meQuery.data?.person.id === person.id;
   const firstName = getFirstName(person.fullName);
@@ -1116,6 +1138,7 @@ export function PersonCardView({ personId, tab, onTabChange }: PersonCardViewPro
                       me={meQuery.data}
                       onRevokeGrant={setRevokeTarget}
                       onChangeLevel={setLevelTarget}
+                      viewer={viewer}
                     />
                   )}
                 </PanelBody>
@@ -1161,7 +1184,7 @@ export function PersonCardView({ personId, tab, onTabChange }: PersonCardViewPro
                       description={t("people.historyEmptyBody")}
                     />
                   ) : (
-                    <ActivityFeed entries={card.history} limit={3} />
+                    <ActivityFeed entries={card.history} limit={3} viewer={viewer} />
                   )}
                 </PanelBody>
               </Panel>
@@ -1188,7 +1211,7 @@ export function PersonCardView({ personId, tab, onTabChange }: PersonCardViewPro
                     description={t("people.historyEmptyBody")}
                   />
                 ) : (
-                  <ActivityFeed entries={card.history} />
+                  <ActivityFeed entries={card.history} viewer={viewer} />
                 )}
               </PanelBody>
             </Panel>

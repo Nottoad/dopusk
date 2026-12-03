@@ -1,7 +1,6 @@
 import type { DriftItem } from "@dopusk/contract";
 import { formatDateTime, getReasonText } from "@dopusk/i18n";
 import {
-  Avatar,
   EmptyState,
   Panel,
   PanelBody,
@@ -17,8 +16,9 @@ import { createColumnHelper, tableFeatures, useTable } from "@tanstack/react-tab
 import { useCallback, useMemo } from "react";
 import { ApiError, getErrorDisplay } from "../../lib/errors";
 import { useI18n } from "../../lib/i18n";
-import { driftListQueryOptions } from "../../services";
+import { driftListQueryOptions, meQueryOptions } from "../../services";
 import { getDriftLevelText, getNextRunText, getObjectDriftText } from "../drift/driftHelpers";
+import { PersonLink } from "../links";
 import { TableMeta } from "../lists/TableMeta";
 import { BlockErrorState } from "../shell/StateScreens";
 
@@ -32,6 +32,7 @@ const columnHelper = createColumnHelper<typeof driftTableFeatures, DriftItem>();
 
 export function DriftTab({ entitlementId, isAdmin }: DriftTabProps) {
   const { t, locale } = useI18n();
+  const { data: me } = useQuery(meQueryOptions());
   const driftQuery = useQuery({
     ...driftListQueryOptions({ entitlement: entitlementId, open: true }),
     enabled: isAdmin,
@@ -88,21 +89,14 @@ export function DriftTab({ entitlementId, isAdmin }: DriftTabProps) {
           if (person) {
             return (
               <div className="cell-cut">
-                <div className="row gap-ui-8 min-w-0">
-                  <Avatar seed={person.login} size={24} />
-                  <div className="col flex-1 min-w-0">
-                    <Link
-                      to={`/people/${person.id}` as "/"}
-                      className="b cut row-link"
-                      title={person.fullName}
-                    >
-                      {person.fullName}
-                    </Link>
-                    <span className="sm mu mono cut" title={person.login}>
-                      {person.login}
-                    </span>
-                  </div>
-                </div>
+                <PersonLink
+                  person={person}
+                  viewer={{ me }}
+                  avatarSize={24}
+                  showLogin
+                  className="b"
+                  rowLink
+                />
               </div>
             );
           }
@@ -139,7 +133,7 @@ export function DriftTab({ entitlementId, isAdmin }: DriftTabProps) {
         ),
       }),
     ],
-    [compactDetail, locale, t],
+    [compactDetail, locale, me, t],
   );
 
   const table = useTable({

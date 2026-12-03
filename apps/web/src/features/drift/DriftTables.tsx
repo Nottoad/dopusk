@@ -6,7 +6,6 @@ import type {
 } from "@dopusk/contract";
 import { formatDateTime, formatNumber, getReasonText, type Locale } from "@dopusk/i18n";
 import {
-  Avatar,
   Button,
   GroupHeader,
   MoreHorizontalIcon,
@@ -16,10 +15,13 @@ import {
   SystemMark,
   Tag,
 } from "@dopusk/ui";
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { createColumnHelper, tableFeatures, useTable } from "@tanstack/react-table";
 import { Fragment, useMemo } from "react";
 import { useI18n } from "../../lib/i18n";
+import { meQueryOptions } from "../../services";
+import { PersonLink } from "../links";
 import { ActionHint } from "../lists/ActionHint";
 import { TableMeta } from "../lists/TableMeta";
 import {
@@ -63,6 +65,7 @@ export function DriftItemsTable({
   onLink,
 }: DriftItemsTableProps) {
   const { t, locale } = useI18n();
+  const { data: me } = useQuery(meQueryOptions());
 
   const columns = useMemo(() => {
     const baseCols = [
@@ -134,16 +137,11 @@ export function DriftItemsTable({
           return (
             <div className="cell-cut">
               {item.person ? (
-                <div className="row gap-2 min-w-0">
-                  <Avatar seed={item.person.login} size={24} />
-                  <div className="col min-w-0">
-                    <span className="b cut" title={item.person.fullName}>
-                      {item.person.fullName}
-                    </span>
-                    <span className="sm mu mono cut" title={accountSub}>
-                      {accountLabel}
-                    </span>
-                  </div>
+                <div className="col items-start min-w-0">
+                  <PersonLink person={item.person} viewer={{ me }} avatarSize={24} className="b" />
+                  <span className="sm mu mono cut ms-8 self-stretch" title={accountSub}>
+                    {accountLabel}
+                  </span>
                 </div>
               ) : (
                 <div className="col gap-1">
@@ -369,7 +367,7 @@ export function DriftItemsTable({
     }
 
     return baseCols;
-  }, [inFlightTasks, localErrors, locale, mode, onAccept, onEnforce, onLink, summary, t]);
+  }, [inFlightTasks, localErrors, locale, me, mode, onAccept, onEnforce, onLink, summary, t]);
 
   const table = useTable({
     features: driftTableFeatures,
