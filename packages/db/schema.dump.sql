@@ -646,8 +646,8 @@ CREATE TABLE public.outbox_task (
     requested_by bigint,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     finished_at timestamp with time zone,
-    CONSTRAINT outbox_task_check CHECK ((((operation = 'sync_grant'::text) AND (num_nonnulls(grant_id) = 1) AND (num_nonnulls(person_id, system_id, entitlement_id, notification_id, drift_event_id) = 0)) OR ((operation = ANY (ARRAY['ensure_account'::text, 'disable_account'::text])) AND (num_nonnulls(person_id, system_id) = 2) AND (num_nonnulls(grant_id, entitlement_id, notification_id, drift_event_id) = 0)) OR ((operation = 'apply_entitlement'::text) AND (num_nonnulls(entitlement_id) = 1) AND (num_nonnulls(grant_id, person_id, system_id, notification_id, drift_event_id) = 0)) OR ((operation = ANY (ARRAY['refresh_snapshot'::text, 'check_connection'::text])) AND (num_nonnulls(system_id) = 1) AND (num_nonnulls(grant_id, person_id, entitlement_id, notification_id, drift_event_id) = 0)) OR ((operation = 'notify'::text) AND (num_nonnulls(notification_id) = 1) AND (num_nonnulls(grant_id, person_id, system_id, entitlement_id, drift_event_id) = 0)) OR ((operation = 'resolve_drift'::text) AND (num_nonnulls(drift_event_id) = 1) AND (num_nonnulls(grant_id, person_id, system_id, entitlement_id, notification_id) = 0)))),
-    CONSTRAINT outbox_task_operation_check CHECK ((operation = ANY (ARRAY['sync_grant'::text, 'ensure_account'::text, 'disable_account'::text, 'apply_entitlement'::text, 'refresh_snapshot'::text, 'check_connection'::text, 'notify'::text, 'resolve_drift'::text]))),
+    CONSTRAINT outbox_task_check CHECK ((((operation = ANY (ARRAY['sync_grant'::text, 'issue_vpn_profile'::text])) AND (num_nonnulls(grant_id) = 1) AND (num_nonnulls(person_id, system_id, entitlement_id, notification_id, drift_event_id) = 0)) OR ((operation = ANY (ARRAY['ensure_account'::text, 'disable_account'::text])) AND (num_nonnulls(person_id, system_id) = 2) AND (num_nonnulls(grant_id, entitlement_id, notification_id, drift_event_id) = 0)) OR ((operation = 'apply_entitlement'::text) AND (num_nonnulls(entitlement_id) = 1) AND (num_nonnulls(grant_id, person_id, system_id, notification_id, drift_event_id) = 0)) OR ((operation = ANY (ARRAY['refresh_snapshot'::text, 'check_connection'::text])) AND (num_nonnulls(system_id) = 1) AND (num_nonnulls(grant_id, person_id, entitlement_id, notification_id, drift_event_id) = 0)) OR ((operation = 'notify'::text) AND (num_nonnulls(notification_id) = 1) AND (num_nonnulls(grant_id, person_id, system_id, entitlement_id, drift_event_id) = 0)) OR ((operation = 'resolve_drift'::text) AND (num_nonnulls(drift_event_id) = 1) AND (num_nonnulls(grant_id, person_id, system_id, entitlement_id, notification_id) = 0)))),
+    CONSTRAINT outbox_task_operation_check CHECK ((operation = ANY (ARRAY['sync_grant'::text, 'issue_vpn_profile'::text, 'ensure_account'::text, 'disable_account'::text, 'apply_entitlement'::text, 'refresh_snapshot'::text, 'check_connection'::text, 'notify'::text, 'resolve_drift'::text]))),
     CONSTRAINT outbox_task_status_check CHECK ((status = ANY (ARRAY['queued'::text, 'done'::text, 'failed'::text])))
 );
 
@@ -858,6 +858,56 @@ CREATE TABLE public.target_system (
 
 ALTER TABLE public.target_system ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
     SEQUENCE NAME public.target_system_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: vpn_device; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.vpn_device (
+    id bigint NOT NULL,
+    grant_id bigint NOT NULL,
+    person_id bigint NOT NULL,
+    system_id bigint NOT NULL,
+    endpoint text NOT NULL,
+    protocol text NOT NULL,
+    name text NOT NULL,
+    origin text NOT NULL,
+    public_key text NOT NULL,
+    address inet,
+    cert_serial text,
+    certificate text,
+    cert_not_after timestamp with time zone,
+    cert_issuer text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    delivered_at timestamp with time zone,
+    revoked_at timestamp with time zone,
+    CONSTRAINT vpn_device_check CHECK (((protocol = 'openvpn'::text) = (address IS NULL))),
+    CONSTRAINT vpn_device_check1 CHECK (((protocol = 'openvpn'::text) OR (cert_serial IS NULL))),
+    CONSTRAINT vpn_device_check2 CHECK (((protocol = 'openvpn'::text) OR (public_key ~ '^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$'::text))),
+    CONSTRAINT vpn_device_check3 CHECK (((cert_serial IS NULL) = (cert_not_after IS NULL))),
+    CONSTRAINT vpn_device_check4 CHECK (((certificate IS NULL) OR (cert_serial IS NOT NULL))),
+    CONSTRAINT vpn_device_check5 CHECK (((origin = 'imported'::text) OR ((certificate IS NULL) = (cert_serial IS NULL)))),
+    CONSTRAINT vpn_device_check6 CHECK (((origin = 'emailed'::text) OR (delivered_at IS NULL))),
+    CONSTRAINT vpn_device_emailed_openvpn_check CHECK (((protocol <> 'openvpn'::text) OR (origin <> 'emailed'::text) OR (cert_serial IS NOT NULL))),
+    CONSTRAINT vpn_device_name_check CHECK (((char_length(name) >= 1) AND (char_length(name) <= 64))),
+    CONSTRAINT vpn_device_origin_check CHECK ((origin = ANY (ARRAY['browser'::text, 'own_key'::text, 'emailed'::text, 'imported'::text]))),
+    CONSTRAINT vpn_device_protocol_check CHECK ((protocol = ANY (ARRAY['wireguard'::text, 'amneziawg'::text, 'openvpn'::text])))
+);
+
+
+--
+-- Name: vpn_device_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.vpn_device ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.vpn_device_id_seq
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
@@ -1203,6 +1253,22 @@ ALTER TABLE ONLY public.target_system
 
 
 --
+-- Name: vpn_device vpn_device_cert_serial_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.vpn_device
+    ADD CONSTRAINT vpn_device_cert_serial_key UNIQUE (cert_serial);
+
+
+--
+-- Name: vpn_device vpn_device_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.vpn_device
+    ADD CONSTRAINT vpn_device_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: access_grant_entitlement_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -1382,6 +1448,34 @@ CREATE UNIQUE INDEX request_item_open_change_uq ON public.request_item USING btr
 --
 
 CREATE INDEX request_item_pending_idx ON public.request_item USING btree (entitlement_id) WHERE (status = 'pending'::text);
+
+
+--
+-- Name: vpn_device_active_address_uq; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX vpn_device_active_address_uq ON public.vpn_device USING btree (system_id, endpoint, address) WHERE (revoked_at IS NULL);
+
+
+--
+-- Name: vpn_device_active_grant_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX vpn_device_active_grant_idx ON public.vpn_device USING btree (grant_id) WHERE (revoked_at IS NULL);
+
+
+--
+-- Name: vpn_device_active_public_key_uq; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX vpn_device_active_public_key_uq ON public.vpn_device USING btree (system_id, endpoint, public_key) WHERE (revoked_at IS NULL);
+
+
+--
+-- Name: vpn_device_person_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX vpn_device_person_idx ON public.vpn_device USING btree (person_id);
 
 
 --
@@ -1720,6 +1814,30 @@ ALTER TABLE ONLY public.system_owner
 
 ALTER TABLE ONLY public.system_owner
     ADD CONSTRAINT system_owner_system_id_fkey FOREIGN KEY (system_id) REFERENCES public.target_system(id) ON DELETE CASCADE;
+
+
+--
+-- Name: vpn_device vpn_device_grant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.vpn_device
+    ADD CONSTRAINT vpn_device_grant_id_fkey FOREIGN KEY (grant_id) REFERENCES public.access_grant(id);
+
+
+--
+-- Name: vpn_device vpn_device_person_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.vpn_device
+    ADD CONSTRAINT vpn_device_person_id_fkey FOREIGN KEY (person_id) REFERENCES public.person(id);
+
+
+--
+-- Name: vpn_device vpn_device_system_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.vpn_device
+    ADD CONSTRAINT vpn_device_system_id_fkey FOREIGN KEY (system_id) REFERENCES public.target_system(id);
 
 
 --

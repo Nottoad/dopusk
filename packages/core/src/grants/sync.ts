@@ -31,6 +31,7 @@ import {
   TaskError,
 } from "../outbox";
 import { levelChangeJobItemId } from "./change";
+import { readActiveGrantDevices, revokeGrantDevices } from "./devices";
 import { type ExpiryReconcileConfig, getGrantExpiryMode, transitionExpiredGrant } from "./expiry";
 import {
   type GrantNotifier,
@@ -478,6 +479,7 @@ export async function executeSyncGrant(
         .set({ status: "revoked", revoked_at: now })
         .where("id", "=", grant.id)
         .execute();
+      await revokeGrantDevices(trx, grant.id, now);
 
       const revokeReason = asAuditReasonCode(grant.revoke_reason);
       await audit(
@@ -551,15 +553,19 @@ export async function executeSyncGrant(
     }
 
     const targetLevel = levelItem?.level ?? grant.level;
+    const devices = connector.describe().capabilities.includes("devices")
+      ? await readActiveGrantDevices(trx, grant.id)
+      : undefined;
     let mutation: MutationResult;
     try {
       mutation = await connector.grant(
         connectorAccount,
         externalRef,
-        grant.expires_at !== null || targetLevel !== null
+        grant.expires_at !== null || targetLevel !== null || devices !== undefined
           ? {
               ...(grant.expires_at !== null ? { expiresAt: grant.expires_at } : {}),
               ...(targetLevel !== null ? { level: targetLevel } : {}),
+              ...(devices !== undefined ? { devices } : {}),
             }
           : undefined,
       );

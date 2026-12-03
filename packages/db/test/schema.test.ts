@@ -30,6 +30,7 @@ const EXPECTED_TABLES = [
   "setting",
   "system_owner",
   "target_system",
+  "vpn_device",
 ];
 
 describe("connection check result migration", () => {
@@ -528,6 +529,77 @@ describe("PostgreSQL schema migrations and constraints", () => {
     await expectPermissionDenied(() =>
       sql`UPDATE kysely_migration_lock SET is_locked = 1`.execute(tdb.appDb),
     );
+  });
+
+  it("requires a grant as the only subject for a VPN profile outbox task", async () => {
+    const operation = "issue_vpn_profile";
+    const valid = await tdb.appDb
+      .insertInto("outbox_task")
+      .values({ operation, grant_id: grant1Id, idempotency_key: "vpn-profile:valid" })
+      .returning("grant_id")
+      .executeTakeFirstOrThrow();
+    expect(valid.grant_id).toBe(grant1Id);
+
+    const constraint = { code: "23514", constraint: "outbox_task_check" };
+    await expect(
+      tdb.appDb
+        .insertInto("outbox_task")
+        .values({ operation, idempotency_key: "vpn-profile:no-grant" })
+        .execute(),
+    ).rejects.toMatchObject(constraint);
+    await expect(
+      tdb.appDb
+        .insertInto("outbox_task")
+        .values({
+          operation,
+          grant_id: grant1Id,
+          system_id: systemId,
+          idempotency_key: "vpn-profile:extra-subject",
+        })
+        .execute(),
+    ).rejects.toMatchObject(constraint);
+  });
+
+  function openVpnDevice(name: string) {
+    return {
+      name,
+      grant_id: grant1Id,
+      person_id: person1Id,
+      system_id: systemId,
+      endpoint: "ovpn",
+      protocol: "openvpn",
+      public_key: `fixture-${name}`,
+    };
+  }
+
+  it("accepts imported OpenVPN certificate metadata without PEM", async () => {
+    const notAfter = new Date("2027-01-01T10:00:00.000Z");
+    const row = await tdb.appDb
+      .insertInto("vpn_device")
+      .values({
+        ...openVpnDevice("Imported"),
+        origin: "imported",
+        cert_serial: "42",
+        cert_not_after: notAfter,
+        cert_issuer: "fixture-issuer",
+      })
+      .returning(["cert_serial", "cert_not_after", "cert_issuer", "certificate"])
+      .executeTakeFirstOrThrow();
+    expect(row).toEqual({
+      cert_serial: "42",
+      cert_not_after: notAfter,
+      cert_issuer: "fixture-issuer",
+      certificate: null,
+    });
+  });
+
+  it("rejects an emailed OpenVPN device without a certificate serial", async () => {
+    await expect(
+      tdb.appDb
+        .insertInto("vpn_device")
+        .values({ ...openVpnDevice("Emailed"), origin: "emailed" })
+        .execute(),
+    ).rejects.toMatchObject({ code: "23514", constraint: "vpn_device_emailed_openvpn_check" });
   });
 
   it("blocks duplicate queued outbox_task and allows re-queuing after done", async () => {
