@@ -85,6 +85,7 @@ export const WRITING_REASON_CODES = {
     "email_missing",
     "email_mismatch",
     "mail_not_configured",
+    "smtp_insecure",
     "system_unavailable",
     "unknown",
   ],
