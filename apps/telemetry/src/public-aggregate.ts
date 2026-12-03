@@ -1,4 +1,13 @@
 export const anonymityThreshold = 5;
+export const reportRetentionDays = 90;
+export const rollingWindowDays = 30;
+
+// A newer batch may have pruned the start of this window after the gap check.
+export const retainedRollingWindow = `NOT EXISTS (
+  SELECT 1 FROM daily_metric
+  WHERE day >= date(?1, '+${reportRetentionDays - rollingWindowDays} days')
+    AND metric = 'installations.active30d' AND value = 'all'
+)`;
 
 type PublicMetric = "installations" | "version" | "deployment" | "country" | "connector";
 
@@ -16,7 +25,7 @@ export function preparePublicRollup(db: D1Database, today: string): D1PreparedSt
       WITH latest_reports AS (
         SELECT installation_id, max(day) AS day
         FROM report
-        WHERE day >= date(?1, '-30 days') AND day < ?1
+        WHERE day >= date(?1, '-${rollingWindowDays} days') AND day < ?1
         GROUP BY installation_id
       ),
       cohort AS (
@@ -57,9 +66,12 @@ export function preparePublicRollup(db: D1Database, today: string): D1PreparedSt
       )
       INSERT INTO daily_metric (day, metric, value, installations)
       SELECT date(?1, '-1 day'), 'public30d.installations', 'all', count(*) FROM cohort
+      HAVING ${retainedRollingWindow}
       UNION ALL
       SELECT date(?1, '-1 day'), 'public30d.' || metric, bucket, count(DISTINCT installation_id)
       FROM public_memberships GROUP BY metric, bucket
+      HAVING ${retainedRollingWindow}
+      ON CONFLICT (day, metric, value) DO NOTHING
     `)
     .bind(today, anonymityThreshold);
 }

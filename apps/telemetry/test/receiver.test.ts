@@ -122,6 +122,14 @@ test("checks path, method, content type, length, and the 4096-byte boundary", as
   assert.equal(await env.DB.prepare("SELECT count(*) FROM report").first("count(*)"), 0);
 
   const payload = JSON.stringify(example);
+  assert.equal((await post(payload.padEnd(4097))).status, 413);
+  const understatedBoundary = new Request(reportUrl, {
+    method: "POST",
+    headers: { "content-type": "application/json", "content-length": "4096" },
+    body: payload.padEnd(4097),
+  });
+  assert.equal((await handler.fetch(understatedBoundary, env)).status, 413);
+  assert.equal(await env.DB.prepare("SELECT count(*) FROM report").first("count(*)"), 0);
   assert.equal((await post(payload.padEnd(4096))).status, 204);
 });
 
@@ -201,6 +209,63 @@ test("the public snapshot counts distinct installations and hides small cohorts 
   assert.match(await translated.text(), /<html lang="ru">/u);
 });
 
+test("escapes aggregate labels and reads the public page with one D1 query", async () => {
+  const yesterday = new Date();
+  yesterday.setUTCDate(yesterday.getUTCDate() - 1);
+  const day = yesterday.toISOString().slice(0, 10);
+  const insert = env.DB.prepare("INSERT INTO daily_metric VALUES (?, ?, ?, 5)");
+  await env.DB.batch([
+    insert.bind(day, "public30d.installations", "all"),
+    insert.bind(day, "public30d.version", "<preview> & stable"),
+  ]);
+
+  let prepares = 0;
+  const DB = new Proxy(env.DB, {
+    get(target, key, proxy) {
+      if (key !== "prepare") return Reflect.get(target, key, proxy);
+      return (query: string) => {
+        prepares++;
+        return target.prepare(query);
+      };
+    },
+  });
+  const response = await handler.fetch(new Request("https://telemetry.dopusk.dev/"), {
+    ...env,
+    DB,
+  });
+  assert.equal(response.status, 200);
+  const html = await response.text();
+  assert.match(html, /<th scope="row">&lt;preview&gt; &amp; stable<\/th>/u);
+  assert.doesNotMatch(html, /<preview>/u);
+  assert.equal(prepares, 1);
+});
+
+test("returns an uncached public fallback and rejects report writes when D1 fails", async () => {
+  await env.DB.batch([
+    env.DB.prepare("ALTER TABLE report RENAME TO unavailable_report"),
+    env.DB.prepare("ALTER TABLE daily_metric RENAME TO unavailable_daily_metric"),
+  ]);
+  try {
+    for (const [locale, path] of [
+      ["en", "/"],
+      ["ru", "/ru/"],
+    ]) {
+      const response = await receiver.fetch(`https://telemetry.dopusk.dev${path}`);
+      assert.equal(response.status, 503);
+      assert.equal(response.headers.get("cache-control"), "no-store");
+      assert.equal(response.headers.get("content-language"), locale);
+    }
+    const report = await post(JSON.stringify({ ...example, installationId: crypto.randomUUID() }));
+    assert.equal(report.status, 503);
+    assert.equal(await report.text(), "");
+  } finally {
+    await env.DB.batch([
+      env.DB.prepare("ALTER TABLE unavailable_report RENAME TO report"),
+      env.DB.prepare("ALTER TABLE unavailable_daily_metric RENAME TO daily_metric"),
+    ]);
+  }
+});
+
 test("replaces a report on the UTC day and clears an unknown country", async () => {
   const original = { ...example, installationId: secondId, version: "2026.12.3" };
   assert.equal((await post(JSON.stringify(original))).status, 204);
@@ -274,7 +339,8 @@ test("cron rebuilds yesterday's metrics, counts repeat installations, and prunes
 
   const metrics = await env.DB.prepare(`
       SELECT day, metric, value, installations FROM daily_metric
-      WHERE metric IN ('connectors.google-workspace', 'country', 'installations.active30d', 'size.people')
+      WHERE day IN ('2026-09-03', '2026-12-02')
+        AND metric IN ('connectors.google-workspace', 'country', 'installations.active30d', 'size.people')
       ORDER BY day, metric, value
     `).all();
   assert.deepEqual(metrics.results, [
@@ -284,5 +350,66 @@ test("cron rebuilds yesterday's metrics, counts repeat installations, and prunes
     { day: "2026-12-02", metric: "country", value: "unknown", installations: 1 },
     { day: "2026-12-02", metric: "installations.active30d", value: "all", installations: 1 },
     { day: "2026-12-02", metric: "size.people", value: "51-200", installations: 2 },
+  ]);
+});
+
+test("cron recovers missed days from retained reports, with rolling counts only for complete windows", async () => {
+  const scheduledTime = new Date("2026-12-03T00:20:00.000Z");
+  const insert = env.DB.prepare("INSERT INTO report VALUES (?, ?, 1, ?, 'DE')");
+  const stored = JSON.stringify(body);
+  await env.DB.batch([
+    insert.bind(installationId, "2026-09-03", stored),
+    insert.bind(installationId, "2026-09-04", stored),
+    insert.bind(secondId, "2026-10-02", stored),
+    insert.bind(installationId, "2026-10-03", stored),
+    insert.bind(thirdId, "2026-11-29", stored),
+    insert.bind(thirdId, "2026-11-30", stored),
+  ]);
+
+  for (let run = 0; run < 2; run++) {
+    const event = await receiver.scheduled({ cron: "20 0 * * *", scheduledTime });
+    assert.equal(event.outcome, "ok");
+  }
+
+  const metrics = await env.DB.prepare(`
+    SELECT day, metric, installations FROM daily_metric
+    WHERE day IN ('2026-09-03', '2026-09-04', '2026-10-02', '2026-10-03', '2026-12-01')
+      AND metric IN ('country', 'installations.active30d', 'public30d.installations')
+    ORDER BY day, metric
+  `).all();
+  assert.deepEqual(metrics.results, [
+    { day: "2026-09-04", metric: "country", installations: 1 },
+    { day: "2026-10-02", metric: "country", installations: 1 },
+    { day: "2026-10-03", metric: "country", installations: 1 },
+    { day: "2026-10-03", metric: "installations.active30d", installations: 1 },
+    { day: "2026-10-03", metric: "public30d.installations", installations: 2 },
+    { day: "2026-12-01", metric: "installations.active30d", installations: 1 },
+    { day: "2026-12-01", metric: "public30d.installations", installations: 1 },
+  ]);
+});
+
+test("an obsolete cron replay preserves rolling counts after a newer run prunes their input", async () => {
+  const insert = env.DB.prepare("INSERT INTO report VALUES (?, ?, 1, ?, 'DE')");
+  const stored = JSON.stringify(body);
+  await env.DB.batch([
+    insert.bind(installationId, "2026-11-04", stored),
+    insert.bind(installationId, "2026-11-08", stored),
+    insert.bind(secondId, "2026-11-04", stored),
+  ]);
+
+  for (const date of ["2026-12-03", "2027-02-05", "2026-12-03"]) {
+    const scheduledTime = new Date(`${date}T00:20:00.000Z`);
+    const event = await receiver.scheduled({ cron: "20 0 * * *", scheduledTime });
+    assert.equal(event.outcome, "ok");
+  }
+
+  const metrics = await env.DB.prepare(`
+    SELECT metric, installations FROM daily_metric
+    WHERE day = '2026-12-02' AND metric IN ('installations.active30d', 'public30d.installations')
+    ORDER BY metric
+  `).all();
+  assert.deepEqual(metrics.results, [
+    { metric: "installations.active30d", installations: 1 },
+    { metric: "public30d.installations", installations: 2 },
   ]);
 });
