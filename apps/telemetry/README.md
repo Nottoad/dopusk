@@ -28,18 +28,29 @@ forwarding headers, User-Agent, or exact arrival time. Workers observability
 is disabled. Keep invocation logs disabled and avoid live request tailing in
 production.
 
-At 00:20 UTC, the scheduled handler aggregates the previous day and deletes
-raw rows dated more than 90 days before the current UTC day. The rollup and
-deletion run in one D1 batch. Daily metrics have no installation IDs and are
-kept indefinitely. The rolling active count includes installations with
-reports on at least two distinct UTC days in the 30 days ending on the
-metric's day. Reports are unsigned, so treat the counts as usage estimates.
+At 00:20 UTC, the scheduled handler rebuilds yesterday's metrics and fills
+missed rollups from the retained reports. It recovers daily counts for the
+previous 90 UTC days. It can recover 30-day counts for the previous 61 UTC
+days, whose entire 30-day windows are still within the retention period.
+The rollup and deletion of raw rows older than 90 days run in one D1 batch.
+If the batch fails, the next successful run can recover the missed day from
+reports still within those limits.
+
+Daily metrics have no installation IDs and are kept indefinitely. The
+rolling active count includes installations with reports on at least two
+distinct UTC days in the 30 days ending on the metric's day. Reports are
+unsigned, so treat the counts as usage estimates.
 
 ## Public usage statistics
 
 The [public usage statistics](https://telemetry.dopusk.dev/) page also has a
 [Russian version](https://telemetry.dopusk.dev/ru/). The Worker renders both
-as HTML without JavaScript and sets a one-hour cache lifetime.
+as HTML without JavaScript and sets a one-hour cache lifetime. Use `GET /`
+for English and `GET /ru/` for Russian. `HEAD` on either path returns `405`
+with `Allow: GET`. `/ru` without the trailing slash returns `404`.
+
+If D1 is unavailable, either page returns a localized `503` with
+`Cache-Control: no-store`.
 
 The 00:20 UTC cron writes a daily snapshot for the previous 30 complete UTC
 days. It counts each reporting installation once and uses its latest report
