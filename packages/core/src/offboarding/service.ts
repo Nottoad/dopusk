@@ -423,6 +423,7 @@ export async function loadOffboardingProgress(
       .innerJoin("target_system", "target_system.id", "entitlement.system_id")
       .select([
         "access_grant.id as grant_id",
+        "access_grant.entitlement_id",
         "access_grant.status",
         "entitlement.name as entitlement_name",
         "target_system.code as system_code",
@@ -494,6 +495,7 @@ export async function loadOffboardingProgress(
 
     return {
       grantId: Number(row.grant_id),
+      entitlementId: Number(row.entitlement_id),
       entitlementName: row.entitlement_name,
       system: {
         code: row.system_code,

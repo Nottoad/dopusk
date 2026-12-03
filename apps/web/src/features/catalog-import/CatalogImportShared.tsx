@@ -19,9 +19,12 @@ import {
   PanelHeader,
   StatusBadge,
 } from "@dopusk/ui";
+import { useQuery } from "@tanstack/react-query";
 import { createColumnHelper, tableFeatures, useTable } from "@tanstack/react-table";
 import { type ReactElement, useMemo } from "react";
 import { useI18n } from "../../lib/i18n";
+import { meQueryOptions } from "../../services";
+import { ResourceLink } from "../links";
 import { TableMeta } from "../lists/TableMeta";
 
 export type ImportGroupState = ImportGroupPreviewItem["state"];
@@ -235,6 +238,7 @@ export function OrphansPanel({
   entitlementNames: Readonly<Record<number, string>>;
   t: TranslateFn;
 }) {
+  const { data: me } = useQuery(meQueryOptions());
   const columns = useMemo(
     () => [
       orphanColHelper.display({
@@ -270,9 +274,7 @@ export function OrphansPanel({
           const name = entitlementNames[id] ?? `#${id}`;
           return (
             <div className="cell-cut">
-              <span className="cut" title={name}>
-                {name}
-              </span>
+              <ResourceLink resource={{ id, name }} viewer={{ me }} />
             </div>
           );
         },
@@ -283,7 +285,7 @@ export function OrphansPanel({
         cell: ({ row }) => renderOrphanReason(row.original.reason, t),
       }),
     ],
-    [entitlementNames, t],
+    [entitlementNames, me, t],
   );
 
   const table = useTable({

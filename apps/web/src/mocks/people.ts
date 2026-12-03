@@ -337,6 +337,7 @@ function buildMockPersonCard(item: PersonDirectoryItem): PersonCard {
         grants: [
           {
             grantId: 199,
+            entitlementId: 10,
             entitlementName: "Grafana Editor",
             system: grafanaSystem,
             status: "revoked",
@@ -740,6 +741,7 @@ export const devPeopleHandlers = [
     const activeOrPendingGrants = card.grants.filter((g) => g.status !== "revoked");
     const grants = activeOrPendingGrants.map((g) => ({
       grantId: g.id,
+      entitlementId: g.entitlement.id,
       entitlementName: g.entitlement.name,
       system: g.entitlement.system,
       status: "revoking" as const,

@@ -18,9 +18,11 @@ import { useI18n } from "../../lib/i18n";
 import {
   adminSettingsQueryOptions,
   completeSetupMutationOptions,
+  meQueryOptions,
   reconcileSummaryQueryOptions,
   setupKeys,
 } from "../../services";
+import { linkInText, PersonLink } from "../links";
 import { useSignInLabels } from "../settings/SignInGroup";
 import { BlockErrorState } from "../shell/StateScreens";
 import { HelpPanel, StepActions, StepFrame } from "./SetupLayout";
@@ -62,6 +64,7 @@ export function SetupSummaryStep({
   const { productName } = useRouteContext({ from: "__root__" });
   const toast = useToast();
   const queryClient = useQueryClient();
+  const { data: me } = useQuery(meQueryOptions());
   const labels = useSignInLabels();
   const settingsQuery = useQuery(adminSettingsQueryOptions());
   const driftQuery = useQuery(reconcileSummaryQueryOptions());
@@ -228,13 +231,16 @@ export function SetupSummaryStep({
             </span>
           </div>
         ) : null}
-        {completed && state.completedBy ? (
+        {state.completedAt && state.completedBy ? (
           <div className="sunk setup-note">
             <span className="sm">
-              {t("setup.summary.finishedNote", {
-                date: formatDate(state.completedAt as string, locale, "short"),
-                person: state.completedBy.fullName,
-              })}
+              {linkInText(
+                t("setup.summary.finishedNote", {
+                  date: formatDate(state.completedAt, locale, "short"),
+                }),
+                "person",
+                <PersonLink person={state.completedBy} viewer={{ me }} variant="inline" />,
+              )}
             </span>
           </div>
         ) : null}
