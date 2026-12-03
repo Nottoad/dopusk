@@ -11,6 +11,7 @@ import {
   paramIdSchema,
   personSummarySchema,
   positiveIdSchema,
+  resourceLinkSchema,
   revokeReasonSchema,
   systemSummaryRefSchema,
 } from "../common";
@@ -33,6 +34,7 @@ const myGrantSchema = z.object({
     term: catalogTermSchema,
   }),
   system: systemSummaryRefSchema,
+  link: resourceLinkSchema.optional(),
   status: grantStatusSchema,
   level: accessLevelSchema.optional(),
   validFrom: isoDatetimeSchema,

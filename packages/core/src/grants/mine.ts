@@ -15,6 +15,7 @@ import type { DopuskDatabase } from "@dopusk/db";
 import { sql } from "kysely";
 import type { Actor } from "../actor";
 import { catalogAccessLevels } from "../catalog/levels";
+import { resolveLink } from "../catalog/links";
 import { asApprovalClass, toTerm } from "../catalog/service";
 import type { Clock } from "../clock";
 import { AppError } from "../errors";
@@ -120,6 +121,17 @@ export async function listMyGrants(
     .selectFrom("access_grant")
     .innerJoin("entitlement", "entitlement.id", "access_grant.entitlement_id")
     .innerJoin("target_system", "target_system.id", "entitlement.system_id")
+    .leftJoin("external_object", (join) =>
+      join
+        .onRef("external_object.system_id", "=", "entitlement.system_id")
+        .on("external_object.kind", "=", "group")
+        .on("external_object.parent_external_id", "=", "")
+        .on(
+          "external_object.external_id",
+          "=",
+          sql<string>`${sql.ref("entitlement.external_ref")}->>'object'`,
+        ),
+    )
     .select((eb) => [
       "access_grant.id",
       "access_grant.request_item_id",
@@ -139,6 +151,9 @@ export async function listMyGrants(
       "entitlement.max_term_days",
       "entitlement.retired_at",
       "entitlement.external_ref",
+      "entitlement.link_mode",
+      "entitlement.link",
+      "external_object.attrs",
       "target_system.connector_type",
       eb.ref("target_system.code").as("system_code"),
       eb.ref("target_system.name").as("system_name"),
@@ -251,6 +266,7 @@ export async function listMyGrants(
       openChange === undefined &&
       withinWindow;
 
+    const link = resolveLink(row, row.attrs);
     return {
       id: Number(row.id),
       entitlement: {
@@ -266,6 +282,7 @@ export async function listMyGrants(
         mark: row.system_mark,
         ...(row.system_icon_at !== null ? { iconAt: row.system_icon_at.toISOString() } : {}),
       },
+      ...(link ? { link } : {}),
       status: row.status as GrantStatus,
       ...(row.level !== null ? { level: row.level } : {}),
       ...(revokeErrors.has(row.id) ? { lastRevokeError: revokeErrors.get(row.id) } : {}),

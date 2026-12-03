@@ -176,6 +176,9 @@ export const reason = {
   "reason.auth.invalid_catalog_tag":
     "Use 1–32 characters per tag. Start with a letter or digit and use only letters, digits, hyphens, and underscores.",
   "reason.auth.too_many_catalog_tags": "Use up to 10 tags.",
+  "reason.auth.invalid_link":
+    "Enter an HTTP or HTTPS link without credentials, up to 2048 characters.",
+  "reason.auth.link_required": "Enter a link.",
   "reason.auth.confirmation_required": "Confirm removing the group roles: the access has holders",
   "reason.auth.already_retired": "The access is already retired",
   "reason.auth.not_retired": "The access is not retired",

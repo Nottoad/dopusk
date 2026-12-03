@@ -1,5 +1,44 @@
 import { z } from "zod";
 
+const MAX_RESOURCE_LINK_LENGTH = 2048;
+
+export function parseResourceLink(value: string): URL | undefined {
+  if (
+    value.length > MAX_RESOURCE_LINK_LENGTH ||
+    /[\s\p{Cc}*]/u.test(value) ||
+    value.includes("${") ||
+    !/^https?:\/\//i.test(value)
+  ) {
+    return undefined;
+  }
+  try {
+    const url = new URL(value);
+    if (
+      (url.protocol === "http:" || url.protocol === "https:") &&
+      !url.username &&
+      !url.password &&
+      url.href.length <= MAX_RESOURCE_LINK_LENGTH
+    ) {
+      return url;
+    }
+  } catch {
+    return undefined;
+  }
+  return undefined;
+}
+
+export const resourceLinkUrlSchema = z
+  .string({ error: "invalid_link" })
+  .refine((value) => parseResourceLink(value) !== undefined, { error: "invalid_link" })
+  .meta({ format: "uri", maxLength: MAX_RESOURCE_LINK_LENGTH });
+
+export const resourceLinkSchema = z.object({
+  url: resourceLinkUrlSchema,
+  source: z.enum(["manual", "snapshot"]),
+  label: z.string().min(1).optional(),
+});
+export type ResourceLink = z.infer<typeof resourceLinkSchema>;
+
 const ERROR_CODES = [
   "unauthenticated",
   "forbidden",

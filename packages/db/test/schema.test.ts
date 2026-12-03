@@ -381,6 +381,31 @@ describe("PostgreSQL schema migrations and constraints", () => {
     ).rejects.toMatchObject({ code });
   });
 
+  it("defaults existing-style entitlements to automatic links", async () => {
+    const row = await tdb.appDb
+      .selectFrom("entitlement")
+      .select(["link_mode", "link"])
+      .where("id", "=", ent1Id)
+      .executeTakeFirstOrThrow();
+    expect(row).toEqual({ link_mode: "auto", link: null });
+  });
+
+  it.each([
+    ["unknown", null, "entitlement_link_mode_check"],
+    ["manual", null, "entitlement_manual_link_check"],
+    ["none", "https://tools.example.com/", "entitlement_manual_link_check"],
+    ["manual", "data:text/plain,resource", "entitlement_link_check"],
+    ["manual", `https://tools.example.com/${"a".repeat(2048)}`, "entitlement_link_check"],
+  ] as const)("rejects an invalid entitlement link (%#)", async (mode, link, constraint) => {
+    await expect(
+      tdb.appDb
+        .updateTable("entitlement")
+        .set({ link_mode: mode, link })
+        .where("id", "=", ent1Id)
+        .execute(),
+    ).rejects.toMatchObject({ code: "23514", constraint });
+  });
+
   it("stores object drift without a grant or an account and allows one open item per entitlement", async () => {
     const row = { run_id: runId, entitlement_id: ent1Id, kind: "object" };
     const open = await tdb.appDb

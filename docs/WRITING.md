@@ -328,6 +328,8 @@ Source: `details.reason` on `forbidden`, `conflict`, and `unauthenticated` respo
 | `managed_by_leads` | Leads manage this access. Choose Observe or Off. | Catalog edit |
 | `invalid_catalog_tag` | Use 1–32 characters per tag. Start with a letter or digit and use only letters, digits, hyphens, and underscores. | Catalog tag field (`validation` issue) |
 | `too_many_catalog_tags` | Use up to 10 tags. | Catalog tag field (`validation` issue) |
+| `invalid_link` | Enter an HTTP or HTTPS link without credentials, up to 2048 characters. | Resource link field (`validation` issue) |
+| `link_required` | Enter a link. | Resource link field (`validation` issue) |
 | `confirmation_required` | Confirm removing the group roles: the access has holders | Resource edit (opens confirmation dialog) |
 | `already_retired` | The access is already retired | Catalog management |
 | `not_retired` | The access is not retired | Same |
@@ -445,6 +447,8 @@ Canonical equivalents for UI, notifications, and docs. Only UI copy is translate
 | каталог | catalog | Catalog, Catalog management | Nav item: `"Catalog management"` |
 | грант | grant | Docs, API | Technical/API term; shown to users as `"access"` |
 | «Мои доступы» / «Заявки» | My access / Requests | Shell, Routes | |
+| «Главная» | Home | Shell, Routes | Resource launcher |
+| ссылка | link | Catalog admin, Resource card, Home | Sources are a manual address or the system snapshot. Keycloak can identify the home, root, or redirect address. |
 | держатель | holder | Resource card | `"Holders"` tab/panel |
 | уже есть через ‹A› | Already granted via ‹A› | Catalog, Request | API: `covered` |
 | входит в / включает | Included in / Includes | Resource card | Catalog links |

@@ -22,6 +22,8 @@ import {
   personSummarySchema,
   positiveIdSchema,
   reconcileModeSchema,
+  resourceLinkSchema,
+  resourceLinkUrlSchema,
   systemSummaryRefSchema,
   termPolicySchema,
 } from "../common";
@@ -146,6 +148,7 @@ export const catalogGetParamsSchema = z.object({
 });
 
 export const catalogDetailSchema = catalogItemSchema.extend({
+  link: resourceLinkSchema.optional(),
   isRequestable: z.boolean(),
   holdersCount: z.number().int().nonnegative(),
   holdersVisible: z.boolean(),
@@ -253,9 +256,35 @@ export const setEntitlementCoversResponseSchema = z.object({
 });
 export type SetEntitlementCoversResponse = z.infer<typeof setEntitlementCoversResponseSchema>;
 
+export const linkModeSchema = z.enum(["auto", "manual", "none"]);
+export type LinkMode = z.infer<typeof linkModeSchema>;
+
+export const autoLinkFromSchema = z.object({
+  client: z.string().min(1),
+  field: z.enum(["home", "root", "redirect"]),
+});
+
+export const autoLinkMissingSchema = z.enum(["no_snapshot", "no_client", "no_url", "ambiguous"]);
+
+const linkCandidateSchema = z.object({
+  url: resourceLinkUrlSchema,
+  client: z.string().min(1),
+});
+
 export const adminEntitlementDetailSchema = adminCatalogItemSchema.extend({
   covers: entitlementCoversSchema,
   externalRef: externalRefSchema,
+  linkMode: linkModeSchema,
+  link: resourceLinkUrlSchema.optional(),
+  autoLink: z
+    .object({
+      url: resourceLinkUrlSchema,
+      source: z.literal("snapshot"),
+      from: autoLinkFromSchema.optional(),
+    })
+    .optional(),
+  autoLinkMissing: autoLinkMissingSchema.optional(),
+  linkCandidates: z.array(linkCandidateSchema).max(5).optional(),
   defaultTermDays: z.number().int().positive().optional(),
   maxTermDays: z.number().int().positive().optional(),
   configuredApprovalsRequired: z.union([z.literal(1), z.literal(2)]).optional(),
@@ -264,23 +293,30 @@ export const adminEntitlementDetailSchema = adminCatalogItemSchema.extend({
 });
 export type AdminEntitlementDetail = z.infer<typeof adminEntitlementDetailSchema>;
 
-export const createEntitlementBodySchema = z.object({
-  system: z.string().min(1),
-  code: z.string().min(1),
-  name: z.string().min(1),
-  description: descriptionInputSchema.optional(),
-  details: detailsInputSchema.optional(),
-  tags: catalogTagsInputSchema.optional(),
-  externalRef: externalRefSchema,
-  approvalClass: approvalClassSchema,
-  termPolicy: termPolicySchema,
-  defaultTermDays: z.number().int().positive().optional(),
-  maxTermDays: z.number().int().positive().optional(),
-  approvalsRequired: z.union([z.literal(1), z.literal(2)]).optional(),
-  isRequestable: z.boolean(),
-  managedBy: managedBySchema.optional(),
-  reconcileMode: reconcileModeSchema,
-});
+export const createEntitlementBodySchema = z
+  .object({
+    system: z.string().min(1),
+    code: z.string().min(1),
+    name: z.string().min(1),
+    description: descriptionInputSchema.optional(),
+    details: detailsInputSchema.optional(),
+    tags: catalogTagsInputSchema.optional(),
+    linkMode: linkModeSchema.optional(),
+    link: resourceLinkUrlSchema.nullable().optional(),
+    externalRef: externalRefSchema,
+    approvalClass: approvalClassSchema,
+    termPolicy: termPolicySchema,
+    defaultTermDays: z.number().int().positive().optional(),
+    maxTermDays: z.number().int().positive().optional(),
+    approvalsRequired: z.union([z.literal(1), z.literal(2)]).optional(),
+    isRequestable: z.boolean(),
+    managedBy: managedBySchema.optional(),
+    reconcileMode: reconcileModeSchema,
+  })
+  .refine(({ linkMode, link }) => linkMode !== "manual" || link != null, {
+    path: ["link"],
+    error: "link_required",
+  });
 export type CreateEntitlementBody = z.infer<typeof createEntitlementBodySchema>;
 
 export const updateEntitlementBodySchema = z.object({
@@ -288,6 +324,8 @@ export const updateEntitlementBodySchema = z.object({
   description: descriptionInputSchema.nullable().optional(),
   details: detailsInputSchema.nullable().optional(),
   tags: catalogTagsInputSchema.optional(),
+  linkMode: linkModeSchema.optional(),
+  link: resourceLinkUrlSchema.nullable().optional(),
   externalRef: externalRefSchema.optional(),
   approvalClass: approvalClassSchema.optional(),
   termPolicy: termPolicySchema.optional(),
