@@ -8,6 +8,7 @@
     "./schema": "./src/schema.ts"
   },
   "dependencies": {
+    "qr": "catalog:",
     "zod": "catalog:"
   }
 }
