@@ -21,6 +21,12 @@ import {
   type SshCaConnectionConfig,
   sshCaConnectionSchema,
 } from "@dopusk/connector-ssh-ca/schema";
+import {
+  createHeadscaleConnectorSchema,
+  createTailscaleConnectorSchema,
+  HEADSCALE_CONNECTOR_SCHEMA,
+  TAILSCALE_CONNECTOR_SCHEMA,
+} from "@dopusk/connector-tailscale/schema";
 
 interface SchemaRegistration {
   readonly schema: ConnectorSchema;
@@ -45,6 +51,14 @@ const registrations = new Map<string, SchemaRegistration>([
   [
     SSH_CA_CONNECTOR_SCHEMA.type,
     { schema: SSH_CA_CONNECTOR_SCHEMA, forConnection: createSshCaConnectorSchema },
+  ],
+  [
+    TAILSCALE_CONNECTOR_SCHEMA.type,
+    { schema: TAILSCALE_CONNECTOR_SCHEMA, forConnection: createTailscaleConnectorSchema },
+  ],
+  [
+    HEADSCALE_CONNECTOR_SCHEMA.type,
+    { schema: HEADSCALE_CONNECTOR_SCHEMA, forConnection: createHeadscaleConnectorSchema },
   ],
 ]);
 
