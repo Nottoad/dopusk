@@ -182,7 +182,6 @@ describe("Settings HTTP API (/api/admin/settings and /api/settings/effective)", 
         { code: "constructor", patterns: [], supportsNaming: true },
       ],
     });
-    const generalBefore = await (await request("/api/admin/settings")).json();
 
     const system = await db
       .selectFrom("target_system")
@@ -229,6 +228,7 @@ describe("Settings HTTP API (/api/admin/settings and /api/settings/effective)", 
         },
       ])
       .execute();
+    const generalBefore = await (await request("/api/admin/settings")).json();
 
     const invalid = await request(`${path}/preview`, "POST", {
       levels: [["Viewer"], ["viewer"]],
