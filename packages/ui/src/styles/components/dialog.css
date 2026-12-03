@@ -11,35 +11,35 @@
     top: 50%;
     left: 50%;
     transform: translate(-50%, -50%);
-    width: min(480px, calc(100vw - 32px));
-    max-height: calc(100vh - 32px);
+    width: min(var(--size-480), calc(var(--viewport-width) - var(--size-32)));
+    max-height: calc(var(--viewport-height) - var(--size-32));
     overflow-y: auto;
-    padding: 24px;
+    padding: var(--size-24);
     background: var(--raise);
-    border: 1px solid var(--line);
-    border-radius: 16px;
+    border: var(--line-thin) solid var(--line);
+    border-radius: var(--radius-lg);
     box-shadow: var(--sh-modal);
     color: var(--ink);
     z-index: 61;
     display: flex;
     flex-direction: column;
-    gap: 16px;
+    gap: var(--size-16);
     outline: 0;
   }
 
   .dialog-popup.wide {
-    width: min(640px, calc(100vw - 32px));
+    width: min(var(--size-640), calc(var(--viewport-width) - var(--size-32)));
   }
 
   .dialog-title {
-    font-size: 18px;
-    line-height: 24px;
+    font-size: var(--size-18);
+    line-height: var(--size-24);
     font-weight: 600;
   }
 
   .dialog-desc {
-    font-size: 13px;
-    line-height: 20px;
+    font-size: var(--size-13);
+    line-height: var(--size-20);
     color: var(--ink2);
   }
 
@@ -47,15 +47,15 @@
     display: flex;
     justify-content: flex-end;
     flex-wrap: wrap;
-    gap: 8px;
-    margin-top: 8px;
+    gap: var(--size-8);
+    margin-top: var(--size-8);
   }
 
   .dialog-names {
-    max-height: 160px;
+    max-height: var(--size-160);
     overflow-y: auto;
     margin: 0;
-    padding-left: 16px;
+    padding-left: var(--size-16);
   }
 
   /* Long machine values (domains) wrap inside the dialog instead of widening it. */

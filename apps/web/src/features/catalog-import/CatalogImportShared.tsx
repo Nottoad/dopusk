@@ -139,13 +139,7 @@ export function TableCheckbox({
   onToggle: () => void;
 }) {
   return (
-    <label
-      className="opt"
-      style={{
-        gap: 8,
-        cursor: disabled ? "default" : "pointer",
-      }}
-    >
+    <label className="opt gap-ui-8" style={{ cursor: disabled ? "default" : "pointer" }}>
       <span
         style={{
           position: "relative",
@@ -160,11 +154,8 @@ export function TableCheckbox({
           disabled={disabled}
           aria-label={ariaLabel}
           onChange={onToggle}
-          className={checked ? "cb on" : "cb"}
+          className={checked ? "cb on appearance-none m-0" : "cb appearance-none m-0"}
           style={{
-            appearance: "none",
-            WebkitAppearance: "none",
-            margin: 0,
             cursor: disabled ? "default" : "pointer",
             ...(disabled
               ? {
@@ -178,15 +169,8 @@ export function TableCheckbox({
         {checked ? (
           <span
             aria-hidden="true"
-            style={{
-              position: "absolute",
-              inset: 0,
-              display: "inline-flex",
-              alignItems: "center",
-              justifyContent: "center",
-              pointerEvents: "none",
-              color: disabled ? "var(--faint)" : "var(--onaccent)",
-            }}
+            className="absolute inset-0 inline-flex items-center justify-center pointer-events-none"
+            style={{ color: disabled ? "var(--faint)" : "var(--onaccent)" }}
           >
             <CheckIcon size={12} />
           </span>
@@ -225,7 +209,7 @@ export function SnapshotRefreshStatus({
   }
 
   return (
-    <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+    <div className="row gap-ui-8 flex-wrap">
       <StatusBadge label={t("catalogImport.refresh.failed")} tone="err" shape="cross" />
       <span className="sm mu">{getReasonText(locale, "connector", errorCode ?? "unknown")}</span>
       {onRetry ? (
@@ -265,7 +249,7 @@ export function OrphansPanel({
           const displayLabel = orphan.login ?? orphan.externalId;
           return (
             <div className="cell-cut">
-              <div className="row" style={{ gap: 12, minWidth: 0 }}>
+              <div className="row gap-ui-12 min-w-0">
                 <Avatar seed={displayLabel} kind="external" size={24} />
                 <div className="col flex-1 min-w-0">
                   <span className="mono cut" title={displayLabel}>

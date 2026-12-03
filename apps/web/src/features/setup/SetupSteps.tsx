@@ -44,7 +44,7 @@ export function SetupSteps({ steps, summary, ariaLabel }: SetupStepsProps) {
             </span>
             <span className={step.done ? "ln d" : "ln"} aria-hidden="true" />
           </div>
-          <div className="col" style={{ gap: 4 }}>
+          <div className="col gap-ui-4">
             <span className={step.current ? "b" : undefined}>{step.label}</span>
             {!step.done && step.hint ? <span className="sm mu">{step.hint}</span> : null}
           </div>
@@ -65,7 +65,7 @@ export function SetupSteps({ steps, summary, ariaLabel }: SetupStepsProps) {
             <FileTextIcon size={16} />
           </span>
         </div>
-        <div className="col" style={{ gap: 4 }}>
+        <div className="col gap-ui-4">
           <span className={summary.current ? "b" : "mu"}>{summary.label}</span>
         </div>
       </li>

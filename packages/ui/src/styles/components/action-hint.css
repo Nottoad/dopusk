@@ -17,6 +17,8 @@
 
   .action-hint-popup {
     position: fixed;
+    left: var(--hint-left);
+    top: var(--hint-top);
     z-index: 100;
     width: max-content;
     max-width: calc(var(--panel-width) / 3);

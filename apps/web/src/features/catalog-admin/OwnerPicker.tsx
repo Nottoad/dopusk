@@ -64,19 +64,15 @@ export function OwnerPicker({
   };
 
   return (
-    <div className="col" style={{ gap: 16 }}>
-      <div className="col" style={{ gap: 8 }}>
+    <div className="col gap-ui-16">
+      <div className="col gap-ui-8">
         <span className="lab">{t("catalogAdmin.form.systemOwners")}</span>
         {inheritedOwners.length === 0 ? (
           <p className="hint">{t("catalogAdmin.form.systemOwnersEmpty")}</p>
         ) : (
           <div className="acts">
             {inheritedOwners.map((owner) => (
-              <div
-                key={owner.id}
-                className="sunk acts"
-                style={{ padding: 8, alignItems: "center", maxWidth: "100%" }}
-              >
+              <div key={owner.id} className="sunk acts p-ui-8 items-center max-w-full">
                 <Avatar seed={owner.login} size={24} />
                 <span className="b cut" title={owner.fullName}>
                   {owner.fullName}
@@ -89,16 +85,12 @@ export function OwnerPicker({
         )}
       </div>
 
-      <div className="col" style={{ gap: 8 }}>
+      <div className="col gap-ui-8">
         <span className="lab">{t("catalogAdmin.form.accessOwners")}</span>
         {customOwners.length > 0 ? (
           <div className="acts">
             {customOwners.map((owner) => (
-              <div
-                key={owner.id}
-                className="sunk acts"
-                style={{ padding: 8, alignItems: "center", maxWidth: "100%" }}
-              >
+              <div key={owner.id} className="sunk acts p-ui-8 items-center max-w-full">
                 <Avatar seed={owner.login} size={24} />
                 <span className="b cut" title={owner.fullName}>
                   {owner.fullName}
@@ -119,11 +111,11 @@ export function OwnerPicker({
         ) : null}
       </div>
 
-      <div className="col" style={{ gap: 4 }}>
+      <div className="col gap-ui-4">
         <label className="lab" htmlFor={inputId}>
           {t("catalogAdmin.form.addOwner")}
         </label>
-        <div style={{ position: "relative", width: "100%" }}>
+        <div className="relative w-full">
           <div className="fld">
             <SearchIcon />
             <input
@@ -169,9 +161,7 @@ export function OwnerPicker({
               {peopleQuery.isLoading ? (
                 <SkeletonRows rows={2} />
               ) : suggestions.length === 0 ? (
-                <p className="sm mu" style={{ padding: 8 }}>
-                  {t("shell.searchNoResults")}
-                </p>
+                <p className="sm mu p-ui-8">{t("shell.searchNoResults")}</p>
               ) : (
                 suggestions.map((person, idx) => (
                   <button
@@ -180,18 +170,13 @@ export function OwnerPicker({
                     role="option"
                     aria-selected={idx === activeIndex}
                     data-highlighted={idx === activeIndex ? "" : undefined}
-                    className="menu-item"
-                    style={{
-                      border: 0,
-                      width: "100%",
-                      justifyContent: "space-between",
-                    }}
+                    className="menu-item border-0 w-full justify-between"
                     onMouseDown={(e) => {
                       e.preventDefault();
                       selectPerson(person);
                     }}
                   >
-                    <span className="row" style={{ gap: 8, minWidth: 0 }}>
+                    <span className="row gap-ui-8 min-w-0">
                       <Avatar seed={person.login} size={24} />
                       <span className="cut" title={person.fullName}>
                         {person.fullName}

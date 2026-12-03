@@ -9,22 +9,26 @@
     align-items: center;
   }
 
+  .flex-fill {
+    flex: 1 1 0;
+  }
+
   .dl {
     display: flex;
     flex-direction: column;
-    gap: 16px;
+    gap: var(--size-16);
     margin: 0;
   }
 
   .dl div {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: var(--size-4);
   }
 
   .dl dt {
-    font-size: 12px;
-    line-height: 16px;
+    font-size: var(--size-12);
+    line-height: var(--size-16);
     color: var(--muted);
   }
 
@@ -35,68 +39,68 @@
 
   .fcols {
     display: grid;
-    grid-template-columns: minmax(0, 640px) 320px;
-    gap: 32px;
+    grid-template-columns: minmax(0, var(--size-640)) var(--size-320);
+    gap: var(--size-32);
     align-items: start;
   }
 
   .page {
     flex: 1 1 auto;
     width: 100%;
-    max-width: 1664px;
+    max-width: var(--size-1664);
     margin-inline: auto;
-    padding: 24px 32px 48px;
+    padding: var(--size-24) var(--size-32) var(--size-48);
     display: flex;
     flex-direction: column;
   }
 
   .page:has(.setting-ctl) {
-    max-width: 1264px;
+    max-width: var(--size-1264);
   }
 
   .page:has(.fcols) {
-    max-width: 1056px;
+    max-width: var(--size-1056);
   }
 
   .cols {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 320px;
-    gap: 32px;
+    grid-template-columns: minmax(0, 1fr) var(--size-320);
+    gap: var(--size-32);
     align-items: start;
   }
 
   .stack {
     display: flex;
     flex-direction: column;
-    gap: 32px;
+    gap: var(--size-32);
     min-width: 0;
   }
 
   .stack:has(> .panel) {
-    gap: 24px;
+    gap: var(--size-24);
   }
 
   .form-stack {
     display: flex;
     flex-direction: column;
-    gap: 24px;
+    gap: var(--size-24);
     min-width: 0;
   }
 
   .blk {
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: var(--size-12);
     min-width: 0;
   }
 
   .crumbs {
-    height: 16px;
+    height: var(--size-16);
     display: flex;
     align-items: center;
-    gap: 8px;
-    font-size: 12px;
-    line-height: 16px;
+    gap: var(--size-8);
+    font-size: var(--size-12);
+    line-height: var(--size-16);
     color: var(--muted);
   }
 
@@ -104,8 +108,8 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 4px 8px;
-    min-height: 24px;
+    gap: var(--size-4) var(--size-8);
+    min-height: var(--size-24);
     color: var(--muted);
   }
 
@@ -119,7 +123,7 @@
     white-space: nowrap;
   }
 
-  @container app (max-width: 1359px) {
+  @variant app-stack-columns {
     .cols,
     .fcols {
       grid-template-columns: minmax(0, 1fr);
@@ -127,25 +131,25 @@
 
     .cols:has(.panel),
     .fcols {
-      gap: 24px;
+      gap: var(--size-24);
     }
   }
 
-  @container app (max-width: 1279px) {
+  @variant app-compact {
     .page {
-      padding-inline: 24px;
+      padding-inline: var(--size-24);
     }
   }
 
-  @container app (max-width: 1023px) {
+  @variant app-hide-sidebar {
     .page {
-      padding-top: 16px;
+      padding-top: var(--size-16);
     }
   }
 
-  @container app (max-width: 767px) {
+  @variant app-mobile {
     .page {
-      padding: 16px 16px 24px;
+      padding: var(--size-16) var(--size-16) var(--size-24);
     }
 
     .meta > span,
@@ -157,7 +161,7 @@
     .cols:has(.panel),
     .fcols,
     .form-stack {
-      gap: 16px;
+      gap: var(--size-16);
     }
   }
 }

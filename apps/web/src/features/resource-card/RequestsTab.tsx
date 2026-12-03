@@ -79,7 +79,7 @@ export function RequestsTab({ entitlementId }: RequestsTabProps) {
           const { beneficiary } = row.original;
           return (
             <div className="cell-cut">
-              <div className="row" style={{ gap: 8, minWidth: 0 }}>
+              <div className="row gap-ui-8 min-w-0">
                 <Avatar seed={beneficiary.login} size={24} />
                 <div className="col flex-1 min-w-0">
                   <Link

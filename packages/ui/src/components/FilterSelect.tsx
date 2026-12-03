@@ -32,8 +32,7 @@ export function FilterSelect<T extends string = string>({
         title={selectedOption?.label ?? value}
         id={id}
         aria-label={ariaLabel}
-        className="fld c"
-        style={{ width: "auto", cursor: "pointer" }}
+        className="fld c w-auto cursor-pointer"
       >
         <BaseSelect.Value>{selectedOption?.label ?? value}</BaseSelect.Value>
         <BaseSelect.Icon>

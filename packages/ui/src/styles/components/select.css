@@ -2,30 +2,30 @@
   .select-positioner {
     width: max-content;
     min-width: var(--anchor-width);
-    max-width: calc(100vw - var(--spacing) * 8);
+    max-width: calc(var(--viewport-width) - var(--spacing) * 8);
     z-index: 65;
   }
 
   .select-popup {
-    min-width: 200px;
-    padding: 4px;
+    min-width: var(--size-200);
+    padding: var(--size-4);
     background: var(--raise);
-    border: 1px solid var(--line);
-    border-radius: 12px;
+    border: var(--line-thin) solid var(--line);
+    border-radius: var(--radius-md);
     box-shadow: var(--sh-pop);
     z-index: 65;
   }
 
   .select-item {
-    min-height: 36px;
-    padding: 0 12px;
+    min-height: var(--size-36);
+    padding: 0 var(--size-12);
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
-    border-radius: 8px;
-    font-size: 13px;
-    line-height: 20px;
+    gap: var(--size-8);
+    border-radius: var(--radius-sm);
+    font-size: var(--size-13);
+    line-height: var(--size-20);
     color: var(--ink);
     cursor: pointer;
     outline: 0;

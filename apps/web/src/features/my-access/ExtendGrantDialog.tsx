@@ -313,8 +313,7 @@ export function ExtendGrantDialog({
     >
       <form
         noValidate
-        className="col"
-        style={{ gap: 16 }}
+        className="col gap-ui-16"
         onSubmit={(e) => {
           e.preventDefault();
           e.stopPropagation();
@@ -322,9 +321,9 @@ export function ExtendGrantDialog({
         }}
       >
         {isBatch ? (
-          <div className="sunk col" style={{ padding: 12, gap: 4 }}>
+          <div className="sunk col p-ui-12 gap-ui-4">
             {targetGrants.map((g) => (
-              <div key={g.id} className="row" style={{ justifyContent: "space-between", gap: 8 }}>
+              <div key={g.id} className="row justify-between gap-ui-8">
                 <span className="b cut" title={g.entitlement.name}>
                   {g.entitlement.name}
                 </span>
@@ -353,7 +352,7 @@ export function ExtendGrantDialog({
                 });
 
             return (
-              <div className="col" style={{ gap: 8 }}>
+              <div className="col gap-ui-8">
                 <span className="lab">{t("myAccess.extend.durationLabel")}</span>
                 <PillGroup
                   label={t("myAccess.extend.durationLabel")}

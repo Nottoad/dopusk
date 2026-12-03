@@ -38,7 +38,7 @@ function AdminRow({ user, action }: { user: AdminUser; action?: ReactNode }) {
   return (
     <div className="li setup-row">
       <Avatar seed={login} size={32} />
-      <div className="setup-facts col" style={{ gap: 4 }}>
+      <div className="setup-facts col gap-ui-4">
         <span className="b cut" title={user.name}>
           {user.name}
         </span>
@@ -148,7 +148,7 @@ function AdminsPanel({ onRoleChange }: { onRoleChange: (change: AdminRoleChange)
         )}
         {nobodyElse ? (
           <div className="li setup-row">
-            <div className="setup-facts col" style={{ gap: 8 }}>
+            <div className="setup-facts col gap-ui-8">
               <span>{t("setup.people.inviteText", { rule })}</span>
               <span className="sm mu mono">{window.location.origin}</span>
             </div>
@@ -159,7 +159,7 @@ function AdminsPanel({ onRoleChange }: { onRoleChange: (change: AdminRoleChange)
         ) : (
           <>
             <div className="li">
-              <div className="fld c" style={{ width: "100%" }}>
+              <div className="fld c w-full">
                 <input
                   type="search"
                   value={queryText}

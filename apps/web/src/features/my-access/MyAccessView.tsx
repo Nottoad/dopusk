@@ -276,7 +276,7 @@ export function MyAccessView({
         const subtitle = `${grant.system.name} · ${grant.entitlement.code}`;
         return (
           <div className="cell-cut">
-            <div className="row" style={{ gap: 12, minWidth: 0 }}>
+            <div className="row gap-ui-12 min-w-0">
               <SystemMark
                 name={grant.system.name}
                 code={grant.system.code}
@@ -285,7 +285,7 @@ export function MyAccessView({
                 size={32}
               />
               <div className="col flex-1 min-w-0">
-                <div className="row" style={{ gap: 8, minWidth: 0 }}>
+                <div className="row gap-ui-8 min-w-0">
                   <Link
                     to={`/catalog/${grant.entitlement.id}` as "/"}
                     className="b cut row-link"
@@ -385,7 +385,7 @@ export function MyAccessView({
         }
         if (grant.pendingExtensionItemId) {
           return (
-            <div className="col" style={{ gap: 4 }}>
+            <div className="col gap-ui-4">
               <StatusBadge label={t("status.extensionPending")} tone="warn" shape="clock" />
               {grant.pendingExtensionRequestId ? (
                 <Link to={`/requests/${grant.pendingExtensionRequestId}` as "/"} className="sm">
@@ -468,7 +468,7 @@ export function MyAccessView({
         const subtitle = `${grant.system.name} · ${grant.entitlement.code}`;
         return (
           <div className="cell-cut">
-            <div className="row" style={{ gap: 12, minWidth: 0 }}>
+            <div className="row gap-ui-12 min-w-0">
               <SystemMark
                 name={grant.system.name}
                 code={grant.system.code}
@@ -678,7 +678,7 @@ export function MyAccessView({
           <PanelHeader title={t("myAccess.now.title")} />
           <PanelBody>
             <div className="li" style={{ justifyContent: "space-between" }}>
-              <div className="col" style={{ minWidth: 0, gap: 4 }}>
+              <div className="col min-w-0 gap-ui-4">
                 <span className="b">{nowHeading}</span>
                 <span className="mu">{nowDescription}</span>
               </div>

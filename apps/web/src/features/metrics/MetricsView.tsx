@@ -241,7 +241,7 @@ export function MetricsView({ search, onSearchChange, onReset }: MetricsViewProp
 
       <Panel>
         <PanelHeader tools>
-          <div className="acts" style={{ width: "100%", alignItems: "flex-end" }}>
+          <div className="acts w-full items-end">
             <SelectField<MetricsPeriod>
               id="metrics-period"
               compact

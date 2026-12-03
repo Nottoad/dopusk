@@ -79,7 +79,7 @@ export function GrantAdminDialog({ user, onOpenChange, onChanged }: RoleDialogPr
       onConfirm={handleConfirm}
     >
       {user ? (
-        <div className="sunk col" style={{ padding: 12, gap: 4 }}>
+        <div className="sunk col p-ui-12 gap-ui-4">
           <span className="b cut" title={user.name}>
             {user.name}
           </span>

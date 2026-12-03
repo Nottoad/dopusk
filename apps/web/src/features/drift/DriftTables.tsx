@@ -71,7 +71,7 @@ export function DriftItemsTable({
           const subtitle = `${item.entitlement.system.name} · ${item.entitlement.code}`;
           return (
             <div className="cell-cut">
-              <div className="row" style={{ gap: 12, minWidth: 0 }}>
+              <div className="row gap-ui-12 min-w-0">
                 <SystemMark
                   name={item.entitlement.system.name}
                   code={item.entitlement.system.code}
@@ -108,7 +108,7 @@ export function DriftItemsTable({
             mode === "open" && !localErr && shouldShowNextRunLabel(item, summary, isInProgress);
 
           return (
-            <div className="col" style={{ gap: 4 }}>
+            <div className="col gap-ui-4">
               <span>{t(getModeLabelKey(item.effectiveMode))}</span>
               {showNextRun ? (
                 <span className="sm mu">
@@ -172,7 +172,7 @@ export function DriftItemsTable({
             effectiveError === "group_missing" || effectiveError === "role_missing";
 
           return (
-            <div className="col" style={{ minWidth: 0, gap: 4 }}>
+            <div className="col min-w-0 gap-ui-4">
               <span className="b">
                 {item.kind === "extra"
                   ? t("drift.kind.extra")
@@ -192,8 +192,8 @@ export function DriftItemsTable({
                 </span>
               ) : null}
               {effectiveError ? (
-                <div className="col" style={{ gap: 4 }}>
-                  <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+                <div className="col gap-ui-4">
+                  <div className="row gap-ui-8 flex-wrap">
                     <StatusBadge
                       tone="err"
                       shape="cross"
@@ -229,7 +229,7 @@ export function DriftItemsTable({
         cell: ({ row }) => {
           const item = row.original;
           return (
-            <div className="col" style={{ gap: 4 }}>
+            <div className="col gap-ui-4">
               <span className="mono">{formatDateTime(item.detectedAt, locale)}</span>
               {mode === "closed" && item.resolvedAt ? (
                 <span className="sm mu mono">
@@ -257,7 +257,7 @@ export function DriftItemsTable({
                   ? ("drift.resolution.disappeared" as const)
                   : ("drift.resolution.enforced" as const);
             return (
-              <div className="col" style={{ gap: 4 }}>
+              <div className="col gap-ui-4">
                 <StatusBadge
                   tone={resolution === "disappeared" ? "muted" : "default"}
                   shape={resolution === "disappeared" ? "circle" : "check"}
@@ -280,7 +280,7 @@ export function DriftItemsTable({
             const item = row.original;
             if (item.isOwnAccount) {
               return (
-                <span className="row" style={{ gap: 4 }}>
+                <span className="row gap-ui-4">
                   <Button variant="secondary" size="sm" disabled>
                     {t(item.kind === "missing" ? "drift.action.grantAgain" : "drift.action.accept")}
                   </Button>
@@ -516,7 +516,7 @@ export function ReconcileRunsTable({ runs }: ReconcileRunsTableProps) {
           const run = row.original;
           return (
             <div className="cell-cut">
-              <div className="row" style={{ gap: 12, minWidth: 0 }}>
+              <div className="row gap-ui-12 min-w-0">
                 <SystemMark
                   name={run.system.name}
                   code={run.system.code}
@@ -577,7 +577,7 @@ export function ReconcileRunsTable({ runs }: ReconcileRunsTableProps) {
           if (run.status === "failed") {
             return (
               <div className="cell-cut">
-                <div className="col" style={{ gap: 4 }}>
+                <div className="col gap-ui-4">
                   <StatusBadge tone="err" shape="cross" label={t("drift.runs.statusFailed")} />
                   {run.error ? (
                     <span className="sm hint err-tx cut" title={run.error}>

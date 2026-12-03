@@ -1,13 +1,13 @@
 @layer components {
   .cb {
     flex: none;
-    width: 16px;
-    height: 16px;
+    width: var(--size-16);
+    height: var(--size-16);
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    border: 1px solid var(--field);
-    border-radius: 4px;
+    border: var(--line-thin) solid var(--field);
+    border-radius: var(--radius-xs);
     background: var(--input);
     color: var(--onaccent);
   }
@@ -20,35 +20,35 @@
 
   .rd {
     flex: none;
-    width: 16px;
-    height: 16px;
-    border: 1px solid var(--field);
-    border-radius: 8px;
+    width: var(--size-16);
+    height: var(--size-16);
+    border: var(--line-thin) solid var(--field);
+    border-radius: var(--radius-sm);
     background: var(--input);
   }
 
   .rd.on,
   .rd[data-checked] {
-    border: 5px solid var(--accent);
+    border: var(--size-5) solid var(--accent);
     background: var(--onaccent);
   }
 
   .sw {
     flex: none;
-    width: 32px;
-    height: 20px;
-    padding: 2px;
+    width: var(--size-32);
+    height: var(--size-20);
+    padding: var(--size-2);
     display: inline-flex;
     align-items: center;
     border: 0;
-    border-radius: 10px;
+    border-radius: var(--size-10);
     background: var(--field);
   }
 
   .sw-thumb {
-    width: 16px;
-    height: 16px;
-    border-radius: 8px;
+    width: var(--size-16);
+    height: var(--size-16);
+    border-radius: var(--radius-sm);
     background: var(--raise);
     display: block;
   }
@@ -65,16 +65,16 @@
   }
 
   .opt {
-    min-height: 36px;
+    min-height: var(--size-36);
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--size-8);
     cursor: pointer;
   }
 
-  @container app (max-width: 767px) {
+  @variant app-mobile {
     .opt {
-      min-height: 44px;
+      min-height: var(--size-44);
     }
   }
 }

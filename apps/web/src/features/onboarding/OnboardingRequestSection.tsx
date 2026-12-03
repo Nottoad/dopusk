@@ -123,10 +123,10 @@ export function OnboardingNowAccountRow({
     const hint = reasonCode === "system_unavailable" ? t("onboarding.accountFailedHint") : action;
 
     return (
-      <div className="li" style={{ flexWrap: "wrap" }}>
+      <div className="li flex-wrap">
         <SystemMark name="Keycloak" code="keycloak" mark={0} size={32} />
-        <div className="col flex-1 min-w-0" style={{ gap: 4 }}>
-          <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+        <div className="col flex-1 min-w-0 gap-ui-4">
+          <div className="row gap-ui-8 flex-wrap">
             <span className="b">
               {t("onboarding.accountNotCreatedWithReason", { reason: reasonText })}
             </span>
@@ -172,9 +172,9 @@ export function OnboardingNowAccountRow({
 
   if (accountStep.status === "creating") {
     return (
-      <div className="li" style={{ flexWrap: "wrap" }}>
+      <div className="li flex-wrap">
         <SystemMark name="Keycloak" code="keycloak" mark={0} size={32} />
-        <div className="col flex-1 min-w-0" style={{ gap: 4 }}>
+        <div className="col flex-1 min-w-0 gap-ui-4">
           <span className="b">{t("requests.nowOnboardingAccountCreating")}</span>
           <span className="sm mu">{t("requests.nowGrantingHint")}</span>
         </div>
@@ -185,9 +185,9 @@ export function OnboardingNowAccountRow({
 
   if (accountStep.status === "awaiting_approval" && isRequester && hasPendingItems) {
     return (
-      <div className="li" style={{ flexWrap: "wrap" }}>
+      <div className="li flex-wrap">
         <SystemMark name="Keycloak" code="keycloak" mark={0} size={32} />
-        <div className="col flex-1 min-w-0" style={{ gap: 4 }}>
+        <div className="col flex-1 min-w-0 gap-ui-4">
           <span className="b">{t("onboarding.stepAccount")}</span>
           <span className="sm mu">{t("onboarding.approverSelfSubmitNote")}</span>
         </div>
@@ -334,7 +334,7 @@ export function OnboardingStepsPanel({
     <Panel>
       <PanelHeader title={t("onboarding.stepsTitle")} />
       <PanelBody pad>
-        <div className="col" style={{ gap: 12 }}>
+        <div className="col gap-ui-12">
           <ProgressSteps
             ariaLabel={t("onboarding.stepsTitle")}
             steps={[approvalsStep, accountProgressStep, emailProgressStep, grantingProgressStep]}

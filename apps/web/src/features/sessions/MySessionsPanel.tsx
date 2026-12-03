@@ -100,7 +100,7 @@ export function MySessionsPanel({ open, onClose }: { open: boolean; onClose: () 
             {error && !confirm ? <p role="alert">{error}</p> : null}
             {sessions.map((session) => (
               <div key={session.id} className="li">
-                <div className="col" style={{ flex: "1 1 0", minWidth: 0 }}>
+                <div className="col flex-fill min-w-0">
                   <span className="b" title={session.userAgent}>
                     {device(session.userAgent, t("shell.sessions.unknownDevice"))}
                   </span>

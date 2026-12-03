@@ -133,9 +133,9 @@ export function OffboardingNowBannerPanel({
         }
       />
       <PanelBody>
-        <div className="li" style={{ justifyContent: "space-between", flexWrap: "wrap" }}>
-          <div className="col w-full sm:w-auto sm:flex-1 min-w-0" style={{ gap: 4 }}>
-            <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+        <div className="li justify-between flex-wrap">
+          <div className="col w-full sm:w-auto sm:flex-1 min-w-0 gap-ui-4">
+            <div className="row gap-ui-8 flex-wrap">
               {summary.failedCount > 0 ? (
                 <StatusBadge
                   label={selectPlural(summary.failedCount, locale, {
@@ -212,8 +212,8 @@ export function OffboardingProgressView({
         <Panel>
           <PanelHeader title={t("offboarding.nowTitle")} />
           <PanelBody pad>
-            <div className="col" style={{ gap: 8 }}>
-              <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+            <div className="col gap-ui-8">
+              <div className="row gap-ui-8 flex-wrap">
                 <StatusBadge label={t("people.statusDisabled")} tone="muted" shape="cross" />
                 <span className="b">
                   {person.disabledAt
@@ -271,9 +271,9 @@ export function OffboardingProgressView({
   let nowContent: ReactNode;
   if (summary.failedCount > 0) {
     nowContent = (
-      <div className="li" style={{ justifyContent: "space-between", flexWrap: "wrap" }}>
-        <div className="col w-full sm:w-auto sm:flex-1 min-w-0" style={{ gap: 4 }}>
-          <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+      <div className="li justify-between flex-wrap">
+        <div className="col w-full sm:w-auto sm:flex-1 min-w-0 gap-ui-4">
+          <div className="row gap-ui-8 flex-wrap">
             <StatusBadge label={t("offboarding.step.failed")} tone="err" shape="cross" />
             <span className="b">
               {selectPlural(summary.failedCount, locale, {
@@ -299,9 +299,9 @@ export function OffboardingProgressView({
     );
   } else if (summary.isInProgress) {
     nowContent = (
-      <div className="li" style={{ justifyContent: "space-between", flexWrap: "wrap" }}>
-        <div className="col w-full sm:w-auto sm:flex-1 min-w-0" style={{ gap: 4 }}>
-          <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+      <div className="li justify-between flex-wrap">
+        <div className="col w-full sm:w-auto sm:flex-1 min-w-0 gap-ui-4">
+          <div className="row gap-ui-8 flex-wrap">
             <StatusBadge label={t("offboarding.status.inProgress")} tone="now" shape="progress" />
             <span className="b">{t("offboarding.now.inProgressTitle")}</span>
           </div>
@@ -311,9 +311,9 @@ export function OffboardingProgressView({
     );
   } else {
     nowContent = (
-      <div className="li" style={{ justifyContent: "space-between", flexWrap: "wrap" }}>
-        <div className="col w-full sm:w-auto sm:flex-1 min-w-0" style={{ gap: 4 }}>
-          <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+      <div className="li justify-between flex-wrap">
+        <div className="col w-full sm:w-auto sm:flex-1 min-w-0 gap-ui-4">
+          <div className="row gap-ui-8 flex-wrap">
             <StatusBadge label={t("people.statusDisabled")} tone="muted" shape="cross" />
             <span className="b">
               {completedAt
@@ -404,10 +404,9 @@ export function OffboardingProgressView({
                     return (
                       <div
                         key={`account-${account.accountId}`}
-                        className="li"
-                        style={{ justifyContent: "space-between", flexWrap: "wrap" }}
+                        className="li justify-between flex-wrap"
                       >
-                        <div className="row w-full sm:w-auto sm:flex-1 min-w-0" style={{ gap: 12 }}>
+                        <div className="row w-full sm:w-auto sm:flex-1 min-w-0 gap-ui-12">
                           <SystemMark
                             name={account.system.name}
                             code={account.system.code}
@@ -415,7 +414,7 @@ export function OffboardingProgressView({
                             iconAt={account.system.iconAt}
                             size={32}
                           />
-                          <div className="col flex-1 min-w-0" style={{ gap: 4 }}>
+                          <div className="col flex-1 min-w-0 gap-ui-4">
                             <span className="b cut" title={account.system.name}>
                               {account.system.name}
                             </span>
@@ -429,7 +428,7 @@ export function OffboardingProgressView({
                             ) : null}
                           </div>
                         </div>
-                        <div className="row shrink-0" style={{ gap: 8 }}>
+                        <div className="row shrink-0 gap-ui-8">
                           <StatusBadge label={badge.label} tone={badge.tone} shape={badge.shape} />
                           {isFailed ? (
                             <Button
@@ -478,12 +477,8 @@ export function OffboardingProgressView({
                           };
 
                     return (
-                      <div
-                        key={`grant-${grant.grantId}`}
-                        className="li"
-                        style={{ justifyContent: "space-between", flexWrap: "wrap" }}
-                      >
-                        <div className="row w-full sm:w-auto sm:flex-1 min-w-0" style={{ gap: 12 }}>
+                      <div key={`grant-${grant.grantId}`} className="li justify-between flex-wrap">
+                        <div className="row w-full sm:w-auto sm:flex-1 min-w-0 gap-ui-12">
                           <SystemMark
                             name={grant.system.name}
                             code={grant.system.code}
@@ -491,7 +486,7 @@ export function OffboardingProgressView({
                             iconAt={grant.system.iconAt}
                             size={32}
                           />
-                          <div className="col flex-1 min-w-0" style={{ gap: 4 }}>
+                          <div className="col flex-1 min-w-0 gap-ui-4">
                             <span className="b cut" title={grant.entitlementName}>
                               {grant.entitlementName}
                             </span>
@@ -505,7 +500,7 @@ export function OffboardingProgressView({
                             ) : null}
                           </div>
                         </div>
-                        <div className="row shrink-0" style={{ gap: 8 }}>
+                        <div className="row shrink-0 gap-ui-8">
                           <StatusBadge label={badge.label} tone={badge.tone} shape={badge.shape} />
                           {isFailed ? (
                             <Button

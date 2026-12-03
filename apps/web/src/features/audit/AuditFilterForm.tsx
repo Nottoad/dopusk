@@ -317,8 +317,7 @@ export function AuditFilterForm({
   return (
     <>
       <form
-        className="d-only"
-        style={{ width: "100%" }}
+        className="d-only w-full"
         aria-label={t("audit.filtersAria")}
         onSubmit={(e) => {
           e.preventDefault();
@@ -472,8 +471,8 @@ export function AuditFilterForm({
         </div>
       </form>
 
-      <div className="m-flex acts" style={{ width: "100%" }}>
-        <div className="fld c" style={{ flex: "1 1 0", minWidth: 0 }}>
+      <div className="m-flex acts w-full">
+        <div className="fld c flex-fill min-w-0">
           <SearchIcon />
           <input
             type="search"
@@ -493,9 +492,9 @@ export function AuditFilterForm({
       </div>
 
       {search.correlationId || hasNonDefault ? (
-        <div className="acts" style={{ width: "100%", alignItems: "center" }}>
+        <div className="acts w-full items-center">
           {search.correlationId ? (
-            <div className="row" style={{ gap: 8 }}>
+            <div className="row gap-ui-8">
               <Tag tone="now">
                 {t("audit.filter.correlationActive", {
                   id: search.correlationId.slice(0, 8),
@@ -534,7 +533,7 @@ export function AuditFilterForm({
         title={t("audit.filters")}
         closeLabel={t("common.close")}
         footer={
-          <div className="col" style={{ gap: 8 }}>
+          <div className="col gap-ui-8">
             <Button
               variant="primary"
               size="lg"
@@ -558,8 +557,7 @@ export function AuditFilterForm({
         }
       >
         <form
-          className="col"
-          style={{ gap: 16 }}
+          className="col gap-ui-16"
           onSubmit={(e) => {
             e.preventDefault();
             void sheetForm.handleSubmit();

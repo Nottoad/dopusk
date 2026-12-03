@@ -30,7 +30,7 @@ export function JobStatus({
 
   if (status === "done") {
     return (
-      <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+      <div className="row gap-ui-8 flex-wrap">
         <StatusBadge label={t("status.granted")} tone="default" shape="check" />
         {finishedAt ? <span className="sm mu mono">{formatTime(finishedAt, locale)}</span> : null}
       </div>
@@ -38,7 +38,7 @@ export function JobStatus({
   }
 
   return (
-    <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+    <div className="row gap-ui-8 flex-wrap">
       <StatusBadge label={t("status.notGranted")} tone="err" shape="cross" />
       <span className="sm mu">{getReasonText(locale, "connector", errorCode ?? "unknown")}</span>
       {onRetry ? (

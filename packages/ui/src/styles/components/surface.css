@@ -1,40 +1,40 @@
 @layer components {
   .card {
     background: var(--card);
-    border: 1px solid var(--line);
-    border-radius: 12px;
+    border: var(--line-thin) solid var(--line);
+    border-radius: var(--radius-md);
   }
 
   .sunk {
     background: var(--sunken);
-    border-radius: 8px;
+    border-radius: var(--radius-sm);
   }
 
   .over {
     background: var(--raise);
-    border: 1px solid var(--line);
-    border-radius: 12px;
+    border: var(--line-thin) solid var(--line);
+    border-radius: var(--radius-md);
     box-shadow: var(--sh-pop);
   }
 
   .modal {
     background: var(--raise);
-    border: 1px solid var(--line);
-    border-radius: 16px;
+    border: var(--line-thin) solid var(--line);
+    border-radius: var(--radius-lg);
     box-shadow: var(--sh-modal);
   }
 
   .ban {
-    padding: 12px 16px;
+    padding: var(--size-12) var(--size-16);
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 8px 16px;
-    border-radius: 12px;
-    margin-bottom: 24px;
-    font-size: 13px;
-    line-height: 20px;
+    gap: var(--size-8) var(--size-16);
+    border-radius: var(--radius-md);
+    margin-bottom: var(--size-24);
+    font-size: var(--size-13);
+    line-height: var(--size-20);
   }
 
   .ban.warn {
@@ -48,17 +48,17 @@
   }
 
   .ban-tx {
-    flex: 1 1 240px;
+    flex: 1 1 var(--size-240);
     min-width: 0;
   }
 
   .li {
-    min-height: 56px;
-    padding: 8px 16px;
+    min-height: var(--size-56);
+    padding: var(--size-8) var(--size-16);
     display: flex;
     align-items: center;
-    gap: 12px;
-    border-top: 1px solid var(--line);
+    gap: var(--size-12);
+    border-top: var(--line-thin) solid var(--line);
   }
 
   .li:first-child {
@@ -66,7 +66,7 @@
   }
 
   .li.t {
-    border-top: 1px solid var(--line);
+    border-top: var(--line-thin) solid var(--line);
   }
 
   .li.h:hover,
@@ -75,8 +75,9 @@
   }
 
   .sk {
-    height: 8px;
-    border-radius: 4px;
+    width: 100%;
+    height: var(--size-8);
+    border-radius: var(--radius-xs);
     background: var(--sunken);
   }
 
@@ -86,31 +87,31 @@
 
   .bar {
     position: sticky;
-    bottom: 24px;
+    bottom: var(--size-24);
     z-index: 2;
-    min-height: 60px;
-    padding: 8px 8px 8px 16px;
+    min-height: var(--size-60);
+    padding: var(--size-8) var(--size-8) var(--size-8) var(--size-16);
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: var(--size-12);
   }
 
   .term {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: var(--size-4);
   }
 
   .term-b {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--size-8);
   }
 
   .tbar {
-    width: 72px;
-    height: 4px;
-    border-radius: 2px;
+    width: var(--size-72);
+    height: var(--size-4);
+    border-radius: var(--size-2);
     background: var(--line);
     overflow: hidden;
     flex: none;
@@ -118,8 +119,9 @@
 
   .tbar i {
     display: block;
+    width: var(--term-progress);
     height: 100%;
-    border-radius: 2px;
+    border-radius: var(--size-2);
     background: var(--ink);
   }
 
@@ -131,17 +133,17 @@
     background: var(--err);
   }
 
-  @container app (max-width: 767px) {
+  @variant app-mobile {
     .ban {
-      margin-bottom: 16px;
+      margin-bottom: var(--size-16);
     }
 
     .li {
-      min-height: 64px;
+      min-height: var(--size-64);
     }
 
     .bar {
-      bottom: 12px;
+      bottom: var(--size-12);
     }
   }
 }

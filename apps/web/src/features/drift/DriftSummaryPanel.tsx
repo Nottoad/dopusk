@@ -82,12 +82,8 @@ export function DriftSummaryPanel({
               : null;
 
             return (
-              <div
-                key={sys.system.code}
-                className="li"
-                style={{ justifyContent: "space-between", flexWrap: "wrap", gap: 12 }}
-              >
-                <div className="row" style={{ gap: 12, minWidth: 0, flex: "1 1 auto" }}>
+              <div key={sys.system.code} className="li justify-between flex-wrap gap-ui-12">
+                <div className="row gap-ui-12 min-w-0 flex-auto">
                   <SystemMark
                     name={sys.system.name}
                     code={sys.system.code}
@@ -95,8 +91,8 @@ export function DriftSummaryPanel({
                     iconAt={sys.system.iconAt}
                     size={32}
                   />
-                  <div className="col" style={{ minWidth: 0, gap: 4 }}>
-                    <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+                  <div className="col min-w-0 gap-ui-4">
+                    <div className="row gap-ui-8 flex-wrap">
                       <span className="b">{sys.system.name}</span>
                       {sys.openDriftCount > 0 ? (
                         <Tag tone="warn">{openText}</Tag>
