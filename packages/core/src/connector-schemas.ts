@@ -27,6 +27,7 @@ import {
   HEADSCALE_CONNECTOR_SCHEMA,
   TAILSCALE_CONNECTOR_SCHEMA,
 } from "@dopusk/connector-tailscale/schema";
+import { createVpnConnectorSchema, VPN_CONNECTOR_SCHEMA } from "@dopusk/connector-vpn/schema";
 
 interface SchemaRegistration {
   readonly schema: ConnectorSchema;
@@ -59,6 +60,10 @@ const registrations = new Map<string, SchemaRegistration>([
   [
     HEADSCALE_CONNECTOR_SCHEMA.type,
     { schema: HEADSCALE_CONNECTOR_SCHEMA, forConnection: createHeadscaleConnectorSchema },
+  ],
+  [
+    VPN_CONNECTOR_SCHEMA.type,
+    { schema: VPN_CONNECTOR_SCHEMA, forConnection: createVpnConnectorSchema },
   ],
 ]);
 

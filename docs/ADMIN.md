@@ -248,6 +248,31 @@ If a JIT revoke removes the final dopusk-issued membership and only outside memb
 
 If a JIT revoke reports a protection error or insufficient role administration after removing the final membership, a database administrator must set the account to `NOLOGIN` and terminate its sessions. Retry the revoke once both are done. The account can stay on the protected list.
 
+## Connecting a VPN gateway
+
+Configure one `systems[]` entry with `type: vpn` per gateway. Set
+`connection.agentUrl` to the agent's HTTPS origin and
+`connection.agentServerCertificates` to its PEM certificate or rotation bundle.
+Each pin is a self-signed leaf with a distinct subject, and the certificate
+must match the hostname or IP in `agentUrl`. Set `connection.agentClientCertificate`
+to the worker's public mTLS certificate and `secrets.agentClientKeyEnv` to the
+environment variable holding its private key. The gateway must trust the
+worker certificate. See the [VPN gateway agent ADR](adr/0011-vpn-agent-on-gateway.md).
+
+List the managed endpoint IDs under `connection.endpoints`. Each endpoint
+specifies its `protocol` (`wireguard`, `amneziawg`, or `openvpn`), and the
+catalog entry uses the endpoint ID as `externalRef.object`. For OpenVPN also
+set the public `caCertificate` on its endpoint. The worker requires
+`openvpnCaKeyEnv` and `openvpnTlsCryptKeyEnv` under `secrets` when an OpenVPN
+endpoint is configured. Set `openvpnCaKeyPassphraseEnv` when the CA key is
+encrypted.
+
+Use **Test connection** in **Systems** to verify the agent version and
+configured endpoints. The check reports missing or read-only endpoints,
+unavailable OpenVPN revocation components, and a mismatch between the
+agent and worker releases. The initial gateway agent implements
+WireGuard and AmneziaWG. OpenVPN deployment follows in a later milestone.
+
 ## Rotating connector secrets
 
 Connector secrets live in the installation's secret store and are injected **only** into `worker` (`api` and PostgreSQL never hold connector secrets). Configure `systems[].secretExpiresAt` (`YYYY-MM-DD`) so dopusk emits warnings 30 and 7 days before expiry.

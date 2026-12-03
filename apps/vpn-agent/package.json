@@ -16,6 +16,7 @@
     "zod": "catalog:"
   },
   "devDependencies": {
+    "@dopusk/connector-kit": "workspace:*",
     "@types/bun": "catalog:",
     "typescript": "catalog:"
   }

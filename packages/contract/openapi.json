@@ -25304,7 +25304,12 @@
                                         "permissions_excessive",
                                         "level_roles_missing",
                                         "postgres_provider_connector_required",
-                                        "postgres_role_writable"
+                                        "postgres_role_writable",
+                                        "vpn_endpoint_missing",
+                                        "vpn_endpoint_read_only",
+                                        "vpn_revocation_dir_missing",
+                                        "vpn_management_unavailable",
+                                        "vpn_agent_version_mismatch"
                                       ]
                                     }
                                   }
@@ -25400,7 +25405,12 @@
                                         "permissions_excessive",
                                         "level_roles_missing",
                                         "postgres_provider_connector_required",
-                                        "postgres_role_writable"
+                                        "postgres_role_writable",
+                                        "vpn_endpoint_missing",
+                                        "vpn_endpoint_read_only",
+                                        "vpn_revocation_dir_missing",
+                                        "vpn_management_unavailable",
+                                        "vpn_agent_version_mismatch"
                                       ]
                                     }
                                   }

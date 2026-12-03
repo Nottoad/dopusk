@@ -116,6 +116,13 @@ export const reason = {
     "для Yandex Managed PostgreSQL требуется коннектор провайдера",
   "reason.checkWarning.postgres_role_writable":
     "у некоторых настроенных ролей PostgreSQL есть права записи в этой базе",
+  "reason.checkWarning.vpn_endpoint_missing":
+    "настроенная точка VPN отсутствует или использует другой протокол",
+  "reason.checkWarning.vpn_endpoint_read_only": "точка VPN работает в режиме только чтения",
+  "reason.checkWarning.vpn_revocation_dir_missing": "каталог отзыва OpenVPN отсутствует",
+  "reason.checkWarning.vpn_management_unavailable": "сокет управления OpenVPN недоступен",
+  "reason.checkWarning.vpn_agent_version_mismatch":
+    "версия агента VPN-шлюза отличается от поддерживаемых выпусков",
   "reason.checkWarning.token_details_unavailable": "система не отдаёт сведения о токене",
 
   "reason.drift.extra": "лишнее право",

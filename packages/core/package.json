@@ -20,6 +20,7 @@
     "@dopusk/connector-postgres": "workspace:*",
     "@dopusk/connector-ssh-ca": "workspace:*",
     "@dopusk/connector-tailscale": "workspace:*",
+    "@dopusk/connector-vpn": "workspace:*",
     "@dopusk/contract": "workspace:*",
     "@dopusk/db": "workspace:*",
     "@dopusk/observability": "workspace:*",

@@ -1,30 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import type { Server } from "node:https";
-import type { AddressInfo } from "node:net";
 import { createAgentServer } from "../src/server";
-import { certificate, fixture, peer } from "./fixture";
+import { certificate, fixture, listen, peer, stop } from "./fixture";
 
 const agentCert = certificate("gateway");
 const workerCert = certificate("worker-1");
 const nextCert = certificate("worker-2");
 const stranger = certificate("stranger");
-
-async function listen(server: Server) {
-  await new Promise<void>((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", resolve);
-  });
-  const address = server.address();
-  if (!address || typeof address === "string") throw new Error("Invalid listening address");
-  return `https://127.0.0.1:${(address satisfies AddressInfo).port}`;
-}
-
-async function stop(server: Server) {
-  await new Promise<void>((resolve) => {
-    server.close(() => resolve());
-    server.closeAllConnections();
-  });
-}
 
 function request(url: string, init?: RequestInit, client: Partial<typeof workerCert> = workerCert) {
   return fetch(url, {

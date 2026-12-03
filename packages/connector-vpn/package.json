@@ -5,9 +5,19 @@
   "license": "Apache-2.0",
   "type": "module",
   "exports": {
-    "./schema": "./src/schema.ts"
+    ".": "./src/index.ts",
+    "./schema": "./src/schema.ts",
+    "./testing": "./testing/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@dopusk/connector-kit": "workspace:*",
     "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@types/bun": "catalog:",
+    "typescript": "catalog:"
   }
 }

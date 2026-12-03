@@ -113,6 +113,13 @@ export const reason = {
     "Yandex Managed PostgreSQL requires its provider connector",
   "reason.checkWarning.postgres_role_writable":
     "some configured PostgreSQL roles have write privileges in this database",
+  "reason.checkWarning.vpn_endpoint_missing":
+    "a configured VPN endpoint is missing or uses a different protocol",
+  "reason.checkWarning.vpn_endpoint_read_only": "a VPN endpoint is in read-only mode",
+  "reason.checkWarning.vpn_revocation_dir_missing": "the OpenVPN revocation directory is missing",
+  "reason.checkWarning.vpn_management_unavailable": "the OpenVPN management socket is unavailable",
+  "reason.checkWarning.vpn_agent_version_mismatch":
+    "the VPN gateway agent version differs from the supported releases",
   "reason.checkWarning.token_details_unavailable": "the system does not expose token details",
 
   "reason.drift.extra": "extra access",
