@@ -5,7 +5,7 @@ import { createTestDatabase, type TestDatabase } from "@dopusk/testing";
 import { sql } from "kysely";
 import { Migrator } from "kysely/migration";
 import { TSFileMigrationProvider } from "kysely-ctl";
-import { type Json, migrateToLatest } from "../src/index";
+import { type Json, MIGRATION_NAMES, migrateToLatest } from "../src/index";
 
 const EXPECTED_TABLES = [
   "access_grant",
@@ -165,6 +165,101 @@ describe("connection check result migration", () => {
       "non-object-1": unavailable,
       "non-object-2": unavailable,
     });
+  });
+});
+
+describe("retired check warning migration", () => {
+  const MIGRATION = "014_check_connection_retired_warning";
+  let tdb: TestDatabase;
+
+  const returnToPreviousMigration = async () => {
+    const migrator = new Migrator({
+      db: tdb.ownerDb,
+      provider: new TSFileMigrationProvider({
+        migrationFolder: fileURLToPath(new URL("../src/migrations", import.meta.url)),
+      }),
+    });
+    const previous = MIGRATION_NAMES[MIGRATION_NAMES.indexOf(MIGRATION) - 1];
+    if (!previous) throw new Error(`${MIGRATION} is not a known migration`);
+    const { error } = await migrator.migrateTo(previous);
+    if (error) throw error;
+  };
+
+  beforeAll(async () => {
+    tdb = await createTestDatabase();
+    await returnToPreviousMigration();
+
+    const system = await tdb.ownerDb
+      .insertInto("target_system")
+      .values({
+        code: "retired",
+        name: "Retired Warning System",
+        connector_type: "keycloak",
+        mark: 0,
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    const checkedAt = "2026-11-27T12:40:00Z";
+    const check = { operation: "check_connection", system_id: system.id, status: "done" } as const;
+    await tdb.ownerDb
+      .insertInto("outbox_task")
+      .values([
+        {
+          ...check,
+          idempotency_key: "retired-only",
+          result: { ok: true, checkedAt, warnings: ["version_unknown"] },
+        },
+        {
+          ...check,
+          idempotency_key: "retired-first",
+          result: {
+            ok: true,
+            checkedAt,
+            warnings: ["version_unknown", "version_unsupported", "admin_permissions_disabled"],
+          },
+        },
+        {
+          ...check,
+          idempotency_key: "retired-on-denial",
+          result: {
+            ok: false,
+            checkedAt,
+            error: { code: "system_denied" },
+            missingPermissions: ["groups_view"],
+            warnings: ["version_unknown"],
+          },
+        },
+        {
+          operation: "refresh_snapshot",
+          system_id: system.id,
+          idempotency_key: "other-operation",
+          status: "done",
+          result: { warnings: ["version_unknown"] },
+        },
+      ])
+      .execute();
+    await migrateToLatest(tdb.ownerDb);
+  }, 120_000);
+
+  afterAll(async () => {
+    await tdb?.stop();
+  }, 60_000);
+
+  it("drops the retired code from stored checks and keeps the other warnings in order", async () => {
+    const rows = await tdb.appDb
+      .selectFrom("outbox_task")
+      .select(["idempotency_key", "result"])
+      .execute();
+    const results = Object.fromEntries(rows.map((row) => [row.idempotency_key, row.result]));
+    expect(results).toMatchObject({
+      "retired-only": { ok: true, warnings: [] },
+      "retired-first": {
+        ok: true,
+        warnings: ["version_unsupported", "admin_permissions_disabled"],
+      },
+      "retired-on-denial": { ok: false, missingPermissions: ["groups_view"], warnings: [] },
+    });
+    expect(results["other-operation"]).toEqual({ warnings: ["version_unknown"] });
   });
 });
 
@@ -453,6 +548,7 @@ describe("PostgreSQL schema migrations and constraints", () => {
       "004_auth_user_theme",
       "005_entitlement_details",
       "006_check_connection_error_code",
+      "014_check_connection_retired_warning",
     ]);
 
     const expectPermissionDenied = async (run: () => Promise<unknown>): Promise<void> => {
