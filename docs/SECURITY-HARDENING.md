@@ -8,6 +8,8 @@ Guidance checked on 2026-12-03. `X25519MLKEM768` combines X25519 with ML-KEM-768
 
 The pinned Bun 1.4.5 runtime offers `X25519MLKEM768` by default in `fetch` and `node:tls`. Outbound HTTPS requests from dopusk and its TLS connections to PostgreSQL and SMTP use the hybrid group when the peer negotiates it. Leave outbound group selection to the runtime so it can pick up updates to the defaults. Without peer support the default negotiation can use a classical group. [Bun TLS documentation](https://bun.com/docs/runtime/http/tls)
 
+The planned VPN browser download will also use hybrid sealing at the application layer. The worker will seal the profile remainder with ML-KEM-768 + X25519 to a one-time recipient key generated in the tab. The tab will generate the device private key locally. Email will remain available when the browser lacks ML-KEM-768 support. [VPN design](adr/0009-vpn-module.md#8-post-quantum)
+
 ### PostgreSQL
 
 Use PostgreSQL 18 or newer with a TLS library that supports the group, such as OpenSSL 3.5 or newer. With server TLS already enabled, set this in `postgresql.conf` or in the managed service's parameter group and apply the configuration. PostgreSQL 18 defaults to `X25519:prime256v1`. The two classical groups in the example preserve compatibility with clients that do not offer the hybrid group. [PostgreSQL `ssl_groups`](https://www.postgresql.org/docs/18/runtime-config-connection.html#GUC-SSL-GROUPS)

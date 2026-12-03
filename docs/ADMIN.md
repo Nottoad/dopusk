@@ -339,6 +339,12 @@ If a JIT revoke reports a protection error or insufficient role administration a
 
 Each Kubernetes catalog item points to one namespace (`externalRef.object: ns:team-a`). `level` and optional `maxLevel` select from the system's ordered ClusterRoles. Kubernetes authenticates users through the same OIDC issuer that dopusk uses for sign-in. dopusk grants access by creating a RoleBinding to the mapped username. Follow [installation](INSTALL.md#connecting-a-kubernetes-cluster) for the ServiceAccount and admission policy.
 
+The cluster operator owns the order in `connection.levels`. Review the effective
+permissions, including aggregated rules, and ensure each higher ClusterRole
+contains the permissions of the lower roles. dopusk uses the order as declared.
+With the built-in ladder, cap ordinary requests at `maxLevel: edit` and put
+`admin` behind a catalog item with the privileged approval class.
+
 Configure the API server's `--authentication-config` with the issuer, audience and username mapping used by the cluster's login client. This example uses the stable configuration API in Kubernetes 1.34 and later.
 
 ```yaml
@@ -367,6 +373,11 @@ You can keep RBAC under cluster administration by creating one IdP group per nam
 
 ## Connecting a VPN gateway
 
+The worker connector and the standalone agent support WireGuard and AmneziaWG
+peer management. Configure the connector in application `config.yaml` on a
+deployment that manages the file directly. The release chart rejects
+`type: vpn` in `systems`.
+
 Configure one `systems[]` entry with `type: vpn` per gateway. Set
 `connection.agentUrl` to the agent's HTTPS origin and
 `connection.agentServerCertificates` to its PEM certificate or rotation bundle.
@@ -377,12 +388,8 @@ environment variable holding its private key. The gateway must trust the
 worker certificate. See the [VPN gateway agent ADR](adr/0011-vpn-agent-on-gateway.md).
 
 List the managed endpoint IDs under `connection.endpoints`. Each endpoint
-specifies its `protocol` (`wireguard`, `amneziawg`, or `openvpn`), and the
-catalog entry uses the endpoint ID as `externalRef.object`. For OpenVPN also
-set the public `caCertificate` on its endpoint. The worker requires
-`openvpnCaKeyEnv` and `openvpnTlsCryptKeyEnv` under `secrets` when an OpenVPN
-endpoint is configured. Set `openvpnCaKeyPassphraseEnv` when the CA key is
-encrypted.
+specifies `protocol: wireguard` or `protocol: amneziawg`. The catalog entry
+uses the endpoint ID as `externalRef.object`.
 
 For WireGuard or AmneziaWG profile delivery, set `addressPool` (an IPv4 CIDR
 reserved for client devices), `publicAddress` (the client-reachable host and
@@ -397,8 +404,10 @@ in `notify.routes` to receive alerts after a terminal issuance failure.
 Use **Test connection** in **Systems** to verify the agent version and
 configured endpoints. The check reports missing or read-only endpoints,
 unavailable OpenVPN revocation components, and a mismatch between the
-agent and worker releases. The initial gateway agent implements
-WireGuard and AmneziaWG. OpenVPN deployment follows in a later milestone.
+agent and worker releases. The release includes the peer management and
+local restore commands. OpenVPN and end-to-end profile issuance are planned.
+[OpenVPN CA adoption](adr/0009-vpn-module.md#7-openvpn-pki-revocation-and-one-restart-migration)
+· [Planned profile delivery](adr/0009-vpn-module.md#5-profile-delivery-by-email-and-planned-browser-download)
 
 ## Rotating connector secrets
 

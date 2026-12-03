@@ -13,7 +13,7 @@ Core design principles:
 
 ## 1. Processes, Layers, and Trust Boundaries
 
-One image (`dopusk`) runs five subcommands:
+One image (`dopusk`) provides these commands:
 
 | Process | Responsibility | Secrets received | Replicas |
 |---|---|---|---|
@@ -23,10 +23,16 @@ One image (`dopusk`) runs five subcommands:
 | `dopusk admin` | Break-glass CLI commands (`set-role`, `reactivate`, `list`) | DB URL (`dopusk_app`) | On demand |
 | `dopusk keycloak-setup` | Sets up the fine-grained permissions of the service client in the Keycloak realm (`--protect-only` re-syncs protected accounts and privileged groups) and verifies them with denial probes ([ADR-0002](adr/0002-keycloak-service-client.md)); reads neither the configuration nor the database of dopusk | Credentials of the Keycloak setup administrator | On demand (one-shot job) |
 
-The standalone `dopusk-vpn-agent` runs outside the image on VPN gateways. It
-accepts mTLS connections from the worker and keeps protected local peer state
-for recovery without access to PostgreSQL or dopusk.
-[VPN gateway agent](adr/0011-vpn-agent-on-gateway.md)
+The same CLI exposes `dopusk config print` for configuration validation and
+`dopusk audit verify` for audit verification. The planned `dopusk vpn-ca init`
+extends this CLI when OpenVPN issuance is implemented.
+[OpenVPN PKI design](adr/0009-vpn-module.md#7-openvpn-pki-revocation-and-one-restart-migration)
+
+The standalone `dopusk-vpn-agent` runs on a gateway host. The current agent
+accepts mTLS from the worker and keeps protected local peer state for WireGuard
+and AmneziaWG recovery without access to PostgreSQL or dopusk. It can be built
+from the checkout. The release workflow publishes the application image and
+Helm chart. [VPN gateway agent](adr/0011-vpn-agent-on-gateway.md)
 
 ```text
 Browser ──HTTPS──> api ──SQL──> PostgreSQL <──SQL── worker ──> Keycloak (groups, roles, accounts)
@@ -41,7 +47,7 @@ Browser ──HTTPS──> api ──SQL──> PostgreSQL <──SQL── work
 - **Process communication.** `api` and `worker` never call each other directly; all coordination goes through PostgreSQL.
 - **Secret isolation.** Only `worker` receives connector tokens, client secrets, notification webhooks, and SMTP passwords. `api` calls no external systems except the OIDC IdP for sign-in, and reads external object data (groups, roles, existing logins) from the local snapshot in PostgreSQL.
 - **Resource links.** The browser opens resource links directly. dopusk never requests their addresses for previews, icons, availability checks, or redirects.
-- **Zero secrets in PostgreSQL.** User passwords and IdP tokens are never stored. The `auth_account` columns populated by `better-auth` are cleared in `account.create.before` / `account.update.before` hooks (`updateAccountOnSignIn: false`) and enforced empty by a database `CHECK` constraint (`num_nonnulls(access_token, refresh_token, id_token, password) = 0`).
+- **Zero secrets in PostgreSQL.** User passwords and IdP tokens are never stored. The `auth_account` columns populated by `better-auth` are cleared in `account.create.before` / `account.update.before` hooks (`updateAccountOnSignIn: false`) and enforced empty by a database `CHECK` constraint (`num_nonnulls(access_token, refresh_token, id_token, password) = 0`). The planned exception is the `UNLOGGED` table `vpn_profile_pickup`, which will hold the VPN profile remainder sealed with ML-KEM-768 + X25519 to a one-time browser key for a five-minute pickup window. [ADR-0009](adr/0009-vpn-module.md#5-profile-delivery-by-email-and-planned-browser-download)
 - **MCP delegation.** The standalone `apps/mcp` process exposes Streamable HTTP and stdio. PostgreSQL stores credential digests, scopes, delegated identities and expiration and revocation timestamps. The adapter intersects each credential's scopes with the person's current role and calls the same core use cases as the HTTP API. The person's identity determines visibility, approval eligibility and separation of duties. MCP mutations use the transactional audit and outbox with `actor_kind = 'agent'` and the credential ID in audit details. [MCP.md](MCP.md)
 - **Database roles.** `api` and `worker` share the least-privilege `dopusk_app` role; the `api` zero-secrets boundary protects connector credentials rather than row-level isolation between `api` and `worker`. `dopusk migrate` connects as the schema owner and grants `dopusk_app` privileges (including `INSERT, SELECT` only on `audit_event` and usage on `pgboss`).
 - **Authentication and authorization.** Sign-in uses OIDC only (`better-auth` + `admin` plugin); password login, impersonation, and implicit email account linking are disabled. Mutating admin plugin paths and `/admin/list-user-sessions`, `/list-sessions`, `/revoke-session`, `/revoke-sessions`, and `/revoke-other-sessions` are disabled via `disabledPaths`; role changes (`admin` / `user`), sign-in blocking, and session revocation run through custom `api` routes inside Kysely transactions with audit logging and server-side `FOR UPDATE` guards (cannot change own role, block self, or remove/block the last admin). Cookie role caching is disabled so role revocation takes effect on the next request.
@@ -57,10 +63,12 @@ Dependency direction is enforced bottom-up by `bun run layers:check` ([`scripts/
 2. **Tier 1:** `@dopusk/observability`, `@dopusk/connector-kit`, `@dopusk/contract` (`createApp(handlers)`, zod DTOs, OpenAPI, `App` type for Eden Treaty).
 3. **Tier 2:** `@dopusk/db` (Kysely client, migrations, `pg-boss` setup, role grants).
 4. **Tier 3:** `@dopusk/core` (domain use cases and state machines; pure runtime: forbids `Bun.*`, runtime `node:*`, `fetch`, and `elysia`; uses `Clock` rather than `Date.now()`).
-5. **Tier 4:** `@dopusk/connector-keycloak`, `@dopusk/connector-gitlab`, `@dopusk/connector-vpn`, `@dopusk/notify`, `@dopusk/ui`.
+5. **Tier 4:** `@dopusk/connector-keycloak`, `@dopusk/connector-github`, `@dopusk/connector-gitlab`, `@dopusk/connector-google-workspace`, `@dopusk/connector-kubernetes`, `@dopusk/connector-postgres`, `@dopusk/connector-ssh-ca`, `@dopusk/connector-tailscale` (Tailscale and Headscale), `@dopusk/connector-vpn`, `@dopusk/notify`, `@dopusk/ui`.
 6. **Apps:** `apps/api`, `apps/worker`, `apps/cli`, `apps/web`, `apps/mcp` (thin adapters over `core` and `contract`), `apps/site` (static landing page), `apps/telemetry` (separately deployed Cloudflare Worker for usage reports), and the standalone `apps/vpn-agent`.
 
 `core` and `api` may import from `connector-*` only the `/schema` subpath (zod schemas and metadata, zero network code).
+
+DL1 will allow `apps/web` to import from `connector-*` only through `/schema`, including the network-free VPN profile sealing helpers. [ADR-0009](adr/0009-vpn-module.md#5-profile-delivery-by-email-and-planned-browser-download)
 
 ---
 
@@ -91,7 +99,7 @@ Assign each new migration its number when merging it into the delivery branch. L
 | **Snapshot, Drift & Outbox** | `external_object`, `reconcile_run`, `drift_event`, `notification`, `outbox_task` | `external_object` caches `group`, `role`, `account`, and `membership` snapshots. `reconcile_run` records effective system `ceiling` and counts, including `object_found`. `drift_event` stores `details` and `last_error` and enforces at most one open `extra` per `(entitlement_id, external_account_id)`, one open `missing` per `grant_id`, and one open `object` per entitlement. Object drift has no account or grant and records `group_missing` or `roles.missing` and `roles.extra`. `notification` enforces unique `dedupe_key`. `outbox_task` accepts `sync_grant`, `issue_vpn_profile`, `ensure_account`, `disable_account`, `issue_ssh_certificate`, `apply_entitlement`, `refresh_snapshot`, `check_connection`, `notify`, and `resolve_drift`, with partial uniqueness on `idempotency_key` where `status = 'queued'`. |
 | **Audit** | `audit_event` | Append-only log (`actor_kind`: `user`, `system`, `agent`, `action`, `object_type`, `object_id`, `correlation_id`, `details`). No foreign keys so history outlives deleted rows. |
 
-WireGuard and AmneziaWG profiles are issued by email. Their devices have origin `emailed` or `imported` and require a public key and tunnel address. Every WireGuard and AmneziaWG device uses a preshared key (PSK), which stays out of PostgreSQL. Active imported OpenVPN devices require the certificate serial, expiration, and issuer. They can omit the public key and certificate PEM. Device writers derive the holder, system, and endpoint from the grant and its entitlement.
+WireGuard and AmneziaWG profiles are issued by email. Their devices require a public key and tunnel address and have origin `emailed` or `imported`, with `browser` planned in DL1. Every WireGuard and AmneziaWG device uses a preshared key (PSK). PostgreSQL will hold a PSK only within the sealed profile remainder in the planned pickup table. Active imported OpenVPN devices require the certificate serial, expiration, and issuer. They can omit the public key and certificate PEM. Device writers derive the holder, system, and endpoint from the grant and its entitlement.
 
 Resource links resolve when core reads a catalog card or a person's own grants. Mode `none` omits the link, `manual` reads `entitlement.link`, and `auto` reads `external_object.attrs.webUrl` from the matching top-level group in the same system. Core validates and normalizes both sources as HTTP or HTTPS without credentials and drops invalid addresses. Snapshot addresses also exclude loopback, unspecified, and link-local hosts. GitLab already records `webUrl` in its snapshot. Manual link changes are recorded with the other catalog settings in `catalog.changed` and enqueue no apply task.
 
@@ -198,6 +206,7 @@ stateDiagram-v2
   - `item.cancelled_by_requester` -> `beneficiary` only when `author != beneficiary`
   - `request.auto_cancelled`, `item.cancelled_retired`, `extension.cancelled_retired`, `extension.cancelled_grant_revoked` -> `author`
   - Admin/operational events (`grant.failed`, `revoke.failed`, `drift.*`, `secret.*`, `role.*`, `settings.changed`, `offboarding.completed`, `account.*`, `entitlement.*`, `cli.*`) -> notification channel only (no participant emails)
+- **Planned VPN profile email exception.** The VPN issuance job will send the profile directly through the worker's SMTP relay without enqueuing a `notification` row. This permits delivery to a holder in `pending` during onboarding. The job must check the holder under lock and stop on `disabled`. The current release includes the email sender and QR renderer, with issuance orchestration deferred. [ADR-0009](adr/0009-vpn-module.md#5-profile-delivery-by-email-and-planned-browser-download)
 - **Reconciliation guarantees.** Effective mode for an entitlement is `min(entitlement.reconcile_mode, system.reconcileCeiling, global DOPUSK_RECONCILE_CEILING)`. Setting `DOPUSK_RECONCILE_CEILING=enforce` is rejected at startup; valid overrides are `observe` and `off` (logged as an audit event on worker start and surfaced as a banner in the panel). `enforce` has no circuit breaker or batch threshold: it removes all `extra` access and re-grants all `missing` access. Incomplete connector responses fail as errors rather than empty snapshots. Pairs with an open `pending` or `revoking` grant or an approved level change are excluded from drift comparison; `resolve_drift` re-checks grant state under lock (`disappeared` if an open grant appeared). Failed missing-drift re-grants leave the grant `active` and record `last_error`; automatic re-grant pauses while `last_error` is set and snapshot `details` remain unchanged. Manual enforcement of object drift queues `apply_entitlement` for the current entitlement revision, reusing a queued apply for the same revision. After each successful snapshot, reconciliation also records one open object drift item per catalog entitlement when the group is absent or its direct roles differ. A matching snapshot closes the item as `disappeared`. Object observation skips entitlements in `off`, retired entitlements, invalid connector references, and entitlements with a queued apply or an apply that finished after the snapshot. Runs count observed objects, and drift notifications count newly opened items.
 - **Append-only audit log.** `dopusk_app` holds only `INSERT` and `SELECT` on `audit_event`, backed by `BEFORE UPDATE OR DELETE` and `BEFORE TRUNCATE` triggers that raise an exception for all roles. Every event is also emitted to structured logs.
 - **Audit hash chain.** Migration `007_audit_hash_chain` backfills `audit_event` in ID order under an exclusive table lock. New inserts take a transaction-scoped row lock on the chain head in the private `dopusk_audit` schema, assign a chain position, and store the predecessor ID and hash and a SHA-256 hash of the event. An after-insert trigger advances the head for rows that were inserted. The row, head and business changes commit together. The application role can append events through the triggers and has no direct access to the head or to the definer functions. `dopusk audit verify` uses the schema owner to check the event hashes, links and saved head in one snapshot, which also detects deletion of the last event. Acquire business row locks before the first audit insert, because the head lock is held until commit. PostgreSQL may abort one transaction with `40P01` if concurrent transactions acquire the locks in opposite order.
@@ -232,6 +241,11 @@ Coverage of a recipient is calculated from active, unexpired grants on the cover
 The admin preview compares proposed and saved name-based relationships in a read-only database transaction. It includes retired positions because their grants can still be active. Relationships are computed from the current catalog and settings. This preview leaves reconciliation, grants and requests untouched.
 
 ### MVP Connectors
+
+- **GitHub (`@dopusk/connector-github`).** A dedicated GitHub App installation manages scoped team membership and, when explicitly enabled, direct organization membership. [ADR-0006](adr/0006-github-app.md)
+- **Google Workspace (`@dopusk/connector-google-workspace`).** A service account manages direct membership of scoped Google Groups and reads directory users. Workspace account administration stays in Google. [ADR-0005](adr/0005-google-workspace-service-account.md)
+- **SSH CA (`@dopusk/connector-ssh-ca`).** The panel requests a certificate through `POST /api/ssh/certificates` and polls the resulting task. The worker signs with an Ed25519 CA key kept in its environment. Systems exposes the host trust configuration and People exposes certificate history. [ADR-0008](adr/0008-ssh-certificate-authority.md)
+- **VPN (`@dopusk/connector-vpn`).** The worker connector talks to the gateway agent. The current agent reads and updates WireGuard and AmneziaWG peers. OpenVPN support and end-to-end profile issuance remain planned. [ADR-0011](adr/0011-vpn-agent-on-gateway.md)
 
 - **Tailscale and Headscale (`@dopusk/connector-tailscale`).** Both types validate scoped membership in existing policy groups. The policy clients use Tailscale ETags and Headscale's `updatedAt` to protect edits. A concurrent Headscale edit can still occur after the final version check ([ADR-0010](adr/0010-tailscale-connector.md)).
 - **Keycloak (`@dopusk/connector-keycloak`, Keycloak >= 26.8.2).** Manages groups, realm/client role mappings, group membership, account creation (`UPDATE_PASSWORD` action email), and account disable + session logout via a confidential service client under FGAP v2 ([ADR-0002](adr/0002-keycloak-service-client.md)). Enforces built-in and configured `forbiddenRoles` using whitespace-trimmed canonical role names (`canonicalRoleName`), both at catalog validation time and against transitive composite role closures marked during snapshot refresh.

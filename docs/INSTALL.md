@@ -48,11 +48,12 @@ Only `worker` holds the secrets of the connectors. `api` leaves the cluster only
 ### Usage statistics and outbound traffic
 
 By default, the worker sends an [anonymous usage report](TELEMETRY.md) once a
-day over HTTPS to `telemetry.dopusk.dev`. The chart's existing worker egress
+day over HTTPS to `telemetry.dopusk.dev/v1/report`. The chart's worker egress
 rules govern that connection. If the receiver is unreachable, the worker
-skips the report. In a closed network, set `telemetry.enabled: false` in the
-Helm values or `DOPUSK_TELEMETRY=off` for the API and worker to skip the
-connection attempt entirely.
+skips the report. Preview or disable reports in **Usage statistics** in the
+setup wizard or under **Settings**. To disable them across a Helm installation,
+set `telemetry.enabled: false`. For deployments without the chart, set
+`DOPUSK_TELEMETRY=off` for the API and worker.
 
 ### Worker cloud identity
 
@@ -442,13 +443,18 @@ Use `accountRoles` for pre-existing authentication roles without data access. Th
 
 ## Connecting a Kubernetes cluster
 
+Configure this connector in the application's `config.yaml` on a deployment
+that manages that file directly. The release chart's `systems` values reject
+`type: kubernetes`. The steps below use application configuration and
+deployment-managed worker secrets.
+
 Each target cluster is a separate `kubernetes` system and requires Kubernetes 1.30 or later. Set up human authentication through the same issuer as dopusk and verify the username mapping before granting access. See [Kubernetes access](ADMIN.md#kubernetes-access).
 
 1. In the target cluster, choose the managed namespaces and create a namespace for the connector's ServiceAccount if needed. Adapt [rbac.yaml](../deploy/kubernetes/rbac.yaml) and [fence.yaml](../deploy/kubernetes/fence.yaml) together. The ServiceAccount name and namespace must match the identity in `fence.yaml`. Keep its namespace and all infrastructure namespaces out of the managed set. Use one namespaced RoleBinding for each managed namespace and keep the `bind` rule restricted to the named ClusterRoles.
 2. Set `connection.scope.namespaces` to the same managed namespaces, `connection.levels` to the same ClusterRoles in ascending order, and `connection.subject.prefix` to the prefix in the admission policy and the API server's OIDC mapping. Reserve that prefix for human users of the configured issuer. Review the actual permissions of each ClusterRole, including aggregated rules. Add infrastructure namespaces to `connection.denyNamespaces` and break-glass usernames to `connection.protectedSubjects`.
 3. Apply the admission policy and its binding to the target cluster using a cluster administrator context. Then apply the RBAC manifest. The policy uses `Deny` and covers this ServiceAccount's RoleBinding writes, including validation of the stored binding on delete.
-4. Request an expiring API token for the dedicated ServiceAccount with `kubectl create token dopusk-connector -n dopusk --duration=24h`. Pipe its output directly into your secret store. Use the actual expiration granted by the API server when scheduling renewal. Map `systems[].secrets.tokenEnv` to `DOPUSK_KUBERNETES_TOKEN` and expose that key only to `worker` with `worker.extraEnv` or `worker.extraEnvFrom`. Restart `worker` on rotation so it picks up the new token.
-5. Set `connection.server` to the target's HTTPS API URL. For a private CA, set `connection.caCert` to the PEM CA bundle. Allow egress from `worker` to the endpoint and port in `networkPolicy.worker.egress`. Run `dopusk config print` to validate the configuration, then run `dopusk migrate` to sync the system.
+4. Request an expiring API token for the dedicated ServiceAccount with `kubectl create token dopusk-connector -n dopusk --duration=24h`. Pipe its output directly into your secret store. Use the actual expiration granted by the API server when scheduling renewal. Map `systems[].secrets.tokenEnv` to `DOPUSK_KUBERNETES_TOKEN` and inject that variable only into the worker environment. Restart `worker` on rotation so it picks up the new token.
+5. Set `connection.server` to the target's HTTPS API URL. For a private CA, set `connection.caCert` to the PEM CA bundle. Allow worker egress to the endpoint and port in the deployment's network policy. Run `dopusk config print` to validate the configuration, then run `dopusk migrate` to sync the system.
 6. In **Systems**, test the connection and resolve permission warnings. Refresh the snapshot and check the namespaces and access levels. Start with `reconcileCeiling: observe` and use the [reconciliation rollout](ADMIN.md#reconciliation-and-drift) before enabling enforcement.
 
 For Kubernetes RBAC and admission details, see the [Kubernetes RBAC reference](https://kubernetes.io/docs/reference/access-authn-authz/rbac/) and the [ValidatingAdmissionPolicy reference](https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/).
@@ -494,6 +500,11 @@ AuthorizedPrincipalsFile /etc/ssh/auth_principals/%u
 ```
 
 Put `caPublicKey` and any `additionalTrustedKeys` into `/etc/ssh/dopusk_user_ca.pub`, one key per line. Create one principals file per local account, owned by `root:root` with mode `0644`. For example, on hosts in `web-prod`, put `web-prod.deploy` in `/etc/ssh/auth_principals/deploy`. Provision local accounts and their `sudo` rules with your infrastructure tooling. Before reloading `sshd`, validate its syntax with `sshd -t` and confirm both settings in `sshd -T`. Keep an emergency SSH account or key managed outside dopusk so operators can still connect if issuance is unavailable.
+
+With an active grant, the holder opens **My access → Get SSH certificate**,
+provides their public key and downloads the signed certificate. Administrators
+can inspect a person's certificates under **People**. See [SSH access items](ADMIN.md#ssh-access-items)
+for catalog and audit details.
 
 For rotation and emergency removal of trust, see [ADR-0008](adr/0008-ssh-certificate-authority.md) and the [credential compromise runbook](runbooks/credential-compromise.md#compromised-ssh-certificate-authority).
 
@@ -749,6 +760,9 @@ kubectl -n dopusk exec deploy/dopusk-api -- dopusk admin reactivate <login>
 
 ## Settings reference
 
+For VPN gateway connection and the current agent's scope, see
+[Connecting a VPN gateway](ADMIN.md#connecting-a-vpn-gateway).
+
 The behavior and the secrets keys of [`deploy/chart/values.yaml`](../deploy/chart/values.yaml) with their defaults; every other key is in the [README of the chart](../deploy/chart/README.md#values). Durations are written as `30s`, `10m`, `12h`, `14d`.
 
 ### Behavior
@@ -770,9 +784,9 @@ The behavior and the secrets keys of [`deploy/chart/values.yaml`](../deploy/char
 | `auth.sessionLifetime` | `12h` | Lifetime of a session |
 | `systems[].code` | — | Code of the system, unique among the systems |
 | `systems[].name` | — | Name of the system in the panel |
-| `systems[].type` | — | Connector: `keycloak`, `gitlab`, `google-workspace`, or [`ssh-ca`](#connecting-an-ssh-certificate-authority) |
+| `systems[].type` | — | Chart accepts `keycloak`, `gitlab`, `google-workspace`, `github`, `postgres`, `tailscale`, `headscale`, and `ssh-ca`. Configure `kubernetes` and `vpn` only in application configuration outside this chart |
 | `systems[].connection` | — | Address and settings of the system, without secrets. Keycloak and GitLab accept `protectedAccounts` (logins, emails, or external IDs protected from account disabling and password emails; ordinary membership is still reconciled). Keycloak: `baseUrl`, `realm`, `clientId` of the service client, `forbiddenRoles` (`realm`, `clients`) with the roles the connector never assigns on top of its built-in denylist (composite roles that contain them are recognised from the snapshot, see section 2), `personAttributes` (`title`, `team`) with the user attributes copied into the position and the team of a person, `actionLifespanSeconds` (lifetime in seconds of the "set password" email link, default `86400`), `nameFormat` (`lastFirst` default, or `firstLast`), `import` (`excludeGroups`, `excludeAccounts`, `serviceAccounts`, `legacyAccounts`, `externalAccounts`). GitLab: `baseUrl`, `oidcProvider` (identity provider name on GitLab accounts; required when `createAccounts` is `true`), `createAccounts` (`true` to create missing GitLab accounts), `scope` (`groups`, `projects`, `usernamePrefix`), `import` (`excludeGroups`, `excludeAccounts`, `serviceAccounts`, `legacyAccounts`, `externalAccounts`) |
-| `systems[].secrets` | — | Names of the variables that hold the secrets: Keycloak `clientSecretEnv`, GitLab `tokenEnv`, Google Workspace `serviceAccountKeyEnv` |
+| `systems[].secrets` | — | Worker environment variable names: Keycloak `clientSecretEnv`, GitLab `tokenEnv`, Google Workspace `serviceAccountKeyEnv`, GitHub `privateKeyEnv`, PostgreSQL `urlEnv`, Tailscale `oauthClientSecretEnv`, Headscale `apiKeyEnv`, SSH CA `caPrivateKeyEnv` |
 | `systems[].secretExpiresAt` | — | Day the secrets expire; warnings 30 and 7 days before |
 | `systems[].mark` | — | Number of the glyph of the system, 0 to 11; chosen when omitted |
 | `systems[].reconcileCeiling` | `observe` | Reconciliation mode ceiling of the system: `off`, `observe` or `enforce` |
