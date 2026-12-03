@@ -21,9 +21,7 @@ export async function cleanUpVpnPickups(
     const grants = await trx
       .selectFrom("access_grant")
       .select("id")
-      .where(({ exists }) =>
-        exists(stale.select("vpn_device.id").whereRef("grant_id", "=", "access_grant.id")),
-      )
+      .where("id", "in", stale.select("grant_id"))
       .orderBy("id")
       .forNoKeyUpdate()
       .skipLocked()
