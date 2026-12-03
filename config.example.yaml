@@ -68,7 +68,7 @@ systems:
     mark: 1
     reconcileCeiling: observe
 
-  # GitHub App connection for snapshots of organization and team membership.
+  # GitHub App connection for organization and team membership.
   # - code: github
   #   name: GitHub
   #   type: github
@@ -78,7 +78,7 @@ systems:
   #     scope:
   #       teams:
   #         - engineering
-  #       org: true
+  #       # Set org: true to allow organization grants, revocation, and offboarding.
   #   secrets:
   #     privateKeyEnv: DOPUSK_GITHUB_APP_PRIVATE_KEY
   #   reconcileCeiling: observe

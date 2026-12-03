@@ -3,18 +3,44 @@ import type { GitHubConnectorOptions } from "../src";
 
 const INSTALLATION_ID = 101;
 const CLIENT_ID = "Iv1.example";
-const INSTALLATION_TOKEN = "test-installation-token";
+const READ_TOKEN = "test-installation-read";
+const WRITE_TOKEN = "test-installation-write";
 
-export function createGitHubStub(now: () => number) {
+interface Membership<Role> {
+  readonly role: Role;
+  readonly state: "active" | "pending";
+}
+
+type OrgMembership = Membership<"member" | "admin">;
+type TeamMembership = Membership<"member" | "maintainer">;
+
+export function createGitHubStub(now: () => number, failOnPage?: number) {
   const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
   const requests: string[] = [];
   const json = (body: unknown, status = 200) => Response.json(body, { status });
   const alice = { id: 11, login: "alice" };
   const bob = { id: 12, login: "bob" };
   const carol = { id: 13, login: "carol" };
-  const invite = { id: 901, login: carol.login, role: "direct_member" };
+  const dave = { id: 14, login: "dave" };
+  const users = [alice, bob, carol, dave];
   const engineering = { name: "Engineering", slug: "engineering" };
   const operations = { name: "Operations", slug: "operations" };
+  const teams = [engineering, operations];
+  const org = new Map<number, OrgMembership>([
+    [alice.id, { state: "active", role: "admin" }],
+    [bob.id, { state: "active", role: "member" }],
+    [carol.id, { state: "pending", role: "member" }],
+  ]);
+  const teamMemberships = new Map<string, Map<number, TeamMembership>>([
+    [
+      engineering.slug,
+      new Map([
+        [alice.id, { state: "active", role: "maintainer" }],
+        [carol.id, { state: "pending", role: "maintainer" }],
+      ]),
+    ],
+    [operations.slug, new Map()],
+  ]);
 
   function isAppJwt(authorization: string | null): boolean {
     const bearer = authorization?.replace(/^Bearer /, "");
@@ -38,6 +64,69 @@ export function createGitHubStub(now: () => number) {
     );
   }
 
+  function invitations(memberships: ReadonlyMap<number, Membership<string>>) {
+    return users.flatMap((user) =>
+      memberships.get(user.id)?.state === "pending"
+        ? [{ id: 900 + user.id, login: user.login, role: "direct_member" }]
+        : [],
+    );
+  }
+
+  function paged(url: URL, body: unknown[]): Response {
+    if (failOnPage === undefined) return json(body);
+    const page = Number(url.searchParams.get("page") ?? 1);
+    if (page === failOnPage) return json({}, 503);
+    const next = new URL(url);
+    next.searchParams.set("page", String(page + 1));
+    return Response.json(body, { headers: { link: `<${next}>; rel="next"` } });
+  }
+
+  function role(body: RequestInit["body"]): "member" | "maintainer" | undefined {
+    if (body === JSON.stringify({ role: "member" })) return "member";
+    if (body === JSON.stringify({ role: "maintainer" })) return "maintainer";
+    return undefined;
+  }
+
+  function orgMembership(method: string, user: (typeof users)[number], body: RequestInit["body"]) {
+    const current = org.get(user.id);
+    if (method === "GET")
+      return current ? json({ ...current, user, direct_membership: true }) : json({}, 404);
+    if (method === "DELETE") {
+      if (!org.delete(user.id)) return json({}, 404);
+      for (const members of teamMemberships.values()) members.delete(user.id);
+      return new Response(null, { status: 204 });
+    }
+    if (method !== "PUT" || role(body) !== "member") return json({}, 422);
+    const next = { state: current?.state ?? "pending", role: "member" } as const;
+    org.set(user.id, next);
+    return json({ ...next, user, direct_membership: true });
+  }
+
+  function teamMembership(
+    method: string,
+    team: Map<number, TeamMembership>,
+    user: (typeof users)[number],
+    body: RequestInit["body"],
+  ) {
+    if (method === "GET") {
+      const current =
+        team.get(user.id) ??
+        (team === teamMemberships.get(engineering.slug) && user.id === bob.id && org.has(bob.id)
+          ? { state: "active", role: "member" }
+          : undefined);
+      return current ? json(current) : json({}, 404);
+    }
+    if (method === "DELETE")
+      return team.delete(user.id) ? new Response(null, { status: 204 }) : json({}, 404);
+    const level = role(body);
+    if (method !== "PUT" || level === undefined) return json({}, 422);
+    const state = org.get(user.id)?.state ?? "pending";
+    if (!org.has(user.id)) org.set(user.id, { state, role: "member" });
+    const next = { state, role: level };
+    team.set(user.id, next);
+    return json(next);
+  }
+
   const fetch: NonNullable<GitHubConnectorOptions["fetch"]> = async (url, init) => {
     const path = url.pathname;
     const method = init.method ?? "GET";
@@ -53,53 +142,76 @@ export function createGitHubStub(now: () => number) {
     }
     if (path === `/app/installations/${INSTALLATION_ID}/access_tokens` && method === "POST") {
       if (!isAppJwt(auth)) return json({}, 401);
-      if (init.body !== JSON.stringify({ permissions: { members: "read" } })) {
+      const permission =
+        init.body === JSON.stringify({ permissions: { members: "write" } }) ? "write" : "read";
+      if (init.body !== JSON.stringify({ permissions: { members: permission } }))
         return json({}, 422);
-      }
       return json(
         {
-          token: INSTALLATION_TOKEN,
+          token: permission === "read" ? READ_TOKEN : WRITE_TOKEN,
           expires_at: new Date(now() + 3_600_000).toISOString(),
-          permissions: { members: "read", metadata: "read" },
+          permissions: { members: permission, metadata: "read" },
         },
         201,
       );
     }
-    if (auth !== `Bearer ${INSTALLATION_TOKEN}`) return json({}, 401);
+    if (auth !== `Bearer ${method === "GET" ? READ_TOKEN : WRITE_TOKEN}`) return json({}, 401);
+
+    const [, orgLogin, ...segments] = path.split("/").slice(1);
+    if (path.startsWith("/orgs/") && orgLogin === "example") {
+      const [resource, slug, collection, login] = segments;
+      if (resource === "memberships") {
+        const user = users.find(({ login }) => login === slug);
+        return user ? orgMembership(method, user, init.body) : json({}, 404);
+      }
+      if (resource === "teams" && slug) {
+        const team = teams.find((team) => team.slug === slug);
+        const memberships = teamMemberships.get(slug);
+        if (!team || !memberships) return json({}, 404);
+        if (collection === "memberships") {
+          const user = users.find((user) => user.login === login);
+          return user ? teamMembership(method, memberships, user, init.body) : json({}, 404);
+        }
+        if (method !== "GET") return json({}, 405);
+        if (collection === "invitations") return json(invitations(memberships));
+        if (collection === "members") {
+          const direct = users.flatMap((user) => {
+            const membership = memberships.get(user.id);
+            return membership?.state === "active"
+              ? [{ ...user, role: membership.role, inherited: false }]
+              : [];
+          });
+          if (slug === engineering.slug && org.has(bob.id) && !memberships.has(bob.id)) {
+            direct.push({ ...bob, role: "member", inherited: true });
+          }
+          return paged(url, direct);
+        }
+        return json(team);
+      }
+    }
     if (method !== "GET") return json({}, 405);
 
     switch (path) {
-      case "/orgs/example/members":
-        switch (url.searchParams.get("role")) {
-          case "admin":
-            return json([alice]);
-          case "member":
-            return json([bob]);
-          default:
-            return json([alice, bob]);
-        }
+      case "/orgs/example/members": {
+        const filter = url.searchParams.get("role") ?? "all";
+        return json(
+          users.filter(({ id }) => {
+            const membership = org.get(id);
+            return (
+              membership?.state === "active" && (filter === "all" || filter === membership.role)
+            );
+          }),
+        );
+      }
       case "/orgs/example/teams":
-        return json([engineering, operations]);
-      case "/orgs/example/teams/engineering":
-        return json(engineering);
-      case "/orgs/example/teams/operations":
-        return json(operations);
+        return paged(url, teams);
       case "/orgs/example/invitations":
-        return json([invite, { id: 902, login: null, role: "direct_member" }]);
-      case "/orgs/example/teams/engineering/members":
-        return json([
-          { ...alice, role: "maintainer", inherited: false },
-          { ...bob, role: "member", inherited: true },
-        ]);
-      case "/orgs/example/teams/engineering/invitations":
-        return json([invite]);
-      case "/orgs/example/teams/engineering/memberships/carol":
-        return json({ state: "pending", role: "maintainer" });
-      case "/users/carol":
-        return json(carol);
-      default:
-        return json({}, 404);
+        return json([...invitations(org), { id: 902, login: null, role: "direct_member" }]);
     }
+    const user = users.find(
+      ({ id, login }) => path === `/user/${id}` || path === `/users/${login}`,
+    );
+    return user ? json(user) : json({}, 404);
   };
 
   return {

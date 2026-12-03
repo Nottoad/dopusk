@@ -8,8 +8,8 @@ import { z } from "zod";
 const API_VERSION = "2026-03-10";
 const errorSchema = z.object({ message: z.string() });
 
-interface GitHubRequest {
-  readonly method?: "GET" | "POST";
+export interface GitHubRequest {
+  readonly method?: "GET" | "POST" | "PUT" | "DELETE";
   readonly body?: Record<string, unknown>;
   readonly notFound?: ConnectorErrorReason;
 }
@@ -69,7 +69,12 @@ export class GitHubHttp {
 
     if (!response.ok) await this.throwResponseError(response, options.notFound);
 
-    const body: unknown = await response.json().catch(() => undefined);
+    let body: unknown;
+    try {
+      body = response.status === 204 ? undefined : await response.json();
+    } catch {
+      throw new ConnectorError("retryable", "system_unavailable", "Invalid GitHub response");
+    }
     const parsed = schema.safeParse(body);
     if (!parsed.success) {
       throw new ConnectorError("retryable", "system_unavailable", "Invalid GitHub response");

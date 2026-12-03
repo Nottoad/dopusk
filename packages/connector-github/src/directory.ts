@@ -7,7 +7,7 @@ import {
 } from "@dopusk/connector-kit";
 import { z } from "zod";
 import type { GitHubAppTokens } from "./app-token";
-import type { GitHubHttp } from "./http";
+import type { GitHubHttp, GitHubRequest } from "./http";
 import { githubTeamSlugSchema } from "./schema";
 
 const loginSchema = z.string().regex(/^[A-Za-z0-9_-]+$/);
@@ -28,10 +28,19 @@ const teamMembershipSchema = z.object({
   state: z.enum(["active", "pending"]),
   role: teamLevelSchema,
 });
+const orgMembershipSchema = teamMembershipSchema.extend({
+  role: z.enum(["member", "admin"]),
+  user: accountSchema,
+  direct_membership: z.boolean().optional(),
+  enterprise_teams_providing_indirect_membership: z.array(z.string()).optional(),
+});
 
 export type GitHubTeam = z.output<typeof teamSchema>;
 type GitHubInvitation = z.output<typeof invitationSchema>;
-type GitHubAccount = z.output<typeof accountSchema>;
+export type GitHubAccount = z.output<typeof accountSchema>;
+
+type OrgMembership = z.output<typeof orgMembershipSchema>;
+type Membership = z.output<typeof teamMembershipSchema> | OrgMembership;
 
 function account(user: GitHubAccount): ConnectorAccount {
   return { externalId: String(user.id), login: user.login };
@@ -46,18 +55,25 @@ function pendingOrgLevel(invitation: GitHubInvitation): string | undefined {
 export class GitHubDirectory {
   private readonly http: GitHubHttp;
   private readonly tokens: GitHubAppTokens;
+  private readonly writeTokens: GitHubAppTokens;
   private readonly orgPath: string;
 
-  constructor(http: GitHubHttp, tokens: GitHubAppTokens, org: string) {
+  constructor(
+    http: GitHubHttp,
+    tokens: GitHubAppTokens,
+    writeTokens: GitHubAppTokens,
+    org: string,
+  ) {
     this.http = http;
     this.tokens = tokens;
+    this.writeTokens = writeTokens;
     this.orgPath = `orgs/${org}`;
   }
 
   async check(): Promise<void> {
     const url = this.http.url(`${this.orgPath}/members`);
     url.searchParams.set("per_page", "1");
-    await this.read(url, z.array(accountSchema));
+    await this.request(url, z.array(accountSchema));
   }
 
   async teams(slugs: ReadonlySet<string> | undefined): Promise<GitHubTeam[]> {
@@ -101,9 +117,10 @@ export class GitHubDirectory {
 
   async teamMemberships(slug: string): Promise<ExternalMember[]> {
     const path = `${this.orgPath}/teams/${slug}`;
-    const members = (await this.pages(`${path}/members`, teamMemberSchema, "group_missing"))
-      .filter((user) => !user.inherited)
-      .map((user) => ({ account: account(user), attrs: { level: user.role } }));
+    const members = (await this.directTeamMembers(slug)).map((user) => ({
+      account: account(user),
+      attrs: { level: user.role },
+    }));
     const pending = await this.pages(`${path}/invitations`, invitationSchema, "group_missing");
     const invites: ExternalMember[] = [];
     for (const invitation of pending) {
@@ -122,6 +139,83 @@ export class GitHubDirectory {
       );
     }
     return mergeMemberships(invites, members);
+  }
+
+  async findUser(externalId: string): Promise<GitHubAccount | undefined> {
+    if (!/^[1-9]\d*$/.test(externalId)) return undefined;
+    const user = await this.optionalRead(`user/${externalId}`, accountSchema, "account_missing");
+    if (user && String(user.id) !== externalId) {
+      throw new ConnectorError("permanent", "system_denied", "GitHub returned an unexpected user");
+    }
+    return user;
+  }
+
+  async orgMembership(user: GitHubAccount): Promise<OrgMembership | undefined> {
+    const membership = await this.optionalRead(
+      this.membershipPath(user),
+      orgMembershipSchema,
+      "account_missing",
+    );
+    if (membership) this.assertMembershipUser(membership, user);
+    return membership;
+  }
+
+  async teamMembership(user: GitHubAccount, slug: string): Promise<Membership | undefined> {
+    const membership = await this.optionalRead(
+      this.membershipPath(user, slug),
+      teamMembershipSchema,
+      "account_missing",
+    );
+    if (membership?.state !== "active") return membership;
+    try {
+      const direct = (await this.directTeamMembers(slug)).find((member) => member.id === user.id);
+      return direct ? { state: "active", role: direct.role } : undefined;
+    } catch (error) {
+      if (error instanceof ConnectorError && error.reason === "group_missing") return undefined;
+      throw error;
+    }
+  }
+
+  async setMembership(user: GitHubAccount, level: string, slug?: string): Promise<Membership> {
+    const path = this.membershipPath(user, slug);
+    const options = { method: "PUT", body: { role: level }, notFound: "group_missing" } as const;
+    if (slug !== undefined) {
+      return (await this.request(this.http.url(path), teamMembershipSchema, options)).data;
+    }
+    const { data } = await this.request(this.http.url(path), orgMembershipSchema, options);
+    this.assertMembershipUser(data, user);
+    return data;
+  }
+
+  async removeMembership(user: GitHubAccount, slug?: string): Promise<boolean> {
+    try {
+      await this.request(this.http.url(this.membershipPath(user, slug)), z.undefined(), {
+        method: "DELETE",
+        notFound: "group_missing",
+      });
+      return true;
+    } catch (error) {
+      if (error instanceof ConnectorError && error.reason === "group_missing") return false;
+      throw error;
+    }
+  }
+
+  private membershipPath(user: GitHubAccount, slug?: string): string {
+    const path = slug === undefined ? this.orgPath : `${this.orgPath}/teams/${slug}`;
+    return `${path}/memberships/${user.login}`;
+  }
+
+  private assertMembershipUser(membership: OrgMembership, user: GitHubAccount): void {
+    if (membership.user.id !== user.id) {
+      throw new ConnectorError("permanent", "system_denied", "GitHub returned an unexpected user");
+    }
+  }
+
+  private async directTeamMembers(slug: string) {
+    const path = `${this.orgPath}/teams/${slug}/members`;
+    return (await this.pages(path, teamMemberSchema, "group_missing")).filter(
+      (user) => !user.inherited,
+    );
   }
 
   private async pendingMember(
@@ -149,7 +243,7 @@ export class GitHubDirectory {
     notFound: "account_missing" | "group_missing",
   ): Promise<T | undefined> {
     try {
-      return (await this.read(this.http.url(path), schema, notFound)).data;
+      return (await this.request(this.http.url(path), schema, { notFound })).data;
     } catch (error) {
       if (error instanceof ConnectorError && error.reason === notFound) return undefined;
       throw error;
@@ -167,7 +261,7 @@ export class GitHubDirectory {
     const result: T[] = [];
     for (let page = 1; ; page += 1) {
       url.searchParams.set("page", String(page));
-      const { data, link } = await this.read(url, schema, notFound);
+      const { data, link } = await this.request(url, schema, { notFound });
       result.push(...data);
       const next = /<([^>]+)>\s*;\s*rel="next"/.exec(link ?? "")?.[1];
       if (!next) return result;
@@ -178,15 +272,17 @@ export class GitHubDirectory {
     }
   }
 
-  private async read<T>(url: URL, schema: z.ZodType<T>, notFound?: ConnectorErrorReason) {
-    const token = await this.tokens.get();
+  private async request<T>(url: URL, schema: z.ZodType<T>, options: GitHubRequest = {}) {
+    const tokens =
+      options.method === "PUT" || options.method === "DELETE" ? this.writeTokens : this.tokens;
+    const token = await tokens.get();
     try {
-      return await this.http.request(url, token.value, schema, { notFound });
+      return await this.http.request(url, token.value, schema, options);
     } catch (error) {
       if (!(error instanceof ConnectorSecretRejectedError)) throw error;
-      this.tokens.invalidate(token);
-      const refreshed = await this.tokens.get();
-      return this.http.request(url, refreshed.value, schema, { notFound });
+      tokens.invalidate(token);
+      const refreshed = await tokens.get();
+      return this.http.request(url, refreshed.value, schema, options);
     }
   }
 }

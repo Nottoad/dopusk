@@ -120,3 +120,10 @@ export const GITHUB_CONNECTOR_SCHEMA: ConnectorSchema<GitHubExternalRef> = {
   connectionSchema: githubConnectionSchema,
   secretKeys: ["privateKeyEnv"],
 };
+
+export function createGitHubConnectorSchema(connection: Readonly<Record<string, unknown>>) {
+  const parsed = githubConnectionSchema.safeParse(connection);
+  return parsed.success && parsed.data.scope?.org === true
+    ? { ...GITHUB_CONNECTOR_SCHEMA, capabilities: ["disableAccount"] as const }
+    : GITHUB_CONNECTOR_SCHEMA;
+}

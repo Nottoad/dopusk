@@ -13,7 +13,7 @@ const installationSchema = z.object({
 const installationTokenSchema = z.object({
   token: z.string().min(1),
   expires_at: z.iso.datetime(),
-  permissions: z.object({ members: z.literal("read") }),
+  permissions: z.object({ members: z.enum(["read", "write"]) }),
 });
 
 interface InstallationToken {
@@ -29,13 +29,20 @@ export class GitHubAppTokens {
   private readonly http: GitHubHttp;
   private readonly connection: GitHubConnection;
   private readonly pem: string | undefined;
+  private readonly permission: "read" | "write";
   private current?: InstallationToken;
   private pending?: Promise<InstallationToken>;
 
-  constructor(http: GitHubHttp, connection: GitHubConnection, pem: string | undefined) {
+  constructor(
+    http: GitHubHttp,
+    connection: GitHubConnection,
+    pem: string | undefined,
+    permission: "read" | "write",
+  ) {
     this.http = http;
     this.connection = connection;
     this.pem = pem;
+    this.permission = permission;
   }
 
   get(): Promise<InstallationToken> {
@@ -76,7 +83,7 @@ export class GitHubAppTokens {
       );
     }
     const members = installation.permissions.members;
-    if (members !== "read" && members !== "write") {
+    if (members !== "write" && !(members === "read" && this.permission === "read")) {
       throw new ConnectorError(
         "permanent",
         "system_denied",
@@ -87,8 +94,11 @@ export class GitHubAppTokens {
       this.http.url(`app/installations/${installation.id}/access_tokens`),
       assertion,
       installationTokenSchema,
-      { method: "POST", body: { permissions: { members: "read" } } },
+      { method: "POST", body: { permissions: { members: this.permission } } },
     );
+    if (data.permissions.members !== this.permission) {
+      throw new ConnectorError("permanent", "system_denied", "Unexpected GitHub token permissions");
+    }
     const expiresAt = Date.parse(data.expires_at);
     const now = this.http.now();
     const lifetime = expiresAt - now;
