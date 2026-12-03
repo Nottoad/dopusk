@@ -77,6 +77,9 @@ export const notify = {
   "notify.secret.rejected.body":
     "Система {system} отклонила {credentialName} {date}. Обновите секрет и\u00a0повторите.",
 
+  "notify.vpn.profile_failed.title": "Профиль VPN не\u00a0отправлен: {resource}",
+  "notify.vpn.profile_failed.body": "Письмо не\u00a0доставлено {date}: {reason}. {action}.",
+
   "notify.role.granted.title": "Назначен администратор: {person}",
   "notify.role.granted.body":
     "Назначил: {actor}, {date}. Роль бессрочная; проверьте раздел «Пользователи и\u00a0роли».",

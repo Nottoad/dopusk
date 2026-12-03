@@ -106,6 +106,8 @@ export const REJECTION_REASONS = [
   "protected_account",
   "no_external_account",
   "grant_not_active",
+  "vpn_endpoint_unknown",
+  "vpn_device_limit",
   "account_linked",
   "email_mismatch",
   "person_has_account",
@@ -310,6 +312,10 @@ export const connectorErrorReasonSchema = z.enum([
   "email_mismatch",
   "mail_not_configured",
   "system_unavailable",
+  "vpn_endpoint_unknown",
+  "vpn_address_pool_exhausted",
+  "vpn_device_limit",
+  "vpn_key_in_use",
   "ssh_grant_inactive",
   "ssh_key_unsupported",
   "ssh_ca_algorithm_unavailable",
@@ -319,6 +325,7 @@ export type ConnectorErrorReason = z.infer<typeof connectorErrorReasonSchema>;
 
 export const outboxOperationSchema = z.enum([
   "sync_grant",
+  "issue_vpn_profile",
   "ensure_account",
   "disable_account",
   "apply_entitlement",

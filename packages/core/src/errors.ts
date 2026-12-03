@@ -65,6 +65,8 @@ export const REJECTION_REASONS = [
   "protected_account",
   "no_external_account",
   "grant_not_active",
+  "vpn_endpoint_unknown",
+  "vpn_device_limit",
   "account_linked",
   "email_mismatch",
   "person_has_account",

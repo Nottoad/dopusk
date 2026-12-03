@@ -65,6 +65,8 @@ import {
   taskResponseSchema,
   updateAdminSettingsResponseSchema,
   userSessionsResponseSchema,
+  vpnDevicesResponseSchema,
+  vpnGrantDevicesResponseSchema,
 } from "../src/index";
 import { contractHandlerMap, contractHandlers, createContractMocks } from "./index";
 
@@ -114,6 +116,10 @@ const RESPONSE_SCHEMAS: Record<RouteKey, { status: number; schema?: z.ZodType }>
   "grants.extend": { status: 201, schema: requestDetailSchema },
   "grants.retry": { status: 202, schema: taskAcceptedSchema },
   "grants.close": { status: 202, schema: taskAcceptedSchema },
+  "vpn.sendProfile": { status: 202, schema: taskAcceptedSchema },
+  "vpn.grantDevices": { status: 200, schema: vpnGrantDevicesResponseSchema },
+  "vpn.personDevices": { status: 200, schema: vpnDevicesResponseSchema },
+  "vpn.revokeDevice": { status: 202, schema: taskAcceptedSchema },
   "people.list": { status: 200, schema: peopleListResponseSchema },
   "adminPeople.update": { status: 200, schema: personDirectoryItemSchema },
   "people.get": { status: 200, schema: personCardSchema },

@@ -15,6 +15,7 @@ export interface VpnProfileEmail {
   readonly locale: Locale;
   readonly protocol: keyof typeof PROTOCOL_NAMES;
   readonly profile: string;
+  readonly qrPng?: Buffer;
   readonly messageId: string;
 }
 
@@ -36,7 +37,7 @@ export function createSecretEmailSender(
         );
       }
 
-      const { to, locale, protocol, profile, messageId } = message;
+      const { to, locale, protocol, profile, qrPng, messageId } = message;
       const address = plainAddress(to);
       if (address === undefined) {
         throw new TaskError("permanent", "VPN profile recipient is unavailable", {
@@ -48,6 +49,8 @@ export function createSecretEmailSender(
       const subject = translate(locale, "email.vpnProfile.subject", params);
       const body = translate(locale, "email.vpnProfile.body", params);
       const keepPrivate = translate(locale, "email.vpnProfile.keepPrivate");
+      const qr = qrPng && protocol !== "ovpn" ? qrPng : undefined;
+      const qrCid = "vpn-profile-qr";
 
       await sender.send(
         {
@@ -57,7 +60,9 @@ export function createSecretEmailSender(
           html:
             `<!doctype html><html lang="${locale}"><head><meta charset="utf-8">` +
             `<title>${escapeHtml(subject)}</title></head>` +
-            `<body><p>${escapeHtml(body)}</p><p>${escapeHtml(keepPrivate)}</p></body></html>`,
+            `<body><p>${escapeHtml(body)}</p><p>${escapeHtml(keepPrivate)}</p>` +
+            (qr ? `<p><img src="cid:${qrCid}" alt="${params.protocol} QR"></p>` : "") +
+            "</body></html>",
           messageId,
           headers: {
             "Auto-Submitted": "auto-generated",
@@ -69,6 +74,9 @@ export function createSecretEmailSender(
               content: Buffer.from(profile, "utf8"),
               contentType: "application/octet-stream",
             },
+            ...(qr
+              ? [{ filename: "vpn.png", content: qr, contentType: "image/png", cid: qrCid }]
+              : []),
           ],
         },
         signal,

@@ -19,6 +19,7 @@ export const NOTIFICATION_EVENTS = [
   "drift.regrant_failed",
   "secret.expiring",
   "secret.rejected",
+  "vpn.profile_failed",
   "role.granted",
   "role.removed",
   "role.first_admin",
@@ -160,6 +161,12 @@ export const notificationPayloadSchemas = {
     systemName: nonEmptyString,
     credentialName: nonEmptyString,
     occurredAt: isoString,
+  }),
+  "vpn.profile_failed": z.object({
+    entitlementId: idString,
+    resource: nonEmptyString,
+    occurredAt: isoString,
+    reasonCode: nonEmptyString,
   }),
   "role.granted": z.object({
     personName: nonEmptyString,

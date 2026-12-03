@@ -335,6 +335,19 @@ function renderByEvent<K extends NotificationEventName>(
         link: buildUiLink(baseUrl, "/admin/systems"),
       };
     }
+    case "vpn.profile_failed": {
+      const p = payload as NotificationPayloadMap["vpn.profile_failed"];
+      return {
+        title: translate(locale, "notify.vpn.profile_failed.title", { resource: p.resource }),
+        body: renderBody(locale, "notify.vpn.profile_failed.body", {
+          date: formatDate(p.occurredAt, locale, "long"),
+          reason: getReasonText(locale, "connector", p.reasonCode),
+          action: resolveReasonAction(locale, "connector", p.reasonCode),
+        }),
+        linkLabel: translate(locale, "notify.link.openCatalog"),
+        link: buildUiLink(baseUrl, `/admin/catalog/${p.entitlementId}`),
+      };
+    }
     case "role.granted": {
       const p = payload as NotificationPayloadMap["role.granted"];
       return {

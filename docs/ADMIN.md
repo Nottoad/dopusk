@@ -382,6 +382,16 @@ set the public `caCertificate` on its endpoint. The worker requires
 endpoint is configured. Set `openvpnCaKeyPassphraseEnv` when the CA key is
 encrypted.
 
+For WireGuard or AmneziaWG profile delivery, set `addressPool` (an IPv4 CIDR
+reserved for client devices), `publicAddress` (the client-reachable host and
+port), and `routes` (the CIDRs to route through the tunnel) on the endpoint.
+The worker skips addresses assigned to unrevoked devices, including imports. Keep gateway
+and other reserved addresses outside the pool. Optionally set `dns` to a list
+of resolver IPs and `keepalive` to an interval in seconds. Refresh the snapshot
+to load the server public key and AmneziaWG parameters. Enable `notify.email`
+with TLS or STARTTLS. Route `vpn.profile_failed` to the administrators\' channel
+in `notify.routes` to receive alerts after a terminal issuance failure.
+
 Use **Test connection** in **Systems** to verify the agent version and
 configured endpoints. The check reports missing or read-only endpoints,
 unavailable OpenVPN revocation components, and a mismatch between the

@@ -27,6 +27,7 @@ import {
   type FetchFn,
   isNotificationEventName,
   type NotifyMetricsRecorder,
+  type VpnProfileEmail,
 } from "@dopusk/notify";
 import type { AppLogger, ObservabilityRuntime } from "@dopusk/observability";
 import type { PgBoss } from "pg-boss";
@@ -58,6 +59,7 @@ import {
   initializeTelemetrySchedule,
   type TelemetryFetch,
 } from "./handlers/telemetry";
+import { registerVpnProfileHandler } from "./handlers/vpn-profile";
 import { createWorkerHealthHandler } from "./health";
 import { createWorkerMetricsMonitor } from "./metrics";
 
@@ -99,6 +101,7 @@ export interface WorkerDeps {
   notifyMetrics?: NotifyMetricsRecorder;
   notifyFetch?: FetchFn;
   notifyTimeoutMs?: number;
+  sendVpnProfile?: (message: VpnProfileEmail, signal: AbortSignal) => Promise<void>;
   faviconFetch?: FaviconFetchFn;
   faviconTimeoutMs?: number;
   telemetryFetch?: TelemetryFetch;
@@ -326,6 +329,17 @@ export function createWorker(deps: WorkerDeps): WorkerRuntime {
       resolveConnector,
       secretValues,
       logger,
+      onSecretRejected: (systemCode, error) =>
+        reportSecretRejected(secretAlerts, systemCode, error),
+    });
+    registerVpnProfileHandler(registry, {
+      config: deps.config,
+      boss,
+      notifier,
+      resolveConnector,
+      secretValues,
+      logger,
+      sendProfile: deps.sendVpnProfile,
       onSecretRejected: (systemCode, error) =>
         reportSecretRejected(secretAlerts, systemCode, error),
     });

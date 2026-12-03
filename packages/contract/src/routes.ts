@@ -10,6 +10,7 @@ export type RouteAccess =
   | "requester"
   | "approver"
   | "holder_or_owner_or_admin"
+  | "holder_or_admin"
   | "holder"
   | "requester_or_admin";
 
@@ -293,6 +294,30 @@ export const ROUTES = {
     path: "/api/grants/:id/close",
     access: "admin",
     caller: "admin",
+  },
+  "vpn.sendProfile": {
+    method: "POST",
+    path: "/api/grants/:id/vpn-profile",
+    access: "holder_or_admin",
+    caller: "holder, admin",
+  },
+  "vpn.grantDevices": {
+    method: "GET",
+    path: "/api/grants/:id/devices",
+    access: "holder_or_admin",
+    caller: "holder, admin",
+  },
+  "vpn.personDevices": {
+    method: "GET",
+    path: "/api/people/:id/vpn-devices",
+    access: "admin",
+    caller: "admin",
+  },
+  "vpn.revokeDevice": {
+    method: "DELETE",
+    path: "/api/vpn/devices/:id",
+    access: "holder_or_admin",
+    caller: "holder, admin",
   },
 
   "people.list": {

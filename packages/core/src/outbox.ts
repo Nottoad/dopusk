@@ -45,6 +45,13 @@ export class TaskError extends Error {
   }
 }
 
+export class RetryOutboxRecovery extends Error {
+  constructor(cause: TaskError) {
+    super(cause.message, { cause });
+    this.name = "RetryOutboxRecovery";
+  }
+}
+
 export type DbId = string | number | bigint;
 
 export type OutboxPayload = Record<string, JsonValue | undefined>;
@@ -55,6 +62,15 @@ type OutboxTaskSubject =
       grantId: DbId;
       grantStatus?: string;
       expiresAt?: Date | string | null;
+      personId?: never;
+      systemId?: never;
+      entitlementId?: never;
+      notificationId?: never;
+      driftEventId?: never;
+    }
+  | {
+      operation: "issue_vpn_profile";
+      grantId: DbId;
       personId?: never;
       systemId?: never;
       entitlementId?: never;
@@ -189,6 +205,7 @@ interface OutboxTaskBase {
 
 interface OutboxTaskByOperation {
   sync_grant: OutboxTaskBase & { operation: "sync_grant"; grantId: string };
+  issue_vpn_profile: OutboxTaskBase & { operation: "issue_vpn_profile"; grantId: string };
   ensure_account: OutboxTaskBase & {
     operation: "ensure_account";
     personId: string;
@@ -242,6 +259,7 @@ function formatExpiresAtKey(expiresAt?: Date | string | null): string {
 export const outboxIdempotencyKey = {
   syncGrant: (grantId: DbId, status: string, expiresAt?: Date | string | null): string =>
     `sync_grant:${String(grantId)}:${status}:${formatExpiresAtKey(expiresAt)}`,
+  issueVpnProfile: (grantId: DbId): string => `issue_vpn_profile:${String(grantId)}`,
   ensureAccount: (personId: DbId, systemId: DbId, inviteOnly = false): string =>
     inviteOnly
       ? `ensure_account:${String(personId)}:${String(systemId)}:invite`
@@ -275,6 +293,8 @@ function deriveIdempotencyKey(task: OutboxTaskInput): string {
         );
       }
       return outboxIdempotencyKey.syncGrant(task.grantId, task.grantStatus, task.expiresAt);
+    case "issue_vpn_profile":
+      return outboxIdempotencyKey.issueVpnProfile(task.grantId);
     case "ensure_account":
       return outboxIdempotencyKey.ensureAccount(task.personId, task.systemId, task.inviteOnly);
     case "disable_account":
@@ -374,6 +394,11 @@ const TASK_BUILDERS: {
     operation: "sync_grant",
     grantId: assertSubjectId(row.grant_id, "grant_id", "sync_grant"),
   }),
+  issue_vpn_profile: (row) => ({
+    ...mapBaseRow(row),
+    operation: "issue_vpn_profile",
+    grantId: assertSubjectId(row.grant_id, "grant_id", "issue_vpn_profile"),
+  }),
   ensure_account: (row) => ({
     ...mapBaseRow(row),
     operation: "ensure_account",
@@ -452,6 +477,7 @@ function subjectColumnsForInput(task: OutboxTaskInput): {
   };
   switch (task.operation) {
     case "sync_grant":
+    case "issue_vpn_profile":
       return { ...base, grant_id: String(task.grantId) };
     case "ensure_account":
     case "disable_account":
@@ -593,6 +619,7 @@ type OutboxOperationHandler<Op extends OutboxOperation = OutboxOperation> = (
 
 // Runs after the failed status commits, potentially more than once or after a newer task.
 // Implementations must be idempotent and check that the task is still the latest for its key.
+// RetryOutboxRecovery commits completed work and keeps recovery pending.
 type OutboxFailureHandler<Op extends OutboxOperation = OutboxOperation> = (
   trx: Transaction<DB>,
   task: OutboxTaskFor<Op>,
@@ -956,12 +983,23 @@ export function createWorkerRunner(deps: WorkerRunnerDeps): WorkerRunner {
             .where("id", "=", locked.id)
             .returningAll()
             .executeTakeFirstOrThrow();
-          await registration.onFailure?.(trx, row, failure, { clock: deps.clock });
+          try {
+            await registration.onFailure?.(trx, row, failure, { clock: deps.clock });
+          } catch (error) {
+            if (!(error instanceof RetryOutboxRecovery)) throw error;
+            await trx
+              .updateTable("outbox_task")
+              .set({ last_error: expectedPending })
+              .where("id", "=", row.id)
+              .execute();
+            return error;
+          }
         })
-        .then(() => {
+        .then((recoveryError) => {
           if (failureTrx) {
             flushTransactionAuditLogs(failureTrx, deps.logger);
           }
+          if (recoveryError) throw recoveryError;
           failureAttemptOrder.delete(job.task_id);
         })
         .catch((error: unknown) => {

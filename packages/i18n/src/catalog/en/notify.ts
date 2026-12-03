@@ -76,6 +76,9 @@ export const notify = {
   "notify.secret.rejected.body":
     "System {system} rejected {credentialName} on {date}. Rotate the credential and retry.",
 
+  "notify.vpn.profile_failed.title": "VPN profile not sent: {resource}",
+  "notify.vpn.profile_failed.body": "Delivery failed on {date}: {reason}. {action}.",
+
   "notify.role.granted.title": "Admin role granted: {person}",
   "notify.role.granted.body":
     "Granted by {actor} on {date}. The role has no expiry; review Users and roles.",

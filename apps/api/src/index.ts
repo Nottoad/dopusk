@@ -69,6 +69,7 @@ import { createSshHandlers } from "./ssh";
 import { createSystemHandlers } from "./systems";
 import { createTaskHandlers } from "./tasks";
 import { createTimelineHandlers } from "./timeline";
+import { createVpnHandlers } from "./vpn";
 
 export {
   type ApiAuth,
@@ -537,6 +538,14 @@ export function createApp(deps: ApiDeps): ApiApp {
     }),
     ...createMetricsReportHandlers({ db: deps.db, clock, resolveRequestActor }),
     ...createTaskHandlers({ db: deps.db, resolveRequestActor }),
+    ...createVpnHandlers({
+      db: deps.db,
+      systems: deps.config.systems,
+      clock,
+      outbox,
+      resolveRequestActor,
+      secretValues,
+    }),
   };
 
   const apiGroup = new Elysia({ prefix: "/api" });

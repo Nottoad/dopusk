@@ -267,3 +267,15 @@ export {
   canPersonSee,
   type VisibilitySubject,
 } from "./visibility";
+export {
+  listGrantVpnDevices,
+  listPersonVpnDevices,
+  requestVpnProfile,
+  revokeVpnDevice,
+} from "./vpn/devices";
+export {
+  issueVpnProfile,
+  recoverUndeliveredVpnProfile,
+  type VpnProfileDelivery,
+  type VpnProfileOptions,
+} from "./vpn/issue";

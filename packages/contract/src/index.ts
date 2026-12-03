@@ -27,3 +27,4 @@ export * from "./schemas/ssh";
 export * from "./schemas/systems";
 export * from "./schemas/telemetry";
 export * from "./schemas/users";
+export * from "./schemas/vpn";

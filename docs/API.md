@@ -38,7 +38,7 @@ Caller: **all** — any signed-in user; **visibility** — per the "other people
 | GET | `/api/me/sessions` | all | `{ items: [{ id, createdAt, expiresAt, ipAddress?, userAgent?, current }] }`; own unexpired sessions only, current first |
 | POST | `/api/me/sessions/:id/revoke` | all | Revoke one other session → `{ revoked }`; foreign or missing session → `not_found`, current → `conflict` (`current_session`) |
 | POST | `/api/me/sessions/revoke-others` | all | Revoke all own unexpired sessions except the current one → `{ revoked }` |
-| GET | `/api/tasks/:id` | requester, admin | `{ id, operation, status, attempts, result?, error?, createdAt, finishedAt? }` |
+| GET | `/api/tasks/:id` | requester, admin | `{ id, operation, status, attempts, result?, error?, createdAt, finishedAt? }`. An `issue_vpn_profile` task that delivered a profile returns `result.deviceId` as a string. |
 
 ## SSH certificates
 
@@ -133,6 +133,17 @@ The `provisioning` and `failed` steps include `attempts` when the associated out
 Owners and admins can revoke or lower access directly. An owner who revokes or lowers another owner's access to the same resource needs one approval from an admin or a third owner of that resource. The applicant and the holder cannot decide the request. The holder's own revocation remains immediate. A downgrade requested by a holder without ownership and every increase follow the catalog item's approval policy.
 
 The level must be allowed by the catalog and differ from the current level (`level_not_allowed`, `level_unchanged`). The existing justification rule applies. A grant can have one open extension, level change, or peer revocation at a time. A conflicting request returns `extension_pending`, `level_change_pending`, or `already_requested` with the pending item ID. A level change keeps the grant's current level until the connector confirms the update. The history's `provisioned` step includes `previousLevel?` and `level` for a completed level change.
+
+## VPN devices
+
+| Method | Path | Caller | DTO |
+|---|---|---|---|
+| POST | `/api/grants/:id/vpn-profile` | holder, admin | No body or `{}` → `202 { taskId }`. The worker delivers a new profile for an active WireGuard or AmneziaWG grant to the holder's email and keeps existing devices. Other fields, including keys, return `422 validation`. A malformed JSON body returns `400 validation`. |
+| GET | `/api/grants/:id/devices` | holder, admin | `{ items: Device[], endpoint? }`. When VPN configuration and the public snapshot are available, `endpoint` contains `{ protocol, publicKey, listenPort, awg?, publicAddress, routes[], dns?, keepalive? }`. |
+| GET | `/api/people/:id/vpn-devices` | admin | `{ items: Device[] }` for the person, including imported devices. |
+| DELETE | `/api/vpn/devices/:id` | holder, admin | Mark the device revoked and enqueue a gateway update → `202 { taskId }`. Poll the task to confirm gateway removal. |
+
+`Device` is `{ id, grantId, systemCode, endpoint, protocol, name, origin, publicKey?, address?, hasPsk?, lastSeenAt?, certNotAfter?, createdAt, deliveredAt? }`. The lists show devices whose revocation has not been recorded. `lastSeenAt` and `hasPsk` depend on the latest membership snapshot. WireGuard and AmneziaWG profiles are delivered by email as soon as the grant first becomes active without devices, subject to the per-person limit for that endpoint (`maxDevicesPerPerson`, default 3). The API returns `409 grant_not_active` for inactive grants, `409 vpn_endpoint_unknown` when profile delivery is unavailable, and `409 vpn_device_limit` when the endpoint has reached its limit. A queued issuance rechecks the limit at execution and may report `vpn_device_limit`, `vpn_address_pool_exhausted`, or `vpn_key_in_use` via task polling.
 
 ## People, onboarding, offboarding
 
@@ -230,7 +241,7 @@ Preview includes the explicitly supplied systems plus systems with enabled patte
 
 | Method | Path | Caller | DTO |
 |---|---|---|---|
-| GET | `/api/audit` | admin | `?from=&to=&actor=&actorKind=&action=&objectType=&objectId=&correlationId=` → events in reverse chronological order |
+| GET | `/api/audit` | admin | `?from=&to=&actor=&actorKind=&action=&objectType=&objectId=&correlationId=` → events in reverse chronological order. VPN profile delivery records `action=vpn_profile.issued` with `objectType=vpn_device`. |
 | GET | `/api/metrics/report` | admin | `?from=&to=&format=json|csv&baseline.<metric>=` → before/after metrics report (JSON with `baseline?` or CSV `metric,before,after`; defaults to the last 30 days) |
 
 Report metrics for `/api/metrics/report` (names in CSV and `baseline.<metric>` keys):

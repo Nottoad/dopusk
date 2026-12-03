@@ -49,6 +49,7 @@ const CALLER_ACCESS: Record<string, RouteAccess> = {
   "author (before decision on item)": "requester",
   "current step approver (not author, not beneficiary, not prior step)": "approver",
   "admin, owner, holder": "holder_or_owner_or_admin",
+  "holder, admin": "holder_or_admin",
   "holder of term grant": "holder",
   "requester, admin": "requester_or_admin",
 };
@@ -85,6 +86,7 @@ function expectedOutcome(access: RouteAccess, role: Role, kind: TargetKind): "al
     case "request_visibility":
     case "approver":
     case "holder_or_owner_or_admin":
+    case "holder_or_admin":
     case "requester_or_admin":
       if (role === "admin") return "allow";
       return kind === "mine" ? "allow" : "deny";
@@ -153,6 +155,27 @@ systems:
     secrets:
       caPrivateKeyEnv: SSH_ROUTES_CA_KEY
     reconcileCeiling: "off"
+  - code: vpn
+    name: VPN
+    type: vpn
+    connection:
+      agentUrl: https://gateway.example.com
+      agentServerCertificates: |
+        -----BEGIN CERTIFICATE-----
+        Zml4dHVyZQ==
+        -----END CERTIFICATE-----
+      agentClientCertificate: |
+        -----BEGIN CERTIFICATE-----
+        Zml4dHVyZQ==
+        -----END CERTIFICATE-----
+      endpoints:
+        wg:
+          protocol: wireguard
+          addressPool: 192.0.2.0/24
+          publicAddress: vpn.example.com:51820
+          routes: [198.51.100.0/24]
+    secrets:
+      agentClientKeyEnv: VPN_ROUTES_MTLS_KEY
 notify:
   channels:
     - name: test-log
@@ -555,6 +578,49 @@ describe("Route access matrix over the contract", () => {
     await addPerson("closeHolder", {});
     await addPerson("newcomer", { status: "pending" });
 
+    const vpnId = await systemId("vpn");
+    const { id: vpnEntitlement } = await db
+      .insertInto("entitlement")
+      .values({
+        system_id: vpnId,
+        code: "routes-vpn",
+        name: "Routes VPN",
+        external_ref: { object: "wg" },
+        is_requestable: false,
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    ids.entVpn = vpnEntitlement;
+    for (const [index, holder] of ["employee", "owner", "other"].entries()) {
+      const { id: grantId } = await db
+        .insertInto("access_grant")
+        .values({
+          person_id: ids[holder] ?? "",
+          entitlement_id: vpnEntitlement,
+          origin: "bootstrap",
+          status: "active",
+        })
+        .returning("id")
+        .executeTakeFirstOrThrow();
+      ids[`vpnGrant-${holder}`] = grantId;
+      const { id: deviceId } = await db
+        .insertInto("vpn_device")
+        .values({
+          grant_id: grantId,
+          person_id: ids[holder] ?? "",
+          system_id: vpnId,
+          endpoint: "wg",
+          protocol: "wireguard",
+          name: "Routes VPN device",
+          origin: "imported",
+          public_key: Buffer.alloc(32, index + 3).toString("base64"),
+          address: `192.0.2.${index + 10}`,
+        })
+        .returning("id")
+        .executeTakeFirstOrThrow();
+      ids[`vpnDevice-${holder}`] = deviceId;
+    }
+
     const addEntitlement = async (
       key: string,
       values: { termPolicy?: "class" | "fixed" | "perpetual"; owner?: string; levels?: boolean },
@@ -854,6 +920,17 @@ describe("Route access matrix over the contract", () => {
         grantIds: [Number(id(`ssh-${role}`))],
       },
     });
+    const vpnHolderOrAdmin = (pathFor: (holder: string) => string): ProbeSet => ({
+      employee: [
+        { kind: "mine", path: pathFor("employee") },
+        { kind: "foreign", path: pathFor("owner") },
+      ],
+      owner: [
+        { kind: "mine", path: pathFor("owner") },
+        { kind: "foreign", path: pathFor("employee") },
+      ],
+      admin: [{ kind: "foreign", path: pathFor("other") }],
+    });
 
     probes = {
       "probes.healthz": any("/healthz"),
@@ -1099,6 +1176,16 @@ describe("Route access matrix over the contract", () => {
       },
       "grants.retry": any(`/api/grants/${id("grantRetry")}/retry`),
       "grants.close": any(`/api/grants/${id("grantClose")}/close`),
+      "vpn.sendProfile": vpnHolderOrAdmin(
+        (holder) => `/api/grants/${id(`vpnGrant-${holder}`)}/vpn-profile`,
+      ),
+      "vpn.grantDevices": vpnHolderOrAdmin(
+        (holder) => `/api/grants/${id(`vpnGrant-${holder}`)}/devices`,
+      ),
+      "vpn.personDevices": any(`/api/people/${id("employee")}/vpn-devices`),
+      "vpn.revokeDevice": vpnHolderOrAdmin(
+        (holder) => `/api/vpn/devices/${id(`vpnDevice-${holder}`)}`,
+      ),
 
       "people.list": any("/api/people"),
       "adminPeople.update": any(`/api/admin/people/${id("other")}`, { team: "Platform" }),
@@ -1414,7 +1501,10 @@ describe("Route access matrix over the contract", () => {
   it("serves every route under employee, owner and admin exactly as docs/API.md allows", async () => {
     await db
       .insertInto("entitlement_owner")
-      .values({ entitlement_id: ids.entLevelOwned ?? "", person_id: ids.owner ?? "" })
+      .values([
+        { entitlement_id: ids.entLevelOwned ?? "", person_id: ids.owner ?? "" },
+        { entitlement_id: ids.entVpn ?? "", person_id: ids.owner ?? "" },
+      ])
       .execute();
     const failures: string[] = [];
     for (const route of Object.keys(ROUTES) as RouteKey[]) {

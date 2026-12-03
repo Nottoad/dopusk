@@ -1114,6 +1114,7 @@
                       "type": "string",
                       "enum": [
                         "sync_grant",
+                        "issue_vpn_profile",
                         "ensure_account",
                         "disable_account",
                         "apply_entitlement",
@@ -1157,6 +1158,10 @@
                         "email_mismatch",
                         "mail_not_configured",
                         "system_unavailable",
+                        "vpn_endpoint_unknown",
+                        "vpn_address_pool_exhausted",
+                        "vpn_device_limit",
+                        "vpn_key_in_use",
                         "ssh_grant_inactive",
                         "ssh_key_unsupported",
                         "ssh_ca_algorithm_unavailable",
@@ -2594,6 +2599,10 @@
                         "email_mismatch",
                         "mail_not_configured",
                         "system_unavailable",
+                        "vpn_endpoint_unknown",
+                        "vpn_address_pool_exhausted",
+                        "vpn_device_limit",
+                        "vpn_key_in_use",
                         "ssh_grant_inactive",
                         "ssh_key_unsupported",
                         "ssh_ca_algorithm_unavailable",
@@ -2857,6 +2866,10 @@
                               "email_mismatch",
                               "mail_not_configured",
                               "system_unavailable",
+                              "vpn_endpoint_unknown",
+                              "vpn_address_pool_exhausted",
+                              "vpn_device_limit",
+                              "vpn_key_in_use",
                               "ssh_grant_inactive",
                               "ssh_key_unsupported",
                               "ssh_ca_algorithm_unavailable",
@@ -3292,6 +3305,10 @@
                               "email_mismatch",
                               "mail_not_configured",
                               "system_unavailable",
+                              "vpn_endpoint_unknown",
+                              "vpn_address_pool_exhausted",
+                              "vpn_device_limit",
+                              "vpn_key_in_use",
                               "ssh_grant_inactive",
                               "ssh_key_unsupported",
                               "ssh_ca_algorithm_unavailable",
@@ -3860,6 +3877,10 @@
                         "email_mismatch",
                         "mail_not_configured",
                         "system_unavailable",
+                        "vpn_endpoint_unknown",
+                        "vpn_address_pool_exhausted",
+                        "vpn_device_limit",
+                        "vpn_key_in_use",
                         "ssh_grant_inactive",
                         "ssh_key_unsupported",
                         "ssh_ca_algorithm_unavailable",
@@ -5051,6 +5072,10 @@
                         "email_mismatch",
                         "mail_not_configured",
                         "system_unavailable",
+                        "vpn_endpoint_unknown",
+                        "vpn_address_pool_exhausted",
+                        "vpn_device_limit",
+                        "vpn_key_in_use",
                         "ssh_grant_inactive",
                         "ssh_key_unsupported",
                         "ssh_ca_algorithm_unavailable",
@@ -6310,6 +6335,10 @@
                         "email_mismatch",
                         "mail_not_configured",
                         "system_unavailable",
+                        "vpn_endpoint_unknown",
+                        "vpn_address_pool_exhausted",
+                        "vpn_device_limit",
+                        "vpn_key_in_use",
                         "ssh_grant_inactive",
                         "ssh_key_unsupported",
                         "ssh_ca_algorithm_unavailable",
@@ -7050,6 +7079,10 @@
                         "email_mismatch",
                         "mail_not_configured",
                         "system_unavailable",
+                        "vpn_endpoint_unknown",
+                        "vpn_address_pool_exhausted",
+                        "vpn_device_limit",
+                        "vpn_key_in_use",
                         "ssh_grant_inactive",
                         "ssh_key_unsupported",
                         "ssh_ca_algorithm_unavailable",
@@ -7796,6 +7829,10 @@
                         "email_mismatch",
                         "mail_not_configured",
                         "system_unavailable",
+                        "vpn_endpoint_unknown",
+                        "vpn_address_pool_exhausted",
+                        "vpn_device_limit",
+                        "vpn_key_in_use",
                         "ssh_grant_inactive",
                         "ssh_key_unsupported",
                         "ssh_ca_algorithm_unavailable",
@@ -9728,6 +9765,10 @@
                             "email_mismatch",
                             "mail_not_configured",
                             "system_unavailable",
+                            "vpn_endpoint_unknown",
+                            "vpn_address_pool_exhausted",
+                            "vpn_device_limit",
+                            "vpn_key_in_use",
                             "ssh_grant_inactive",
                             "ssh_key_unsupported",
                             "ssh_ca_algorithm_unavailable",
@@ -10543,6 +10584,10 @@
                                         "email_mismatch",
                                         "mail_not_configured",
                                         "system_unavailable",
+                                        "vpn_endpoint_unknown",
+                                        "vpn_address_pool_exhausted",
+                                        "vpn_device_limit",
+                                        "vpn_key_in_use",
                                         "ssh_grant_inactive",
                                         "ssh_key_unsupported",
                                         "ssh_ca_algorithm_unavailable",
@@ -10614,6 +10659,10 @@
                                         "email_mismatch",
                                         "mail_not_configured",
                                         "system_unavailable",
+                                        "vpn_endpoint_unknown",
+                                        "vpn_address_pool_exhausted",
+                                        "vpn_device_limit",
+                                        "vpn_key_in_use",
                                         "ssh_grant_inactive",
                                         "ssh_key_unsupported",
                                         "ssh_ca_algorithm_unavailable",
@@ -11359,6 +11408,10 @@
                             "email_mismatch",
                             "mail_not_configured",
                             "system_unavailable",
+                            "vpn_endpoint_unknown",
+                            "vpn_address_pool_exhausted",
+                            "vpn_device_limit",
+                            "vpn_key_in_use",
                             "ssh_grant_inactive",
                             "ssh_key_unsupported",
                             "ssh_ca_algorithm_unavailable",
@@ -12174,6 +12227,10 @@
                                         "email_mismatch",
                                         "mail_not_configured",
                                         "system_unavailable",
+                                        "vpn_endpoint_unknown",
+                                        "vpn_address_pool_exhausted",
+                                        "vpn_device_limit",
+                                        "vpn_key_in_use",
                                         "ssh_grant_inactive",
                                         "ssh_key_unsupported",
                                         "ssh_ca_algorithm_unavailable",
@@ -12245,6 +12302,10 @@
                                         "email_mismatch",
                                         "mail_not_configured",
                                         "system_unavailable",
+                                        "vpn_endpoint_unknown",
+                                        "vpn_address_pool_exhausted",
+                                        "vpn_device_limit",
+                                        "vpn_key_in_use",
                                         "ssh_grant_inactive",
                                         "ssh_key_unsupported",
                                         "ssh_ca_algorithm_unavailable",
@@ -12638,6 +12699,10 @@
                             "email_mismatch",
                             "mail_not_configured",
                             "system_unavailable",
+                            "vpn_endpoint_unknown",
+                            "vpn_address_pool_exhausted",
+                            "vpn_device_limit",
+                            "vpn_key_in_use",
                             "ssh_grant_inactive",
                             "ssh_key_unsupported",
                             "ssh_ca_algorithm_unavailable",
@@ -13453,6 +13518,10 @@
                                         "email_mismatch",
                                         "mail_not_configured",
                                         "system_unavailable",
+                                        "vpn_endpoint_unknown",
+                                        "vpn_address_pool_exhausted",
+                                        "vpn_device_limit",
+                                        "vpn_key_in_use",
                                         "ssh_grant_inactive",
                                         "ssh_key_unsupported",
                                         "ssh_ca_algorithm_unavailable",
@@ -13524,6 +13593,10 @@
                                         "email_mismatch",
                                         "mail_not_configured",
                                         "system_unavailable",
+                                        "vpn_endpoint_unknown",
+                                        "vpn_address_pool_exhausted",
+                                        "vpn_device_limit",
+                                        "vpn_key_in_use",
                                         "ssh_grant_inactive",
                                         "ssh_key_unsupported",
                                         "ssh_ca_algorithm_unavailable",
@@ -14542,6 +14615,10 @@
                                   "email_mismatch",
                                   "mail_not_configured",
                                   "system_unavailable",
+                                  "vpn_endpoint_unknown",
+                                  "vpn_address_pool_exhausted",
+                                  "vpn_device_limit",
+                                  "vpn_key_in_use",
                                   "ssh_grant_inactive",
                                   "ssh_key_unsupported",
                                   "ssh_ca_algorithm_unavailable",
@@ -14613,6 +14690,10 @@
                                   "email_mismatch",
                                   "mail_not_configured",
                                   "system_unavailable",
+                                  "vpn_endpoint_unknown",
+                                  "vpn_address_pool_exhausted",
+                                  "vpn_device_limit",
+                                  "vpn_key_in_use",
                                   "ssh_grant_inactive",
                                   "ssh_key_unsupported",
                                   "ssh_ca_algorithm_unavailable",
@@ -16705,6 +16786,10 @@
                                       "email_mismatch",
                                       "mail_not_configured",
                                       "system_unavailable",
+                                      "vpn_endpoint_unknown",
+                                      "vpn_address_pool_exhausted",
+                                      "vpn_device_limit",
+                                      "vpn_key_in_use",
                                       "ssh_grant_inactive",
                                       "ssh_key_unsupported",
                                       "ssh_ca_algorithm_unavailable",
@@ -16776,6 +16861,10 @@
                                       "email_mismatch",
                                       "mail_not_configured",
                                       "system_unavailable",
+                                      "vpn_endpoint_unknown",
+                                      "vpn_address_pool_exhausted",
+                                      "vpn_device_limit",
+                                      "vpn_key_in_use",
                                       "ssh_grant_inactive",
                                       "ssh_key_unsupported",
                                       "ssh_ca_algorithm_unavailable",
@@ -17261,6 +17350,10 @@
                               "email_mismatch",
                               "mail_not_configured",
                               "system_unavailable",
+                              "vpn_endpoint_unknown",
+                              "vpn_address_pool_exhausted",
+                              "vpn_device_limit",
+                              "vpn_key_in_use",
                               "ssh_grant_inactive",
                               "ssh_key_unsupported",
                               "ssh_ca_algorithm_unavailable",
@@ -17848,6 +17941,10 @@
                             "email_mismatch",
                             "mail_not_configured",
                             "system_unavailable",
+                            "vpn_endpoint_unknown",
+                            "vpn_address_pool_exhausted",
+                            "vpn_device_limit",
+                            "vpn_key_in_use",
                             "ssh_grant_inactive",
                             "ssh_key_unsupported",
                             "ssh_ca_algorithm_unavailable",
@@ -18663,6 +18760,10 @@
                                         "email_mismatch",
                                         "mail_not_configured",
                                         "system_unavailable",
+                                        "vpn_endpoint_unknown",
+                                        "vpn_address_pool_exhausted",
+                                        "vpn_device_limit",
+                                        "vpn_key_in_use",
                                         "ssh_grant_inactive",
                                         "ssh_key_unsupported",
                                         "ssh_ca_algorithm_unavailable",
@@ -18734,6 +18835,10 @@
                                         "email_mismatch",
                                         "mail_not_configured",
                                         "system_unavailable",
+                                        "vpn_endpoint_unknown",
+                                        "vpn_address_pool_exhausted",
+                                        "vpn_device_limit",
+                                        "vpn_key_in_use",
                                         "ssh_grant_inactive",
                                         "ssh_key_unsupported",
                                         "ssh_ca_algorithm_unavailable",
@@ -19151,6 +19256,10 @@
                             "email_mismatch",
                             "mail_not_configured",
                             "system_unavailable",
+                            "vpn_endpoint_unknown",
+                            "vpn_address_pool_exhausted",
+                            "vpn_device_limit",
+                            "vpn_key_in_use",
                             "ssh_grant_inactive",
                             "ssh_key_unsupported",
                             "ssh_ca_algorithm_unavailable",
@@ -19966,6 +20075,10 @@
                                         "email_mismatch",
                                         "mail_not_configured",
                                         "system_unavailable",
+                                        "vpn_endpoint_unknown",
+                                        "vpn_address_pool_exhausted",
+                                        "vpn_device_limit",
+                                        "vpn_key_in_use",
                                         "ssh_grant_inactive",
                                         "ssh_key_unsupported",
                                         "ssh_ca_algorithm_unavailable",
@@ -20037,6 +20150,10 @@
                                         "email_mismatch",
                                         "mail_not_configured",
                                         "system_unavailable",
+                                        "vpn_endpoint_unknown",
+                                        "vpn_address_pool_exhausted",
+                                        "vpn_device_limit",
+                                        "vpn_key_in_use",
                                         "ssh_grant_inactive",
                                         "ssh_key_unsupported",
                                         "ssh_ca_algorithm_unavailable",
@@ -20418,6 +20535,717 @@
           }
         },
         "operationId": "postApiGrantsByIdClose"
+      }
+    },
+    "/api/grants/{id}/vpn-profile": {
+      "post": {
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "202": {
+            "description": "Response for status 202",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "taskId": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "taskId"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Response for status 400",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Response for status 401",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Response for status 403",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Response for status 404",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Response for status 409",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Response for status 422",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Response for status 500",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "postApiGrantsByIdVpn-profile"
+      }
+    },
+    "/api/grants/{id}/devices": {
+      "get": {
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Response for status 200",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "grantId": {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "systemCode": {
+                            "type": "string"
+                          },
+                          "endpoint": {
+                            "type": "string"
+                          },
+                          "protocol": {
+                            "type": "string",
+                            "enum": [
+                              "wireguard",
+                              "amneziawg",
+                              "openvpn"
+                            ]
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "origin": {
+                            "type": "string",
+                            "enum": [
+                              "browser",
+                              "own_key",
+                              "emailed",
+                              "imported"
+                            ]
+                          },
+                          "publicKey": {
+                            "type": "string"
+                          },
+                          "address": {
+                            "type": "string",
+                            "format": "ipv4",
+                            "pattern": "^(?:(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])\\.){3}(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])$"
+                          },
+                          "hasPsk": {
+                            "type": "boolean"
+                          },
+                          "lastSeenAt": {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                          },
+                          "certNotAfter": {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                          },
+                          "createdAt": {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                          },
+                          "deliveredAt": {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "grantId",
+                          "systemCode",
+                          "endpoint",
+                          "protocol",
+                          "name",
+                          "origin",
+                          "createdAt"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "endpoint": {
+                      "type": "object",
+                      "properties": {
+                        "protocol": {
+                          "type": "string",
+                          "enum": [
+                            "wireguard",
+                            "amneziawg"
+                          ]
+                        },
+                        "publicKey": {
+                          "type": "string"
+                        },
+                        "listenPort": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 65535
+                        },
+                        "awg": {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string",
+                            "enum": [
+                              "jc",
+                              "jmin",
+                              "jmax",
+                              "s1",
+                              "s2",
+                              "h1",
+                              "h2",
+                              "h3",
+                              "h4"
+                            ]
+                          },
+                          "additionalProperties": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 4294967295
+                          }
+                        },
+                        "publicAddress": {
+                          "type": "string"
+                        },
+                        "routes": {
+                          "type": "array",
+                          "items": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "cidrv4",
+                                "pattern": "^((25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])\\.){3}(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])\\/([0-9]|[1-2][0-9]|3[0-2])$"
+                              },
+                              {
+                                "type": "string",
+                                "format": "cidrv6",
+                                "pattern": "^(([0-9a-fA-F]{1,4}:){7}[0-9a-fA-F]{1,4}|([0-9a-fA-F]{1,4}:){1,7}:|([0-9a-fA-F]{1,4}:){1,6}:[0-9a-fA-F]{1,4}|([0-9a-fA-F]{1,4}:){1,5}(:[0-9a-fA-F]{1,4}){1,2}|([0-9a-fA-F]{1,4}:){1,4}(:[0-9a-fA-F]{1,4}){1,3}|([0-9a-fA-F]{1,4}:){1,3}(:[0-9a-fA-F]{1,4}){1,4}|([0-9a-fA-F]{1,4}:){1,2}(:[0-9a-fA-F]{1,4}){1,5}|[0-9a-fA-F]{1,4}:((:[0-9a-fA-F]{1,4}){1,6})|:((:[0-9a-fA-F]{1,4}){1,7}|:))\\/(12[0-8]|1[01][0-9]|[1-9]?[0-9])$"
+                              }
+                            ]
+                          }
+                        },
+                        "dns": {
+                          "type": "array",
+                          "items": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "ipv4",
+                                "pattern": "^(?:(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])\\.){3}(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])$"
+                              },
+                              {
+                                "type": "string",
+                                "format": "ipv6",
+                                "pattern": "^(([0-9a-fA-F]{1,4}:){7}[0-9a-fA-F]{1,4}|([0-9a-fA-F]{1,4}:){1,7}:|([0-9a-fA-F]{1,4}:){1,6}:[0-9a-fA-F]{1,4}|([0-9a-fA-F]{1,4}:){1,5}(:[0-9a-fA-F]{1,4}){1,2}|([0-9a-fA-F]{1,4}:){1,4}(:[0-9a-fA-F]{1,4}){1,3}|([0-9a-fA-F]{1,4}:){1,3}(:[0-9a-fA-F]{1,4}){1,4}|([0-9a-fA-F]{1,4}:){1,2}(:[0-9a-fA-F]{1,4}){1,5}|[0-9a-fA-F]{1,4}:((:[0-9a-fA-F]{1,4}){1,6})|:((:[0-9a-fA-F]{1,4}){1,7}|:))$"
+                              }
+                            ]
+                          }
+                        },
+                        "keepalive": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 65535
+                        }
+                      },
+                      "required": [
+                        "protocol",
+                        "publicKey",
+                        "listenPort",
+                        "publicAddress",
+                        "routes"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "items"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Response for status 400",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Response for status 401",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Response for status 403",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Response for status 404",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Response for status 409",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Response for status 422",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Response for status 500",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getApiGrantsByIdDevices"
+      }
+    },
+    "/api/people/{id}/vpn-devices": {
+      "get": {
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Response for status 200",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "grantId": {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "systemCode": {
+                            "type": "string"
+                          },
+                          "endpoint": {
+                            "type": "string"
+                          },
+                          "protocol": {
+                            "type": "string",
+                            "enum": [
+                              "wireguard",
+                              "amneziawg",
+                              "openvpn"
+                            ]
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "origin": {
+                            "type": "string",
+                            "enum": [
+                              "browser",
+                              "own_key",
+                              "emailed",
+                              "imported"
+                            ]
+                          },
+                          "publicKey": {
+                            "type": "string"
+                          },
+                          "address": {
+                            "type": "string",
+                            "format": "ipv4",
+                            "pattern": "^(?:(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])\\.){3}(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])$"
+                          },
+                          "hasPsk": {
+                            "type": "boolean"
+                          },
+                          "lastSeenAt": {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                          },
+                          "certNotAfter": {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                          },
+                          "createdAt": {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                          },
+                          "deliveredAt": {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "grantId",
+                          "systemCode",
+                          "endpoint",
+                          "protocol",
+                          "name",
+                          "origin",
+                          "createdAt"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "items"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Response for status 400",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Response for status 401",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Response for status 403",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Response for status 404",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Response for status 409",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Response for status 422",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Response for status 500",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getApiPeopleByIdVpn-devices"
+      }
+    },
+    "/api/vpn/devices/{id}": {
+      "delete": {
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Response for status 202",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "taskId": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "taskId"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Response for status 400",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Response for status 401",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Response for status 403",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Response for status 404",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Response for status 409",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Response for status 422",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Response for status 500",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "deleteApiVpnDevicesById"
       }
     },
     "/api/people": {
@@ -21112,6 +21940,10 @@
                               "email_mismatch",
                               "mail_not_configured",
                               "system_unavailable",
+                              "vpn_endpoint_unknown",
+                              "vpn_address_pool_exhausted",
+                              "vpn_device_limit",
+                              "vpn_key_in_use",
                               "ssh_grant_inactive",
                               "ssh_key_unsupported",
                               "ssh_ca_algorithm_unavailable",
@@ -21614,6 +22446,10 @@
                                   "email_mismatch",
                                   "mail_not_configured",
                                   "system_unavailable",
+                                  "vpn_endpoint_unknown",
+                                  "vpn_address_pool_exhausted",
+                                  "vpn_device_limit",
+                                  "vpn_key_in_use",
                                   "ssh_grant_inactive",
                                   "ssh_key_unsupported",
                                   "ssh_ca_algorithm_unavailable",
@@ -21699,6 +22535,10 @@
                                   "email_mismatch",
                                   "mail_not_configured",
                                   "system_unavailable",
+                                  "vpn_endpoint_unknown",
+                                  "vpn_address_pool_exhausted",
+                                  "vpn_device_limit",
+                                  "vpn_key_in_use",
                                   "ssh_grant_inactive",
                                   "ssh_key_unsupported",
                                   "ssh_ca_algorithm_unavailable",
@@ -22210,6 +23050,10 @@
                             "email_mismatch",
                             "mail_not_configured",
                             "system_unavailable",
+                            "vpn_endpoint_unknown",
+                            "vpn_address_pool_exhausted",
+                            "vpn_device_limit",
+                            "vpn_key_in_use",
                             "ssh_grant_inactive",
                             "ssh_key_unsupported",
                             "ssh_ca_algorithm_unavailable",
@@ -23025,6 +23869,10 @@
                                         "email_mismatch",
                                         "mail_not_configured",
                                         "system_unavailable",
+                                        "vpn_endpoint_unknown",
+                                        "vpn_address_pool_exhausted",
+                                        "vpn_device_limit",
+                                        "vpn_key_in_use",
                                         "ssh_grant_inactive",
                                         "ssh_key_unsupported",
                                         "ssh_ca_algorithm_unavailable",
@@ -23096,6 +23944,10 @@
                                         "email_mismatch",
                                         "mail_not_configured",
                                         "system_unavailable",
+                                        "vpn_endpoint_unknown",
+                                        "vpn_address_pool_exhausted",
+                                        "vpn_device_limit",
+                                        "vpn_key_in_use",
                                         "ssh_grant_inactive",
                                         "ssh_key_unsupported",
                                         "ssh_ca_algorithm_unavailable",
@@ -23986,6 +24838,10 @@
                             "email_mismatch",
                             "mail_not_configured",
                             "system_unavailable",
+                            "vpn_endpoint_unknown",
+                            "vpn_address_pool_exhausted",
+                            "vpn_device_limit",
+                            "vpn_key_in_use",
                             "ssh_grant_inactive",
                             "ssh_key_unsupported",
                             "ssh_ca_algorithm_unavailable",
@@ -24801,6 +25657,10 @@
                                         "email_mismatch",
                                         "mail_not_configured",
                                         "system_unavailable",
+                                        "vpn_endpoint_unknown",
+                                        "vpn_address_pool_exhausted",
+                                        "vpn_device_limit",
+                                        "vpn_key_in_use",
                                         "ssh_grant_inactive",
                                         "ssh_key_unsupported",
                                         "ssh_ca_algorithm_unavailable",
@@ -24872,6 +25732,10 @@
                                         "email_mismatch",
                                         "mail_not_configured",
                                         "system_unavailable",
+                                        "vpn_endpoint_unknown",
+                                        "vpn_address_pool_exhausted",
+                                        "vpn_device_limit",
+                                        "vpn_key_in_use",
                                         "ssh_grant_inactive",
                                         "ssh_key_unsupported",
                                         "ssh_ca_algorithm_unavailable",
@@ -26629,6 +27493,10 @@
                                           "email_mismatch",
                                           "mail_not_configured",
                                           "system_unavailable",
+                                          "vpn_endpoint_unknown",
+                                          "vpn_address_pool_exhausted",
+                                          "vpn_device_limit",
+                                          "vpn_key_in_use",
                                           "ssh_grant_inactive",
                                           "ssh_key_unsupported",
                                           "ssh_ca_algorithm_unavailable",
@@ -28606,6 +29474,10 @@
                               "email_mismatch",
                               "mail_not_configured",
                               "system_unavailable",
+                              "vpn_endpoint_unknown",
+                              "vpn_address_pool_exhausted",
+                              "vpn_device_limit",
+                              "vpn_key_in_use",
                               "ssh_grant_inactive",
                               "ssh_key_unsupported",
                               "ssh_ca_algorithm_unavailable",
@@ -29505,6 +30377,10 @@
                             "email_mismatch",
                             "mail_not_configured",
                             "system_unavailable",
+                            "vpn_endpoint_unknown",
+                            "vpn_address_pool_exhausted",
+                            "vpn_device_limit",
+                            "vpn_key_in_use",
                             "ssh_grant_inactive",
                             "ssh_key_unsupported",
                             "ssh_ca_algorithm_unavailable",
@@ -33176,7 +34052,8 @@
                 "drift.enforce_skipped",
                 "drift.resolved",
                 "connector.service_account",
-                "ssh_certificate.issued"
+                "ssh_certificate.issued",
+                "vpn_profile.issued"
               ]
             }
           },
@@ -33198,7 +34075,8 @@
                 "drift_event",
                 "setting",
                 "cli",
-                "ssh_certificate"
+                "ssh_certificate",
+                "vpn_device"
               ]
             }
           },
@@ -33302,7 +34180,8 @@
                               "drift.enforce_skipped",
                               "drift.resolved",
                               "connector.service_account",
-                              "ssh_certificate.issued"
+                              "ssh_certificate.issued",
+                              "vpn_profile.issued"
                             ]
                           },
                           "objectType": {
@@ -33319,7 +34198,8 @@
                               "drift_event",
                               "setting",
                               "cli",
-                              "ssh_certificate"
+                              "ssh_certificate",
+                              "vpn_device"
                             ]
                           },
                           "objectId": {
@@ -33918,6 +34798,8 @@
                   "protected_account",
                   "no_external_account",
                   "grant_not_active",
+                  "vpn_endpoint_unknown",
+                  "vpn_device_limit",
                   "account_linked",
                   "email_mismatch",
                   "person_has_account",
