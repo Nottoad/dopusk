@@ -57,6 +57,7 @@ export const reason = {
   "reason.checkPermission.groups_view_members": "просмотр участников групп",
   "reason.checkPermission.groups_manage_memberships": "управление участниками групп",
   "reason.checkPermission.roles_view": "просмотр ролей",
+  "reason.checkPermission.roles_bind": "привязка ролей",
   "reason.checkPermission.clients_view": "просмотр клиентов",
   "reason.checkPermission.delegated_admin":
     "доступ через отдельную учётную запись с пользовательской ролью",
@@ -87,6 +88,10 @@ export const reason = {
   "reason.checkWarning.delegated_admin_unsafe":
     "укажите учётную запись без прав суперадминистратора",
   "reason.checkWarning.nested_groups": "в некоторых группах есть непрямые участники",
+  "reason.checkWarning.permissions_excessive":
+    "у служебной учётной записи больше прав, чем требуется",
+  "reason.checkWarning.level_roles_missing":
+    "в системе отсутствуют некоторые роли из настроенных уровней доступа",
   "reason.checkWarning.postgres_provider_connector_required":
     "для Yandex Managed PostgreSQL требуется коннектор провайдера",
   "reason.checkWarning.postgres_role_writable":

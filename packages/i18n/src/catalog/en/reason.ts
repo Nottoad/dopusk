@@ -56,6 +56,7 @@ export const reason = {
   "reason.checkPermission.groups_view_members": "view group members",
   "reason.checkPermission.groups_manage_memberships": "manage group members",
   "reason.checkPermission.roles_view": "view roles",
+  "reason.checkPermission.roles_bind": "bind roles",
   "reason.checkPermission.clients_view": "view clients",
   "reason.checkPermission.delegated_admin": "use a dedicated admin account with a custom role",
   "reason.checkPermission.users_view": "view users",
@@ -86,6 +87,9 @@ export const reason = {
   "reason.checkWarning.delegated_admin_unsafe":
     "use a delegated account without Super Admin privileges",
   "reason.checkWarning.nested_groups": "some groups have indirect members",
+  "reason.checkWarning.permissions_excessive":
+    "the service account has more permissions than needed",
+  "reason.checkWarning.level_roles_missing": "some level roles are missing in the system",
   "reason.checkWarning.postgres_provider_connector_required":
     "Yandex Managed PostgreSQL requires its provider connector",
   "reason.checkWarning.postgres_role_writable":

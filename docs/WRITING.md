@@ -225,6 +225,7 @@ When polling a connection check, the systems list, system detail and setup show 
 | `groups_view_members` | view group members |
 | `groups_manage_memberships` | manage group members |
 | `roles_view` | view roles |
+| `roles_bind` | bind roles |
 | `clients_view` | view clients |
 | `users_view` | view users |
 | `delegated_admin` | use a dedicated admin account with a custom role |
@@ -250,6 +251,8 @@ When polling a connection check, the systems list, system detail and setup show 
 | `token_details_unavailable` | the system does not expose token details |
 | `delegated_admin_unsafe` | use a delegated account without Super Admin privileges |
 | `nested_groups` | some groups have indirect members |
+| `permissions_excessive` | the service account has more permissions than needed |
+| `level_roles_missing` | some level roles are missing in the system |
 | `postgres_provider_connector_required` | Yandex Managed PostgreSQL requires its provider connector |
 | `postgres_role_writable` | some configured PostgreSQL roles have write privileges in this database |
 
