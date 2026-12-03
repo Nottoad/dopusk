@@ -154,7 +154,11 @@ Use **Import groups and memberships** (`/admin/catalog` -> **Import groups**, or
 2. **Step 2 — Members:** review the grant preview for each imported resource. Imported grants have no expiry when leads manage the item or when the catalog term is perpetual. Other grants use the default duration. Inspect **Unlinked accounts**. Accounts disabled in the source, missing a required email, or holding a GitLab access level outside the allowed range need review. Click **Import members** to create active grants with origin `imported`.
 3. **Step 3 — Summary:** review counts (`Drafts created`, `Groups skipped`, `Disappeared from snapshot`, `Grants created`, `Grants skipped`, `Unlinked accounts`) and optionally download the CSV report.
 
-For GitLab, configure an explicit `connection.scope.groups` or `connection.scope.projects` list before importing. Only the listed groups and projects are included; descendants are not discovered automatically. The preview suggests the most frequent supported level among the direct members as the catalog default. An object without a supported member level needs an explicit selection. When `connection.scope.usernamePrefix` is set, only matching member logins are imported. Planner and Security Manager are not supported.
+For GitLab, configure at least one of `connection.scope.groups`, `connection.scope.projects`, or `connection.scope.groupTrees` before importing. A tree includes its root and all subgroups, including ones discovered on later snapshot refreshes. Set `connection.scope.treeProjects: true` to include the projects in a tree. You can also list individual projects in `connection.scope.projects`.
+
+The preview suggests the most frequent supported level among direct human members as the catalog default. An object without a supported member level needs an explicit selection. When `connection.scope.usernamePrefix` is set, the preview and import use only matching member logins. Planner and Security Manager are not supported.
+
+Member import skips accounts GitLab identifies as bots or internal users. They count toward **Grants skipped**. Reconciliation also skips their memberships.
 
 Import stores each GitLab member’s actual level on the grant when it is within the allowed range. Members outside the range can appear as extra access during reconciliation.
 

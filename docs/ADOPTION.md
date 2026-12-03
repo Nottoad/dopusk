@@ -51,6 +51,8 @@ Open **Import groups and memberships** (`/admin/import`):
 
 For PostgreSQL personal targets, an existing person link takes the place of email matching. See [Initial population by import](ADMIN.md#initial-population-by-import) for the PostgreSQL scope and how to establish a link.
 
+For GitLab, use `connection.scope.groupTrees` to discover a group and its subgroups in each snapshot. GitLab inherits group access into subgroups and projects. Import a group for the shared access and select individual subgroups or projects where direct membership needs to be managed. Set `connection.scope.treeProjects: true` if you need to discover all projects in the tree.
+
 ### Step 3: Observe Drift
 
 Let scheduled snapshot refreshes and reconciliation runs collect drift in `observe` mode, then resolve every open item on **Reconciliation** (`/drift`):

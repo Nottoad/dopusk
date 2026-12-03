@@ -58,7 +58,10 @@ systems:
       scope:
         groups:
           - example/tooling
-      # root is protected by default; include bots, service accounts, and the admin-token account itself.
+        # To include the group and all its subgroups, use groupTrees instead.
+        # groupTrees: [example/tooling]
+        # treeProjects: true
+      # Add service accounts that need protection from account disabling.
       protectedAccounts:
         - dopusk-admin
         - ci-bot

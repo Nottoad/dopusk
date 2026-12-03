@@ -100,6 +100,7 @@ const gitlabUserSchema = z.object({
   state: z.string(),
   email: z.string().nullable().optional(),
   identities: z.array(gitlabIdentitySchema).optional(),
+  bot: z.boolean().optional(),
 });
 
 const gitlabMemberSchema = z.object({
@@ -396,20 +397,57 @@ export class GitLabConnector implements Connector<GitLabExternalRef> {
   async listObjects(): Promise<readonly ExternalObject[]> {
     const tokenUser = await this.getTokenUser();
 
-    const groups = this.allowedScope.restricted
-      ? await this.fetchScopedGroups(this.allowedScope.groups)
+    const scope = this.allowedScope;
+    const groups = scope.restricted
+      ? await this.fetchScopedGroups([...new Set([...scope.groups, ...scope.groupTrees])])
       : await this.fetchAllPages("/groups?order_by=id&sort=asc", gitlabGroupSchema);
 
-    const projects = this.allowedScope.restricted
-      ? await this.fetchScopedProjects(this.allowedScope.projects)
+    const projects = scope.restricted
+      ? await this.fetchScopedProjects(scope.projects)
       : await this.fetchAllPages("/projects?simple=true&order_by=id&sort=asc", gitlabProjectSchema);
 
-    const users = await this.fetchAllPages("/users?order_by=id&sort=asc", gitlabUserSchema);
+    for (const root of scope.groupTrees) {
+      const group = groups.find((candidate) => candidate.full_path === root);
+      if (!group) continue;
 
-    return [
+      const descendants = await this.fetchAllPages(
+        `/groups/${group.id}/descendant_groups?order_by=id&sort=asc`,
+        gitlabGroupSchema,
+      );
+      for (const descendant of descendants) groups.push(descendant);
+
+      if (scope.treeProjects) {
+        const treeProjects = await this.fetchAllPages(
+          `/groups/${group.id}/projects?simple=true&include_subgroups=true&with_shared=false&order_by=id&sort=asc`,
+          gitlabProjectSchema,
+        );
+        for (const project of treeProjects) projects.push(project);
+      }
+    }
+
+    const resources = new Map<string, ExternalObject>();
+    for (const object of [
       ...groups.map((group) => this.mapGroupObject(group)),
       ...projects.map((project) => this.mapProjectObject(project)),
-      ...users.map((user) => this.mapUserObject(user, tokenUser.id)),
+    ]) {
+      if (isObjectAllowedByScope(object.externalId, scope)) {
+        resources.set(object.externalId, object);
+      }
+    }
+
+    const users = await this.fetchAllPages("/users?order_by=id&sort=asc", gitlabUserSchema);
+    const bots = await this.fetchAllPages(
+      "/users?exclude_humans=true&order_by=id&sort=asc",
+      gitlabUserSchema,
+    );
+    const accounts = new Map(users.map((user) => [user.id, user]));
+    for (const bot of bots) {
+      accounts.set(bot.id, { ...(accounts.get(bot.id) ?? bot), bot: true });
+    }
+
+    return [
+      ...resources.values(),
+      ...Array.from(accounts.values(), (user) => this.mapUserObject(user, tokenUser.id)),
     ];
   }
 
@@ -754,7 +792,7 @@ export class GitLabConnector implements Connector<GitLabExternalRef> {
   }
 
   private assertScopeAllowed(canonicalObject: string): void {
-    if (!isObjectAllowedByScope(canonicalObject, this.connection.scope)) {
+    if (!isObjectAllowedByScope(canonicalObject, this.allowedScope)) {
       throw new ConnectorError(
         "permanent",
         "system_denied",
@@ -1021,7 +1059,7 @@ export class GitLabConnector implements Connector<GitLabExternalRef> {
     };
   }
 
-  private mapUserObject(user: GitLabUser, tokenUserId?: number): ExternalObject {
+  private mapUserObject(user: GitLabUser, tokenUserId: number): ExternalObject {
     const identities = user.identities ?? [];
     const externUid = extractExternUid(identities, this.connection.oidcProvider);
     return {
@@ -1035,8 +1073,9 @@ export class GitLabConnector implements Connector<GitLabExternalRef> {
         state: user.state,
         enabled: user.state === "active",
         identities,
+        ...(user.bot === true ? { bot: true } : {}),
         ...(externUid !== undefined ? { externUid } : {}),
-        ...(tokenUserId !== undefined && user.id === tokenUserId ? { tokenAccount: true } : {}),
+        ...(user.id === tokenUserId ? { tokenAccount: true } : {}),
       },
     };
   }

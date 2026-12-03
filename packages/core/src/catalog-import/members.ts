@@ -360,6 +360,7 @@ async function loadPlans(
       const login = nonEmpty(member.member_name) ?? nonEmpty(attrs.login);
       const account = accountByExternalId.get(member.external_id);
       if (
+        attrs.bot === true ||
         listed(rules.excluded, login, member.external_id) ||
         (rules.linkedAccountsOnly &&
           (attrs.tokenAccount === true ||

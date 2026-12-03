@@ -180,8 +180,17 @@ describe("GitLab connector", () => {
     expect(members.map((m) => m.account.externalId)).not.toContain("103");
   });
 
-  it("returns accounts with OIDC extern_uid and email in listObjects", async () => {
+  it("returns identity data and marks non-human accounts in listObjects", async () => {
     const stub = makeStub();
+    stub.state.users.set(105, {
+      id: 105,
+      username: "automation-bot",
+      name: "Automation Bot",
+      email: null,
+      state: "active",
+      identities: [],
+      bot: true,
+    });
     const connector = createGitLabConnector({
       connection: { baseUrl: stub.url, oidcProvider: "openid_connect" },
       secrets: { tokenEnv: stub.state.token },
@@ -203,6 +212,11 @@ describe("GitLab connector", () => {
         externUid: "kc-sub-alice",
       },
     });
+    expect(objects.find((obj) => obj.kind === "account" && obj.externalId === "105")).toMatchObject(
+      {
+        attrs: { bot: true },
+      },
+    );
   });
 
   it("checks version, token expiry, api scope, and admin_mode probe", async () => {
@@ -418,6 +432,63 @@ describe("GitLab connector", () => {
       level: "developer",
     });
     expect(allowedResult).toMatchObject({ result: "changed" });
+  });
+
+  it("limits group tree membership operations to descendants and opted-in projects", async () => {
+    const stub = makeStub({
+      groups: [
+        { id: 1, name: "Engineering", path: "eng", full_path: "eng" },
+        { id: 2, name: "Build", path: "build", full_path: "eng/build" },
+        { id: 3, name: "Other", path: "x", full_path: "eng2/x" },
+      ],
+      projects: [{ id: 4, name: "Tools", path: "tools", path_with_namespace: "eng/build/tools" }],
+    });
+    const makeConnector = (treeProjects: boolean) =>
+      createGitLabConnector(
+        {
+          connection: { baseUrl: stub.url, scope: { groupTrees: ["eng"], treeProjects } },
+          secrets: { tokenEnv: stub.state.token },
+        },
+        { perPage: 1 },
+      );
+    const connector = makeConnector(false);
+    const alice = { externalId: "101", login: "alice" };
+    const project = "project:eng/build/tools";
+    const denied = { kind: "permanent", reason: "system_denied" };
+    for (const object of ["group:eng2/x", project]) {
+      const ref = { object, level: "developer" } as const;
+      await expect(connector.listMembers(object)).rejects.toMatchObject(denied);
+      await expect(connector.grant(alice, ref)).rejects.toMatchObject(denied);
+      await expect(connector.revoke(alice, ref)).rejects.toMatchObject(denied);
+    }
+    expect(stub.requests).toHaveLength(0);
+
+    await expect(
+      connector.grant(alice, { object: "group:eng/build", level: "developer" }),
+    ).resolves.toMatchObject({ result: "changed" });
+    const groupIds = async (target: typeof connector) =>
+      (await target.listObjects())
+        .filter((item) => item.kind === "group")
+        .map((item) => item.externalId);
+    expect(await groupIds(connector)).toEqual(["group:eng", "group:eng/build"]);
+
+    stub.state.groups.set("eng/build/ci", {
+      id: 5,
+      name: "CI",
+      path: "ci",
+      full_path: "eng/build/ci",
+    });
+    expect(await groupIds(connector)).toEqual([
+      "group:eng",
+      "group:eng/build",
+      "group:eng/build/ci",
+    ]);
+    expect(await groupIds(makeConnector(true))).toEqual([
+      "group:eng",
+      "group:eng/build",
+      "group:eng/build/ci",
+      project,
+    ]);
   });
 
   it("never follows 302 redirects with the admin token and throws ConnectorError", async () => {

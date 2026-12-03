@@ -19,6 +19,14 @@ export interface ConnectorSchema<TRef extends ExternalRef = ExternalRef> {
   readonly externalRef: z.ZodType<TRef>;
   // Ordered from least to most privileged. Objects without levels return null.
   levels?(object: string): readonly string[] | null;
+  // Canonical ancestor IDs, nearest first.
+  ancestors?(object: string): readonly string[];
+  // With no object, reports whether an explicit object scope is configured.
+  inScope?(connection: Readonly<Record<string, unknown>> | undefined, object?: string): boolean;
+  importLoginAllowed?(
+    connection: Readonly<Record<string, unknown>> | undefined,
+    login: string | null,
+  ): boolean;
   // Role keys are snapshot external IDs. Missing group attributes are passed as undefined.
   diffObject?(ref: TRef, attrs: ExternalObject["attrs"] | undefined): ObjectDiff;
   readonly accountDirectory?: "external" | "derived";
