@@ -1296,6 +1296,25 @@
             }
           },
           {
+            "name": "tag",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "maxItems": 10,
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              ]
+            }
+          },
+          {
             "name": "for",
             "in": "query",
             "required": false,
@@ -1368,6 +1387,12 @@
                           "details": {
                             "type": "string"
                           },
+                          "tags": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
                           "owners": {
                             "type": "array",
                             "items": {
@@ -1422,7 +1447,10 @@
                           },
                           "managedBy": {
                             "type": "string",
-                            "enum": ["dopusk", "leads"]
+                            "enum": [
+                              "dopusk",
+                              "leads"
+                            ]
                           },
                           "levels": {
                             "minItems": 1,
@@ -1495,6 +1523,7 @@
                           "system",
                           "code",
                           "name",
+                          "tags",
                           "owners",
                           "term",
                           "managedBy",
@@ -1594,6 +1623,132 @@
         "operationId": "getApiCatalog"
       }
     },
+    "/api/catalog/tags": {
+      "get": {
+        "parameters": [
+          {
+            "name": "system",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Response for status 200",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "tag": {
+                            "type": "string"
+                          },
+                          "count": {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "tag",
+                          "count"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "items"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Response for status 400",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Response for status 401",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Response for status 403",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Response for status 404",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Response for status 409",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Response for status 422",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Response for status 500",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getApiCatalogTags"
+      }
+    },
     "/api/catalog/{id}": {
       "get": {
         "parameters": [
@@ -1665,6 +1820,12 @@
                     "details": {
                       "type": "string"
                     },
+                    "tags": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
                     "owners": {
                       "type": "array",
                       "items": {
@@ -1719,7 +1880,10 @@
                     },
                     "managedBy": {
                       "type": "string",
-                      "enum": ["dopusk", "leads"]
+                      "enum": [
+                        "dopusk",
+                        "leads"
+                      ]
                     },
                     "levels": {
                       "minItems": 1,
@@ -1864,6 +2028,7 @@
                     "system",
                     "code",
                     "name",
+                    "tags",
                     "owners",
                     "term",
                     "managedBy",
@@ -2238,6 +2403,33 @@
             }
           },
           {
+            "name": "tag",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "maxItems": 10,
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "name": "noTags",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "name": "draft",
             "in": "query",
             "required": false,
@@ -2348,6 +2540,12 @@
                           "details": {
                             "type": "string"
                           },
+                          "tags": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
                           "externalObject": {
                             "type": "string",
                             "minLength": 1
@@ -2439,7 +2637,10 @@
                           },
                           "managedBy": {
                             "type": "string",
-                            "enum": ["dopusk", "leads"]
+                            "enum": [
+                              "dopusk",
+                              "leads"
+                            ]
                           },
                           "reconcileMode": {
                             "type": "string",
@@ -2510,6 +2711,7 @@
                           "system",
                           "code",
                           "name",
+                          "tags",
                           "externalObject",
                           "owners",
                           "term",
@@ -2619,6 +2821,140 @@
         "operationId": "getApiAdminCatalog"
       }
     },
+    "/api/admin/catalog/tags": {
+      "get": {
+        "parameters": [
+          {
+            "name": "system",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "retired",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Response for status 200",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "tag": {
+                            "type": "string"
+                          },
+                          "count": {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "tag",
+                          "count"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "items"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Response for status 400",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Response for status 401",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Response for status 403",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Response for status 404",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Response for status 409",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Response for status 422",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Response for status 500",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getApiAdminCatalogTags"
+      }
+    },
     "/api/admin/entitlements/{id}": {
       "get": {
         "parameters": [
@@ -2689,6 +3025,12 @@
                     },
                     "details": {
                       "type": "string"
+                    },
+                    "tags": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
                     },
                     "externalObject": {
                       "type": "string",
@@ -2781,7 +3123,10 @@
                     },
                     "managedBy": {
                       "type": "string",
-                      "enum": ["dopusk", "leads"]
+                      "enum": [
+                        "dopusk",
+                        "leads"
+                      ]
                     },
                     "reconcileMode": {
                       "type": "string",
@@ -2923,6 +3268,7 @@
                     "system",
                     "code",
                     "name",
+                    "tags",
                     "externalObject",
                     "owners",
                     "term",
@@ -3057,6 +3403,13 @@
                     ],
                     "maxLength": 4000
                   },
+                  "tags": {
+                    "maxItems": 10,
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
                   "externalRef": {
                     "type": "object",
                     "properties": {
@@ -3151,7 +3504,10 @@
                   },
                   "managedBy": {
                     "type": "string",
-                    "enum": ["dopusk", "leads"]
+                    "enum": [
+                      "dopusk",
+                      "leads"
+                    ]
                   },
                   "reconcileMode": {
                     "type": "string",
@@ -3199,6 +3555,13 @@
                     ],
                     "maxLength": 4000
                   },
+                  "tags": {
+                    "maxItems": 10,
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
                   "externalRef": {
                     "type": "object",
                     "properties": {
@@ -3293,7 +3656,10 @@
                   },
                   "managedBy": {
                     "type": "string",
-                    "enum": ["dopusk", "leads"]
+                    "enum": [
+                      "dopusk",
+                      "leads"
+                    ]
                   },
                   "reconcileMode": {
                     "type": "string",
@@ -3341,6 +3707,13 @@
                     ],
                     "maxLength": 4000
                   },
+                  "tags": {
+                    "maxItems": 10,
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
                   "externalRef": {
                     "type": "object",
                     "properties": {
@@ -3435,7 +3808,10 @@
                   },
                   "managedBy": {
                     "type": "string",
-                    "enum": ["dopusk", "leads"]
+                    "enum": [
+                      "dopusk",
+                      "leads"
+                    ]
                   },
                   "reconcileMode": {
                     "type": "string",
@@ -3518,6 +3894,12 @@
                     },
                     "details": {
                       "type": "string"
+                    },
+                    "tags": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
                     },
                     "externalObject": {
                       "type": "string",
@@ -3610,7 +3992,10 @@
                     },
                     "managedBy": {
                       "type": "string",
-                      "enum": ["dopusk", "leads"]
+                      "enum": [
+                        "dopusk",
+                        "leads"
+                      ]
                     },
                     "reconcileMode": {
                       "type": "string",
@@ -3752,6 +4137,7 @@
                     "system",
                     "code",
                     "name",
+                    "tags",
                     "externalObject",
                     "owners",
                     "term",
@@ -3992,6 +4378,13 @@
                     "type": "string",
                     "maxLength": 4000
                   },
+                  "tags": {
+                    "maxItems": 10,
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
                   "externalRef": {
                     "type": "object",
                     "properties": {
@@ -4073,7 +4466,10 @@
                   },
                   "managedBy": {
                     "type": "string",
-                    "enum": ["dopusk", "leads"]
+                    "enum": [
+                      "dopusk",
+                      "leads"
+                    ]
                   },
                   "reconcileMode": {
                     "type": "string",
@@ -4122,6 +4518,13 @@
                     "type": "string",
                     "maxLength": 4000
                   },
+                  "tags": {
+                    "maxItems": 10,
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
                   "externalRef": {
                     "type": "object",
                     "properties": {
@@ -4203,7 +4606,10 @@
                   },
                   "managedBy": {
                     "type": "string",
-                    "enum": ["dopusk", "leads"]
+                    "enum": [
+                      "dopusk",
+                      "leads"
+                    ]
                   },
                   "reconcileMode": {
                     "type": "string",
@@ -4252,6 +4658,13 @@
                     "type": "string",
                     "maxLength": 4000
                   },
+                  "tags": {
+                    "maxItems": 10,
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
                   "externalRef": {
                     "type": "object",
                     "properties": {
@@ -4333,7 +4746,10 @@
                   },
                   "managedBy": {
                     "type": "string",
-                    "enum": ["dopusk", "leads"]
+                    "enum": [
+                      "dopusk",
+                      "leads"
+                    ]
                   },
                   "reconcileMode": {
                     "type": "string",
@@ -4415,6 +4831,12 @@
                     },
                     "details": {
                       "type": "string"
+                    },
+                    "tags": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
                     },
                     "externalObject": {
                       "type": "string",
@@ -4507,7 +4929,10 @@
                     },
                     "managedBy": {
                       "type": "string",
-                      "enum": ["dopusk", "leads"]
+                      "enum": [
+                        "dopusk",
+                        "leads"
+                      ]
                     },
                     "reconcileMode": {
                       "type": "string",
@@ -4649,6 +5074,7 @@
                     "system",
                     "code",
                     "name",
+                    "tags",
                     "externalObject",
                     "owners",
                     "term",
@@ -4872,6 +5298,12 @@
                     "details": {
                       "type": "string"
                     },
+                    "tags": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
                     "externalObject": {
                       "type": "string",
                       "minLength": 1
@@ -4963,7 +5395,10 @@
                     },
                     "managedBy": {
                       "type": "string",
-                      "enum": ["dopusk", "leads"]
+                      "enum": [
+                        "dopusk",
+                        "leads"
+                      ]
                     },
                     "reconcileMode": {
                       "type": "string",
@@ -5110,6 +5545,7 @@
                     "system",
                     "code",
                     "name",
+                    "tags",
                     "externalObject",
                     "owners",
                     "term",
@@ -5334,6 +5770,12 @@
                     "details": {
                       "type": "string"
                     },
+                    "tags": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
                     "externalObject": {
                       "type": "string",
                       "minLength": 1
@@ -5425,7 +5867,10 @@
                     },
                     "managedBy": {
                       "type": "string",
-                      "enum": ["dopusk", "leads"]
+                      "enum": [
+                        "dopusk",
+                        "leads"
+                      ]
                     },
                     "reconcileMode": {
                       "type": "string",
@@ -5567,6 +6012,7 @@
                     "system",
                     "code",
                     "name",
+                    "tags",
                     "externalObject",
                     "owners",
                     "term",
@@ -23243,7 +23689,10 @@
             "required": false,
             "schema": {
               "type": "string",
-              "enum": ["dopusk", "leads"]
+              "enum": [
+                "dopusk",
+                "leads"
+              ]
             }
           },
           {
@@ -23346,7 +23795,10 @@
                           },
                           "managedBy": {
                             "type": "string",
-                            "enum": ["dopusk", "leads"]
+                            "enum": [
+                              "dopusk",
+                              "leads"
+                            ]
                           },
                           "account": {
                             "type": "object",
@@ -24238,7 +24690,10 @@
                         },
                         "managedBy": {
                           "type": "string",
-                          "enum": ["dopusk", "leads"]
+                          "enum": [
+                            "dopusk",
+                            "leads"
+                          ]
                         },
                         "account": {
                           "type": "object",

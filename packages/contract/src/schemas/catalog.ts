@@ -34,10 +34,49 @@ export type CatalogTerm = z.infer<typeof catalogTermSchema>;
 export const managedBySchema = z.enum(["dopusk", "leads"]);
 export type ManagedBy = z.infer<typeof managedBySchema>;
 
+export function normalizeCatalogTag(value: string): string {
+  return value.normalize("NFC").trim().toLowerCase();
+}
+
+const MAX_CATALOG_TAGS = 10;
+
+const catalogTagInputSchema = z
+  .string({ error: "invalid_catalog_tag" })
+  .refine((value) => /^[\p{L}\p{N}][\p{L}\p{N}_-]{0,31}$/u.test(normalizeCatalogTag(value)), {
+    error: "invalid_catalog_tag",
+  });
+
+export const catalogTagsInputSchema = z
+  .array(catalogTagInputSchema, { error: "invalid_catalog_tag" })
+  .max(MAX_CATALOG_TAGS, { error: "too_many_catalog_tags" });
+
+const optionalTagFilter = z
+  .union([catalogTagInputSchema, catalogTagsInputSchema], {
+    error: ({ input }) =>
+      Array.isArray(input) && input.length > MAX_CATALOG_TAGS
+        ? "too_many_catalog_tags"
+        : "invalid_catalog_tag",
+  })
+  .optional();
+
+export const catalogTagsQuerySchema = z.object({ system: optionalQueryString });
+export type CatalogTagsQuery = z.infer<typeof catalogTagsQuerySchema>;
+
+export const adminCatalogTagsQuerySchema = catalogTagsQuerySchema.extend({
+  retired: optionalQueryBoolean,
+});
+export type AdminCatalogTagsQuery = z.infer<typeof adminCatalogTagsQuerySchema>;
+
+export const catalogTagsResponseSchema = z.object({
+  items: z.array(z.object({ tag: z.string(), count: z.number().int().positive() })),
+});
+export type CatalogTagsResponse = z.infer<typeof catalogTagsResponseSchema>;
+
 export const catalogListQuerySchema = createListQuerySchema({
   filters: {
     q: optionalQueryString,
     system: optionalQueryString,
+    tag: optionalTagFilter,
     for: optionalQueryPositiveId,
   },
 });
@@ -66,6 +105,7 @@ const catalogItemSchema = z.object({
   name: z.string().min(1),
   description: z.string().optional(),
   details: z.string().optional(),
+  tags: z.array(z.string()),
   owners: z.array(ownerPersonSchema),
   term: catalogTermSchema,
   managedBy: managedBySchema,
@@ -132,6 +172,8 @@ export const adminCatalogListQuerySchema = createListQuerySchema({
   filters: {
     q: optionalQueryString,
     system: optionalQueryString,
+    tag: optionalTagFilter,
+    noTags: optionalQueryBoolean,
     draft: optionalQueryBoolean,
     requestable: optionalQueryBoolean,
     noOwners: optionalQueryBoolean,
@@ -149,6 +191,7 @@ const adminCatalogItemSchema = z.object({
   name: z.string().min(1),
   description: z.string().optional(),
   details: z.string().optional(),
+  tags: z.array(z.string()),
   externalObject: z.string().min(1),
   owners: z.array(ownerPersonSchema),
   term: catalogTermSchema,
@@ -192,6 +235,7 @@ export const createEntitlementBodySchema = z.object({
   name: z.string().min(1),
   description: descriptionInputSchema.optional(),
   details: detailsInputSchema.optional(),
+  tags: catalogTagsInputSchema.optional(),
   externalRef: externalRefSchema,
   approvalClass: approvalClassSchema,
   termPolicy: termPolicySchema,
@@ -208,6 +252,7 @@ export const updateEntitlementBodySchema = z.object({
   name: z.string().min(1).optional(),
   description: descriptionInputSchema.nullable().optional(),
   details: detailsInputSchema.nullable().optional(),
+  tags: catalogTagsInputSchema.optional(),
   externalRef: externalRefSchema.optional(),
   approvalClass: approvalClassSchema.optional(),
   termPolicy: termPolicySchema.optional(),

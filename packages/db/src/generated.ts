@@ -170,6 +170,7 @@ export interface Entitlement {
   retired_at: Timestamp | null;
   revision: Generated<number>;
   system_id: Int8;
+  tags: Generated<string[]>;
   term_policy: Generated<string>;
 }
 

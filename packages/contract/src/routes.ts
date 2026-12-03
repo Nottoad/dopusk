@@ -88,6 +88,12 @@ export const ROUTES = {
     access: "authenticated",
     caller: "all",
   },
+  "catalog.tags": {
+    method: "GET",
+    path: "/api/catalog/tags",
+    access: "authenticated",
+    caller: "all",
+  },
   "catalog.get": {
     method: "GET",
     path: "/api/catalog/:id",
@@ -105,6 +111,12 @@ export const ROUTES = {
     path: "/api/admin/catalog",
     access: "owner_or_admin",
     caller: "admin, owner",
+  },
+  "adminCatalog.tags": {
+    method: "GET",
+    path: "/api/admin/catalog/tags",
+    access: "admin",
+    caller: "admin",
   },
   "adminEntitlements.get": {
     method: "GET",

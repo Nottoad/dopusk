@@ -3,12 +3,15 @@ import type {
   AdminCatalogItem,
   AdminCatalogListQuery,
   AdminCatalogListResponse,
+  AdminCatalogTagsQuery,
   AdminEntitlementDetail,
   AdminSettings,
   CatalogDetail,
   CatalogItem,
   CatalogListQuery,
   CatalogListResponse,
+  CatalogTagsQuery,
+  CatalogTagsResponse,
   OwnerPerson,
   SystemSummaryRef,
 } from "@dopusk/contract";
@@ -16,7 +19,7 @@ import { DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT, managedBySchema } from "@dopusk/con
 import type { DB, DopuskDatabase, Entitlement } from "@dopusk/db";
 import { type ExpressionBuilder, type RawBuilder, type Selectable, sql } from "kysely";
 import type { Actor } from "../actor";
-import { isOwnerOfEntitlement, requireAuth } from "../auth";
+import { isOwnerOfEntitlement, requireAdmin, requireAuth } from "../auth";
 import { AppError } from "../errors";
 import type { RequestRow } from "../requests/common";
 import { canReadRequest } from "../requests/read";
@@ -38,6 +41,7 @@ import {
   systemCeiling,
   toTerm,
 } from "./service";
+import { normalizeTags } from "./tags";
 
 export interface CatalogReadOptions {
   config: AppConfig;
@@ -53,6 +57,7 @@ interface SummaryRow {
   name: string;
   description: string | null;
   details: string | null;
+  tags: string[];
   approval_class: string;
   approvals_required: number | null;
   term_policy: string;
@@ -79,6 +84,7 @@ const SUMMARY_COLUMNS = [
   "entitlement.name",
   "entitlement.description",
   "entitlement.details",
+  "entitlement.tags",
   "entitlement.approval_class",
   "entitlement.approvals_required",
   "entitlement.term_policy",
@@ -102,7 +108,7 @@ const LATEST_APPLY_STATUS = sql<string>`SELECT t.status FROM outbox_task t
   WHERE t.entitlement_id = ${sql.ref("entitlement.id")} AND t.operation = 'apply_entitlement'
   ORDER BY t.id DESC LIMIT 1`;
 
-const SEARCH_BY_NAME_AND_OBJECT = [
+const SEARCH_COLUMNS = [
   sql<string>`${sql.ref("entitlement.name")}`,
   sql<string>`${sql.ref("entitlement.code")}`,
   sql<string>`${sql.ref("entitlement.description")}`,
@@ -122,10 +128,60 @@ function callerOf(actor: Actor | null): Caller {
   };
 }
 
-function catalogQuery(db: CatalogDb) {
-  return db
+function catalogQuery(db: CatalogDb, system?: string) {
+  const builder = db
     .selectFrom("entitlement")
     .innerJoin("target_system", "target_system.id", "entitlement.system_id");
+  return system === undefined ? builder : builder.where("target_system.code", "=", system);
+}
+
+function requestableCatalogQuery(db: CatalogDb, system?: string) {
+  return catalogQuery(db, system)
+    .where("entitlement.is_requestable", "=", true)
+    .where("entitlement.retired_at", "is", null);
+}
+
+function tagFilter(tag: string | string[]): RawBuilder<boolean> {
+  const tags = normalizeTags(typeof tag === "string" ? [tag] : tag, "tag");
+  return sql<boolean>`${sql.ref("entitlement.tags")} @> ${tags}::text[]`;
+}
+
+async function listTagCounts(
+  builder: ReturnType<typeof catalogQuery>,
+): Promise<CatalogTagsResponse> {
+  const rows = await builder
+    .crossJoin(
+      sql<{ tag: string }>`unnest(${sql.ref("entitlement.tags")})`.as<"tags">(sql`tags(tag)`),
+    )
+    .select("tags.tag")
+    .select((eb) => eb.fn.count<string>("entitlement.id").distinct().as("count"))
+    .groupBy("tags.tag")
+    .orderBy("count", "desc")
+    .orderBy("tags.tag", "asc")
+    .execute();
+  return { items: rows.map(({ tag, count }) => ({ tag, count: Number(count) })) };
+}
+
+export async function listCatalogTags(
+  db: DopuskDatabase,
+  actor: Actor | null,
+  query: CatalogTagsQuery,
+): Promise<CatalogTagsResponse> {
+  requireAuth(actor);
+  return listTagCounts(requestableCatalogQuery(db, query.system));
+}
+
+export async function listAdminCatalogTags(
+  db: DopuskDatabase,
+  actor: Actor | null,
+  query: AdminCatalogTagsQuery,
+): Promise<CatalogTagsResponse> {
+  requireAdmin(actor);
+  let builder = catalogQuery(db, query.system);
+  if (query.retired !== undefined) {
+    builder = builder.where("entitlement.retired_at", query.retired ? "is not" : "is", null);
+  }
+  return listTagCounts(builder);
 }
 
 function pageLimit(limit: number | undefined): number {
@@ -168,14 +224,20 @@ function decodeCursor(raw: string): CatalogCursor {
   return { name: parsed.name, id: parsed.id };
 }
 
-function searchExpression(q: string, targets: readonly RawBuilder<string>[]): RawBuilder<boolean> {
+function searchExpression(q: string): RawBuilder<boolean> {
   if (q.includes("\0")) {
     throw new AppError("validation", "Invalid search query", {
       issues: [{ path: "q", message: "Must not contain NUL bytes" }],
     });
   }
   const pattern = `%${q.replace(/[\\%_]/g, "\\$&")}%`;
-  const conditions = targets.map((target) => sql`${target} collate "und-x-icu" ilike ${pattern}`);
+  const conditions = SEARCH_COLUMNS.map(
+    (target) => sql`${target} collate "und-x-icu" ilike ${pattern}`,
+  );
+  conditions.push(sql`exists (
+    select 1 from unnest(${sql.ref("entitlement.tags")}) as tags(tag)
+    where tags.tag collate "und-x-icu" ilike ${pattern}
+  )`);
   return sql<boolean>`(${sql.join(conditions, sql` or `)})`;
 }
 
@@ -377,6 +439,7 @@ function toCatalogItem(
     name: row.name,
     ...(row.description !== null ? { description: row.description } : {}),
     ...(row.details !== null ? { details: row.details } : {}),
+    tags: row.tags,
     owners: [...owners],
     term: toTerm(row, settings),
     managedBy: managedBySchema.parse(row.managed_by),
@@ -425,17 +488,13 @@ export async function listCatalog(
   const limit = pageLimit(query.limit);
   const cursor = query.cursor === undefined ? undefined : decodeCursor(query.cursor);
 
-  let builder = catalogQuery(db)
-    .select(SUMMARY_COLUMNS)
-    .where("entitlement.is_requestable", "=", true)
-    .where("entitlement.retired_at", "is", null);
+  let builder = requestableCatalogQuery(db, query.system).select(SUMMARY_COLUMNS);
   const q = query.q;
   if (q !== undefined) {
-    builder = builder.where(searchExpression(q, SEARCH_BY_NAME_AND_OBJECT));
+    builder = builder.where(searchExpression(q));
   }
-  const system = query.system;
-  if (system !== undefined) {
-    builder = builder.where("target_system.code", "=", system);
+  if (query.tag !== undefined) {
+    builder = builder.where(tagFilter(query.tag));
   }
   if (cursor) {
     builder = builder.where(afterCursor(cursor));
@@ -516,6 +575,7 @@ export async function getCatalogItem(
 
   return {
     ...toCatalogItem(row, owners, settings),
+    ...(isDraft(row) && !isPrivileged ? { tags: [] } : {}),
     ...(markers ? markersFor(markers, row.id, true) : {}),
     isRequestable: row.is_requestable,
     holdersCount: holdersVisible ? holders : 0,
@@ -550,7 +610,7 @@ export async function listAdminCatalog(
   const limit = pageLimit(query.limit);
   const cursor = query.cursor === undefined ? undefined : decodeCursor(query.cursor);
 
-  let builder = catalogQuery(db).select(ADMIN_COLUMNS);
+  let builder = catalogQuery(db, query.system).select(ADMIN_COLUMNS);
   if (!caller.isAdmin) {
     if (!(await isResourceOwner(db, caller.personId))) {
       throw new AppError("forbidden", "Owner or admin access required", {
@@ -562,11 +622,10 @@ export async function listAdminCatalog(
 
   const q = query.q;
   if (q !== undefined) {
-    builder = builder.where(searchExpression(q, SEARCH_BY_NAME_AND_OBJECT));
+    builder = builder.where(searchExpression(q));
   }
-  const system = query.system;
-  if (system !== undefined) {
-    builder = builder.where("target_system.code", "=", system);
+  if (query.tag !== undefined) {
+    builder = builder.where(tagFilter(query.tag));
   }
   const draft = query.draft;
   if (draft !== undefined) {
@@ -585,6 +644,11 @@ export async function listAdminCatalog(
       query.noDescription
         ? sql<boolean>`nullif(btrim(${sql.ref("entitlement.description")}), '') is null`
         : sql<boolean>`nullif(btrim(${sql.ref("entitlement.description")}), '') is not null`,
+    );
+  }
+  if (query.noTags !== undefined) {
+    builder = builder.where(
+      sql<boolean>`(cardinality(${sql.ref("entitlement.tags")}) = 0) = ${query.noTags}`,
     );
   }
   const notApplied = query.notApplied;

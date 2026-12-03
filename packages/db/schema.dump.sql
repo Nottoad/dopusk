@@ -471,6 +471,7 @@ CREATE TABLE public.entitlement (
     retired_at timestamp with time zone,
     details text,
     managed_by text DEFAULT 'dopusk'::text NOT NULL,
+    tags text[] DEFAULT '{}'::text[] NOT NULL,
     CONSTRAINT entitlement_approval_class_check CHECK ((approval_class = ANY (ARRAY['standard'::text, 'privileged'::text]))),
     CONSTRAINT entitlement_approvals_required_check CHECK ((approvals_required = ANY (ARRAY[1, 2]))),
     CONSTRAINT entitlement_check CHECK (((term_policy = 'fixed'::text) = ((default_term_days IS NOT NULL) AND (max_term_days IS NOT NULL)))),
@@ -480,6 +481,7 @@ CREATE TABLE public.entitlement (
     CONSTRAINT entitlement_managed_by_check CHECK ((managed_by = ANY (ARRAY['dopusk'::text, 'leads'::text]))),
     CONSTRAINT entitlement_managed_by_reconcile_mode_check CHECK (((managed_by = 'dopusk'::text) OR (reconcile_mode <> 'enforce'::text))),
     CONSTRAINT entitlement_reconcile_mode_check CHECK ((reconcile_mode = ANY (ARRAY['off'::text, 'observe'::text, 'enforce'::text]))),
+    CONSTRAINT entitlement_tags_check CHECK (((cardinality(tags) <= 10) AND (array_position(tags, NULL::text) IS NULL) AND (array_position(tags, ''::text) IS NULL))),
     CONSTRAINT entitlement_term_policy_check CHECK ((term_policy = ANY (ARRAY['class'::text, 'fixed'::text, 'perpetual'::text])))
 );
 
@@ -1300,6 +1302,13 @@ CREATE UNIQUE INDEX drift_event_open_object_uq ON public.drift_event USING btree
 --
 
 CREATE UNIQUE INDEX entitlement_object_uq ON public.entitlement USING btree (system_id, ((external_ref ->> 'object'::text)));
+
+
+--
+-- Name: entitlement_tags_gin_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX entitlement_tags_gin_idx ON public.entitlement USING gin (tags);
 
 
 --

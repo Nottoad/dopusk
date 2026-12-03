@@ -812,6 +812,7 @@ describe("Route access matrix over the contract", () => {
       },
 
       "catalog.list": any("/api/catalog"),
+      "catalog.tags": any("/api/catalog/tags"),
       "catalog.get": any(`/api/catalog/${id("entOwn")}`),
       "entitlements.holders": {
         employee: [{ kind: "foreign", path: `/api/entitlements/${id("entOwn")}/holders` }],
@@ -822,6 +823,7 @@ describe("Route access matrix over the contract", () => {
         admin: [{ kind: "foreign", path: `/api/entitlements/${id("entForeign")}/holders` }],
       },
       "adminCatalog.list": any("/api/admin/catalog"),
+      "adminCatalog.tags": any("/api/admin/catalog/tags"),
       "adminEntitlements.get": {
         employee: [{ kind: "foreign", path: `/api/admin/entitlements/${id("entOwn")}` }],
         owner: [
@@ -1110,6 +1112,26 @@ describe("Route access matrix over the contract", () => {
       }
     }
     expect(mismatches).toEqual([]);
+  });
+
+  it("allows all signed-in callers to list public tags and only admins to list admin tags", async () => {
+    for (const [path, statuses] of [
+      ["/api/catalog/tags", [401, 200, 200, 200]],
+      ["/api/admin/catalog/tags", [401, 403, 403, 200]],
+    ] as const) {
+      const actual = await Promise.all(
+        [undefined, ...ROLES].map((role) =>
+          app
+            .handle(
+              new Request(`http://localhost${path}`, {
+                headers: role === undefined ? {} : { cookie: cookies[role] },
+              }),
+            )
+            .then((response) => response.status),
+        ),
+      );
+      expect(actual).toEqual([...statuses]);
+    }
   });
 
   it("scopes the owner's catalog and approval queue to the owner's own resources", async () => {

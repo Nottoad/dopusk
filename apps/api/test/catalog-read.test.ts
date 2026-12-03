@@ -183,6 +183,7 @@ describe("Catalog reading, access cards and owners", () => {
       code: string;
       name: string;
       description?: string;
+      tags?: string[];
       externalRef: Json;
       approvalClass?: "standard" | "privileged";
       term?: { defaultTermDays: number; maxTermDays: number };
@@ -200,6 +201,7 @@ describe("Catalog reading, access cards and owners", () => {
               code: values.code,
               name: values.name,
               description: values.description ?? null,
+              tags: values.tags ?? [],
               external_ref: values.externalRef,
               approval_class: values.approvalClass ?? "standard",
               term_policy: values.term ? "fixed" : "class",
@@ -220,6 +222,7 @@ describe("Catalog reading, access cards and owners", () => {
       code: "alpha",
       name: "Alpha Ops",
       description: "Operations group",
+      tags: ["prod", "read-only", "финансы"],
       externalRef: { object: "/alpha", realmRoles: ["ops-reader"] },
     });
     ids.beta = await entitlement({
@@ -227,6 +230,7 @@ describe("Catalog reading, access cards and owners", () => {
       code: "beta",
       name: "Beta Repo",
       description: "Core repository",
+      tags: ["prod"],
       externalRef: { object: "group:team/beta", level: "developer" },
       approvalClass: "privileged",
       term: { defaultTermDays: 10, maxTermDays: 30 },
@@ -237,6 +241,7 @@ describe("Catalog reading, access cards and owners", () => {
       system: kc,
       code: "gamma",
       name: "Gamma Draft",
+      tags: ["draft-only"],
       externalRef: { object: "/gamma" },
       isRequestable: false,
       reconcileMode: "off",
@@ -245,6 +250,7 @@ describe("Catalog reading, access cards and owners", () => {
       system: kc,
       code: "delta",
       name: "Delta Retired",
+      tags: ["retired-only"],
       externalRef: { object: "/delta" },
       retired: true,
     });
@@ -400,6 +406,89 @@ describe("Catalog reading, access cards and owners", () => {
     return rows.rows;
   }
 
+  it("filters both catalog lists by the intersection of normalized tags", async () => {
+    const query = `?tag=${encodeURIComponent(" PROD ")}&tag=${encodeURIComponent("ФИНАНСЫ")}`;
+    expect((await list(query)).items.map((item) => item.id)).toEqual([ids.alpha]);
+    expect((await adminList(query)).items.map((item) => item.id)).toEqual([ids.alpha]);
+    expect((await list("?tag=prod")).items.map((item) => item.id)).toEqual([ids.alpha, ids.beta]);
+    expect((await list(query)).items[0]).toHaveProperty("tags", ["prod", "read-only", "финансы"]);
+    expect((await adminList(query)).items[0]).toHaveProperty("tags", [
+      "prod",
+      "read-only",
+      "финансы",
+    ]);
+    const publicDetail = await call("GET", `/api/catalog/${ids.alpha}`, "user1");
+    expect(publicDetail.body).toHaveProperty("tags", ["prod", "read-only", "финансы"]);
+    const adminDetail = await call("GET", `/api/admin/entitlements/${ids.alpha}`, "admin");
+    expect(adminDetail.body).toHaveProperty("tags", ["prod", "read-only", "финансы"]);
+  });
+
+  it("filters the admin catalog by the presence of tags", async () => {
+    expect((await adminList("?noTags=true")).items.map((item) => item.id)).toEqual([
+      ids.epsilon,
+      ids.zeta,
+    ]);
+    expect((await adminList("?noTags=false")).items.map((item) => item.id)).toEqual([
+      ids.alpha,
+      ids.beta,
+      ids.delta,
+      ids.gamma,
+    ]);
+  });
+
+  it("searches whole tag values in both catalogs without matching across tags", async () => {
+    for (const [query, expected] of [
+      ["ФИНАНС", ["alpha"]],
+      ["READ-ON", ["alpha"]],
+      ["od rea", []],
+    ] as const) {
+      const search = `?q=${encodeURIComponent(query)}`;
+      expect((await list(search)).items.map((item) => item.code)).toEqual([...expected]);
+      expect((await adminList(search)).items.map((item) => item.code)).toEqual([...expected]);
+    }
+  });
+
+  it("counts catalog tags within the caller's visibility and the requested system", async () => {
+    for (const actor of ["user1", "entowner"]) {
+      const publicTags = await call("GET", "/api/catalog/tags", actor);
+      expect(publicTags).toEqual({
+        status: 200,
+        body: {
+          items: [
+            { tag: "prod", count: 2 },
+            { tag: "read-only", count: 1 },
+            { tag: "финансы", count: 1 },
+          ],
+        },
+      });
+      const draft = await call("GET", `/api/catalog/${ids.gamma}`, actor);
+      expect(draft.body).toHaveProperty("tags", []);
+    }
+    const ownerDraft = await call("GET", `/api/catalog/${ids.gamma}`, "sysowner");
+    expect(ownerDraft.body).toHaveProperty("tags", ["draft-only"]);
+    expect(await call("GET", "/api/catalog/tags?system=gitlab", "user1")).toEqual({
+      status: 200,
+      body: { items: [{ tag: "prod", count: 1 }] },
+    });
+    expect(
+      await call("GET", "/api/admin/catalog/tags?system=keycloak&retired=false", "admin"),
+    ).toEqual({
+      status: 200,
+      body: {
+        items: [
+          { tag: "draft-only", count: 1 },
+          { tag: "prod", count: 1 },
+          { tag: "read-only", count: 1 },
+          { tag: "финансы", count: 1 },
+        ],
+      },
+    });
+    expect(await call("GET", "/api/admin/catalog/tags?retired=true", "admin")).toEqual({
+      status: 200,
+      body: { items: [{ tag: "retired-only", count: 1 }] },
+    });
+  });
+
   it("shows requestable access only and marks the recipient's active grants and pending items", async () => {
     const anonymous = await call("GET", "/api/catalog");
     expect(anonymous.status).toBe(401);
@@ -418,6 +507,7 @@ describe("Catalog reading, access cards and owners", () => {
       code: "alpha",
       name: "Alpha Ops",
       description: "Operations group",
+      tags: ["prod", "read-only", "финансы"],
       owners: [owner("read.sysowner", true)],
       term: { perpetual: true },
       managedBy: "dopusk",
@@ -723,6 +813,7 @@ describe("Catalog reading, access cards and owners", () => {
       code: "alpha",
       name: "Alpha Ops",
       description: "Operations group",
+      tags: ["prod", "read-only", "финансы"],
       externalObject: "/alpha",
       owners: [owner("read.sysowner", true)],
       term: { perpetual: true },

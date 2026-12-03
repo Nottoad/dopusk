@@ -366,6 +366,19 @@ describe("PostgreSQL schema migrations and constraints", () => {
     await tdb?.stop();
   }, 60_000);
 
+  it.each([
+    { tags: Array.from({ length: 11 }, (_, i) => `tag-${i}`), code: "23514" },
+    { tags: [""], code: "23514" },
+    { tags: [null], code: "23514" },
+    { tags: null, code: "23502" },
+  ])("rejects invalid entitlement tags (%#)", async ({ tags, code }) => {
+    await expect(
+      sql`UPDATE entitlement SET tags = ${tags}::text[] WHERE id = ${ent1Id}::bigint`.execute(
+        tdb.ownerDb,
+      ),
+    ).rejects.toMatchObject({ code });
+  });
+
   it("stores object drift without a grant or an account and allows one open item per entitlement", async () => {
     const row = { run_id: runId, entitlement_id: ent1Id, kind: "object" };
     const open = await tdb.appDb

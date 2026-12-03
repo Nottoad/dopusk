@@ -26,19 +26,25 @@ import {
 import {
   type AdminCatalogListQuery,
   type AdminCatalogListResponse,
+  type AdminCatalogTagsQuery,
   type AdminEntitlementDetail,
   adminCatalogListQuerySchema,
   adminCatalogListResponseSchema,
+  adminCatalogTagsQuerySchema,
   adminEntitlementDetailSchema,
   adminEntitlementParamsSchema,
   type CatalogDetail,
   type CatalogListQuery,
   type CatalogListResponse,
+  type CatalogTagsQuery,
+  type CatalogTagsResponse,
   type CreateEntitlementBody,
   catalogDetailSchema,
   catalogGetParamsSchema,
   catalogListQuerySchema,
   catalogListResponseSchema,
+  catalogTagsQuerySchema,
+  catalogTagsResponseSchema,
   createEntitlementBodySchema,
   type DeleteEntitlementResponse,
   deleteEntitlementResponseSchema,
@@ -238,6 +244,10 @@ export interface ContractHandlers {
     HandlerBaseContext & { query: CatalogListQuery },
     CatalogListResponse
   >;
+  "catalog.tags": RouteHandler<
+    HandlerBaseContext & { query: CatalogTagsQuery },
+    CatalogTagsResponse
+  >;
   "catalog.get": RouteHandler<HandlerBaseContext & { params: { id: number } }, CatalogDetail>;
   "entitlements.holders": RouteHandler<
     HandlerBaseContext & {
@@ -249,6 +259,10 @@ export interface ContractHandlers {
   "adminCatalog.list": RouteHandler<
     HandlerBaseContext & { query: AdminCatalogListQuery },
     AdminCatalogListResponse
+  >;
+  "adminCatalog.tags": RouteHandler<
+    HandlerBaseContext & { query: AdminCatalogTagsQuery },
+    CatalogTagsResponse
   >;
   "adminEntitlements.get": RouteHandler<
     HandlerBaseContext & { params: { id: number } },
@@ -535,6 +549,11 @@ function registerRoutes(
       },
     )
     .get(
+      "/catalog/tags",
+      ({ request, headers, query }) => getHandler("catalog.tags")({ request, headers, query }),
+      { query: catalogTagsQuerySchema, response: withErrors(200, catalogTagsResponseSchema) },
+    )
+    .get(
       "/catalog/:id",
       ({ request, headers, params }) => getHandler("catalog.get")({ request, headers, params }),
       {
@@ -559,6 +578,11 @@ function registerRoutes(
         query: adminCatalogListQuerySchema,
         response: withErrors(200, adminCatalogListResponseSchema),
       },
+    )
+    .get(
+      "/admin/catalog/tags",
+      ({ request, headers, query }) => getHandler("adminCatalog.tags")({ request, headers, query }),
+      { query: adminCatalogTagsQuerySchema, response: withErrors(200, catalogTagsResponseSchema) },
     )
     .get(
       "/admin/entitlements/:id",
