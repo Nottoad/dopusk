@@ -85,8 +85,21 @@
     gap: var(--size-6);
   }
 
-  .summary + .ph-acts {
-    padding-left: 0;
+  .summary-fixed {
+    --summary-padding-block: var(--size-16);
+    --summary-divider: calc(var(--line-thin) * 0);
+    width: var(--size-360);
+    height: calc(
+      var(--summary-padding-block) *
+      2 +
+      var(--size-40) +
+      var(--size-6) +
+      var(--size-28) +
+      var(--summary-divider)
+    );
+    padding-block: var(--summary-padding-block);
+    justify-content: flex-start;
+    overflow: hidden;
   }
 
   .sum-top {
@@ -120,6 +133,45 @@
     font-size: var(--size-13);
     line-height: var(--size-20);
     color: var(--ink2);
+  }
+
+  .summary-fixed .sum-top {
+    flex: none;
+    height: var(--size-40);
+  }
+
+  .summary-fixed .sum-loading {
+    align-items: center;
+  }
+
+  .summary-fixed .sum-n {
+    flex: none;
+    max-width: 100%;
+  }
+
+  .summary-fixed .sum-n,
+  .summary-fixed .sum-u,
+  .sum-note {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .sum-foot {
+    flex: none;
+    height: var(--size-28);
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    gap: var(--size-6);
+  }
+
+  .sum-note {
+    max-height: 100%;
+    font-size: var(--size-12);
+    line-height: var(--size-20);
+    color: var(--muted);
   }
 
   .sbar {
@@ -174,6 +226,21 @@
     white-space: nowrap;
   }
 
+  .sum-foot .sleg {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .sum-foot .sleg > span {
+    display: inline;
+  }
+
+  .sum-foot .sleg > span + span {
+    margin-inline-start: var(--size-8);
+  }
+
   .sleg b {
     font-weight: 600;
     color: var(--ink);
@@ -208,6 +275,12 @@
     background: var(--err);
   }
 
+  .sum-foot .sleg .sdot {
+    display: inline-block;
+    margin-inline-end: var(--size-6);
+    vertical-align: middle;
+  }
+
   .sleg .warn-tx {
     color: var(--warn);
     font-weight: 500;
@@ -226,6 +299,19 @@
   .ph-tabs .tab {
     height: var(--size-43);
     margin-bottom: 0;
+  }
+
+  .ph-sk-line {
+    height: 1lh;
+    display: flex;
+    align-items: center;
+  }
+
+  .ph-sk-tabs {
+    height: var(--size-43);
+    display: flex;
+    align-items: center;
+    gap: var(--size-12);
   }
 
   @variant app-hide-sidebar {
@@ -249,6 +335,11 @@
       min-width: 0;
       border-top: var(--line-thin) solid var(--line);
     }
+
+    .summary-fixed {
+      --summary-divider: var(--line-thin);
+      width: 100%;
+    }
   }
 
   @variant app-mobile {
@@ -265,6 +356,10 @@
 
     .summary {
       padding: var(--size-12) var(--size-16);
+    }
+
+    .summary-fixed {
+      --summary-padding-block: var(--size-12);
     }
 
     .ph-tabs .tabs {
