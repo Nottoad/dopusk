@@ -53,6 +53,13 @@ export const GOOGLE_WORKSPACE_CONNECTOR_SCHEMA: ConnectorSchema<GoogleWorkspaceE
   type: GOOGLE_WORKSPACE_CONNECTOR_TYPE,
   capabilities: [],
   externalRef: googleWorkspaceExternalRefSchema,
+  namingPath(object) {
+    if (!object.startsWith("group:")) return null;
+    const email = emailSchema.safeParse(object.slice("group:".length));
+    if (!email.success) return null;
+    const at = email.data.lastIndexOf("@");
+    return `${email.data.slice(at + 1)}/${email.data.slice(0, at)}`;
+  },
   accountDirectory: "external",
   credentialLabel: "service_account_key",
   credentialName: "Google Workspace service account key",

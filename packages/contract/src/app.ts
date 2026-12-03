@@ -100,6 +100,16 @@ import {
   revokeGrantResponseSchema,
 } from "./schemas/grants";
 import {
+  type HierarchyPatch,
+  type HierarchyPreviewResponse,
+  type HierarchyResponse,
+  hierarchyPatchSchema,
+  hierarchyPreviewResponseSchema,
+  hierarchyResponseSchema,
+  type UpdateHierarchyBody,
+  updateHierarchyBodySchema,
+} from "./schemas/hierarchy";
+import {
   type ImportGroupsApplyBody,
   type ImportGroupsApplyResponse,
   type ImportGroupsPreviewQuery,
@@ -458,6 +468,16 @@ export interface ContractHandlers {
   "adminSettings.update": RouteHandler<
     HandlerBaseContext & { body: UpdateAdminSettingsBody },
     UpdateAdminSettingsResponse
+  >;
+
+  "hierarchy.get": RouteHandler<HandlerBaseContext, HierarchyResponse>;
+  "hierarchy.update": RouteHandler<
+    HandlerBaseContext & { body: UpdateHierarchyBody },
+    HierarchyResponse
+  >;
+  "hierarchy.preview": RouteHandler<
+    HandlerBaseContext & { body: HierarchyPatch },
+    HierarchyPreviewResponse
   >;
 
   "setup.get": RouteHandler<HandlerBaseContext, SetupStateResponse>;
@@ -1091,6 +1111,21 @@ function registerRoutes(
         body: updateAdminSettingsBodySchema,
         response: withErrors(200, updateAdminSettingsResponseSchema),
       },
+    )
+    .get(
+      "/admin/hierarchy",
+      ({ request, headers }) => getHandler("hierarchy.get")({ request, headers }),
+      { response: withErrors(200, hierarchyResponseSchema) },
+    )
+    .put(
+      "/admin/hierarchy",
+      ({ request, headers, body }) => getHandler("hierarchy.update")({ request, headers, body }),
+      { body: updateHierarchyBodySchema, response: withErrors(200, hierarchyResponseSchema) },
+    )
+    .post(
+      "/admin/hierarchy/preview",
+      ({ request, headers, body }) => getHandler("hierarchy.preview")({ request, headers, body }),
+      { body: hierarchyPatchSchema, response: withErrors(200, hierarchyPreviewResponseSchema) },
     )
     .get("/admin/setup", ({ request, headers }) => getHandler("setup.get")({ request, headers }), {
       response: withErrors(200, setupStateResponseSchema),

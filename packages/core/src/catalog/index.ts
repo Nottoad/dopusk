@@ -3,6 +3,7 @@ export {
   loadForbiddenSnapshotRoles,
   validateExternalRef,
 } from "./external-ref";
+export { previewHierarchy } from "./hierarchy-preview";
 export {
   setEntitlementOwners,
   setSystemOwners,

@@ -33,6 +33,7 @@ type PostgresExternalRef = z.output<typeof postgresExternalRef>;
 export const POSTGRES_CONNECTOR_SCHEMA: ConnectorSchema<PostgresExternalRef> = {
   type: POSTGRES_CONNECTOR_TYPE,
   externalRef: postgresExternalRef,
+  namingPath: (object) => (postgresRoleName.safeParse(object).success ? object : null),
   capabilities: ["ensureAccount", "disableAccount"],
   accountDirectory: "external",
   credentialName: "PostgreSQL connection",

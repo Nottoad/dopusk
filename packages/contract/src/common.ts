@@ -185,6 +185,8 @@ export type PersonStatus = z.infer<typeof personStatusSchema>;
 export const approvalClassSchema = z.enum(["standard", "privileged"]);
 export type ApprovalClass = z.infer<typeof approvalClassSchema>;
 
+export const coverSourceSchema = z.enum(["structure", "name", "admin"]);
+
 export const termPolicySchema = z.enum(["class", "fixed", "perpetual"]);
 export type TermPolicy = z.infer<typeof termPolicySchema>;
 

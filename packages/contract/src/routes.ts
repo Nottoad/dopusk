@@ -475,6 +475,25 @@ export const ROUTES = {
     caller: "admin",
   },
 
+  "hierarchy.get": {
+    method: "GET",
+    path: "/api/admin/hierarchy",
+    access: "admin",
+    caller: "admin",
+  },
+  "hierarchy.update": {
+    method: "PUT",
+    path: "/api/admin/hierarchy",
+    access: "admin",
+    caller: "admin",
+  },
+  "hierarchy.preview": {
+    method: "POST",
+    path: "/api/admin/hierarchy/preview",
+    access: "admin",
+    caller: "admin",
+  },
+
   "setup.get": {
     method: "GET",
     path: "/api/admin/setup",
