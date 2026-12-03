@@ -18,6 +18,7 @@ import {
   MiniProgress,
   MoreHorizontalIcon,
   PageHead,
+  PageHeadSkeleton,
   Panel,
   PanelBody,
   PanelFooter,
@@ -28,6 +29,7 @@ import {
   SelectField,
   StatusBadge,
   Summary,
+  type SummaryProps,
   Switch,
   SYSTEM_GLYPHS,
   SystemMark,
@@ -240,6 +242,65 @@ const SAMPLE_ROWS: readonly SampleGrantRow[] = [
   },
 ];
 
+function SummaryShowcase() {
+  const { t } = useI18n();
+  const summaryLabel = t("kit.section.summary");
+  const examples: SummaryProps[] = [
+    { state: "loading", label: t("common.loadingMore") },
+    {
+      state: "ready",
+      label: t("kit.summary.breakdown"),
+      figure: 29,
+      unit: t("requests.summaryGrantedUnitOther", { total: 49 }),
+      segments: [
+        { tone: "now", value: 7, label: t("requests.summarySegNeedsDecision") },
+        { tone: "now-o", value: 5, label: t("requests.summarySegPending") },
+        { tone: "err", value: 4, label: t("requests.summarySegFailed") },
+        { tone: "warn", value: 3, label: t("requests.summarySegRejected") },
+        { tone: "neutral", value: 1, label: t("requests.summarySegCancelled") },
+        { tone: "ink", value: 29, label: t("requests.summarySegGranted") },
+      ],
+    },
+    {
+      state: "ready",
+      label: t("kit.summary.note"),
+      figure: 9,
+      unit: t("kit.summary.unit"),
+      note: t("kit.table.footerNote"),
+    },
+    {
+      state: "ready",
+      label: t("kit.summary.count"),
+      figure: t("common.countPlus", { count: 50 }),
+      unit: t("kit.summary.unit"),
+    },
+    { state: "unavailable", label: t("kit.state.emptyTitle") },
+  ];
+
+  return (
+    <>
+      <Panel>
+        <PanelHeader title={summaryLabel} />
+        <PanelBody>
+          <div className="divide-y divide-line" data-summary-examples="">
+            {examples.map((example) => (
+              <div key={example.label}>
+                <div className="ph-main">
+                  <div className="ph-text">
+                    <h3 className="h2">{example.label}</h3>
+                  </div>
+                  <Summary {...example} />
+                </div>
+              </div>
+            ))}
+          </div>
+        </PanelBody>
+      </Panel>
+      <PageHeadSkeleton summaryLabel={summaryLabel} crumbs lead who actions tabs />
+    </>
+  );
+}
+
 function KitPage() {
   const { t, locale } = useI18n();
   const { productName } = Route.useRouteContext();
@@ -429,10 +490,10 @@ function KitPage() {
         lead={t("kit.lead", { name: productName })}
         summary={
           <Summary
+            state="ready"
+            label={t("kit.summary.unit")}
             figure={9}
             unit={t("kit.summary.unit")}
-            tone="default"
-            ariaLabel={t("kit.summary.unit")}
             segments={[
               { tone: "ink", value: 6, label: t("kit.summary.noExpiry") },
               { tone: "warn", value: 3, label: t("kit.summary.withExpiry") },
@@ -478,6 +539,8 @@ function KitPage() {
         </Panel>
       ) : (
         <>
+          <SummaryShowcase />
+
           <Panel>
             <PanelHeader
               title={t("kit.section.typography")}

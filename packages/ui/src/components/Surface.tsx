@@ -1,52 +1,6 @@
 import type { CSSProperties, ReactNode } from "react";
-
-export interface SummarySegment {
-  tone: "ink" | "now" | "now-o" | "warn" | "err" | "neutral";
-  value: number;
-  label: string;
-}
-
-export interface SummaryProps {
-  figure: string | number;
-  unit: string;
-  tone?: "default" | "now" | "warn" | "err";
-  segments?: readonly SummarySegment[];
-  ariaLabel?: string;
-}
-
-export function Summary({ figure, unit, tone = "default", segments, ariaLabel }: SummaryProps) {
-  const numClass = tone === "default" ? "sum-n" : `sum-n ${tone}`;
-
-  return (
-    <section className="summary" aria-label={ariaLabel}>
-      <div className="sum-top">
-        <span className={numClass}>{figure}</span>
-        <span className="sum-u">{unit}</span>
-      </div>
-      {segments && segments.length > 0 ? (
-        <>
-          <div className="sbar" aria-hidden="true">
-            {segments.map((seg, idx) => (
-              <i
-                key={idx}
-                className={seg.tone === "neutral" ? undefined : seg.tone}
-                style={{ "--summary-segment": seg.value } as CSSProperties}
-              />
-            ))}
-          </div>
-          <div className="sleg">
-            {segments.map((seg, idx) => (
-              <span key={idx}>
-                <i className={seg.tone === "neutral" ? "sdot" : `sdot ${seg.tone}`} />
-                <b>{seg.value}</b> {seg.label}
-              </span>
-            ))}
-          </div>
-        </>
-      ) : null}
-    </section>
-  );
-}
+import { Skeleton } from "./Skeleton";
+import { Summary } from "./Summary";
 
 export interface PageHeadProps {
   crumbs?: ReactNode;
@@ -58,14 +12,23 @@ export interface PageHeadProps {
   tabs?: ReactNode;
 }
 
-export function PageHead({ crumbs, title, lead, who, summary, actions, tabs }: PageHeadProps) {
+function PageHeadFrame({
+  crumbs,
+  title,
+  lead,
+  who,
+  summary,
+  actions,
+  tabs,
+  busy,
+}: PageHeadProps & { busy?: boolean }) {
   return (
-    <header className="page-head">
+    <header className="page-head" aria-busy={busy}>
       <div className="ph-main">
         <div className="ph-text">
           {crumbs ? <div className="crumbs">{crumbs}</div> : null}
-          <h1 className="h1">{title}</h1>
-          {lead ? <p className="lead">{lead}</p> : null}
+          {title}
+          {lead}
           {who ? <div className="who">{who}</div> : null}
         </div>
         {summary ?? null}
@@ -73,6 +36,64 @@ export function PageHead({ crumbs, title, lead, who, summary, actions, tabs }: P
       </div>
       {tabs ? <div className="ph-tabs">{tabs}</div> : null}
     </header>
+  );
+}
+
+export function PageHead({ title, lead, ...props }: PageHeadProps) {
+  return (
+    <PageHeadFrame
+      {...props}
+      title={<h1 className="h1">{title}</h1>}
+      lead={lead ? <p className="lead">{lead}</p> : null}
+    />
+  );
+}
+
+export interface PageHeadSkeletonProps {
+  summaryLabel: string;
+  crumbs?: boolean;
+  lead?: boolean;
+  who?: boolean;
+  actions?: boolean;
+  tabs?: boolean;
+}
+
+export function PageHeadSkeleton({
+  summaryLabel,
+  crumbs,
+  lead,
+  who,
+  actions,
+  tabs,
+}: PageHeadSkeletonProps) {
+  return (
+    <PageHeadFrame
+      busy
+      crumbs={crumbs && <Skeleton className="max-w-(--size-120)" />}
+      title={
+        <div className="h1 ph-sk-line">
+          <Skeleton className="h-(--size-20) max-w-(--size-240)" />
+        </div>
+      }
+      lead={
+        lead && (
+          <div className="lead ph-sk-line">
+            <Skeleton className="h-ui-12 max-w-(--size-320)" />
+          </div>
+        )
+      }
+      who={who && <Skeleton className="max-w-(--size-160)" />}
+      summary={<Summary state="loading" label={summaryLabel} />}
+      actions={actions && <Skeleton className="h-(--size-36) w-ui-80 app-mobile:h-(--size-44)" />}
+      tabs={
+        tabs && (
+          <div className="ph-sk-tabs">
+            <Skeleton className="max-w-ui-80" />
+            <Skeleton className="max-w-ui-80" />
+          </div>
+        )
+      }
+    />
   );
 }
 
@@ -197,10 +218,6 @@ export function TermBar({ dateLabel, remainingLabel, ratio, tone = "default" }: 
       <span className="sm mu">{remainingLabel}</span>
     </div>
   );
-}
-
-export function Skeleton({ className }: { className?: string }) {
-  return <div className={className ? `sk ${className}` : "sk"} aria-hidden="true" />;
 }
 
 export function SkeletonRows({ rows = 4 }: { rows?: number }) {
