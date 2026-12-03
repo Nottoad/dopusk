@@ -16,13 +16,13 @@ Without Kubernetes, [`deploy/compose/minimal`](../deploy/compose/minimal/README.
 
 ## Try it in GitHub Codespaces
 
-To look around before installing, [open the repository in GitHub Codespaces](https://codespaces.new/Nottoad/dopusk?quickstart=1) (the button in the [README](../README.md)). The dev container in [`.devcontainer/`](../.devcontainer/devcontainer.json) starts the local stand from the published image `ghcr.io/nottoad/dopusk:main` without building it and seeds the sample catalog: the same stand, test accounts and walkthrough as in the [Quick start](../README.md#quick-start).
+To look around before installing, [open the repository in GitHub Codespaces](https://codespaces.new/Nottoad/dopusk?quickstart=1) (the button in the [README](../README.md)). The [dev container](../.devcontainer/devcontainer.json) starts the stand from `ghcr.io/nottoad/dopusk:latest` and seeds the sample catalog. The tag follows the latest release from `main` and refreshes when the stand starts. Use the test accounts and walkthrough from the [Quick start](../README.md#quick-start).
 
 - The first start takes several minutes: the codespace is created, `bun install` runs, the stand images are pulled and the Keycloak realm is imported. The panel opens in a new browser tab once port 3000 answers; the creation log ends with the addresses and the test accounts.
 - Inside a codespace the stand answers at forwarded addresses instead of `localhost`: `https://<codespace>-3000.app.github.dev` for the panel, `-8080` for Keycloak and `-8025` for Mailpit. Sign-in, links in emails and `stand:seed` use them, and the **Ports** tab lists all three. In the Quick start steps, use them in place of `http://localhost:<port>`.
 - The ports stay private: only you, signed in to GitHub, can open them. Keep them private, since the stand uses the fixture passwords.
 - The codespace runs on your GitHub account and uses your Codespaces quota; the repository has no prebuilds. Stop or delete the codespace when you are done.
-- The `stand:*` commands work in the codespace terminal as on your machine and keep using the published image. To run your own changes, rebuild it with `DOPUSK_STAND_SKIP_BUILD= bun run stand:up`.
+- The `stand:*` commands in the codespace use the published image by default. To run your own changes, build a local image with `DOPUSK_STAND_IMAGE=dopusk:stand DOPUSK_STAND_SKIP_BUILD= bun run stand:up`.
 
 ## What you need
 

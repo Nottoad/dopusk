@@ -72,8 +72,8 @@ export interface InstallMethod {
   icon: IconName;
   label: string;
   summary: string;
-  commands: string[];
-  link: RepoLink;
+  commands?: string[];
+  link: RepoLink | { label: string; href: string };
 }
 
 /** Copy of one locale. Inline `code` in backticks is rendered in mono; everything else is text. */

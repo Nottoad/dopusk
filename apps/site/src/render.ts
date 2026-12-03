@@ -294,8 +294,8 @@ export function renderHome(m: Messages, all: readonly Messages[], asset: AssetUr
     .map(
       (o) => `<div class="site-inst-panel" data-install="${o.id}">
 <p class="site-inst-sum">${inline(o.summary)}</p>
-<pre class="site-pre" tabindex="0"><code>${o.commands.map(esc).join("\n")}</code></pre>
-<div class="site-inst-act"><a class="btn p m" href="${repoUrl(o.link.path)}">${esc(o.link.label)} ${icon("arrowUpRight", 15)}</a></div>
+${o.commands ? `<pre class="site-pre" tabindex="0"><code>${o.commands.map(esc).join("\n")}</code></pre>` : ""}
+<div class="site-inst-act"><a class="btn p m" href="${esc("href" in o.link ? o.link.href : repoUrl(o.link.path))}">${esc(o.link.label)} ${icon("arrowUpRight", 15)}</a></div>
 </div>`,
     )
     .join("");

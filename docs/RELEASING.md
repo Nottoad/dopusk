@@ -21,6 +21,7 @@ Releases use CalVer `YYYY.M.MICRO`: `2026.12.1`, `2026.12.2`, `2027.1.1`.
 Image tags:
 
 - `latest` is the last release from `main`. A fix of a past series does not move it.
+- The Codespaces dev container uses `ghcr.io/nottoad/dopusk:latest`. Docker Compose checks the tag when the stand starts, so each release from `main` reaches new and restarted Codespaces without an edit to `.devcontainer/`.
 - `main` and `sha-<short>` are snapshots of `main` for development, not for installations.
 - The full commit hash is the tag the Release workflow promotes.
 

@@ -1,0 +1,155 @@
+name: Deployment smoke
+
+on:
+  pull_request:
+    paths:
+      - "deploy/**"
+      - ".github/workflows/**"
+  push:
+    branches:
+      - main
+      - "release/*"
+    paths:
+      - "deploy/**"
+      - ".github/workflows/**"
+
+permissions:
+  contents: read
+
+env:
+  DOPUSK_VERSION: latest
+
+jobs:
+  compose:
+    name: Start minimal Docker Compose
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Start the stack and check healthz
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp -R deploy/compose/minimal "$RUNNER_TEMP/compose-smoke"
+          cd "$RUNNER_TEMP/compose-smoke"
+          install -m 644 config.example.yaml config.yaml
+          # Disposable values for the private Compose project.
+          cat > fixtures.env <<'EOF'
+          DOPUSK_HTTP_PORT=0
+          DOPUSK_BOOTSTRAP_ADMIN=admin@example.com
+          DOPUSK_AUTH_SECRET=compose-smoke-fixture-session-secret
+          DOPUSK_OIDC_CLIENT_SECRET=fixture-oidc
+          DOPUSK_KEYCLOAK_CLIENT_SECRET=fixture-keycloak
+          GITLAB_ADMIN_TOKEN=fixture-gitlab
+          DOPUSK_DB_OWNER_PASSWORD=fixture-owner
+          DOPUSK_DB_APP_PASSWORD=fixture-app
+          EOF
+          compose=(docker compose --env-file fixtures.env -p dopusk-compose-smoke)
+          "${compose[@]}" config -q
+          "${compose[@]}" up -d --wait --wait-timeout 180
+          api=$("${compose[@]}" port api 3000)
+          status=$(curl --fail --silent --show-error --max-time 10 --output /dev/null --write-out '%{http_code}' "http://$api/healthz")
+          echo "Minimal Compose /healthz: HTTP $status"
+          test "$status" = 200
+
+      - name: Remove the Compose project
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -f "$RUNNER_TEMP/compose-smoke/fixtures.env" ]]; then
+            cd "$RUNNER_TEMP/compose-smoke"
+            docker compose --env-file fixtures.env -p dopusk-compose-smoke down -v --remove-orphans
+          fi
+
+  chart:
+    name: Install Helm chart in kind
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      KIND_CLUSTER: dopusk-chart-smoke
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Start kind and PostgreSQL
+        shell: bash
+        env:
+          KUBECONFIG: ${{ runner.temp }}/dopusk-chart-smoke.kubeconfig
+        run: |
+          set -euo pipefail
+          kind create cluster --name "$KIND_CLUSTER" --kubeconfig "$KUBECONFIG" --wait 90s
+          kubectl create namespace smoke
+          kubectl -n smoke run postgres --image=postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328 \
+            --labels=app.kubernetes.io/name=postgres --port=5432 \
+            --env=POSTGRES_DB=dopusk --env=POSTGRES_USER=dopusk --env=POSTGRES_PASSWORD=fixture-owner
+          kubectl -n smoke expose pod postgres --port=5432
+          kubectl -n smoke wait --for=condition=Ready pod/postgres --timeout=90s
+          kubectl -n smoke exec postgres -- timeout 30 sh -c 'until pg_isready -h 127.0.0.1 -U dopusk -d dopusk; do sleep 1; done'
+          kubectl -n smoke exec postgres -- psql -v ON_ERROR_STOP=1 -U dopusk -d dopusk \
+            -c "CREATE ROLE dopusk_app LOGIN PASSWORD 'fixture-app'"
+
+      - name: Install the chart and wait for readiness
+        shell: bash
+        env:
+          KUBECONFIG: ${{ runner.temp }}/dopusk-chart-smoke.kubeconfig
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/chart-smoke-values.yaml" <<'EOF'
+          bootstrapAdmin: admin@example.com
+          systems:
+            - code: keycloak
+              name: Keycloak
+              type: keycloak
+              connection:
+                baseUrl: https://idp.example.com
+                realm: main
+                clientId: dopusk-service
+              secrets:
+                clientSecretEnv: DOPUSK_KEYCLOAK_CLIENT_SECRET
+          api:
+            replicas: 1
+          secrets:
+            create: true
+            api:
+              stringData:
+                DOPUSK_DATABASE_URL: postgres://dopusk_app:fixture-app@postgres:5432/dopusk
+                DOPUSK_AUTH_SECRET: chart-smoke-fixture-session-secret
+                DOPUSK_OIDC_CLIENT_SECRET: fixture-oidc
+            worker:
+              stringData:
+                DOPUSK_DATABASE_URL: postgres://dopusk_app:fixture-app@postgres:5432/dopusk
+                DOPUSK_KEYCLOAK_CLIENT_SECRET: fixture-keycloak
+            migrate:
+              stringData:
+                DOPUSK_DATABASE_URL: postgres://dopusk:fixture-owner@postgres:5432/dopusk
+          networkPolicy:
+            api:
+              database: &database
+                podSelector:
+                  matchLabels:
+                    app.kubernetes.io/name: postgres
+              idp:
+                ipBlock:
+                  cidr: 198.51.100.10/32
+            worker:
+              database: *database
+            migrate:
+              database: *database
+          EOF
+          helm install dopusk deploy/chart --namespace smoke -f "$RUNNER_TEMP/chart-smoke-values.yaml" \
+            --set-string image.tag="$DOPUSK_VERSION" --wait --timeout 150s
+          kubectl -n smoke get job/dopusk-migrate deployment/dopusk-api deployment/dopusk-worker
+
+      - name: Delete the kind cluster
+        if: always()
+        shell: bash
+        env:
+          KUBECONFIG: ${{ runner.temp }}/dopusk-chart-smoke.kubeconfig
+        run: kind delete cluster --name "$KIND_CLUSTER" --kubeconfig "$KUBECONFIG"
