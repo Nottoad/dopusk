@@ -238,6 +238,9 @@ When polling a connection check, the systems list, system detail and setup show 
 | `postgres_group_role` | existing unprivileged NOLOGIN roles for all configured groups |
 | `postgres_role_admin_option` | ADMIN OPTION on all configured PostgreSQL group roles |
 | `postgres_role_isolation` | INHERIT FALSE and SET FALSE on all configured PostgreSQL group roles |
+| `policy_view` | view the network policy |
+| `policy_manage` | edit the network policy |
+| `users_manage` | manage users |
 
 | Warning | EN text |
 |---|---|
@@ -257,6 +260,9 @@ When polling a connection check, the systems list, system detail and setup show 
 | `level_roles_missing` | some level roles are missing in the system |
 | `postgres_provider_connector_required` | Yandex Managed PostgreSQL requires its provider connector |
 | `postgres_role_writable` | some configured PostgreSQL roles have write privileges in this database |
+| `policy_read_only` | the network policy is read-only |
+| `policy_externally_managed` | the network policy is managed externally |
+| `policy_group_missing` | some configured groups are missing from the network policy |
 
 ### 4.5. Reconciliation
 

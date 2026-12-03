@@ -93,6 +93,9 @@ export const reason = {
     "ADMIN OPTION для всех настроенных групповых ролей PostgreSQL",
   "reason.checkPermission.postgres_role_isolation":
     "INHERIT FALSE и SET FALSE для всех настроенных групповых ролей PostgreSQL",
+  "reason.checkPermission.policy_view": "просмотр политики сети",
+  "reason.checkPermission.policy_manage": "изменение политики сети",
+  "reason.checkPermission.users_manage": "управление пользователями",
   "reason.checkWarning.server_error": "система не обработала запрос",
   "reason.checkWarning.response_forbidden": "система отклонила запрос служебной учётной записи",
   "reason.checkWarning.unexpected_response": "система вернула нестандартный ответ",
@@ -116,6 +119,10 @@ export const reason = {
     "для Yandex Managed PostgreSQL требуется коннектор провайдера",
   "reason.checkWarning.postgres_role_writable":
     "у некоторых настроенных ролей PostgreSQL есть права записи в этой базе",
+  "reason.checkWarning.policy_read_only": "политика сети доступна только для чтения",
+  "reason.checkWarning.policy_externally_managed": "политикой сети управляет внешний инструмент",
+  "reason.checkWarning.policy_group_missing":
+    "в политике сети отсутствуют некоторые настроенные группы",
   "reason.checkWarning.token_details_unavailable": "система не отдаёт сведения о токене",
 
   "reason.drift.extra": "лишнее право",

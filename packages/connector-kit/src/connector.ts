@@ -76,6 +76,9 @@ export const CONNECTION_CHECK_PERMISSIONS = [
   "postgres_group_role",
   "postgres_role_admin_option",
   "postgres_role_isolation",
+  "policy_view",
+  "policy_manage",
+  "users_manage",
 ] as const;
 export type ConnectionCheckPermission = (typeof CONNECTION_CHECK_PERMISSIONS)[number];
 
@@ -96,6 +99,9 @@ export const CONNECTION_CHECK_WARNINGS = [
   "level_roles_missing",
   "postgres_provider_connector_required",
   "postgres_role_writable",
+  "policy_read_only",
+  "policy_externally_managed",
+  "policy_group_missing",
 ] as const;
 export type ConnectionCheckWarning = (typeof CONNECTION_CHECK_WARNINGS)[number];
 

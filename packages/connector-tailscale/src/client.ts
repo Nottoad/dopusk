@@ -12,6 +12,14 @@ interface PolicyClient {
   revoke(account: ConnectorAccount, ref: ExternalRef): Promise<MutationResult>;
 }
 
+export function normalizePolicyAccount(value: string, allowLocalAccount: boolean): string | null {
+  const key = value.trim().toLowerCase();
+  return /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9.-]*$/.test(key) &&
+    (allowLocalAccount || !key.endsWith("@"))
+    ? key
+    : null;
+}
+
 export function createPolicyClient<Snapshot extends { readonly text: string }>(
   groups: readonly string[],
   allowLocalAccount: boolean,
@@ -33,11 +41,8 @@ export function createPolicyClient<Snapshot extends { readonly text: string }>(
     operation: "add" | "remove",
   ): Promise<MutationResult> {
     requireScope(object);
-    const key = account.externalId.trim().toLowerCase();
-    if (
-      !/^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9.-]*$/.test(key) ||
-      (!allowLocalAccount && key.endsWith("@"))
-    ) {
+    const key = normalizePolicyAccount(account.externalId, allowLocalAccount);
+    if (!key) {
       throw new ConnectorError(
         "permanent",
         "account_missing",

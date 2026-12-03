@@ -50,6 +50,9 @@ export const WRITING_REASON_CODES = {
     "postgres_group_role",
     "postgres_role_admin_option",
     "postgres_role_isolation",
+    "policy_view",
+    "policy_manage",
+    "users_manage",
   ],
   checkWarning: [
     "server_error",
@@ -68,6 +71,9 @@ export const WRITING_REASON_CODES = {
     "level_roles_missing",
     "postgres_provider_connector_required",
     "postgres_role_writable",
+    "policy_read_only",
+    "policy_externally_managed",
+    "policy_group_missing",
   ],
   connector: [
     "account_missing",

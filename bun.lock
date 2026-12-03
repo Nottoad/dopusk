@@ -152,6 +152,7 @@
         "@dopusk/connector-kit": "workspace:*",
         "@dopusk/connector-postgres": "workspace:*",
         "@dopusk/connector-ssh-ca": "workspace:*",
+        "@dopusk/connector-tailscale": "workspace:*",
         "@dopusk/core": "workspace:*",
         "@dopusk/db": "workspace:*",
         "@dopusk/notify": "workspace:*",

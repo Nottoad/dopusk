@@ -59,6 +59,21 @@ describe("HuJSON policy membership", () => {
     });
   });
 
+  test("normalizes the requested address for inserts and existing memberships", () => {
+    const mixed = " New@Example.com ";
+    const empty = '{"groups":{"group:staff":[]}}';
+    const populated = '{"groups":{"group:staff":["new@example.com"]}}';
+    expect(editPolicyMembership(populated, group, mixed, "add")).toEqual({ result: "already" });
+    expect(editPolicyMembership(populated, group, mixed, "remove")).toEqual({
+      result: "changed",
+      text: empty,
+    });
+    expect(editPolicyMembership(empty, group, mixed, "add")).toEqual({
+      result: "changed",
+      text: populated,
+    });
+  });
+
   test("adds a member to a previously empty group", () => {
     expect(editPolicyMembership(policy("      // keep\r\n"), group, account, "add")).toEqual({
       result: "changed",

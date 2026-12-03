@@ -90,6 +90,9 @@ export const reason = {
     "ADMIN OPTION on all configured PostgreSQL group roles",
   "reason.checkPermission.postgres_role_isolation":
     "INHERIT FALSE and SET FALSE on all configured PostgreSQL group roles",
+  "reason.checkPermission.policy_view": "view the network policy",
+  "reason.checkPermission.policy_manage": "edit the network policy",
+  "reason.checkPermission.users_manage": "manage users",
   "reason.checkWarning.server_error": "the system did not process the request",
   "reason.checkWarning.response_forbidden": "the system refused a service account request",
   "reason.checkWarning.unexpected_response": "the system returned an unexpected response",
@@ -113,6 +116,10 @@ export const reason = {
     "Yandex Managed PostgreSQL requires its provider connector",
   "reason.checkWarning.postgres_role_writable":
     "some configured PostgreSQL roles have write privileges in this database",
+  "reason.checkWarning.policy_read_only": "the network policy is read-only",
+  "reason.checkWarning.policy_externally_managed": "the network policy is managed externally",
+  "reason.checkWarning.policy_group_missing":
+    "some configured groups are missing from the network policy",
   "reason.checkWarning.token_details_unavailable": "the system does not expose token details",
 
   "reason.drift.extra": "extra access",

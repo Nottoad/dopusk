@@ -27,13 +27,23 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 export function readPolicyGroup(source: string, object: string): PolicyGroup {
-  const { tokens, value } = parseHujson(source);
-  if (!isRecord(value) || !isRecord(value.groups)) throw groupMissing();
+  const policy = parseHujson(source);
+  const group = findPolicyGroup(policy, object);
+  if (!group) throw groupMissing();
+  return group;
+}
+
+function findPolicyGroup(
+  { tokens, value }: ReturnType<typeof parseHujson>,
+  object: string,
+): PolicyGroup | undefined {
+  if (!isRecord(value)) throw groupMissing();
 
   const groupsIndex = objectValueIndex(tokens, 0, "groups");
-  if (groupsIndex === undefined || tokens[groupsIndex]?.text !== "{") throw groupMissing();
+  if (groupsIndex === undefined) return undefined;
+  if (!isRecord(value.groups) || tokens[groupsIndex]?.text !== "{") throw groupMissing();
   const groupIndex = objectValueIndex(tokens, groupsIndex, object);
-  if (groupIndex === undefined) throw groupMissing();
+  if (groupIndex === undefined) return undefined;
 
   const open = tokens[groupIndex];
   if (open?.text !== "[") throw groupMissing();
@@ -54,6 +64,20 @@ export function readPolicyGroup(source: string, object: string): PolicyGroup {
     index += comma ? 2 : 1;
   }
   throw groupMissing();
+}
+
+export function readPolicyGroups(source: string, objects: ReadonlySet<string>) {
+  const policy = parseHujson(source);
+  const groups = new Map<string, readonly string[]>();
+  for (const object of objects) {
+    const group = findPolicyGroup(policy, object);
+    if (group)
+      groups.set(
+        object,
+        group.members.map(({ value }) => value),
+      );
+  }
+  return { groups, value: policy.value };
 }
 
 function splice(source: string, start: number, end: number, replacement: string): string {
@@ -151,9 +175,10 @@ export function assertPolicyEdit(
 export function editPolicyMembership(
   source: string,
   object: string,
-  account: string,
+  address: string,
   operation: Operation,
 ): { result: "already" } | { result: "changed"; text: string } {
+  const account = address.trim().toLowerCase();
   const group = readPolicyGroup(source, object);
   const values = group.members.map(({ value }) => value);
   const index = values.findIndex((value) => value.toLowerCase() === account);
