@@ -78,6 +78,7 @@ const CONNECTOR_LABEL_KEYS: ReadonlyMap<string, TranslationKey> = new Map([
   ["keycloak", "systemDetail.connection.connectorKeycloak"],
   ["gitlab", "systemDetail.connection.connectorGitlab"],
   ["google-workspace", "systemDetail.connection.connectorGoogleWorkspace"],
+  ["kubernetes", "systemDetail.connection.connectorKubernetes"],
   [SSH_CA_CONNECTOR_TYPE, "systemDetail.connection.connectorSshCa"],
 ]);
 
@@ -94,6 +95,14 @@ const PARAM_LABEL_KEYS: ReadonlyMap<string, TranslationKey> = new Map([
   ["scope.groupDomain", "systemDetail.connection.param.groupDomain"],
   ["forbiddenGroups", "systemDetail.connection.param.forbiddenGroups"],
   ["scope.projects", "systemDetail.connection.param.scopeProjects"],
+  ["server", "systemDetail.connection.param.kubernetesServer"],
+  ["scope.namespaces", "systemDetail.connection.param.kubernetesNamespaces"],
+  ["levels", "systemDetail.connection.param.kubernetesLevels"],
+  ["subject.claim", "systemDetail.connection.param.kubernetesClaim"],
+  ["subject.prefix", "systemDetail.connection.param.kubernetesPrefix"],
+  ["denyNamespaces", "systemDetail.connection.param.kubernetesDeniedNamespaces"],
+  ["protectedSubjects", "systemDetail.connection.param.kubernetesProtectedUsers"],
+  ["caCert", "systemDetail.connection.param.kubernetesCaCert"],
   ["scope.usernamePrefix", "systemDetail.connection.param.scopeUsernamePrefix"],
   ["protectedAccounts", "systemDetail.connection.param.protectedAccounts"],
   ["nameFormat", "systemDetail.connection.param.nameFormat"],
