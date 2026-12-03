@@ -1,27 +1,9 @@
 {
   "schema": 1,
-  "installationId": "6f1c2a9e-4b7d-4e21-9a3f-0c5d8e7b1a24",
-  "version": "2026.12.3",
-  "revision": "92d327887afc",
-  "deployment": "compose",
-  "arch": "amd64",
-  "postgresMajor": 18,
-  "language": "ru",
-  "setupCompleted": true,
-  "size": {
-    "people": "51-200",
-    "activePeople30d": "11-50",
-    "systems": "1-10",
-    "catalogItems": "51-200",
-    "activeGrants": "201-1000",
-    "requests30d": "11-50"
-  },
-  "connectors": { "keycloak": "1-10", "gitlab": "1-10" },
-  "reconcile": { "off": "0", "observe": "11-50", "enforce": "1-10" },
-  "features": {
-    "emailNotify": true,
-    "chatChannels": false,
-    "registrationMode": "closed",
-    "approvalsMode": "owner_or_admin"
-  }
+  "installationId": "00000000-0000-4000-8000-000000000000",
+  "version": null,
+  "deployment": "other",
+  "size": { "people": "0", "systems": "0", "catalogItems": "0", "activeGrants": "0" },
+  "connectors": {},
+  "reconcile": { "off": "0", "observe": "0", "enforce": "0" }
 }

@@ -48,7 +48,7 @@ function post(payload: string, country = "DE") {
   });
 }
 
-test("stores the v1 example with the edge country and no request metadata", async () => {
+test("stores the client v1 example with the edge country and no request metadata", async () => {
   const response = await post(JSON.stringify(example));
 
   assert.equal(response.status, 204);
@@ -82,6 +82,7 @@ test("rejects malformed or out-of-contract reports without writing rows", async 
   for (const payload of [
     "{",
     JSON.stringify({ ...example, schema: 2 }),
+    JSON.stringify({ ...example, revision: "92d327887afc" }),
     JSON.stringify({ ...example, email: "someone@example.com" }),
     JSON.stringify({ ...example, size: { ...example.size, people: "12" } }),
     JSON.stringify({ ...example, size: { ...example.size, email: "someone@example.com" } }),
@@ -125,7 +126,7 @@ test("checks path, method, content type, length, and the 4096-byte boundary", as
 });
 
 test("replaces a report on the UTC day and clears an unknown country", async () => {
-  const original = { ...example, installationId: secondId };
+  const original = { ...example, installationId: secondId, version: "2026.12.3" };
   assert.equal((await post(JSON.stringify(original))).status, 204);
   assert.equal(
     (
@@ -148,7 +149,7 @@ test("rate limits the installation before writing another report", async () => {
     assert.equal((await post(payload)).status, 204);
   }
   const response = await post(
-    JSON.stringify({ ...example, installationId: thirdId, version: null }),
+    JSON.stringify({ ...example, installationId: thirdId, version: "2026.12.3" }),
   );
   assert.equal(response.status, 429);
   assert.equal(await response.text(), "");
@@ -165,7 +166,11 @@ test("cron rebuilds yesterday's metrics, counts repeat installations, and prunes
   const insert = env.DB.prepare(
     "INSERT INTO report (installation_id, day, schema, body, country) VALUES (?, ?, 1, ?, ?)",
   );
-  const stored = JSON.stringify({ ...body, connectors: { "google-workspace": "1-10" } });
+  const stored = JSON.stringify({
+    ...body,
+    size: { ...body.size, people: "51-200" },
+    connectors: { "google-workspace": "1-10" },
+  });
   await env.DB.batch([
     insert.bind(installationId, "2026-09-03", stored, "DE"),
     insert.bind(installationId, "2026-09-04", stored, "DE"),
