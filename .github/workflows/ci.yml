@@ -64,6 +64,9 @@ jobs:
           bun run scripts/ci-test-summary.ts "$LOG_FILE"
           exit "$TEST_EXIT"
 
+      - name: Run telemetry receiver tests
+        run: bun run test:telemetry
+
       - name: Run web tests
         run: bun run test:web
 

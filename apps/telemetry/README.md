@@ -3,8 +3,9 @@
 The Cloudflare Worker accepts usage reports at `POST /v1/report` on
 `telemetry.dopusk.dev`. Send a UTF-8 JSON object with `Content-Type:
 application/json` and `Content-Length`. Both the declared size and the body are
-limited to 4096 bytes. The [receiver schema](src/schema.ts) copies the v1
-report schema from `packages/contract`. The [v1 example](test/fixtures/report.v1.json)
+limited to 4096 bytes. The [receiver schema](src/schema.ts) is a local copy of
+the [v1 report schema from the telemetry client branch for #183](https://github.com/nottoad/dopusk/blob/668e31f282a60c78d4ff2bd4e1e78bd19cb8365ec7980670513fa9fe6fe49f96/packages/contract/src/schemas/telemetry.ts).
+The [v1 example](test/fixtures/report.v1.json)
 copies the client settings preview fixture that the receiver verifies in its
 integration test. Update the schema and example together when the client
 report format changes.

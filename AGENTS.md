@@ -19,7 +19,7 @@ If the answer is not in `docs/` or the issue contradicts `docs/ARCHITECTURE.md`,
 
 Enforced by `bun run layers:check` (`scripts/check-layers.ts` + `scripts/package-layers.json`):
 
-- **Tiers (bottom-up):** `0: config, i18n` → `1: observability, connector-kit, contract` → `2: db` → `3: core` → `4: connector-keycloak, connector-gitlab, notify, ui` → `apps` (`api`, `worker`, `web`, `cli`, `site`).
+- **Tiers (bottom-up):** `0: config, i18n` → `1: observability, connector-kit, contract` → `2: db` → `3: core` → `4: connector-keycloak, connector-gitlab, notify, ui` → `apps` (`api`, `worker`, `web`, `cli`, `site`, `telemetry`).
 - **Direction:** Packages import only their own or lower tiers; dependency cycles and `apps`-to-`apps` imports are forbidden.
 - **Connectors:** `core` and `apps/api` may import from `connector-*` only the `/schema` subpath (no network code).
 - **Runtime purity:** `packages/core` forbids `Bun.*`, runtime `node:*` (type-only allowed), `fetch`, and `elysia`; `elysia` is allowed only in `packages/contract` and `apps/api`.
@@ -97,7 +97,7 @@ Fill in `.github/PULL_REQUEST_TEMPLATE.md`. Keep the summary short, without emoj
 
 - `bun install` — dependencies.
 - `bun run check` — Biome and `layers:check`; `bun run typecheck` — types.
-- `bun run test` — backend tests (Docker required for testcontainers; same directories as CI; a bare `bun test` also collects `apps/web`, which needs Vitest); `bun run test:web` — Vitest for `apps/web`.
+- `bun run test` — the same backend and telemetry receiver suites as CI (Docker required for backend testcontainers). A bare `bun test` also collects `apps/web`, which needs Vitest. `bun run test:web` — Vitest for `apps/web`.
 - `bun run neutral:check` — no installation-specific data.
 - `bun run stand:up` — local stand (PostgreSQL, Keycloak, mail); `bun run db:migrate` — migrations.
 - `bun run e2e` — the three Playwright scenarios in `apps/web/e2e/`.
