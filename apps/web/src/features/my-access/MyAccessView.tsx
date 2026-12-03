@@ -1,3 +1,4 @@
+import { SSH_CA_CONNECTOR_TYPE } from "@dopusk/connector-ssh-ca/schema";
 import type { MyGrant, RevokeReason } from "@dopusk/contract";
 import {
   formatRelativeTime,
@@ -51,6 +52,7 @@ import {
   isGrantEligibleForExtendButton,
   parseServerTimeMs,
 } from "./grantDates";
+import { SshCertificateDialog } from "./SshCertificateDialog";
 
 export type MyAccessTab = "active" | "history";
 export type MyAccessFilter = "all" | "expiring" | "privileged";
@@ -108,6 +110,14 @@ function resolveRevokeReasonKey(reason?: RevokeReason) {
   }
 }
 
+function isEligibleSshGrant(grant: MyGrant, serverTimeMs: number): boolean {
+  return (
+    grant.system.connectorType === SSH_CA_CONNECTOR_TYPE &&
+    grant.status === "active" &&
+    (!grant.expiresAt || new Date(grant.expiresAt).getTime() > serverTimeMs)
+  );
+}
+
 export function MyAccessView({
   tab,
   queryText,
@@ -120,6 +130,7 @@ export function MyAccessView({
 }: MyAccessViewProps) {
   const { t, locale } = useI18n();
   const canRetryRevoke = useQuery(meQueryOptions()).data?.role === "admin";
+  const [sshSystem, setSshSystem] = useState<MyGrant["system"] | null>(null);
 
   const getGrantKey = useCallback((grant: MyGrant) => grant.id, []);
 
@@ -130,7 +141,8 @@ export function MyAccessView({
   } = useInfiniteList({
     getOptions: (cursor) => grantsMineQueryOptions(cursor ? { cursor } : undefined),
     getItemKey: getGrantKey,
-    loadAll: tab === "active" && (Boolean(queryText.trim()) || filter !== "all"),
+    loadAll:
+      tab === "active" && (Boolean(queryText.trim()) || filter !== "all" || sshSystem !== null),
   });
 
   const {
@@ -211,6 +223,13 @@ export function MyAccessView({
     () => allHistory.filter((g) => matchesQuery(g, normalizedQuery)),
     [allHistory, normalizedQuery],
   );
+
+  const sshActionRows = new Map<string, number>();
+  for (const grant of filteredActive) {
+    if (isEligibleSshGrant(grant, serverTimeMs) && !sshActionRows.has(grant.system.code)) {
+      sshActionRows.set(grant.system.code, grant.id);
+    }
+  }
 
   const showGroupHeaders = filteredActive.length >= GROUP_THRESHOLD;
 
@@ -451,6 +470,13 @@ export function MyAccessView({
         }
 
         const menuItems: PopoverMenuItem[] = [];
+        if (sshActionRows.get(grant.system.code) === grant.id) {
+          menuItems.push({
+            id: "ssh-certificate",
+            label: t("ssh.getCertificate"),
+            onSelect: () => setSshSystem(grant.system),
+          });
+        }
         if (isGrantEligibleForEarlyExtend(grant, serverTimeMs)) {
           menuItems.push({
             id: "extend-early",
@@ -1076,6 +1102,20 @@ export function MyAccessView({
           key={levelTarget.id}
           grant={levelTarget}
           onClose={() => setLevelTarget(null)}
+        />
+      ) : null}
+
+      {tab === "active" && sshSystem ? (
+        <SshCertificateDialog
+          system={sshSystem}
+          grants={sortedActive.filter(
+            (grant) =>
+              grant.system.code === sshSystem.code && isEligibleSshGrant(grant, serverTimeMs),
+          )}
+          loadingGrants={activeCanLoadMore}
+          grantsError={activeQuery.isFetchNextPageError ? activeQuery.error : undefined}
+          onRetryGrants={() => void activeQuery.fetchNextPage()}
+          onClose={() => setSshSystem(null)}
         />
       ) : null}
 

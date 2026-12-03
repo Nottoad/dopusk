@@ -227,6 +227,26 @@ const INITIAL_ACTIVE_GRANTS: readonly MyGrant[] = [
     canExtend: false,
     canChangeLevel: false,
   },
+  {
+    id: 112,
+    entitlement: {
+      id: 32,
+      code: "lab-ssh-deploy",
+      name: "Lab deploy",
+      approvalClass: "standard",
+      term: { perpetual: true },
+    },
+    system: {
+      ...createSystemSummaryRef({ code: "ssh-lab", name: "SSH Lab", mark: 11, iconAt: undefined }),
+      connectorType: "ssh-ca",
+    },
+    status: "active",
+    validFrom: MOCK_NOW,
+    approvedBy: [],
+    origin: "import",
+    canExtend: false,
+    canChangeLevel: false,
+  },
 ];
 
 const INITIAL_HISTORY_GRANTS: readonly MyGrant[] = [

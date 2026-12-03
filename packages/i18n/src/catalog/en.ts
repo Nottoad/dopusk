@@ -25,6 +25,7 @@ import { resourceCard } from "./en/resourceCard";
 import { settings } from "./en/settings";
 import { setup } from "./en/setup";
 import { shell } from "./en/shell";
+import { ssh } from "./en/ssh";
 import { state } from "./en/state";
 import { status } from "./en/status";
 import { systemDetail } from "./en/systemDetail";
@@ -59,6 +60,7 @@ export const en = {
   ...settings,
   ...setup,
   ...shell,
+  ...ssh,
   ...state,
   ...status,
   ...systemDetail,
