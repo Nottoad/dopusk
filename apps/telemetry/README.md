@@ -35,6 +35,24 @@ kept indefinitely. The rolling active count includes installations with
 reports on at least two distinct UTC days in the 30 days ending on the
 metric's day. Reports are unsigned, so treat the counts as usage estimates.
 
+## Public usage statistics
+
+The [public usage statistics](https://telemetry.dopusk.dev/) page also has a
+[Russian version](https://telemetry.dopusk.dev/ru/). The Worker renders both
+as HTML without JavaScript and sets a one-hour cache lifetime.
+
+The 00:20 UTC cron writes a daily snapshot for the previous 30 complete UTC
+days. It counts each reporting installation once and uses its latest report
+in the window for version, deployment, country, and connector types in use.
+An installation can contribute to multiple connector types. The page reads
+only the latest snapshot in a single D1 query.
+
+Groups with fewer than five installations are combined under **Other**.
+For versions, deployment, and countries, one additional group is combined
+when the total could reveal an **Other** count below five. The page withholds
+positive totals and combined counts below five. Connector **Other** counts
+each installation once across the combined types.
+
 ## Aggregate queries
 
 Run these queries in the D1 dashboard. Country and connector counts are daily
