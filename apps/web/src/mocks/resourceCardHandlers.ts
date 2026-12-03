@@ -375,7 +375,7 @@ export function createResourceCardDevHandlers(options?: ResourceCardDevHandlersO
 
   return [
     http.get("*/api/catalog/:id", ({ params }) => {
-      if (getMockScenario() !== "default") return undefined;
+      if (getMockScenario() !== "default" || params.id === "tags") return undefined;
       const id = Number(params.id);
       const currentHolders = holdersByEntitlement[id];
       if (options?.getAdminEntitlement) {
@@ -394,6 +394,7 @@ export function createResourceCardDevHandlers(options?: ResourceCardDevHandlersO
           name: adminDetail.name,
           description: adminDetail.description,
           details: adminDetail.details,
+          tags: adminDetail.tags,
           owners: adminDetail.owners,
           term: adminDetail.term,
           managedBy: adminDetail.managedBy,
