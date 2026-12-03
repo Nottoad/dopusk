@@ -100,6 +100,30 @@ describe("Keycloak snapshot links", () => {
     expect(JSON.stringify([...groups.values()]).includes("client-metadata-sentinel")).toBe(false);
   });
 
+  it.each([
+    ["https://tools.example.com/suite", "/", "https://tools.example.com/suite/"],
+    ["https://tools.example.com/suite/", "/", "https://tools.example.com/suite/"],
+    ["https://tools.example.com/suite", "/dash", "https://tools.example.com/suite/dash"],
+    ["https://tools.example.com/suite/", "/dash", "https://tools.example.com/suite/dash"],
+  ])(
+    "joins Root URL %s and Home URL %s without duplicate slashes",
+    async (rootUrl, baseUrl, expected) => {
+      const groups = await snapshot(
+        [group("/relative", "relative"), group("/combined", "absolute", "relative")],
+        [
+          { clientId: "relative", rootUrl, baseUrl },
+          { clientId: "absolute", baseUrl: expected },
+        ],
+      );
+      expect(groups.get("/relative")).toMatchObject({
+        webUrl: expected,
+        webUrlFrom: { client: "relative", field: "home" },
+      });
+      expect(groups.get("/combined")).toMatchObject({ webUrl: expected });
+      expect(groups.get("/combined")).not.toHaveProperty("webUrlMissing");
+    },
+  );
+
   it("uses the nearest ancestor with client roles without changing the group's direct roles", async () => {
     const groups = await snapshot(
       [
@@ -187,6 +211,7 @@ describe("Keycloak snapshot links", () => {
   });
 
   it("rejects unsafe URLs for both Home URLs and redirects", async () => {
+    const linkLocalAddress = [169, 254, 1, 1].join(".");
     const invalidUrls = [
       "javascript:alert(1)",
       "data:text/html,test",
@@ -195,14 +220,14 @@ describe("Keycloak snapshot links", () => {
       " https://tools.example.com",
       "https://tools.example.com/a b",
       "https://tools.example.com\\ignored",
-      "https://user:fixture@tools.example.com/",
+      "https://user:fixture@example.com/",
       `https://tools.example.com/\${value}`,
       "https://%2A.example.com/",
       "https://localhost./callback",
       "https://sub.localhost/callback",
       "http://127.1/callback",
       "http://0.0.0.0/callback",
-      "https://169.254.1.1/callback",
+      `https://${linkLocalAddress}/callback`,
       "https://[::1]/callback",
       "https://[fe9a::1]/callback",
       "https://[::ffff:127.0.0.1]/callback",
@@ -214,6 +239,8 @@ describe("Keycloak snapshot links", () => {
         group("/unsafe-redirect", "unsafe-redirect"),
         group("/placeholder", "placeholder"),
         group("/relative", "relative"),
+        group("/slashless", "slashless"),
+        group("/slashless-trailing-root", "slashless-trailing-root"),
       ],
       [
         ...invalidUrls.map((baseUrl, index) => ({ clientId: `unsafe-${index}`, baseUrl })),
@@ -236,6 +263,12 @@ describe("Keycloak snapshot links", () => {
           redirectUris: ["https://tools.example.com/callback"],
         },
         { clientId: "relative", baseUrl: "/dashboard" },
+        { clientId: "slashless", rootUrl: "https://tools.example.com/suite", baseUrl: "dash" },
+        {
+          clientId: "slashless-trailing-root",
+          rootUrl: "https://tools.example.com/suite/",
+          baseUrl: "dash",
+        },
       ],
     );
     for (const attrs of groups.values()) {

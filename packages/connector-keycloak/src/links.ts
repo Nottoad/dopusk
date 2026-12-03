@@ -98,10 +98,12 @@ function clientLinks(client: KeycloakLinkClient, serviceClientId: string): Clien
   const root = parseWebUrl(client.rootUrl);
   const home = client.baseUrl;
   if (typeof home === "string" && home.length > 0) {
-    // Keycloak appends a slash-prefixed Home URL to the configured Root URL.
-    const url = home.startsWith("/")
-      ? root && !home.startsWith("//") && parseWebUrl(`${client.rootUrl}${home}`)
-      : parseWebUrl(home);
+    // Keep the Keycloak Root URL path prefix when joining a slash-prefixed Home URL.
+    const address =
+      root && home.startsWith("/") && !home.startsWith("//")
+        ? `${root.href.replace(/\/+$/, "")}${home}`
+        : home;
+    const url = parseWebUrl(address);
     return url ? { field: "home", label, urls: [url.href] } : undefined;
   }
   if (root) return { field: "root", label, urls: [root.href] };
