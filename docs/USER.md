@@ -10,6 +10,12 @@ Sign in through your organization's identity provider (**Sign in with SSO**): do
 
 Open the account menu in the header and choose **My sessions** to see your devices, IP addresses, sign-in times, and expiry times. You can end an individual session or end all other sessions after confirmation; your current session remains active.
 
+## Home
+
+**Home** (`/`) opens work resources in a new tab. It shows active access with a resource link and combines roles that open the same address into one tile. Search by resource name, host, or system. Use the pin button to keep a tile at the top for your account in this browser.
+
+The **Now** section appears when access will expire soon or an approval needs your decision. It links to **My access** or **Approvals** for the next action. Use **My access** to find access without a link and **Catalog** to request access.
+
 ## My access
 
 **My access** (`/access`) lists every active access item you hold, when it was granted, and when it expires.

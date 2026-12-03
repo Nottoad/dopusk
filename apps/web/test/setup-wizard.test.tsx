@@ -127,7 +127,7 @@ describe("initial setup: navigation and auto-open", () => {
     expect(router.state.location.pathname).toBe("/access");
 
     await router.navigate({ to: "/" });
-    await screen.findByRole("heading", { name: "My access" });
+    await screen.findByRole("heading", { name: "Home" });
     expect(router.state.location.pathname).toBe("/");
   });
 

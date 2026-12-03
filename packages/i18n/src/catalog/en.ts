@@ -11,6 +11,7 @@ import { demo } from "./en/demo";
 import { drift } from "./en/drift";
 import { email } from "./en/email";
 import { github } from "./en/github";
+import { home } from "./en/home";
 import { kit } from "./en/kit";
 import { metrics } from "./en/metrics";
 import { myAccess } from "./en/myAccess";
@@ -47,6 +48,7 @@ export const en = {
   ...drift,
   ...email,
   ...github,
+  ...home,
   ...kit,
   ...metrics,
   ...myAccess,

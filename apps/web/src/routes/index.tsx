@@ -1,6 +1,7 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
+import { HomeView } from "../features/home/HomeView";
 import { useSetupAutoOpen } from "../features/setup/useSetupAutoOpen";
-import { MyAccessRouteView, myAccessSearchSchema } from "./access";
+import { myAccessSearchSchema } from "./access";
 
 export const Route = createFileRoute("/")({
   validateSearch: myAccessSearchSchema,
@@ -15,6 +16,5 @@ export const Route = createFileRoute("/")({
 function HomeRoute() {
   useSetupAutoOpen(Route.useSearch());
 
-  // TEMP(#188, remove in PR 5) Render My access until Home is ready.
-  return <MyAccessRouteView from="/" />;
+  return <HomeView />;
 }
