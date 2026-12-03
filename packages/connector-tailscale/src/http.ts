@@ -6,25 +6,30 @@ export interface PolicyClientOptions {
   readonly timeoutMs?: number;
 }
 
-export function createPolicyRequest(
-  credential: () => string | Promise<string>,
-  options: PolicyClientOptions,
-) {
+export function createPolicyFetch(options: PolicyClientOptions) {
   const fetcher = options.fetch ?? globalThis.fetch;
   return async (url: URL, init: RequestInit): Promise<Response> => {
-    const token = await credential();
     try {
-      const headers = new Headers(init.headers);
-      headers.set("authorization", `Bearer ${token}`);
       return await fetcher(url, {
         ...init,
-        headers,
         redirect: "manual",
         signal: AbortSignal.timeout(options.timeoutMs ?? 10_000),
       });
     } catch {
       throw new ConnectorError("retryable", "system_unavailable", "Policy request failed");
     }
+  };
+}
+
+export function createPolicyRequest(
+  credential: () => string | Promise<string>,
+  options: PolicyClientOptions,
+) {
+  const fetcher = createPolicyFetch(options);
+  return async (url: URL, init: RequestInit): Promise<Response> => {
+    const headers = new Headers(init.headers);
+    headers.set("authorization", `Bearer ${await credential()}`);
+    return fetcher(url, { ...init, headers });
   };
 }
 
