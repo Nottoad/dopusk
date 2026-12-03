@@ -457,6 +457,8 @@ For Kubernetes RBAC and admission details, see the [Kubernetes RBAC reference](h
 
 Generate a separate Ed25519 CA key pair for each trust zone and store the private key in the installation's secret store. Inject its complete unencrypted OpenSSH or PKCS#8 PEM value into the `worker` environment only.
 
+This release signs with Ed25519. The planned hybrid option, `ssh-mldsa44-ed25519`, is unavailable. Use the default and leave `caAlgorithm` unset.
+
 ```bash
 ssh-keygen -t ed25519 -N '' -f dopusk_user_ca
 ```
@@ -483,7 +485,7 @@ The certificate lifetime defaults to `8h` and accepts whole hours up to `24h`. T
 
 Run the normal migration step to register the system. In **Systems**, open it, run **Test connection**, and refresh the snapshot. The connection check verifies that the worker's Ed25519 private key matches `caPublicKey`. Import the snapshot into the catalog to create one draft for each group and local login in `hostGroups`. In this example the drafts have principals `web-prod.deploy` and `web-prod.audit`. Manage which hosts belong to each group in your infrastructure configuration.
 
-Use the **Server setup** section on the system page when configuring OpenSSH. Add this drop-in on each host in the trust zone where `sshd` includes `/etc/ssh/sshd_config.d/*.conf`.
+Use the **Server setup** section on the system page when configuring OpenSSH. The [example files](../deploy/examples/ssh/) show the drop-in and principals file. Install them through your infrastructure tooling on hosts in the trust zone where `sshd` includes `/etc/ssh/sshd_config.d/*.conf`.
 
 ```text
 # /etc/ssh/sshd_config.d/40-dopusk.conf
@@ -491,7 +493,9 @@ TrustedUserCAKeys /etc/ssh/dopusk_user_ca.pub
 AuthorizedPrincipalsFile /etc/ssh/auth_principals/%u
 ```
 
-Put `caPublicKey` and any `additionalTrustedKeys` into `/etc/ssh/dopusk_user_ca.pub`, one key per line. Create one principals file per local account, owned by `root:root` with mode `0644`. For example, on hosts in `web-prod`, put `web-prod.deploy` in `/etc/ssh/auth_principals/deploy`. Provision local accounts and their `sudo` rules with your infrastructure tooling. Before reloading `sshd`, validate its syntax with `sshd -t` and confirm both settings in `sshd -T`. For rotation sequencing, see [ADR-0008](adr/0008-ssh-certificate-authority.md).
+Put `caPublicKey` and any `additionalTrustedKeys` into `/etc/ssh/dopusk_user_ca.pub`, one key per line. Create one principals file per local account, owned by `root:root` with mode `0644`. For example, on hosts in `web-prod`, put `web-prod.deploy` in `/etc/ssh/auth_principals/deploy`. Provision local accounts and their `sudo` rules with your infrastructure tooling. Before reloading `sshd`, validate its syntax with `sshd -t` and confirm both settings in `sshd -T`. Keep an emergency SSH account or key managed outside dopusk so operators can still connect if issuance is unavailable.
+
+For rotation and emergency removal of trust, see [ADR-0008](adr/0008-ssh-certificate-authority.md) and the [credential compromise runbook](runbooks/credential-compromise.md#compromised-ssh-certificate-authority).
 
 ## Connecting Tailscale and Headscale
 

@@ -65,6 +65,7 @@ import { createSettingsHandlers } from "./settings";
 import { createHierarchyHandlers } from "./settings/hierarchy";
 import { createSetupHandlers } from "./setup";
 import { createSnapshotHandlers } from "./snapshot";
+import { createSshHandlers } from "./ssh";
 import { createSystemHandlers } from "./systems";
 import { createTaskHandlers } from "./tasks";
 import { createTimelineHandlers } from "./timeline";
@@ -526,6 +527,13 @@ export function createApp(deps: ApiDeps): ApiApp {
       resolveRequestActor,
     }),
     ...createSystemHandlers({ db: deps.db, resolveRequestActor }),
+    ...createSshHandlers({
+      db: deps.db,
+      systems: deps.config.systems,
+      clock,
+      outbox,
+      resolveRequestActor,
+    }),
     ...createMetricsReportHandlers({ db: deps.db, clock, resolveRequestActor }),
     ...createTaskHandlers({ db: deps.db, resolveRequestActor }),
   };

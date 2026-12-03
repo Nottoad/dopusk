@@ -10,6 +10,7 @@ import {
   ROUTES,
   type RouteAccess,
   type RouteKey,
+  sshCertificateListResponseSchema,
 } from "@dopusk/contract";
 import { parseApiMarkdownRoutes } from "@dopusk/contract/testing";
 import { getSettingsState } from "@dopusk/core";
@@ -104,6 +105,10 @@ const TEST_ENV: Record<string, string> = {
   KUBERNETES_ROUTES_TOKEN: "kubernetes-route-access-fixture",
 };
 
+const SSH_PUBLIC_KEY =
+  "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICPvTsncn4W5IrbtklgZR25SzHG5mOFy7Ldr9ahTNEp1";
+const SSH_CERTIFICATES = "/api/ssh/certificates";
+
 const TEST_YAML = `
 env: test
 app:
@@ -140,6 +145,14 @@ systems:
     secrets:
       tokenEnv: KUBERNETES_ROUTES_TOKEN
     reconcileCeiling: observe
+  - code: ssh-lab
+    name: SSH lab
+    type: ssh-ca
+    connection:
+      caPublicKey: ${SSH_PUBLIC_KEY}
+    secrets:
+      caPrivateKeyEnv: SSH_ROUTES_CA_KEY
+    reconcileCeiling: "off"
 notify:
   channels:
     - name: test-log
@@ -473,6 +486,7 @@ describe("Route access matrix over the contract", () => {
       ).id;
     const kcId = await systemId("keycloak");
     const glId = await systemId("gitlab");
+    const sshId = await systemId("ssh-lab");
     await db
       .updateTable("target_system")
       .set({
@@ -584,6 +598,17 @@ describe("Route access matrix over the contract", () => {
     await addEntitlement("entDrift", {});
     await addEntitlement("entLevelOwned", { levels: true });
     await addEntitlement("entLevelForeign", { levels: true });
+    const sshEntitlement = await db
+      .insertInto("entitlement")
+      .values({
+        system_id: sshId,
+        code: "lab-deploy",
+        name: "Lab deploy",
+        external_ref: { object: "lab.deploy" },
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    ids.entSsh = sshEntitlement.id;
 
     const addRequest = async (
       key: string,
@@ -670,6 +695,9 @@ describe("Route access matrix over the contract", () => {
     await addGrant("grantLevelHolder", "employee", "entLevelForeign", { level: "developer" });
     await addGrant("grantLevelForeign", "other", "entLevelForeign", { level: "developer" });
     await addGrant("grantLevelOwned", "other", "entLevelOwned", { level: "developer" });
+    for (const role of ROLES) {
+      await addGrant(`ssh-${role}`, role, "entSsh");
+    }
 
     const task = await db
       .insertInto("outbox_task")
@@ -817,10 +845,25 @@ describe("Route access matrix over the contract", () => {
     });
     const any = (path: string, body?: Probe["body"]): ProbeSet =>
       same({ kind: "any", path, ...(body === undefined ? {} : { body }) });
+    const requestSsh = (role: Role): Probe => ({
+      kind: "mine",
+      path: SSH_CERTIFICATES,
+      body: {
+        system: "ssh-lab",
+        publicKey: SSH_PUBLIC_KEY,
+        grantIds: [Number(id(`ssh-${role}`))],
+      },
+    });
 
     probes = {
       "probes.healthz": any("/healthz"),
       "probes.readyz": any("/readyz"),
+      "ssh.create": {
+        employee: [requestSsh("employee")],
+        owner: [requestSsh("owner")],
+        admin: [requestSsh("admin")],
+      },
+      "ssh.list": any(SSH_CERTIFICATES),
       "auth.provider": any("/api/auth/provider"),
       "auth.handler": any("/api/auth/get-session"),
       "me.get": any("/api/me"),
@@ -894,6 +937,7 @@ describe("Route access matrix over the contract", () => {
       }),
       "systems.list": any("/api/systems"),
       "systems.icon": any("/api/systems/keycloak/icon"),
+      "systems.sshCa": any("/api/systems/ssh-lab/ssh-ca"),
 
       "requests.create": any("/api/requests", {
         justification: "Route access matrix",
@@ -1190,6 +1234,119 @@ describe("Route access matrix over the contract", () => {
     expect(errorEnvelopeSchema.parse(await denied.json())).toMatchObject({
       code: "validation",
       details: { issues: [{ path: "externalRef.object" }] },
+    });
+  });
+
+  it("refuses SSH issuance for a foreign grant even when the caller is an admin", async () => {
+    for (const role of ["employee", "admin"] as const) {
+      const response = await app.handle(
+        new Request(`http://localhost${SSH_CERTIFICATES}`, {
+          method: "POST",
+          headers: { cookie: cookies[role], "content-type": "application/json" },
+          body: JSON.stringify({
+            system: "ssh-lab",
+            publicKey: SSH_PUBLIC_KEY,
+            grantIds: [Number(ids[`ssh-${role}`]), Number(ids["ssh-owner"])],
+          }),
+        }),
+      );
+      expect(response.status).toBe(403);
+      expect(errorEnvelopeSchema.parse(await response.json())).toMatchObject({
+        code: "forbidden",
+        details: { reason: "holder_only" },
+      });
+    }
+    const queued = await db
+      .selectFrom("outbox_task")
+      .select("id")
+      .where("operation", "=", "issue_ssh_certificate")
+      .where("status", "=", "queued")
+      .execute();
+    expect(queued).toEqual([]);
+  });
+
+  it("limits SSH history to the signed-in holder and reserves explicit filters for admin", async () => {
+    const { id: systemId } = await db
+      .selectFrom("target_system")
+      .select("id")
+      .where("code", "=", "ssh-lab")
+      .executeTakeFirstOrThrow();
+    const now = clock.now();
+    for (const [role, serial] of [
+      ["employee", "9007199254740993"],
+      ["owner", "9007199254740994"],
+    ] as const) {
+      const personId = ids[role] ?? "";
+      const { id: taskId } = await db
+        .insertInto("outbox_task")
+        .values({
+          operation: "issue_ssh_certificate",
+          person_id: personId,
+          requested_by: personId,
+          system_id: systemId,
+          idempotency_key: `routes-ssh-history-${serial}`,
+          status: "done",
+        })
+        .returning("id")
+        .executeTakeFirstOrThrow();
+      await db
+        .insertInto("ssh_certificate")
+        .values({
+          serial,
+          task_id: taskId,
+          system_id: systemId,
+          person_id: personId,
+          key_type: "ssh-ed25519",
+          key_fingerprint: "SHA256:user-key",
+          ca_fingerprint: "SHA256:ca-key",
+          public_key: SSH_PUBLIC_KEY,
+          principals: ["lab.deploy"],
+          key_id: `dopusk:routes.${role}:${serial}`,
+          valid_after: now,
+          valid_before: new Date(now.getTime() + 3_600_000),
+          certificate: "example certificate",
+          issued_at: now,
+        })
+        .execute();
+    }
+
+    const own = await callDirect("GET", SSH_CERTIFICATES, "employee");
+    expect(own.status).toBe(200);
+    expect(
+      sshCertificateListResponseSchema.parse(await own.json()).items.map((item) => item.serial),
+    ).toEqual(["9007199254740993"]);
+    const adminOwn = await callDirect("GET", SSH_CERTIFICATES, "admin");
+    expect(adminOwn.status).toBe(200);
+    expect(sshCertificateListResponseSchema.parse(await adminOwn.json()).items).toEqual([]);
+    for (const filter of [`person=${ids.owner}`, "system=ssh-lab", "serial=9007199254740994"]) {
+      const forbidden = await callDirect("GET", `${SSH_CERTIFICATES}?${filter}`, "employee");
+      expect(forbidden.status).toBe(403);
+      expect(errorEnvelopeSchema.parse(await forbidden.json()).details?.reason).toBe(
+        "admin_required",
+      );
+    }
+
+    const lookup = await callDirect(
+      "GET",
+      `${SSH_CERTIFICATES}?person=${ids.owner}&system=ssh-lab&serial=9007199254740994`,
+      "admin",
+    );
+    expect(lookup.status).toBe(200);
+    expect(
+      sshCertificateListResponseSchema.parse(await lookup.json()).items.map((item) => item.serial),
+    ).toEqual(["9007199254740994"]);
+
+    const first = await callDirect("GET", `${SSH_CERTIFICATES}?system=ssh-lab&limit=1`, "admin");
+    const page = sshCertificateListResponseSchema.parse(await first.json());
+    expect(page.nextCursor).toBe("9007199254740994");
+    const second = await callDirect(
+      "GET",
+      `${SSH_CERTIFICATES}?system=ssh-lab&limit=1&cursor=${page.nextCursor}`,
+      "admin",
+    );
+    expect(sshCertificateListResponseSchema.parse(await second.json())).toMatchObject({
+      items: [{ serial: "9007199254740993" }],
+      nextCursor: null,
     });
   });
 

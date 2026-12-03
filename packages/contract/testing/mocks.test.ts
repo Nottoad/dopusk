@@ -56,6 +56,8 @@ import {
   setEntitlementCoversResponseSchema,
   setupCompletionSchema,
   setupStateResponseSchema,
+  sshCaResponseSchema,
+  sshCertificateListResponseSchema,
   systemObjectsResponseSchema,
   systemOwnersResponseSchema,
   systemsListResponseSchema,
@@ -77,6 +79,8 @@ const RESPONSE_SCHEMAS: Record<RouteKey, { status: number; schema?: z.ZodType }>
   "me.revokeSession": { status: 200, schema: revokeSessionsResponseSchema },
   "me.revokeOtherSessions": { status: 200, schema: revokeSessionsResponseSchema },
   "tasks.get": { status: 200, schema: taskResponseSchema },
+  "ssh.create": { status: 202, schema: taskAcceptedSchema },
+  "ssh.list": { status: 200, schema: sshCertificateListResponseSchema },
   "catalog.list": { status: 200, schema: catalogListResponseSchema },
   "catalog.tags": { status: 200, schema: catalogTagsResponseSchema },
   "catalog.get": { status: 200, schema: catalogDetailSchema },
@@ -95,6 +99,7 @@ const RESPONSE_SCHEMAS: Record<RouteKey, { status: number; schema?: z.ZodType }>
   "adminSystems.setOwners": { status: 200, schema: systemOwnersResponseSchema },
   "systems.list": { status: 200, schema: systemsListResponseSchema },
   "systems.icon": { status: 200 },
+  "systems.sshCa": { status: 200, schema: sshCaResponseSchema },
   "requests.create": { status: 201, schema: requestDetailSchema },
   "requests.list": { status: 200, schema: requestsListResponseSchema },
   "requests.get": { status: 200, schema: requestDetailSchema },
@@ -154,6 +159,7 @@ const RESPONSE_SCHEMAS: Record<RouteKey, { status: number; schema?: z.ZodType }>
 
 function materializePath(path: string): string {
   if (path === "/api/auth/*") return "/api/auth/session";
+  if (path === ROUTES["systems.sshCa"].path) return path.replace(":code", "ssh-lab");
   return path
     .replaceAll(":code", "keycloak")
     .replaceAll(":requestId", "220")

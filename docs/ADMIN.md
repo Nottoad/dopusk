@@ -151,6 +151,14 @@ The **Link** field in the resource properties controls the address on the resour
 
 For PostgreSQL targets in `jit` mode, set a fixed duration in days. The first grant enables sign-in. Revoking the last direct membership in the access group list disables sign-in and terminates the open sessions. The account and its `accountRoles` authentication memberships persist for the next grant.
 
+### SSH access items
+
+Each `ssh-ca` system represents one trust zone. In **Catalog management**, create an item for each host group and local account you want people to request. Choose the SSH system and set the target object to the exact principal, such as `web-prod.deploy`. Use the same principal in the host's `AuthorizedPrincipalsFile` for the `deploy` account. Local accounts, host groups and `sudo` rules are managed through infrastructure configuration. See [SSH CA installation](INSTALL.md#connecting-an-ssh-certificate-authority).
+
+Set owners, approvals and grant duration on the catalog item as for other access. Use the privileged approval class for privileged accounts. `forbiddenLogins` defaults to `[root]`. Manual revocation and offboarding stop new issuance immediately. Already-issued certificates can be used until their own expiry.
+
+To investigate a sign-in, take the serial from the host authentication log and use [SSH certificate history](API.md#ssh-certificates). Filter by `serial`, system code or person ID. The record includes the CA and user key fingerprints, principals and validity window. Match the serial to the `ssh_certificate.issued` audit event for the grants used at issuance.
+
 ### Coverage between access items
 
 GitLab group grants cover subgroups and projects at the inherited level. For systems with naming patterns, higher roles in the same group of names cover lower roles. Review the hierarchy preview before enabling patterns. An active grant on a retired access item can still provide coverage.
@@ -403,6 +411,15 @@ Follow the service client setup in [ADR-0002](adr/0002-keycloak-service-client.m
 
 > [!NOTE]
 > Rotating the OIDC sign-in client secret (`DOPUSK_OIDC_CLIENT_SECRET`) or session secret (`DOPUSK_AUTH_SECRET`) affects `api`, not `worker`: update the Secret and restart `api`.
+
+### SSH CA key rotation
+
+1. Generate a fresh Ed25519 CA key pair for the zone. Store the private key in the installation's secret store.
+2. Add the new public key to `additionalTrustedKeys` and deploy both public keys to the zone's `TrustedUserCAKeys` file. Validate and reload each host's `sshd` before switching the signer.
+3. Promote the new key to `caPublicKey` and move the old one into `additionalTrustedKeys`. Supply the new private key to the worker through `caPrivateKeyEnv` and redeploy dopusk. Run **Test connection** for the SSH system and confirm a newly issued certificate shows the new CA fingerprint with `ssh-keygen -L`.
+4. After the last certificate signed by the old key expires, remove the old public key from both host trust and `additionalTrustedKeys`. If you cannot determine the last expiry, wait 24 hours after the last signature under the old key, the maximum certificate lifetime.
+
+For suspected compromise, remove trust immediately using the [credential compromise runbook](runbooks/credential-compromise.md#compromised-ssh-certificate-authority).
 
 ## Metrics report and editing people via API
 

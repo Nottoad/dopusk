@@ -40,6 +40,19 @@ Caller: **all** — any signed-in user; **visibility** — per the "other people
 | POST | `/api/me/sessions/revoke-others` | all | Revoke all own unexpired sessions except the current one → `{ revoked }` |
 | GET | `/api/tasks/:id` | requester, admin | `{ id, operation, status, attempts, result?, error?, createdAt, finishedAt? }` |
 
+## SSH certificates
+
+| Method | Path | Caller | DTO |
+|---|---|---|---|
+| POST | `/api/ssh/certificates` | all | `{ system, publicKey, grantIds? }` → `202 { taskId }`; `system` is the SSH CA system code and `publicKey` is an OpenSSH public key |
+| GET | `/api/ssh/certificates` | all | `?person=&system=&serial=&limit=&cursor=` → `{ items: [{ serial, personId, system, keyFingerprint, caFingerprint, principals, validAfter, validBefore, issuedAt }], nextCursor }`; ordered by descending serial |
+
+Issuance uses the caller's own active, unexpired grants on the requested system. Omit `grantIds` to use all eligible grants on that system, or provide a non-empty list of at most 256 grant IDs. A selected grant that is foreign, inactive, expired, missing, or on another system returns `forbidden` with `holder_only`. When no grants are selected and there are no eligible grants, the reason is `grant_not_active`.
+
+Poll `GET /api/tasks/:id`. A completed `issue_ssh_certificate` task returns `{ serial, certificate, validAfter, validBefore, principals }` in `result`, where `certificate` is an OpenSSH user certificate. A failed task returns the reason code in `error`, for example `ssh_grant_inactive` if a selected grant became invalid while issuance was queued.
+
+History without filters shows only the caller's certificates, including for administrators. Providing any of `person` (person ID), `system` (system code), or `serial` requires the admin role. These filters can be combined. Serial numbers and history cursors are decimal strings.
+
 ## Catalog
 
 | Method | Path | Caller | DTO |
@@ -152,6 +165,7 @@ The level must be allowed by the catalog and differ from the current level (`lev
 | Method | Path | Caller | DTO |
 |---|---|---|---|
 | GET | `/api/admin/systems` | admin | systems from configuration without secrets: `{ items: { code, name, type, connection, reconcileCeiling, effectiveCeiling, snapshotAt, snapshotMissing, lastCheck?, mark, iconAt?, owners?[] }[] }`; `lastCheck` is the latest connection check: `{ ok, checkedAt, warnings[] }` when it passed and `{ ok: false, checkedAt, error: { code }, missingPermissions[], warnings[] }` when it failed, where `error.code` is the failure reason code, `missingPermissions` the permissions the service account lacks, and `warnings` the notices of the check (`WRITING.md`, 4.4); the panel shows them by code and never shows free text |
+| GET | `/api/systems/:code/ssh-ca` | admin | `{ caPublicKey, additionalTrustedKeys[] }`; `:code` is the public system code for an SSH CA trust zone |
 | POST | `/api/admin/systems/:code/refresh` | admin | → `202 { taskId }` |
 | POST | `/api/admin/systems/:code/check` | admin | → `202 { taskId }` |
 | GET | `/api/admin/systems/:code/objects` | admin | `?kind=group|role|account&q=` → `{ items, nextCursor, snapshotAt, snapshotMissing }`: snapshot objects, roles include `forbidden` |

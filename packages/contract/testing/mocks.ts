@@ -5,6 +5,7 @@ import type {
   OutboxStatus,
   RejectionReason,
   RouteKey,
+  SshCertificateResult,
   TimelineStep,
 } from "../src/index";
 import {
@@ -91,6 +92,8 @@ export interface ContractMockController {
 }
 
 const DEFAULT_TASK_POLL_SEQUENCE: readonly OutboxStatus[] = ["queued", "done"];
+const SSH_CA_PUBLIC_KEY =
+  "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICPvTsncn4W5IrbtklgZR25SzHG5mOFy7Ldr9ahTNEp1";
 
 // 1x1 transparent PNG bytes for systems.icon mock responses.
 const PNG_1X1 = new Uint8Array([
@@ -179,6 +182,7 @@ export function createContractMocks(options: ContractMockOptions = {}): Contract
 
   const taskPolls = new Map<number, number>();
   const checkTaskIds = new Set<number>();
+  const sshTaskIds = new Set<number>();
   let nextTaskId = 901;
   let profileLocale: "ru" | "en" = "en";
   let profileTheme: "light" | "dark" | "system" = "system";
@@ -203,6 +207,7 @@ export function createContractMocks(options: ContractMockOptions = {}): Contract
   const resetTaskPolls = (): void => {
     taskPolls.clear();
     checkTaskIds.clear();
+    sshTaskIds.clear();
     nextTaskId = 901;
   };
 
@@ -288,6 +293,23 @@ export function createContractMocks(options: ContractMockOptions = {}): Contract
       const pollIndex = taskPolls.get(id) ?? 0;
       const status = sequence[Math.min(pollIndex, sequence.length - 1)] ?? "done";
       taskPolls.set(id, pollIndex + 1);
+      if (sshTaskIds.has(id)) {
+        const result = {
+          serial: String(id),
+          certificate: "Mock SSH certificate",
+          validAfter: MOCK_NOW,
+          validBefore: "2026-11-27T20:40:00Z",
+          principals: ["lab.deploy"],
+        } satisfies SshCertificateResult;
+        return HttpResponse.json(
+          createTaskResponse({
+            id,
+            status,
+            operation: "issue_ssh_certificate",
+            ...(status === "done" ? { result } : {}),
+          }),
+        );
+      }
       return HttpResponse.json(
         createTaskResponse({
           id,
@@ -295,6 +317,19 @@ export function createContractMocks(options: ContractMockOptions = {}): Contract
           ...(checkTaskIds.has(id) ? { operation: "check_connection" } : {}),
         }),
       );
+    }),
+
+    "ssh.create": http.post(url("ssh.create"), () => {
+      const err = maybeScenarioError("ssh.create");
+      if (err) return err;
+      const taskId = allocateTaskId();
+      sshTaskIds.add(taskId);
+      return HttpResponse.json(createTaskAccepted({ taskId }), { status: 202 });
+    }),
+
+    "ssh.list": http.get(url("ssh.list"), () => {
+      const err = maybeScenarioError("ssh.list");
+      return err ?? HttpResponse.json({ items: [], nextCursor: null });
     }),
 
     "catalog.list": http.get(url("catalog.list"), ({ request }) => {
@@ -487,6 +522,15 @@ export function createContractMocks(options: ContractMockOptions = {}): Contract
           etag: '"2026-11-27T12:00:00Z"',
         },
       });
+    }),
+
+    "systems.sshCa": http.get(url("systems.sshCa"), ({ params }) => {
+      const err = maybeScenarioError("systems.sshCa");
+      if (err) return err;
+      if (params.code !== "ssh-lab") {
+        return HttpResponse.json(createErrorEnvelope("not_found"), { status: 404 });
+      }
+      return HttpResponse.json({ caPublicKey: SSH_CA_PUBLIC_KEY, additionalTrustedKeys: [] });
     }),
 
     "requests.create": http.post(url("requests.create"), async ({ request }) => {

@@ -14,10 +14,12 @@ import { requestsDevHandlers, saveCreatedRequest } from "./requestsHandlers";
 import { createResourceCardDevHandlers } from "./resourceCardHandlers";
 import { sessionDevHandlers } from "./sessionHandlers";
 import { setupDevHandlers } from "./setup";
+import { sshCaAccess, sshHistoryFilterAccess } from "./sshHandlers";
 import { usersStatefulHandlers } from "./users";
 
 const catalogAdminMock = createCatalogAdminMock();
 const myAccessMock = createMyAccessMock(catalogAdminMock.getEntitlement);
+const { "ssh.create": sshRequestMock, ...fallbackMocks } = getMockController().handlerMap;
 
 // Order matters: a handler returning undefined falls through to the next section sharing its route.
 export const browserMockHandlers = [
@@ -39,8 +41,11 @@ export const browserMockHandlers = [
   ...myAccessMock.handlers,
   ...sessionDevHandlers,
   ...setupDevHandlers,
+  sshRequestMock,
+  sshHistoryFilterAccess,
+  sshCaAccess,
   ...usersStatefulHandlers,
-  ...getMockController().handlers, // last: answers what the sections above left unanswered
+  ...Object.values(fallbackMocks), // last: answers what the sections above left unanswered
 ];
 
 export const demoMockHandlers = createDemoMockHandlers(
