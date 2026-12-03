@@ -65,7 +65,7 @@ Deliver `dopusk-vpn-agent` as a standalone Linux executable (`dopusk-vpn-agent-<
 ### 6. WireGuard and AmneziaWG Adoption: Full Import, Single Writer Thereafter
 
 1. Deploy `dopusk-vpn-agent` with all endpoints in `readOnly` mode; configure the `vpn` system in `dopusk` and verify `check`.
-2. Before adopting a peer with no PSK, provision a unique matching PSK on the gateway and in that device's profile through the existing management process. Run `dopusk-vpn-agent import --endpoint <id> --peers <csv>` on the host using a neutral `account,publicKey` CSV. The agent reads each peer's `allowed-ips` and existing PSK from the live interface, using `wg show <if> preshared-keys` or the `awg` equivalent for the PSK. It preserves those values in protected state without modifying the live interface or printing the PSK.
+2. Run `dopusk-vpn-agent import --endpoint <id> --peers <csv>` on the host using a neutral `account,publicKey` CSV. The agent reads each peer's `allowed-ips` and existing PSK from the live interface, using `wg show <if> preshared-keys` or the `awg` equivalent for the PSK. It checks for missing and repeated PSKs in memory across the gateway's peers being adopted, including previously imported peers, and identifies affected peers by public key only. Before completing adoption, provision a fresh PSK on the gateway and in the profile of each affected device through the existing management process, then repeat the import. Resolve any known PSK reuse across gateways before switching ownership. The agent preserves valid values in protected state without modifying the live interface or printing the PSK.
 3. Run catalog member import in `dopusk` to import all existing peers as `origin: import` grants and `origin: 'imported'` devices (linking any unmatched logins via `linkExternalAccount`). Address allocation skips imported addresses.
 4. Verify zero drift in `observe` mode.
 5. Switch ownership in a single IaC rollout: stop generating `[Peer]` blocks and stop invoking `syncconf` on `wg0`/`awg0`, add `PostUp = /usr/local/bin/dopusk-vpn-agent restore %i` to `[Interface]`, and switch the agent endpoints out of `readOnly`. From that point forward, `dopusk` is the sole writer of peers while IaC keeps owning `[Interface]` and routing.
@@ -121,7 +121,7 @@ Integrating with third-party VPN panels or control planes (such as Headscale, Ne
 - One connector, one device model, and one host agent serve WireGuard, AmneziaWG, and OpenVPN.
 - VPN traffic continues uninterrupted across `dopusk` outages, agent restarts, and gateway reboots.
 - Gateway hosts need no container runtime and keep using their native `wg`/`awg` packages. Peer PSKs stay in root-only state so peers can be restored locally.
-- Existing OpenVPN profiles and WireGuard and AmneziaWG profiles with PSKs survive adoption unchanged. Peers without a PSK need a profile update before adoption. OpenVPN stops restarting on every revocation after the single migration restart.
+- Existing OpenVPN profiles and WireGuard and AmneziaWG profiles with unique PSKs survive adoption unchanged. Peers with missing or shared PSKs need a profile update before adoption. OpenVPN stops restarting on every revocation after the single migration restart.
 - The worker keeps device private keys and PSKs out of PostgreSQL, `api`, `notification`, and `audit_event`.
 
 ### Costs and Explicit Exceptions
