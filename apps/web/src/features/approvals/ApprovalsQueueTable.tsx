@@ -1,7 +1,6 @@
 import type { ApprovalQueueItem, MeResponse } from "@dopusk/contract";
 import { formatDate, formatUtcDate } from "@dopusk/i18n";
 import {
-  Avatar,
   Button,
   MoreHorizontalIcon,
   PopoverMenu,
@@ -14,6 +13,8 @@ import { Link } from "@tanstack/react-router";
 import { createColumnHelper, tableFeatures, useTable } from "@tanstack/react-table";
 import { Fragment, useMemo } from "react";
 import { useI18n } from "../../lib/i18n";
+import { useEffectiveSettings } from "../../services";
+import { linkInText, PersonLink, ResourceLink } from "../links";
 import { ActionHint } from "../lists/ActionHint";
 import { TableMeta } from "../lists/TableMeta";
 import { accessLevelLabel } from "../request-form/accessLevel";
@@ -22,7 +23,6 @@ import {
   formatRequestNumber,
   groupItemsByRequest,
   isOwnApprovalItem,
-  mapPersonKindToAvatar,
 } from "./utils";
 
 const queueFeatures = tableFeatures({});
@@ -54,6 +54,7 @@ export function ApprovalsQueueTable({
   onReject,
 }: ApprovalsQueueTableProps) {
   const { t, locale } = useI18n();
+  const { data: settings } = useEffectiveSettings();
 
   const actionableItems = items.filter((item) => !isOwnApprovalItem(item, me));
   const selectedActionableCount = actionableItems.filter((item) =>
@@ -110,9 +111,12 @@ export function ApprovalsQueueTable({
                 />
                 <div className="col flex-1 min-w-0">
                   <div className="row gap-ui-8 min-w-0">
-                    <span className={own ? "b mu cut" : "b cut"} title={entitlement.name}>
-                      {entitlement.name}
-                    </span>
+                    <ResourceLink
+                      resource={entitlement}
+                      viewer={{ me, settings }}
+                      variant="cell"
+                      className={own ? "b mu" : "b"}
+                    />
                     {entitlement.approvalClass === "privileged" ? (
                       <Tag>{t("common.privileged")}</Tag>
                     ) : null}
@@ -236,6 +240,7 @@ export function ApprovalsQueueTable({
       t,
       locale,
       me,
+      settings,
       allSelected,
       someSelected,
       actionableItems.length,
@@ -300,11 +305,11 @@ export function ApprovalsQueueTable({
               me &&
               group.author.id === me.person.id;
 
-            const selfPhrase = isOwnGroup
-              ? `${t("approvals.requestedForSelf", { author: group.author.fullName })} · ${t("approvals.thisIsYou")}`
-              : t("approvals.requestedForSelf", { author: group.author.fullName });
-
             const requestNo = formatRequestNumber(group.requestId);
+            const viewer = { me, settings };
+            const author = (
+              <PersonLink person={group.author} viewer={viewer} avatarSize={24} className="b" />
+            );
 
             return (
               <Fragment key={group.requestId}>
@@ -324,33 +329,20 @@ export function ApprovalsQueueTable({
                           />
                         ) : null}
                         {isSelfRequest ? (
-                          <div className="row flex-1 min-w-0 gap-ui-8">
-                            <Avatar
-                              seed={group.author.login}
-                              kind={mapPersonKindToAvatar(group.author.kind)}
-                              size={24}
-                            />
-                            <span className="b">{selfPhrase}</span>
+                          <div className="flex-1 min-w-0 b">
+                            {linkInText(t("approvals.requestedForSelf"), "author", author)}
+                            {isOwnGroup ? <> · {t("approvals.thisIsYou")}</> : null}
                           </div>
                         ) : (
                           <div className="row flex-1 min-w-0 flex-wrap gap-x-ui-8 gap-y-ui-4">
-                            <span className="row gap-ui-8">
-                              <Avatar
-                                seed={group.author.login}
-                                kind={mapPersonKindToAvatar(group.author.kind)}
-                                size={24}
-                              />
-                              <span className="b">{group.author.fullName}</span>
-                            </span>
+                            {author}
                             <span>{t("approvals.requestedForConnector")}</span>
-                            <span className="row gap-ui-8">
-                              <Avatar
-                                seed={group.beneficiary.login}
-                                kind={mapPersonKindToAvatar(group.beneficiary.kind)}
-                                size={24}
-                              />
-                              <span className="b">{group.beneficiary.fullName}</span>
-                            </span>
+                            <PersonLink
+                              person={group.beneficiary}
+                              viewer={viewer}
+                              avatarSize={24}
+                              className="b"
+                            />
                             {isOwnGroup ? (
                               <span className="sm mu">· {t("approvals.thisIsYou")}</span>
                             ) : null}
