@@ -1,5 +1,9 @@
 import { type AppConfig, redactSecrets } from "@dopusk/config";
 import { createGitLabConnector, GITLAB_CONNECTOR_TYPE } from "@dopusk/connector-gitlab";
+import {
+  createGoogleWorkspaceConnector,
+  GOOGLE_WORKSPACE_CONNECTOR_TYPE,
+} from "@dopusk/connector-google-workspace";
 import { createKeycloakConnector, KEYCLOAK_CONNECTOR_TYPE } from "@dopusk/connector-keycloak";
 import {
   type Connector,
@@ -15,6 +19,11 @@ export function createDefaultConnectorRegistry(clock?: Clock): ConnectorRegistry
     [KEYCLOAK_CONNECTOR_TYPE]: (context: ConnectorContext) =>
       createKeycloakConnector(context, clock ? { clock } : undefined),
     [GITLAB_CONNECTOR_TYPE]: (context: ConnectorContext) => createGitLabConnector(context),
+    [GOOGLE_WORKSPACE_CONNECTOR_TYPE]: (context: ConnectorContext) =>
+      createGoogleWorkspaceConnector(
+        context,
+        clock ? { now: () => clock.now().getTime() } : undefined,
+      ),
   };
 }
 

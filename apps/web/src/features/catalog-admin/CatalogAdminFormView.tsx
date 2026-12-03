@@ -66,6 +66,7 @@ import {
   ENTITLEMENT_APPLY_WAIT_LIMITS,
   extractKeycloakRoles,
   getApplyStateHint,
+  getMembershipFields,
   getModeLabel,
   isApplyPending,
   isEntitlementApplyPending,
@@ -97,6 +98,7 @@ interface ResourceFormValues {
   realmRoles: string[];
   clientRoles: Record<string, string[]>;
   gitlabLevel: string;
+  memberRole: string;
   reconcileMode: ReconcileMode;
 }
 
@@ -137,6 +139,7 @@ function buildInitialValues(
       realmRoles: [],
       clientRoles: {},
       gitlabLevel: "developer",
+      memberRole: "MEMBER",
       reconcileMode: "observe",
     };
   }
@@ -165,6 +168,7 @@ function buildInitialValues(
     realmRoles: kcRoles.realmRoles,
     clientRoles: kcRoles.clientRoles,
     gitlabLevel: level,
+    memberRole: detail.externalRef.memberRole === "MANAGER" ? "MANAGER" : "MEMBER",
     reconcileMode: detail.reconcileMode,
   };
 }
@@ -307,6 +311,7 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
           realmRoles: z.array(z.string()),
           clientRoles: z.record(z.string(), z.array(z.string())),
           gitlabLevel: z.string(),
+          memberRole: z.enum(["MEMBER", "MANAGER"]),
           reconcileMode: reconcileModeSchema,
         })
         .superRefine((val, ctx) => {
@@ -351,6 +356,10 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
   );
 
   const buildExternalRef = (values: ResourceFormValues, systemType: string): ExternalRef => {
+    const fields = getMembershipFields(systemType);
+    if (fields) {
+      return fields.externalRef(values.externalObject, values.memberRole);
+    }
     if (systemType === "keycloak") {
       return {
         object: values.externalObject.trim(),
@@ -648,6 +657,7 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
 
   const selectedSystem = systems.find((s) => s.code === effectiveSystemCode) ?? systems[0];
   const systemType = selectedSystem?.type ?? "";
+  const membershipFields = getMembershipFields(systemType);
   const systemCeiling = detail?.ceiling ?? selectedSystem?.effectiveCeiling ?? "observe";
   const activeGrantsCount = detail?.activeGrantsCount ?? 0;
   const pendingItemsCount = detail?.pendingItemsCount ?? 0;
@@ -1122,7 +1132,7 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
               title={
                 systemType === "keycloak"
                   ? t("catalogAdmin.form.sectionKeycloak")
-                  : t("catalogAdmin.form.sectionExternal")
+                  : t(membershipFields?.title ?? "catalogAdmin.form.sectionExternal")
               }
               actions={
                 <SnapshotData
@@ -1200,14 +1210,23 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
                       return (
                         <TextField
                           id="catalog-admin-external-object"
-                          label={t("catalogAdmin.form.externalObjectPath")}
-                          placeholder={t("catalogAdmin.form.externalObjectPlaceholder")}
+                          label={t(
+                            membershipFields?.label ?? "catalogAdmin.form.externalObjectPath",
+                          )}
+                          placeholder={t(
+                            membershipFields?.placeholder ??
+                              "catalogAdmin.form.externalObjectPlaceholder",
+                          )}
                           hint={
                             mode === "edit" && activeGrantsCount > 0
                               ? t("catalogAdmin.form.groupPathLocked")
-                              : t("catalogAdmin.form.externalObjectHint")
+                              : t(membershipFields?.hint ?? "catalogAdmin.form.externalObjectHint")
                           }
-                          value={field.state.value}
+                          value={
+                            membershipFields
+                              ? field.state.value.replace(/^group:/, "")
+                              : field.state.value
+                          }
                           readOnly={mode === "edit" && activeGrantsCount > 0}
                           error={err}
                           onBlur={field.handleBlur}
@@ -1217,6 +1236,26 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
                     }}
                   </form.Field>
 
+                  {membershipFields ? (
+                    <form.Field name="memberRole">
+                      {(field) => (
+                        <SelectField
+                          id="catalog-admin-member-role"
+                          label={t("catalogAdmin.form.googleMemberRole")}
+                          value={field.state.value}
+                          options={membershipFields.roles.map((value) => ({
+                            value,
+                            label: t(
+                              value === "MANAGER"
+                                ? "catalogAdmin.form.googleRole.MANAGER"
+                                : "catalogAdmin.form.googleRole.MEMBER",
+                            ),
+                          }))}
+                          onValueChange={field.handleChange}
+                        />
+                      )}
+                    </form.Field>
+                  ) : null}
                   {systemType === "gitlab" ? (
                     <form.Field name="gitlabLevel">
                       {(field) => (

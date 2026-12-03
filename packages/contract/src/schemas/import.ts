@@ -24,6 +24,7 @@ const importGroupPreviewItemSchema = z.object({
   state: z.enum(["new", "exists", "excluded"]),
   roles: z.array(z.string()),
   members: z.number().int().nonnegative(),
+  warnings: z.array(z.enum(["nested_groups", "external_members"])).optional(),
   suggestedAccessLevel: z.literal([...gitlabImportAccessLevelSchema.options, null]).optional(),
   // Set when apply skips the group although its state is new.
   skipReason: importGroupSkipReasonSchema.optional(),
@@ -64,7 +65,7 @@ const importMemberOrphanSchema = z.object({
   entitlementId: positiveIdSchema,
   externalId: z.string().min(1),
   login: z.string().optional(),
-  reason: z.enum(["disabled", "no_email", "different_level"]),
+  reason: z.enum(["disabled", "no_email", "different_level", "external_member"]),
 });
 export type ImportMemberOrphan = z.infer<typeof importMemberOrphanSchema>;
 

@@ -227,6 +227,7 @@ When polling a connection check, the systems list, system detail and setup show 
 | `roles_view` | view roles |
 | `clients_view` | view clients |
 | `users_view` | view users |
+| `delegated_admin` | use a dedicated admin account with a custom role |
 
 | Warning | EN text |
 |---|---|
@@ -241,6 +242,8 @@ When polling a connection check, the systems list, system detail and setup show 
 | `fine_grained_permissions_disabled` | fine-grained admin permissions are disabled in the sign-in system |
 | `admin_permissions_disabled` | admin permissions are not enabled on the realm |
 | `token_details_unavailable` | the system does not expose token details |
+| `delegated_admin_unsafe` | use a delegated account without Super Admin privileges |
+| `nested_groups` | some groups have indirect members |
 
 ### 4.5. Reconciliation
 
@@ -305,6 +308,8 @@ Source: `details.reason` on `forbidden`, `conflict`, and `unauthenticated` respo
 | `snapshot_missing` | The system has no snapshot yet: refresh it, then retry | Catalog import |
 | `external_object_taken` | Another access item already uses this object | Resource edit, object field |
 | `external_object_locked` | The object cannot be changed once access is granted | Same |
+| `nested_groups` | This group has indirect members. Choose Observe. | Catalog edit |
+| `group_membership_unverified` | Refresh the snapshot to verify group membership before enabling Enforce. | Catalog edit |
 | `confirmation_required` | Confirm removing the group roles: the access has holders | Resource edit (opens confirmation dialog) |
 | `already_retired` | The access is already retired | Catalog management |
 | `not_retired` | The access is not retired | Same |
@@ -346,6 +351,9 @@ Source: `skipReason` on `GET /api/admin/catalog/import/preview`.
 | Code | EN text | Where shown |
 |---|---|---|
 | `forbidden_role` | Not imported: the group has a forbidden role. Remove the role in the system or add the group to the exclusion list. | Import · Groups step |
+| `nested_groups` | Indirect members · Observe only | Import · Group warning |
+| `external_members` | External members · Review in Reconciliation | Import · Group warning |
+| `external_member` | External member | Import · Unlinked account reason |
 
 ---
 

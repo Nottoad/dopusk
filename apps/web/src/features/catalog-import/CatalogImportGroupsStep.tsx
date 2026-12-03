@@ -471,6 +471,15 @@ function GroupsStepInner({
                 <span className="sm mu mono cut" title={item.path}>
                   {item.path}
                 </span>
+                {item.warnings?.map((warning) => (
+                  <span key={warning} className="sm text-warn">
+                    {t(
+                      warning === "nested_groups"
+                        ? "catalogImport.warning.nested_groups"
+                        : "catalogImport.warning.external_members",
+                    )}
+                  </span>
+                ))}
               </div>
             </div>
           );

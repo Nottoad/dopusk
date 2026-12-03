@@ -23,6 +23,7 @@ import type { Clock } from "../clock";
 import { AppError } from "../errors";
 import { getSettings } from "../settings";
 import { getSystemSnapshotMeta } from "../snapshot";
+import { forbiddenGroupNames, isForbiddenGroup } from "./group-policy";
 
 type ImportDb = DopuskDatabase | Transaction<DB>;
 
@@ -50,6 +51,7 @@ export interface MemberImportOptions {
 
 // Account lists of the system's `connection.import`; an account is matched by login or external id.
 interface ImportRules {
+  forbiddenGroups: ReadonlySet<string>;
   excluded: ReadonlySet<string>;
   service: ReadonlySet<string>;
   legacy: ReadonlySet<string>;
@@ -157,6 +159,7 @@ function importRules(systemCode: string, config: AppConfig): ImportRules {
     );
   };
   return {
+    forbiddenGroups: forbiddenGroupNames(system?.connection),
     excluded: list("excludeAccounts"),
     service: list("serviceAccounts"),
     legacy: list("legacyAccounts"),
@@ -246,6 +249,17 @@ async function loadPlans(
   const objects = [
     ...new Set(rows.map(externalObject).filter((object): object is string => object !== null)),
   ];
+  const groupRows =
+    rules.forbiddenGroups.size > 0 && objects.length > 0
+      ? await db
+          .selectFrom("external_object")
+          .select(["external_id", "attrs"])
+          .where("system_id", "=", systemId)
+          .where("kind", "=", "group")
+          .where("external_id", "in", objects)
+          .execute()
+      : [];
+  const groupAttrs = new Map(groupRows.map((row) => [row.external_id, row.attrs]));
   const memberRows =
     objects.length === 0
       ? []
@@ -300,7 +314,11 @@ async function loadPlans(
   const openPairs = new Set(openGrantRows.map((row) => `${row.person_id}:${row.entitlement_id}`));
 
   const plans = rows.map((row) => {
-    const members = membersByObject.get(externalObject(row) ?? "") ?? [];
+    const object = externalObject(row);
+    const members =
+      object !== null && !isForbiddenGroup(rules.forbiddenGroups, object, groupAttrs.get(object))
+        ? (membersByObject.get(object) ?? [])
+        : [];
     const expectedLevel = entitlementLevel(row);
     const entitlementId = Number(row.id);
     const toImport: PlannedMember[] = [];
@@ -327,6 +345,10 @@ async function loadPlans(
           reason,
         });
       };
+      if (attrs.external === true) {
+        orphan("external_member");
+        continue;
+      }
       if (attrs.enabled === false) {
         orphan("disabled");
         continue;
@@ -341,7 +363,16 @@ async function loadPlans(
         continue;
       }
       const actualLevel = memberLevel(member.member_attrs);
-      if (expectedLevel !== null && actualLevel !== null && actualLevel !== expectedLevel) {
+      const actualRole = isPlainRecord(member.member_attrs)
+        ? nonEmpty(member.member_attrs.memberRole)
+        : null;
+      const expectedRole = isPlainRecord(row.external_ref)
+        ? (nonEmpty(row.external_ref.memberRole) ?? "MEMBER")
+        : "MEMBER";
+      if (
+        (expectedLevel !== null && actualLevel !== null && actualLevel !== expectedLevel) ||
+        (actualRole !== null && actualRole !== expectedRole)
+      ) {
         orphan("different_level");
         continue;
       }

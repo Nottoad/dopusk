@@ -225,7 +225,7 @@ it("synthesizes direct external users once and marks indirect group and customer
     hasExternalMembers: true,
   });
   await expect(connector.check()).resolves.toMatchObject({
-    warnings: ["Managed Google groups contain indirect memberships"],
+    warnings: ["nested_groups"],
   });
   await expect(connector.listMembers(ref.object)).resolves.toEqual([
     { account: { externalId: guest.id, login: guest.email }, attrs: { memberRole: "MEMBER" } },
@@ -305,7 +305,8 @@ it("signs a delegated assertion and refuses writes under a Super Admin", async (
   const unsafe = connect(superAdmin, { ...baseConnection, delegatedAdmin });
   await expect(unsafe.check()).resolves.toMatchObject({
     missingPermissions: ["delegated_admin"],
-    warnings: [expect.stringContaining("Super Admin")],
+    warnings: ["delegated_admin_unsafe"],
+    error: { code: "system_denied" },
   });
   await expect(unsafe.grant(account, ref)).rejects.toMatchObject({ reason: "system_denied" });
   expect(
@@ -341,7 +342,10 @@ it.each([
   await expect(call).rejects.toMatchObject(expected);
   await expectErrorMessage(call, `Google returned HTTP ${status}`);
   if (status === 403 && reason === "insufficientPermissions") {
-    await expect(connector.check()).resolves.toMatchObject({ missingPermissions: ["users"] });
+    await expect(connector.check()).resolves.toMatchObject({
+      missingPermissions: ["users_view"],
+      error: { code: "system_denied" },
+    });
   }
 });
 

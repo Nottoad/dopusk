@@ -32,8 +32,8 @@ CI рендерит и валидирует все три файла вмест�
 - **Argo CD** или **Helm** для установки из командной строки (chart проверен с Helm 4.3.1).
 - **External Secrets Operator** или любой другой способ создать три Secret, которые читает chart; для пробы chart может создать их из values (шаг 4).
 - **PostgreSQL 18**, собранный с поддержкой ICU (входит в официальные пакеты и образы и образы CloudNativePG): одна база и две роли (шаг 1).
-- **Keycloak 26.8.2 или новее**: realm для входа (шаг 2).
-- **GitLab**: выделенная учётная запись администратора и токен (шаг 3).
+- **Провайдер входа**: [realm Keycloak](#2-realm-keycloak) или [Google Workspace](#google-workspace).
+- **GitLab**, если используется: выделенная учётная запись администратора и токен (шаг 3).
 - **Образ и chart** на GHCR: `ghcr.io/nottoad/dopusk` и `oci://ghcr.io/nottoad/charts/dopusk`, напрямую или через pull-through cache реестра инсталляции (шаг 6). Образ публикуется для `linux/amd64` и `linux/arm64`: один тег — мультиархитектурный индекс, а container runtime подтягивает вариант, соответствующий узлу.
 
 ## Процессы и их секреты
@@ -56,6 +56,7 @@ CI рендерит и валидирует все три файла вмест�
 | `dopusk-worker-secrets` | `DOPUSK_DATABASE_URL` | `worker` | Та же строка подключения роли приложения |
 | | `DOPUSK_KEYCLOAK_CLIENT_SECRET` | `worker` | Секрет служебного клиента Keycloak |
 | | `GITLAB_ADMIN_TOKEN` | `worker` | Токен выделенной учётной записи администратора GitLab |
+| | `DOPUSK_GOOGLE_WORKSPACE_KEY` | `worker` | JSON служебной учётной записи Google Workspace, если настроен коннектор |
 | | `DOPUSK_NOTIFY_WEBHOOK_URL` | `worker` | Входящий webhook мессенджера или webhook-канала; только когда канал в `notify.channels` называет эту переменную. Без каналов Secret не нуждается в webhook |
 | | `DOPUSK_SMTP_PASSWORD` | `worker` | Пароль учётной записи SMTP-релея; только с `notify.email.enabled`, SMTP `user` и `secrets.worker.smtp.enabled`. Релей без аутентификации не нуждается в ключе |
 | `dopusk-migrate-secrets` | `DOPUSK_DATABASE_URL` | `migrate` | Строка подключения владельца схемы |
@@ -188,6 +189,58 @@ spec:
 - Токен действует на весь инстанс. Ограничьте коннектор через `connection.scope`: группы и проекты, которые он может перечислять и менять (`groups`, `projects`), и `usernamePrefix` при онбординге или отключении пользователей. На рабочем инстансе начните с нескольких действительно нужных групп.
 - **Защищённые учётные записи**: активные администраторы dopusk и учётные записи из `systems[].connection.protectedAccounts` защищены от отключения и повторного письма с паролем; сверка и приведение могут менять их членство в обычных группах. `root` GitLab и собственная служебная учётная запись каждого коннектора остаются защищены от изменения членства. Отключённые или заблокированные администраторы не защищены от отключения учётной записи, чтобы оффбординг мог завершиться.
 - Задайте `connection.oidcProvider` (и `connection.createAccounts: true`, если dopusk должен создавать недостающие учётные записи GitLab).
+
+### Google Workspace
+
+Включите Admin SDK API в проекте Google Cloud и создайте отдельную служебную
+учётную запись. Назначьте ей пользовательскую роль Workspace для чтения
+пользователей и групп и управления участниками групп. Начните с прямого доступа.
+Если требуется делегирование на весь домен, укажите в `connection.delegatedAdmin`
+почту выделенного пользователя Workspace и разрешите только три области доступа
+из [ADR-0005](../adr/0005-google-workspace-service-account.md). Права
+суперадминистратора нужны человеку, который разрешает делегирование в консоли
+Google. Храните JSON служебной учётной записи в Secret для `worker`. Укажите
+срок действия или дату ротации в `secretExpiresAt`.
+
+```yaml
+systems:
+  - code: workspace
+    name: Google Workspace
+    type: google-workspace
+    connection:
+      domain: example.com
+      scope:
+        groups: [engineering@example.com]
+      forbiddenGroups: [workspace-admins@example.com]
+    secrets:
+      serviceAccountKeyEnv: DOPUSK_GOOGLE_WORKSPACE_KEY
+    secretExpiresAt: "2027-03-01"
+    reconcileCeiling: observe
+```
+
+В `connection.domain` укажите домен Workspace. `customerId` позволяет читать
+каталог всего клиента Workspace. По умолчанию `scope.groupDomain` совпадает с
+доменом. В `scope.groups` и `forbiddenGroups` укажите адреса групп. В
+`protectedAccounts` можно перечислить адреса или идентификаторы учётных записей,
+чьё членство коннектор должен сохранить. Разрешите `worker` исходящие
+HTTPS-соединения к `oauth2.googleapis.com` и `admin.googleapis.com`.
+
+Для входа через Google задайте `auth.issuer: https://accounts.google.com`,
+`auth.providerId: google`, `auth.hostedDomain: example.com` и
+`auth.identitySystem: workspace`. Возьмите `auth.clientId` и секрет OIDC для API
+из отдельного клиента OAuth для веб-приложения. Зарегистрируйте адрес возврата
+`{app.baseUrl}/api/auth/callback/google`. Разрешите API доступ к провайдеру и
+адресам выдачи токена, данных пользователя и ключей из его документа обнаружения.
+При смене провайдера учитывайте сохранённый идентификатор провайдера и связи
+учётных записей.
+В панели выберите «Проверить подключение», обновите снимок и откройте
+«Импорт». Коннектор управляет прямым членством. Оффбординг отзывает доступы,
+которыми управляет dopusk, и блокирует вход в dopusk. Учётной записью Workspace
+управляйте в Google. Внешние участники без записи доступа видны в сверке как
+лишние права. Группы с непрямыми участниками доступны для наблюдения. Для
+автоматического приведения снимок должен подтвердить, что в группе только
+прямые участники. Порядок ротации ключа описан в
+[ADR-0005](../adr/0005-google-workspace-service-account.md).
 
 ### 4. Секреты
 
@@ -548,9 +601,9 @@ kubectl -n dopusk exec deploy/dopusk-api -- dopusk admin reactivate <login>
 | `auth.sessionLifetime` | `12h` | Время жизни сессии |
 | `systems[].code` | — | Код системы, уникальный среди систем |
 | `systems[].name` | — | Имя системы в панели |
-| `systems[].type` | — | Коннектор: `keycloak` или `gitlab` |
-| `systems[].connection` | — | Адрес и настройки системы, без секретов. Оба коннектора принимают `protectedAccounts` (логины, почты или внешние ID, защищённые от отключения и повторного письма с паролем; членство в обычных группах продолжает сверяться). Keycloak: `baseUrl`, `realm`, `clientId` служебного клиента, `forbiddenRoles` (`realm`, `clients`) с ролями, которые коннектор никогда не назначает, сверх встроенного списка запретов (составные роли, которые их содержат, распознаются по снимку, см. раздел 2), `personAttributes` (`title`, `team`) с атрибутами пользователя, которые копируются в должность и команду сотрудника, `actionLifespanSeconds` (время жизни ссылки письма «set password» в секундах, по умолчанию `86400`), `nameFormat` (`lastFirst` по умолчанию или `firstLast`), `import` (`excludeGroups`, `excludeAccounts`, `serviceAccounts`, `legacyAccounts`, `externalAccounts`). GitLab: `baseUrl`, `oidcProvider` (имя identity provider в учётных записях GitLab; обязательно, когда `createAccounts` — `true`), `createAccounts` (`true` — создавать недостающие учётные записи GitLab), `scope` (`groups`, `projects`, `usernamePrefix`), `import` (`excludeGroups`, `excludeAccounts`, `serviceAccounts`, `legacyAccounts`, `externalAccounts`) |
-| `systems[].secrets` | — | Имена переменных, которые держат секреты: Keycloak `clientSecretEnv`, GitLab `tokenEnv` |
+| `systems[].type` | — | Коннектор: `keycloak`, `gitlab` или `google-workspace` |
+| `systems[].connection` | — | Адрес и настройки системы, без секретов. Keycloak и GitLab принимают `protectedAccounts` (логины, почты или внешние ID, защищённые от отключения и повторного письма с паролем; членство в обычных группах продолжает сверяться). Keycloak: `baseUrl`, `realm`, `clientId` служебного клиента, `forbiddenRoles` (`realm`, `clients`) с ролями, которые коннектор никогда не назначает, сверх встроенного списка запретов (составные роли, которые их содержат, распознаются по снимку, см. раздел 2), `personAttributes` (`title`, `team`) с атрибутами пользователя, которые копируются в должность и команду сотрудника, `actionLifespanSeconds` (время жизни ссылки письма «set password» в секундах, по умолчанию `86400`), `nameFormat` (`lastFirst` по умолчанию или `firstLast`), `import` (`excludeGroups`, `excludeAccounts`, `serviceAccounts`, `legacyAccounts`, `externalAccounts`). GitLab: `baseUrl`, `oidcProvider` (имя identity provider в учётных записях GitLab; обязательно, когда `createAccounts` — `true`), `createAccounts` (`true` — создавать недостающие учётные записи GitLab), `scope` (`groups`, `projects`, `usernamePrefix`), `import` (`excludeGroups`, `excludeAccounts`, `serviceAccounts`, `legacyAccounts`, `externalAccounts`) |
+| `systems[].secrets` | — | Имена переменных, которые держат секреты: Keycloak `clientSecretEnv`, GitLab `tokenEnv`, Google Workspace `serviceAccountKeyEnv` |
 | `systems[].secretExpiresAt` | — | День истечения секретов; предупреждения за 30 и 7 дней |
 | `systems[].mark` | — | Номер глифа системы, от 0 до 11; выбирается, если не задан |
 | `systems[].reconcileCeiling` | `observe` | Потолок режима сверки системы: `off`, `observe` или `enforce` |

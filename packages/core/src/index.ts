@@ -189,6 +189,7 @@ export {
   resolveEffectiveReconcileMode,
   runSystemReconcile,
 } from "./reconcile";
+export { snapshotGroupEnforceBlock } from "./reconcile/group-membership";
 export {
   autoCancelRequests,
   cancelRequest,

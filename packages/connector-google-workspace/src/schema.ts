@@ -57,6 +57,7 @@ export const GOOGLE_WORKSPACE_CONNECTOR_SCHEMA: ConnectorSchema<GoogleWorkspaceE
   credentialLabel: "service_account_key",
   credentialName: "Google Workspace service account key",
   supportsGroupImport: true,
+  requiresDirectMembershipForEnforce: true,
   connectionSchema: googleWorkspaceConnectionSchema,
   secretKeys: ["serviceAccountKeyEnv"],
 };

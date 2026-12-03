@@ -27,6 +27,7 @@ import { requireAdmin, type UserActor } from "../auth";
 import type { Clock } from "../clock";
 import { AppError, type ValidationIssue } from "../errors";
 import type { OutboxService } from "../outbox";
+import { snapshotGroupEnforceBlock } from "../reconcile/group-membership";
 import { getSettings } from "../settings";
 import { applyStateOf } from "./apply-state";
 import {
@@ -405,6 +406,19 @@ export async function loadDetail(
   };
 }
 
+async function assertEnforceAllowed(
+  trx: Transaction<DB>,
+  system: SystemRow,
+  ref: Json,
+  schemas: ConnectorSchemaMap,
+): Promise<void> {
+  const schema = Object.hasOwn(schemas, system.code) ? schemas[system.code] : undefined;
+  const reason = await snapshotGroupEnforceBlock(trx, schema, system.id, ref);
+  if (reason) {
+    throw new AppError("conflict", "Group membership does not allow enforce mode", { reason });
+  }
+}
+
 export async function createEntitlement(
   db: DopuskDatabase,
   actor: Actor | null,
@@ -416,6 +430,9 @@ export async function createEntitlement(
     const system = await loadSystemByCode(trx, input.system);
     const externalRef = validateExternalRef(options.schemas, system.code, input.externalRef);
     await assertSnapshotRolesAllowed(trx, system.id, externalRef);
+    if (input.reconcileMode === "enforce") {
+      await assertEnforceAllowed(trx, system, externalRef, options.schemas);
+    }
     const term = resolveTermFields(
       input.termPolicy,
       input.defaultTermDays ?? null,
@@ -517,6 +534,12 @@ export async function updateEntitlement(
         }
       }
       externalRef = validated;
+    }
+    if (
+      input.reconcileMode === "enforce" ||
+      (current.reconcile_mode === "enforce" && refChanged && input.reconcileMode === undefined)
+    ) {
+      await assertEnforceAllowed(trx, system, externalRef, options.schemas);
     }
 
     const term = resolveTermFields(

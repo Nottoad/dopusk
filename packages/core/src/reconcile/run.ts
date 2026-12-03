@@ -12,6 +12,7 @@ import { AUDIT_ACTION, AUDIT_OBJECT_TYPE, audit, flushTransactionAuditLogs } fro
 import type { Clock } from "../clock";
 import { AppError } from "../errors";
 import type { OutboxService, WorkerLogger } from "../outbox";
+import { groupEnforceBlock } from "./group-membership";
 import { normalizeReconcileMode, resolveEffectiveReconcileMode } from "./mode";
 import { type ObjectDriftDetails, type ObjectObservations, observeObjectDrift } from "./object";
 
@@ -230,6 +231,7 @@ async function observeDrift(
   extra: Map<string, ExtraObservation>;
   missing: Map<string, MissingObservation>;
   objects: ObjectObservations;
+  groups: ReadonlyMap<string, Json>;
 }> {
   const objectTargets = new Map<string, ExternalRef>();
   const groupIds = new Set<string>();
@@ -382,7 +384,7 @@ async function observeDrift(
           groups,
         })
       : new Map();
-  return { extra, missing, objects: objectDrift };
+  return { extra, missing, objects: objectDrift, groups };
 }
 
 async function applyObservations(
@@ -709,7 +711,11 @@ export async function runSystemReconcile(
               resolveEffectiveReconcileMode({
                 entitlementMode: target.reconcileMode,
                 systemCeiling: options.ceiling,
-              }).mode === "enforce",
+              }).mode === "enforce" &&
+              !groupEnforceBlock(
+                options.schema,
+                target.object === null ? undefined : observed.groups.get(target.object),
+              ),
           );
           const applyTargets = options.schema?.capabilities.includes("ensureEntitlement")
             ? enforceTargets.filter((target) => target.objectRef !== undefined)

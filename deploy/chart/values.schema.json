@@ -165,7 +165,7 @@
           },
           "type": {
             "type": "string",
-            "enum": ["keycloak", "gitlab"]
+            "enum": ["keycloak", "gitlab", "google-workspace"]
           },
           "connection": {
             "type": "object"
@@ -232,6 +232,29 @@
                   "required": ["tokenEnv"],
                   "properties": {
                     "tokenEnv": {
+                      "type": "string",
+                      "pattern": "^[A-Z][A-Z0-9_]*$"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": { "type": { "const": "google-workspace" } },
+              "required": ["type"]
+            },
+            "then": {
+              "required": ["connection", "secrets"],
+              "properties": {
+                "connection": { "$ref": "#/definitions/googleWorkspaceConnection" },
+                "secrets": {
+                  "type": "object",
+                  "required": ["serviceAccountKeyEnv"],
+                  "properties": {
+                    "serviceAccountKeyEnv": {
                       "type": "string",
                       "pattern": "^[A-Z][A-Z0-9_]*$"
                     }
@@ -795,6 +818,28 @@
       },
       "then": {
         "required": ["oidcProvider"]
+      }
+    },
+    "googleWorkspaceConnection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["domain"],
+      "properties": {
+        "domain": { "type": "string", "minLength": 1 },
+        "customerId": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$" },
+        "delegatedAdmin": { "type": "string", "format": "email" },
+        "createAccounts": { "const": false },
+        "manageAccounts": { "const": false },
+        "scope": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "groups": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+            "groupDomain": { "type": "string", "minLength": 1 }
+          }
+        },
+        "protectedAccounts": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "forbiddenGroups": { "type": "array", "items": { "type": "string", "minLength": 1 } }
       }
     },
     "envVar": {

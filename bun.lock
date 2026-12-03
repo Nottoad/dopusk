@@ -133,6 +133,7 @@
       "dependencies": {
         "@dopusk/config": "workspace:*",
         "@dopusk/connector-gitlab": "workspace:*",
+        "@dopusk/connector-google-workspace": "workspace:*",
         "@dopusk/connector-keycloak": "workspace:*",
         "@dopusk/connector-kit": "workspace:*",
         "@dopusk/core": "workspace:*",
@@ -231,6 +232,7 @@
       "dependencies": {
         "@dopusk/config": "workspace:*",
         "@dopusk/connector-gitlab": "workspace:*",
+        "@dopusk/connector-google-workspace": "workspace:*",
         "@dopusk/connector-keycloak": "workspace:*",
         "@dopusk/connector-kit": "workspace:*",
         "@dopusk/contract": "workspace:*",

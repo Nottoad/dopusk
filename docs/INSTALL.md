@@ -30,8 +30,8 @@ To look around before installing, [open the repository in GitHub Codespaces](htt
 - **Argo CD**, or **Helm** for a command-line install (the chart is validated with Helm 4.3.1).
 - **External Secrets Operator**, or any other way to create the three Secrets the chart reads; for a trial the chart can create them from the values (step 4).
 - **PostgreSQL 18**, built with ICU support (included in official packages and images and CloudNativePG images): one database and two roles (step 1).
-- **Keycloak 26.8.2 or newer**: the realm for sign-in (step 2).
-- **GitLab**: a dedicated administrator account and a token (step 3).
+- **Sign-in provider**: a [Keycloak realm](#2-keycloak-realm) or [Google Workspace](#google-workspace).
+- **GitLab**, if used: a dedicated administrator account and a token (step 3).
 - **The image and the chart** on GHCR: `ghcr.io/nottoad/dopusk` and `oci://ghcr.io/nottoad/charts/dopusk`, directly or through the registry pull-through cache of the installation (step 6). The image is published for `linux/amd64` and `linux/arm64`: one tag is a multi-architecture index, and the container runtime pulls the variant that matches the node.
 
 ## Processes and their secrets
@@ -54,6 +54,7 @@ Only `worker` holds the secrets of the connectors. `api` leaves the cluster only
 | `dopusk-worker-secrets` | `DOPUSK_DATABASE_URL` | `worker` | The same connection string of the application role |
 | | `DOPUSK_KEYCLOAK_CLIENT_SECRET` | `worker` | Secret of the Keycloak service client |
 | | `GITLAB_ADMIN_TOKEN` | `worker` | Token of the dedicated GitLab administrator account |
+| | `DOPUSK_GOOGLE_WORKSPACE_KEY` | `worker` | Service account JSON for the Google Workspace connector, if configured |
 | | `DOPUSK_NOTIFY_WEBHOOK_URL` | `worker` | Incoming webhook of a messenger or webhook channel; only when a channel in `notify.channels` names this variable. Without channels the Secret needs no webhook |
 | | `DOPUSK_SMTP_PASSWORD` | `worker` | Password of the SMTP relay account; only with `notify.email.enabled`, an SMTP `user` and `secrets.worker.smtp.enabled`. A relay without authentication needs no key |
 | `dopusk-migrate-secrets` | `DOPUSK_DATABASE_URL` | `migrate` | Connection string of the schema owner |
@@ -190,6 +191,56 @@ When a dopusk administrator is added or removed, update `protectedUsernames` and
 - The token acts on the whole instance. Limit the connector with `connection.scope`: the groups and projects it may list and change (`groups`, `projects`), and `usernamePrefix` when onboarding or disabling users. On a working instance start with the few groups that are needed.
 - **Protected accounts**: active dopusk administrators and accounts in `systems[].connection.protectedAccounts` are protected from account disabling and password emails; reconciliation and enforcement can change their ordinary memberships. GitLab `root` and each connector's own service account remain protected from membership changes. Disabled or banned administrators are not protected from account disabling so offboarding can complete.
 - Set `connection.oidcProvider` (and `connection.createAccounts: true` if dopusk should provision missing GitLab accounts).
+
+### Google Workspace
+
+Enable the Admin SDK API in a Google Cloud project and create a dedicated service
+account. Assign it a custom Workspace admin role to read users and groups and
+manage group members. Start with direct access. For domain-wide delegation, add
+`connection.delegatedAdmin` with the email of a dedicated Workspace user and
+authorize only the three scopes in [ADR-0005](adr/0005-google-workspace-service-account.md).
+Grant Super Admin privileges only to the human administrator who authorizes
+delegation. Keep the service account JSON in the worker's Secret and set the
+expiry or rotation deadline in `secretExpiresAt`.
+
+```yaml
+systems:
+  - code: workspace
+    name: Google Workspace
+    type: google-workspace
+    connection:
+      domain: example.com
+      scope:
+        groups: [engineering@example.com]
+      forbiddenGroups: [workspace-admins@example.com]
+    secrets:
+      serviceAccountKeyEnv: DOPUSK_GOOGLE_WORKSPACE_KEY
+    secretExpiresAt: "2027-03-01"
+    reconcileCeiling: observe
+```
+
+`connection.domain` is the Workspace domain. `customerId` can select an entire
+Workspace customer for directory reads. `scope.groupDomain` defaults to the
+domain. `scope.groups` and `forbiddenGroups` contain group email addresses.
+`protectedAccounts` can list account addresses or IDs whose membership the
+connector must preserve. Allow the worker to reach `oauth2.googleapis.com` and
+`admin.googleapis.com` over HTTPS through its egress policy.
+
+For Google sign-in, set `auth.issuer: https://accounts.google.com`,
+`auth.providerId: google`, `auth.hostedDomain: example.com` and
+`auth.identitySystem: workspace`. Set `auth.clientId` and the API's OAuth client
+secret from a separate web application OAuth client. Register
+`{app.baseUrl}/api/auth/callback/google` as its redirect URI. Allow API egress to
+the issuer and the token, user-info and JWKS endpoints in its discovery document.
+Plan any move from an existing provider around the stored provider ID and account
+links.
+In the panel, run **Check connection**, refresh the snapshot and open
+**Import**. The connector manages direct group membership. Offboarding removes
+dopusk-managed memberships and blocks sign-in to dopusk. Manage the Workspace
+account in Google. External members are visible as extra access in reconciliation
+when they have no catalog grant. Groups with indirect members can be observed.
+A current snapshot must show direct membership only before enabling automatic
+enforcement. Rotate the key as described in [ADR-0005](adr/0005-google-workspace-service-account.md).
 
 ### 4. Secrets
 
@@ -553,9 +604,9 @@ The behavior and the secrets keys of [`deploy/chart/values.yaml`](../deploy/char
 | `auth.sessionLifetime` | `12h` | Lifetime of a session |
 | `systems[].code` | — | Code of the system, unique among the systems |
 | `systems[].name` | — | Name of the system in the panel |
-| `systems[].type` | — | Connector: `keycloak` or `gitlab` |
-| `systems[].connection` | — | Address and settings of the system, without secrets. Both connectors accept `protectedAccounts` (logins, emails, or external IDs protected from account disabling and password emails; ordinary membership is still reconciled). Keycloak: `baseUrl`, `realm`, `clientId` of the service client, `forbiddenRoles` (`realm`, `clients`) with the roles the connector never assigns on top of its built-in denylist (composite roles that contain them are recognised from the snapshot, see section 2), `personAttributes` (`title`, `team`) with the user attributes copied into the position and the team of a person, `actionLifespanSeconds` (lifetime in seconds of the "set password" email link, default `86400`), `nameFormat` (`lastFirst` default, or `firstLast`), `import` (`excludeGroups`, `excludeAccounts`, `serviceAccounts`, `legacyAccounts`, `externalAccounts`). GitLab: `baseUrl`, `oidcProvider` (identity provider name on GitLab accounts; required when `createAccounts` is `true`), `createAccounts` (`true` to create missing GitLab accounts), `scope` (`groups`, `projects`, `usernamePrefix`), `import` (`excludeGroups`, `excludeAccounts`, `serviceAccounts`, `legacyAccounts`, `externalAccounts`) |
-| `systems[].secrets` | — | Names of the variables that hold the secrets: Keycloak `clientSecretEnv`, GitLab `tokenEnv` |
+| `systems[].type` | — | Connector: `keycloak`, `gitlab`, or `google-workspace` |
+| `systems[].connection` | — | Address and settings of the system, without secrets. Keycloak and GitLab accept `protectedAccounts` (logins, emails, or external IDs protected from account disabling and password emails; ordinary membership is still reconciled). Keycloak: `baseUrl`, `realm`, `clientId` of the service client, `forbiddenRoles` (`realm`, `clients`) with the roles the connector never assigns on top of its built-in denylist (composite roles that contain them are recognised from the snapshot, see section 2), `personAttributes` (`title`, `team`) with the user attributes copied into the position and the team of a person, `actionLifespanSeconds` (lifetime in seconds of the "set password" email link, default `86400`), `nameFormat` (`lastFirst` default, or `firstLast`), `import` (`excludeGroups`, `excludeAccounts`, `serviceAccounts`, `legacyAccounts`, `externalAccounts`). GitLab: `baseUrl`, `oidcProvider` (identity provider name on GitLab accounts; required when `createAccounts` is `true`), `createAccounts` (`true` to create missing GitLab accounts), `scope` (`groups`, `projects`, `usernamePrefix`), `import` (`excludeGroups`, `excludeAccounts`, `serviceAccounts`, `legacyAccounts`, `externalAccounts`) |
+| `systems[].secrets` | — | Names of the variables that hold the secrets: Keycloak `clientSecretEnv`, GitLab `tokenEnv`, Google Workspace `serviceAccountKeyEnv` |
 | `systems[].secretExpiresAt` | — | Day the secrets expire; warnings 30 and 7 days before |
 | `systems[].mark` | — | Number of the glyph of the system, 0 to 11; chosen when omitted |
 | `systems[].reconcileCeiling` | `observe` | Reconciliation mode ceiling of the system: `off`, `observe` or `enforce` |

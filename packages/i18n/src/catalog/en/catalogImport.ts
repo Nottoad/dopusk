@@ -81,6 +81,9 @@ export const catalogImport = {
   "catalogImport.step2.colReason": "Reason",
   "catalogImport.orphanReason.disabled": "Disabled in source",
   "catalogImport.orphanReason.no_email": "No email",
+  "catalogImport.warning.nested_groups": "Indirect members · Observe only",
+  "catalogImport.warning.external_members": "External members · Review in Reconciliation",
+  "catalogImport.orphanReason.external_member": "External member",
   "catalogImport.orphanReason.different_level": "Different access level",
   "catalogImport.step2.noSelectionTitle": "No resources selected",
   "catalogImport.step2.noSelectionBody":

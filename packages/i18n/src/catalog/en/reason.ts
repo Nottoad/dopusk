@@ -57,6 +57,7 @@ export const reason = {
   "reason.checkPermission.groups_manage_memberships": "manage group members",
   "reason.checkPermission.roles_view": "view roles",
   "reason.checkPermission.clients_view": "view clients",
+  "reason.checkPermission.delegated_admin": "use a dedicated admin account with a custom role",
   "reason.checkPermission.users_view": "view users",
   "reason.checkWarning.server_error": "the system did not process the request",
   "reason.checkWarning.response_forbidden": "the system refused a service account request",
@@ -72,6 +73,9 @@ export const reason = {
     "fine-grained admin permissions are disabled in the sign-in system",
   "reason.checkWarning.admin_permissions_disabled":
     "admin permissions are not enabled on the realm",
+  "reason.checkWarning.delegated_admin_unsafe":
+    "use a delegated account without Super Admin privileges",
+  "reason.checkWarning.nested_groups": "some groups have indirect members",
   "reason.checkWarning.token_details_unavailable": "the system does not expose token details",
 
   "reason.drift.extra": "extra access",
@@ -127,6 +131,9 @@ export const reason = {
   "reason.auth.no_pending_step": "The approval step for this item is already closed",
   "reason.auth.snapshot_missing": "The system has no snapshot yet: refresh it, then retry",
   "reason.auth.external_object_taken": "Another access item already uses this object",
+  "reason.auth.nested_groups": "This group has indirect members. Choose Observe.",
+  "reason.auth.group_membership_unverified":
+    "Refresh the snapshot to verify group membership before enabling Enforce.",
   "reason.auth.external_object_locked": "The object cannot be changed once access is granted",
   "reason.auth.confirmation_required": "Confirm removing the group roles: the access has holders",
   "reason.auth.already_retired": "The access is already retired",

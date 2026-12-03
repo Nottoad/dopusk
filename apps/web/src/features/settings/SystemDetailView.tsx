@@ -71,6 +71,7 @@ interface ConnectionParam {
 const CONNECTOR_LABEL_KEYS: ReadonlyMap<string, TranslationKey> = new Map([
   ["keycloak", "systemDetail.connection.connectorKeycloak"],
   ["gitlab", "systemDetail.connection.connectorGitlab"],
+  ["google-workspace", "systemDetail.connection.connectorGoogleWorkspace"],
 ]);
 
 const PARAM_LABEL_KEYS: ReadonlyMap<string, TranslationKey> = new Map([
@@ -80,6 +81,11 @@ const PARAM_LABEL_KEYS: ReadonlyMap<string, TranslationKey> = new Map([
   ["oidcProvider", "systemDetail.connection.param.oidcProvider"],
   ["createAccounts", "systemDetail.connection.param.createAccounts"],
   ["scope.groups", "systemDetail.connection.param.scopeGroups"],
+  ["domain", "systemDetail.connection.param.domain"],
+  ["customerId", "systemDetail.connection.param.customerId"],
+  ["delegatedAdmin", "systemDetail.connection.param.delegatedAdmin"],
+  ["scope.groupDomain", "systemDetail.connection.param.groupDomain"],
+  ["forbiddenGroups", "systemDetail.connection.param.forbiddenGroups"],
   ["scope.projects", "systemDetail.connection.param.scopeProjects"],
   ["scope.usernamePrefix", "systemDetail.connection.param.scopeUsernamePrefix"],
   ["protectedAccounts", "systemDetail.connection.param.protectedAccounts"],

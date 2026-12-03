@@ -26,6 +26,7 @@ export interface ConnectorSchema<TRef extends ExternalRef = ExternalRef> {
   readonly credentialName?: string;
   readonly supportsCredentialExpiryLookup?: boolean;
   readonly supportsGroupImport?: boolean;
+  readonly requiresDirectMembershipForEnforce?: boolean;
   readonly groupImportRequiresAccessLevel?: boolean;
   readonly membershipProtectedAccounts?: readonly string[];
   readonly connectionSchema?: z.ZodType;
@@ -57,6 +58,7 @@ export const CONNECTION_CHECK_PERMISSIONS = [
   "roles_view",
   "clients_view",
   "users_view",
+  "delegated_admin",
 ] as const;
 export type ConnectionCheckPermission = (typeof CONNECTION_CHECK_PERMISSIONS)[number];
 
@@ -72,6 +74,8 @@ export const CONNECTION_CHECK_WARNINGS = [
   "fine_grained_permissions_disabled",
   "admin_permissions_disabled",
   "token_details_unavailable",
+  "delegated_admin_unsafe",
+  "nested_groups",
 ] as const;
 export type ConnectionCheckWarning = (typeof CONNECTION_CHECK_WARNINGS)[number];
 

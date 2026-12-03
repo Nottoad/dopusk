@@ -48,6 +48,7 @@ import {
 import {
   countRemovedKeycloakRoles,
   extractKeycloakRoles,
+  getMembershipFields,
   getModeLabel,
   isApplyPending,
 } from "../catalog-admin/CatalogAdminShared";
@@ -79,6 +80,7 @@ interface EditFormValues {
   realmRoles: string[];
   clientRoles: Record<string, string[]>;
   gitlabLevel: string;
+  memberRole: string;
   reconcileMode: ReconcileMode;
 }
 
@@ -106,6 +108,7 @@ function buildEditValues(detail: AdminEntitlementDetail | undefined): EditFormVa
       realmRoles: [],
       clientRoles: {},
       gitlabLevel: "developer",
+      memberRole: "MEMBER",
       reconcileMode: "observe",
     };
   }
@@ -132,6 +135,7 @@ function buildEditValues(detail: AdminEntitlementDetail | undefined): EditFormVa
     realmRoles: kcRoles.realmRoles,
     clientRoles: kcRoles.clientRoles,
     gitlabLevel: level,
+    memberRole: detail.externalRef.memberRole === "MANAGER" ? "MANAGER" : "MEMBER",
     reconcileMode: detail.reconcileMode,
   };
 }
@@ -158,6 +162,7 @@ export function ResourceEditTab({
   const selectedSystem = systems.find((s) => s.code === detail?.system.code);
   const systemCode = detail?.system.code ?? "";
   const systemType = selectedSystem?.type ?? systemCode;
+  const membershipFields = getMembershipFields(systemType);
   const systemCeiling = detail?.ceiling ?? selectedSystem?.effectiveCeiling ?? "observe";
 
   const objectsQuery = useQuery({
@@ -206,6 +211,7 @@ export function ResourceEditTab({
           realmRoles: z.array(z.string()),
           clientRoles: z.record(z.string(), z.array(z.string())),
           gitlabLevel: z.string(),
+          memberRole: z.enum(["MEMBER", "MANAGER"]),
           reconcileMode: reconcileModeSchema,
         })
         .superRefine((val, ctx) => {
@@ -247,6 +253,9 @@ export function ResourceEditTab({
   const initialValues = useMemo(() => buildEditValues(detail), [detail]);
 
   const buildExternalRef = (values: EditFormValues): ExternalRef => {
+    if (membershipFields) {
+      return membershipFields.externalRef(values.externalObject, values.memberRole);
+    }
     if (systemType === "keycloak") {
       return {
         object: values.externalObject.trim(),
@@ -759,7 +768,7 @@ export function ResourceEditTab({
           title={
             systemType === "keycloak"
               ? t("catalogAdmin.form.sectionKeycloak")
-              : t("catalogAdmin.form.sectionExternal")
+              : t(membershipFields?.title ?? "catalogAdmin.form.sectionExternal")
           }
           actions={
             <SnapshotData
@@ -833,14 +842,21 @@ export function ResourceEditTab({
                   return (
                     <TextField
                       id="resource-edit-external-object"
-                      label={t("catalogAdmin.form.externalObjectPath")}
-                      placeholder={t("catalogAdmin.form.externalObjectPlaceholder")}
+                      label={t(membershipFields?.label ?? "catalogAdmin.form.externalObjectPath")}
+                      placeholder={t(
+                        membershipFields?.placeholder ??
+                          "catalogAdmin.form.externalObjectPlaceholder",
+                      )}
                       hint={
                         activeGrantsCount > 0
                           ? t("catalogAdmin.form.groupPathLocked")
-                          : t("catalogAdmin.form.externalObjectHint")
+                          : t(membershipFields?.hint ?? "catalogAdmin.form.externalObjectHint")
                       }
-                      value={field.state.value}
+                      value={
+                        membershipFields
+                          ? field.state.value.replace(/^group:/, "")
+                          : field.state.value
+                      }
                       readOnly={activeGrantsCount > 0}
                       error={err}
                       onBlur={field.handleBlur}
@@ -850,6 +866,26 @@ export function ResourceEditTab({
                 }}
               </form.Field>
 
+              {membershipFields ? (
+                <form.Field name="memberRole">
+                  {(field) => (
+                    <SelectField
+                      id="resource-edit-member-role"
+                      label={t("catalogAdmin.form.googleMemberRole")}
+                      value={field.state.value}
+                      options={membershipFields.roles.map((value) => ({
+                        value,
+                        label: t(
+                          value === "MANAGER"
+                            ? "catalogAdmin.form.googleRole.MANAGER"
+                            : "catalogAdmin.form.googleRole.MEMBER",
+                        ),
+                      }))}
+                      onValueChange={field.handleChange}
+                    />
+                  )}
+                </form.Field>
+              ) : null}
               {systemType === "gitlab" ? (
                 <form.Field name="gitlabLevel">
                   {(field) => (

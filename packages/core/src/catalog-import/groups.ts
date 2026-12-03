@@ -26,7 +26,9 @@ import {
 } from "../catalog";
 import type { Clock } from "../clock";
 import { AppError } from "../errors";
+import { hasIndirectGroupMembers } from "../reconcile/group-membership";
 import { getSystemSnapshotMeta } from "../snapshot";
+import { forbiddenGroupNames, isForbiddenGroup } from "./group-policy";
 
 type ImportDb = DopuskDatabase | Transaction<DB>;
 
@@ -57,6 +59,7 @@ interface GroupRoles {
 interface SnapshotGroup {
   name: string;
   roles: GroupRoles;
+  attrs: Json;
 }
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
@@ -264,6 +267,7 @@ async function loadSnapshotGroups(
     groups.set(row.external_id, {
       name: row.name ?? row.external_id,
       roles: readRoles(row.attrs),
+      attrs: row.attrs,
     });
   }
   return groups;
@@ -340,11 +344,24 @@ export async function previewGroupImport(
       : Promise.resolve(new Map<string, string>()),
   ]);
   const excluded = excludedGroups(system.code, options.config);
+  const forbidden = forbiddenGroupNames(
+    options.config.systems.find((entry) => entry.code === system.code)?.connection,
+  );
 
   const items: ImportGroupPreviewItem[] = [];
   for (const [path, group] of groups) {
     if (scope && !scope.objects.has(path)) continue;
-    const state = excluded.has(path) ? "excluded" : existing.has(path) ? "exists" : "new";
+    const state =
+      excluded.has(path) || isForbiddenGroup(forbidden, path, group.attrs)
+        ? "excluded"
+        : existing.has(path)
+          ? "exists"
+          : "new";
+    const warnings: NonNullable<ImportGroupPreviewItem["warnings"]> = [];
+    if (hasIndirectGroupMembers(group.attrs)) warnings.push("nested_groups");
+    if (isPlainRecord(group.attrs) && group.attrs.hasExternalMembers === true) {
+      warnings.push("external_members");
+    }
     const skipReason: ImportGroupPreviewItem["skipReason"] =
       state === "new" &&
       !scope &&
@@ -359,6 +376,7 @@ export async function previewGroupImport(
       ...(skipReason !== undefined ? { skipReason } : {}),
       roles: displayRoles(group.roles),
       members: memberCounts.get(path) ?? 0,
+      ...(warnings.length > 0 ? { warnings } : {}),
       ...(scope
         ? {
             suggestedAccessLevel:
@@ -400,6 +418,9 @@ export async function applyGroupImport(
         : Promise.resolve(new Map<string, string>()),
     ]);
     const excluded = excludedGroups(system.code, options.config);
+    const forbidden = forbiddenGroupNames(
+      options.config.systems.find((entry) => entry.code === system.code)?.connection,
+    );
 
     const report: ImportGroupsApplyResponse = { created: 0, skipped: 0, disappeared: [] };
     const receipts: AuditReceipt[] = [];
@@ -410,16 +431,17 @@ export async function applyGroupImport(
         report.disappeared.push(path);
         continue;
       }
-      const externalRef = excluded.has(path)
-        ? undefined
-        : scope
-          ? gitlabExternalRef(
-              options,
-              system.code,
-              path,
-              input.accessLevels?.[path] ?? levels.get(path),
-            )
-          : importableExternalRef(options, system.code, path, group.roles, forbiddenInSnapshot);
+      const externalRef =
+        excluded.has(path) || isForbiddenGroup(forbidden, path, group.attrs)
+          ? undefined
+          : scope
+            ? gitlabExternalRef(
+                options,
+                system.code,
+                path,
+                input.accessLevels?.[path] ?? levels.get(path),
+              )
+            : importableExternalRef(options, system.code, path, group.roles, forbiddenInSnapshot);
       if (existing.has(path) || externalRef === undefined) {
         report.skipped += 1;
         continue;

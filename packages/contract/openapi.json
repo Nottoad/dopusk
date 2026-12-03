@@ -19076,7 +19076,9 @@
                                         "version_unknown",
                                         "fine_grained_permissions_disabled",
                                         "admin_permissions_disabled",
-                                        "token_details_unavailable"
+                                        "token_details_unavailable",
+                                        "delegated_admin_unsafe",
+                                        "nested_groups"
                                       ]
                                     }
                                   }
@@ -19133,7 +19135,8 @@
                                         "groups_manage_memberships",
                                         "roles_view",
                                         "clients_view",
-                                        "users_view"
+                                        "users_view",
+                                        "delegated_admin"
                                       ]
                                     }
                                   },
@@ -19152,7 +19155,9 @@
                                         "version_unknown",
                                         "fine_grained_permissions_disabled",
                                         "admin_permissions_disabled",
-                                        "token_details_unavailable"
+                                        "token_details_unavailable",
+                                        "delegated_admin_unsafe",
+                                        "nested_groups"
                                       ]
                                     }
                                   }
@@ -19808,6 +19813,13 @@
                             "minimum": 0,
                             "maximum": 9007199254740991
                           },
+                          "warnings": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": ["nested_groups", "external_members"]
+                            }
+                          },
                           "suggestedAccessLevel": {
                             "enum": ["guest", "reporter", "developer", "maintainer", "owner", null]
                           },
@@ -20227,7 +20239,7 @@
                           },
                           "reason": {
                             "type": "string",
-                            "enum": ["disabled", "no_email", "different_level"]
+                            "enum": ["disabled", "no_email", "different_level", "external_member"]
                           }
                         },
                         "required": ["entitlementId", "externalId", "reason"],
@@ -20485,7 +20497,7 @@
                           },
                           "reason": {
                             "type": "string",
-                            "enum": ["disabled", "no_email", "different_level"]
+                            "enum": ["disabled", "no_email", "different_level", "external_member"]
                           }
                         },
                         "required": ["entitlementId", "externalId", "reason"],

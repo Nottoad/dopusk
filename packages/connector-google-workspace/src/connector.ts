@@ -1,5 +1,7 @@
 import {
   type ConnectionCheck,
+  type ConnectionCheckPermission,
+  type ConnectionCheckWarning,
   type Connector,
   type ConnectorAccount,
   type ConnectorContext,
@@ -94,29 +96,29 @@ export class GoogleWorkspaceConnector implements Connector<GoogleWorkspaceExtern
 
   async check(): Promise<ConnectionCheck> {
     await this.tokens.get();
-    const missingPermissions: string[] = [];
-    const warnings: string[] = [];
-    await this.probe("users", missingPermissions, () =>
+    const missingPermissions: ConnectionCheckPermission[] = [];
+    const warnings: ConnectionCheckWarning[] = [];
+    await this.probe("users_view", missingPermissions, () =>
       this.directory.checkUsers(this.directoryQuery(this.connection.domain)),
     );
     if (this.connection.delegatedAdmin) {
       await this.probe("delegated_admin", missingPermissions, () => this.checkDelegation());
       if (missingPermissions.includes("delegated_admin")) {
-        warnings.push(
-          "Use a delegated account with a custom admin role and no Super Admin privileges",
-        );
+        warnings.push("delegated_admin_unsafe");
       }
     }
-    const groups = await this.probe("groups", missingPermissions, () => this.groups());
+    const groups = await this.probe("groups_view", missingPermissions, () => this.groups());
     if (groups) {
-      const membership = await this.probe("group_members", missingPermissions, () =>
+      const membership = await this.probe("groups_view_members", missingPermissions, () =>
         this.groupMemberships(groups),
       );
       if (membership?.some(({ members }) => members.some((member) => !isUserMember(member)))) {
-        warnings.push("Managed Google groups contain indirect memberships");
+        warnings.push("nested_groups");
       }
     }
-    return { reachable: true, missingPermissions, warnings };
+    return missingPermissions.length === 0
+      ? { reachable: true, missingPermissions: [], warnings }
+      : { reachable: true, missingPermissions, warnings, error: { code: "system_denied" } };
   }
 
   async listObjects(): Promise<readonly ExternalObject[]> {
@@ -216,8 +218,8 @@ export class GoogleWorkspaceConnector implements Connector<GoogleWorkspaceExtern
   }
 
   private async probe<T>(
-    permission: string,
-    missing: string[],
+    permission: ConnectionCheckPermission,
+    missing: ConnectionCheckPermission[],
     operation: () => Promise<T>,
   ): Promise<T | undefined> {
     try {

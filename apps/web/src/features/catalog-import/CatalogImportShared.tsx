@@ -80,25 +80,21 @@ export function renderGroupSkipReason(reason: ImportGroupSkipReason, t: Translat
 }
 
 function renderOrphanReason(reason: ImportOrphanReason, t: TranslateFn): ReactElement {
-  switch (reason) {
-    case "disabled":
-      return (
-        <StatusBadge label={t("catalogImport.orphanReason.disabled")} tone="warn" shape="cross" />
-      );
-    case "no_email":
-      return (
-        <StatusBadge label={t("catalogImport.orphanReason.no_email")} tone="warn" shape="circle" />
-      );
-    case "different_level":
-      return (
-        <StatusBadge
-          label={t("catalogImport.orphanReason.different_level")}
-          tone="warn"
-          shape="circle"
-        />
-      );
-  }
+  return (
+    <StatusBadge
+      label={t(orphanReasonKeys[reason])}
+      tone="warn"
+      shape={reason === "disabled" ? "cross" : "circle"}
+    />
+  );
 }
+
+const orphanReasonKeys = {
+  disabled: "catalogImport.orphanReason.disabled",
+  no_email: "catalogImport.orphanReason.no_email",
+  different_level: "catalogImport.orphanReason.different_level",
+  external_member: "catalogImport.orphanReason.external_member",
+} as const;
 
 export function formatGrantDuration(
   grant: { perpetual: boolean; defaultDays?: number },
@@ -360,7 +356,7 @@ export function OrphansPanel({
                           {colId === "account" ? (
                             <TableMeta
                               med={[
-                                `${t("catalogImport.step2.colReason")}: ${t(row.original.reason === "disabled" ? "catalogImport.orphanReason.disabled" : row.original.reason === "no_email" ? "catalogImport.orphanReason.no_email" : "catalogImport.orphanReason.different_level")}`,
+                                `${t("catalogImport.step2.colReason")}: ${t(orphanReasonKeys[row.original.reason])}`,
                               ]}
                             />
                           ) : null}

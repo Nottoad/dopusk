@@ -125,6 +125,13 @@ export const catalogAdmin = {
     "Снимка системы ещё нет. Это не\u00a0значит, что ролей нет: запросите обновление снимка.",
   "catalogAdmin.form.roleForbidden": "Запрещена политикой",
   "catalogAdmin.form.roleForbiddenDefault": "Запрещённая административная роль",
+  "catalogAdmin.form.sectionGoogleWorkspace": "Группа Google",
+  "catalogAdmin.form.googleGroupEmail": "Почта группы",
+  "catalogAdmin.form.googleGroupPlaceholder": "engineering@example.com",
+  "catalogAdmin.form.googleGroupHint": "Укажите основной адрес группы",
+  "catalogAdmin.form.googleMemberRole": "Роль в группе",
+  "catalogAdmin.form.googleRole.MEMBER": "Участник",
+  "catalogAdmin.form.googleRole.MANAGER": "Менеджер",
   "catalogAdmin.form.externalObjectPath": "Путь группы или проекта",
   "catalogAdmin.form.externalObjectPlaceholder": "group:engineering/core",
   "catalogAdmin.form.externalObjectHint":

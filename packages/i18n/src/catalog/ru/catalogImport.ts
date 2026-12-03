@@ -81,6 +81,9 @@ export const catalogImport = {
   "catalogImport.step2.colReason": "Причина",
   "catalogImport.orphanReason.disabled": "Отключена в\u00a0источнике",
   "catalogImport.orphanReason.no_email": "Нет почты",
+  "catalogImport.warning.nested_groups": "Непрямые участники · Только наблюдение",
+  "catalogImport.warning.external_members": "Внешние участники · Проверьте в разделе «Сверка»",
+  "catalogImport.orphanReason.external_member": "Внешний участник",
   "catalogImport.orphanReason.different_level": "Другой уровень доступа",
   "catalogImport.step2.noSelectionTitle": "Ресурсы не\u00a0выбраны",
   "catalogImport.step2.noSelectionBody":

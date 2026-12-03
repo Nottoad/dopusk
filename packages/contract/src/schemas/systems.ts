@@ -22,6 +22,7 @@ export const connectionCheckPermissionSchema = z.enum([
   "roles_view",
   "clients_view",
   "users_view",
+  "delegated_admin",
 ]);
 export type ConnectionCheckPermission = z.infer<typeof connectionCheckPermissionSchema>;
 
@@ -37,6 +38,8 @@ export const connectionCheckWarningSchema = z.enum([
   "fine_grained_permissions_disabled",
   "admin_permissions_disabled",
   "token_details_unavailable",
+  "delegated_admin_unsafe",
+  "nested_groups",
 ]);
 export type ConnectionCheckWarning = z.infer<typeof connectionCheckWarningSchema>;
 

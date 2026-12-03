@@ -58,6 +58,8 @@ export const reason = {
   "reason.checkPermission.groups_manage_memberships": "управление участниками групп",
   "reason.checkPermission.roles_view": "просмотр ролей",
   "reason.checkPermission.clients_view": "просмотр клиентов",
+  "reason.checkPermission.delegated_admin":
+    "доступ через отдельную учётную запись с пользовательской ролью",
   "reason.checkPermission.users_view": "просмотр пользователей",
   "reason.checkWarning.server_error": "система не обработала запрос",
   "reason.checkWarning.response_forbidden": "система отклонила запрос служебной учётной записи",
@@ -72,6 +74,9 @@ export const reason = {
     "в системе входа отключены мелкозернистые права администратора",
   "reason.checkWarning.admin_permissions_disabled":
     "для области (realm) не включены права администрирования",
+  "reason.checkWarning.delegated_admin_unsafe":
+    "укажите учётную запись без прав суперадминистратора",
+  "reason.checkWarning.nested_groups": "в некоторых группах есть непрямые участники",
   "reason.checkWarning.token_details_unavailable": "система не отдаёт сведения о токене",
 
   "reason.drift.extra": "лишнее право",
@@ -130,6 +135,9 @@ export const reason = {
   "reason.auth.no_pending_step": "Шаг согласования этой позиции уже закрыт",
   "reason.auth.snapshot_missing": "Снимка системы ещё нет: обновите его и\u00a0повторите",
   "reason.auth.external_object_taken": "Этот объект уже используется другим доступом",
+  "reason.auth.nested_groups": "В группе есть непрямые участники. Выберите наблюдение.",
+  "reason.auth.group_membership_unverified":
+    "Обновите снимок, чтобы проверить состав группы перед включением приведения.",
   "reason.auth.external_object_locked": "Объект нельзя менять, когда доступ уже выдан",
   "reason.auth.confirmation_required":
     "Подтвердите снятие ролей группы: у\u00a0доступа есть держатели",
