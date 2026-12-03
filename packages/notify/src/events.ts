@@ -74,6 +74,7 @@ export const notificationPayloadSchemas = {
     grantId: idString,
     resource: nonEmptyString,
     recipientName: nonEmptyString,
+    connectorType: nonEmptyString.optional(),
     expiresAt: isoString.nullable().optional(),
   }),
   "grant.level_change_failed": z.object({

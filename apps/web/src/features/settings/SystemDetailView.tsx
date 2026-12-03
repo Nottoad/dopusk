@@ -1,3 +1,4 @@
+import { GITHUB_CONNECTOR_TYPE, githubConnectionSchema } from "@dopusk/connector-github/schema";
 import {
   KUBERNETES_CONNECTOR_TYPE,
   kubernetesConnectionSchema,
@@ -82,6 +83,7 @@ interface ConnectionParam {
 const CONNECTOR_LABEL_KEYS: ReadonlyMap<string, TranslationKey> = new Map([
   ["keycloak", "systemDetail.connection.connectorKeycloak"],
   ["gitlab", "systemDetail.connection.connectorGitlab"],
+  [GITHUB_CONNECTOR_TYPE, "github.connector"],
   ["google-workspace", "systemDetail.connection.connectorGoogleWorkspace"],
   [KUBERNETES_CONNECTOR_TYPE, "systemDetail.connection.connectorKubernetes"],
   [SSH_CA_CONNECTOR_TYPE, "systemDetail.connection.connectorSshCa"],
@@ -123,6 +125,17 @@ const KUBERNETES_PARAM_LABEL_KEYS: ReadonlyMap<string, TranslationKey> = new Map
   ["denyNamespaces", "systemDetail.connection.param.kubernetesDeniedNamespaces"],
   ["protectedSubjects", "systemDetail.connection.param.kubernetesProtectedUsers"],
   ["caCert", "systemDetail.connection.param.kubernetesCaCert"],
+]);
+
+const GITHUB_PARAM_LABEL_KEYS: ReadonlyMap<string, TranslationKey> = new Map([
+  ...PARAM_LABEL_KEYS,
+  ["org", "github.connection.org"],
+  ["appId", "github.connection.appId"],
+  ["installationId", "github.connection.installationId"],
+  ["scope.teams", "github.connection.teams"],
+  ["scope.org", "github.connection.orgScope"],
+  ["scope.repos", "github.connection.repos"],
+  ["import.excludeTeams", "github.connection.excludeTeams"],
 ]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -524,9 +537,15 @@ export function SystemDetailView({ code }: SystemDetailViewProps) {
   const kubernetes = isKubernetes
     ? kubernetesConnectionSchema.safeParse(system.connection)
     : undefined;
+  const isGitHub = system.type === GITHUB_CONNECTOR_TYPE;
+  const github = isGitHub ? githubConnectionSchema.safeParse(system.connection) : undefined;
   const connectionParams = listConnectionParams(
-    kubernetes?.success ? kubernetes.data : system.connection,
-    isKubernetes ? KUBERNETES_PARAM_LABEL_KEYS : PARAM_LABEL_KEYS,
+    github?.success ? github.data : kubernetes?.success ? kubernetes.data : system.connection,
+    isGitHub
+      ? GITHUB_PARAM_LABEL_KEYS
+      : isKubernetes
+        ? KUBERNETES_PARAM_LABEL_KEYS
+        : PARAM_LABEL_KEYS,
   ).filter(({ key }) => !isSshCa || !SSH_CA_KEY_FIELDS.includes(key));
 
   const copyValue = (value: string) => {

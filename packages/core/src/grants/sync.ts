@@ -184,6 +184,7 @@ async function loadSyncTarget(trx: Transaction<DB>, grantId: string) {
         "entitlement.name",
         "entitlement.reconcile_mode",
         "entitlement.external_ref",
+        "target_system.connector_type",
         eb.ref("target_system.code").as("system_code"),
         eb.ref("target_system.name").as("system_name"),
       ])
@@ -764,6 +765,7 @@ export async function executeSyncGrant(
         ],
         resource: entitlement.name,
         recipientName: person.full_name,
+        connectorType: entitlement.connector_type,
         expiresAt: grant.expires_at,
       });
 

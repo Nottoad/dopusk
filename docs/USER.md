@@ -23,6 +23,10 @@ Open the account menu in the header and choose **My sessions** to see your devic
 
 For access with multiple levels, request another level on the active grant. Increases and downgrades requested by regular holders go through approval. The current level stays in place until the target system confirms the change. The request history shows the result.
 
+### Accept a GitHub invitation
+
+When GitHub sends an invitation for granted organization or team access, sign in with the GitHub account linked to dopusk and accept the invitation. The grant can already appear as active in **My access** while GitHub is waiting for you to accept it.
+
 ### Sign in to a Kubernetes cluster
 
 1. Get the cluster's kubeconfig and sign-in instructions from your administrator. Use the context for the cluster named on your grant and sign in with the same organization account you use in dopusk.
