@@ -182,7 +182,7 @@ export function CatalogView({
 
   // Sync ?for=<id> entry from a person's page into draft when permitted.
   useEffect(() => {
-    if (picker || !me || !effectiveSettings) return;
+    if (picker || !me || draftUserId !== me.person.id || !effectiveSettings) return;
 
     if (!requestForOthers) {
       if (draft.recipientMode === "other" || draft.recipient !== null) {
@@ -241,21 +241,17 @@ export function CatalogView({
     requestForOthers,
     search.for,
     urlForPersonQuery.data,
+    draftUserId,
     draft.recipientMode,
     draft.recipient,
     updateDraft,
     onUpdateSearch,
   ]);
 
-  const activeRecipientId =
-    !picker && requestForOthers && draft.recipientMode === "other" && draft.recipient
-      ? draft.recipient.id
-      : undefined;
-
-  const activeRecipientName =
-    !picker && requestForOthers && draft.recipientMode === "other" && draft.recipient
-      ? draft.recipient.fullName
-      : me?.person.fullName;
+  const activeRecipient =
+    !picker && requestForOthers && draft.recipientMode === "other" ? draft.recipient : null;
+  const activeRecipientId = activeRecipient?.id;
+  const activeRecipientName = activeRecipient?.fullName ?? me?.person.fullName;
 
   const listQueryParams = useMemo(
     () => ({
@@ -278,8 +274,14 @@ export function CatalogView({
   });
 
   const requestAgainIds = search.items;
+  const draftRecipientId = draft.recipientMode === "me" ? userId : activeRecipientId;
   const requestAgainRecipientReady =
-    userId !== undefined && draftUserId === userId && settingsQuery.isSuccess;
+    userId !== undefined &&
+    draftUserId === userId &&
+    settingsQuery.isSuccess &&
+    (!requestForOthers ||
+      (draftRecipientId !== undefined &&
+        (search.for === undefined || search.for === draftRecipientId)));
   const canReconcile =
     !picker && (requestAgainIds?.length ? requestAgainRecipientReady : draft.items.length > 0);
 
