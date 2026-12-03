@@ -1,4 +1,4 @@
-import { redactSecrets } from "@dopusk/config";
+import { redactSecrets, type SystemConfig } from "@dopusk/config";
 import {
   type Connector,
   type ConnectorAccount,
@@ -6,6 +6,7 @@ import {
   type ExternalRef,
   type MutationResult,
 } from "@dopusk/connector-kit";
+import { VPN_CONNECTOR_TYPE } from "@dopusk/connector-vpn/schema";
 import { type ConnectorErrorReason, connectorErrorReasonSchema } from "@dopusk/contract";
 import type { DB, Json } from "@dopusk/db";
 import { getMeter } from "@dopusk/observability";
@@ -30,6 +31,7 @@ import {
   type OutboxTaskFor,
   TaskError,
 } from "../outbox";
+import { findVpnProfileEndpoint } from "../vpn/endpoint";
 import { levelChangeJobItemId } from "./change";
 import { readActiveGrantDevices, revokeGrantDevices } from "./devices";
 import { type ExpiryReconcileConfig, getGrantExpiryMode, transitionExpiredGrant } from "./expiry";
@@ -67,7 +69,10 @@ export interface SyncGrantDeps {
   resolveConnector: (systemCode: string) => Connector;
   outbox: OutboxService;
   notify: GrantNotifier & ExtensionNotifier;
-  reconcileConfig: ExpiryReconcileConfig;
+  reconcileConfig: Omit<ExpiryReconcileConfig, "systems"> & {
+    systems: readonly (ExpiryReconcileConfig["systems"][number] &
+      Partial<Pick<SystemConfig, "connection">>)[];
+  };
   supportsAccountCreation?: (systemCode: string, connector: Connector) => boolean;
   onSecretRejected?: (systemCode: string, error: unknown) => Promise<void>;
   onApprovalToGrantingDuration?: (durationSeconds: number, systemCode: string) => void;
@@ -453,12 +458,16 @@ export async function executeSyncGrant(
     }
 
     const externalRef = parseExternalRef(entitlement.external_ref, entitlement.id);
+    const connectorSchema = connector.describe();
+    const isVpn = connectorSchema.type === VPN_CONNECTOR_TYPE;
     const connectorAccount: ConnectorAccount | undefined = account
       ? {
           externalId: account.external_id,
           ...(account.login !== null ? { login: account.login } : {}),
         }
-      : undefined;
+      : isVpn && connectorSchema.accountDirectory === "derived"
+        ? { externalId: person.login, login: person.login }
+        : undefined;
 
     if (grant.status === "revoking") {
       let mutationResult: "changed" | "already" = "already";
@@ -553,7 +562,7 @@ export async function executeSyncGrant(
     }
 
     const targetLevel = levelItem?.level ?? grant.level;
-    const devices = connector.describe().capabilities.includes("devices")
+    const devices = connectorSchema.capabilities.includes("devices")
       ? await readActiveGrantDevices(trx, grant.id)
       : undefined;
     let mutation: MutationResult;
@@ -676,20 +685,31 @@ export async function executeSyncGrant(
         { clock: ctx.clock, secretValues },
       );
 
-      await notifyGrantActive(trx, deps.notify, {
-        grantId: grant.id,
-        recipientId: Number(requestItem?.author_id ?? grant.person_id),
-        // The holder comes first so a shared address goes to the holder's language.
-        recipients: [
-          ...new Set([
-            Number(grant.person_id),
-            ...(requestItem ? [Number(requestItem.author_id)] : []),
-          ]),
-        ],
-        resource: entitlement.name,
-        recipientName: person.full_name,
-        expiresAt: grant.expires_at,
-      });
+      const autoSend =
+        isVpn &&
+        devices?.length === 0 &&
+        findVpnProfileEndpoint(
+          deps.reconcileConfig.systems.find(({ code }) => code === entitlement.system_code)
+            ?.connection,
+          externalRef.object,
+        ) !== undefined;
+      if (autoSend) {
+        await deps.outbox.enqueue(trx, { operation: "issue_vpn_profile", grantId: grant.id });
+      }
+
+      // The holder comes first so a shared address goes to the holder's language.
+      const recipients = new Set([grant.person_id, requestItem?.author_id ?? grant.person_id]);
+      if (autoSend) recipients.delete(grant.person_id);
+      if (recipients.size > 0) {
+        await notifyGrantActive(trx, deps.notify, {
+          grantId: grant.id,
+          recipientId: Number(requestItem?.author_id ?? grant.person_id),
+          recipients: [...recipients].map(Number),
+          resource: entitlement.name,
+          recipientName: person.full_name,
+          expiresAt: grant.expires_at,
+        });
+      }
 
       durationMetric = {
         durationSeconds: Math.max(0, (now.getTime() - grant.valid_from.getTime()) / 1000),

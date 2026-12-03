@@ -5,9 +5,7 @@ import {
   tunnelProfileSnapshotSchema,
   type VpnExternalRef,
   type VpnProfileEndpoint,
-  vpnConnectionSchema,
   vpnExternalRefSchema,
-  vpnProfileEndpointSchema,
 } from "@dopusk/connector-vpn/schema";
 import type { DB } from "@dopusk/db";
 import { sql, type Transaction } from "kysely";
@@ -28,6 +26,7 @@ import {
   TaskError,
 } from "../outbox";
 import { readDefaultLanguage } from "../settings";
+import { findVpnProfileEndpoint } from "./endpoint";
 
 type ProfileTask = OutboxTaskFor<"issue_vpn_profile">;
 type Devices = NonNullable<GrantOptions["devices"]>;
@@ -292,17 +291,13 @@ export async function issueVpnProfile(
       }
       const target = await loadTarget(trx, grant.entitlement_id);
       const system = options.systems.find(({ code }) => code === target.code);
-      const connection = vpnConnectionSchema.safeParse(system?.connection);
-      const endpointOptions = vpnProfileEndpointSchema.safeParse(
-        connection.data?.endpoints[target.ref.object],
-      );
-      if (!endpointOptions.success) {
+      const settings = findVpnProfileEndpoint(system?.connection, target.ref.object);
+      if (!settings) {
         throw new TaskError("permanent", "VPN profile settings are unavailable", {
           code: "vpn_endpoint_unknown",
         });
       }
 
-      const settings = endpointOptions.data;
       const snapshot = await trx
         .selectFrom("external_object")
         .select("attrs")
