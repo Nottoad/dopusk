@@ -19,6 +19,12 @@ import {
 } from "@dopusk/connector-kit";
 import { getAppLogger, scrubString } from "@dopusk/observability";
 import {
+  type GroupLinkAttrs,
+  type KeycloakLinkClient,
+  listClientLinks,
+  resolveGroupLink,
+} from "./links";
+import {
   canonicalRoleName,
   createKeycloakConnectorSchema,
   DEFAULT_ACTION_LIFESPAN_SECONDS,
@@ -96,6 +102,11 @@ interface KeycloakGroupRep {
   };
 }
 
+interface ListedGroup {
+  readonly group: KeycloakGroupRep;
+  readonly parentPath: string | undefined;
+}
+
 interface KeycloakRoleRep {
   readonly id: string;
   readonly name: string;
@@ -111,9 +122,8 @@ interface ListedRole {
   readonly target: KeycloakRoleTarget;
 }
 
-interface KeycloakClientRep {
+interface KeycloakClientRep extends KeycloakLinkClient {
   readonly id: string;
-  readonly clientId: string;
 }
 
 interface KeycloakClientMappingsRep {
@@ -488,7 +498,16 @@ export class KeycloakConnector implements Connector<KeycloakExternalRef> {
     const objects: ExternalObject[] = [];
 
     const groups = await this.listAllGroups();
-    for (const group of groups) {
+    const { clients, listedRoles } = await this.listRoles();
+    const clientLinks = listClientLinks(clients, this.clientId);
+    const groupLinks = new Map<string, GroupLinkAttrs>();
+    for (const { group, parentPath } of groups) {
+      const link = resolveGroupLink(
+        group.clientRoles,
+        clientLinks,
+        parentPath === undefined ? undefined : groupLinks.get(parentPath),
+      );
+      groupLinks.set(group.path, link);
       objects.push({
         kind: "group",
         externalId: group.path,
@@ -498,11 +517,11 @@ export class KeycloakConnector implements Connector<KeycloakExternalRef> {
           path: group.path,
           realmRoles: normalizeGroupRealmRoles(group.realmRoles),
           clientRoles: normalizeGroupClientRoles(group.clientRoles),
+          ...link,
         },
       });
     }
 
-    const { clients, listedRoles } = await this.listRoles();
     const forbiddenRoleKeys = await this.resolveForbiddenRoleKeys(listedRoles, clients);
     // Roles whose names differ only by surrounding spaces share one canonical key and become one
     // snapshot role, forbidden if any of them is; its details come from the role spelled exactly
@@ -1386,15 +1405,15 @@ export class KeycloakConnector implements Connector<KeycloakExternalRef> {
     }
   }
 
-  private async listAllGroups(): Promise<KeycloakGroupRep[]> {
+  private async listAllGroups(): Promise<ListedGroup[]> {
     const topGroups = await this.paginate<KeycloakGroupRep>("/groups?briefRepresentation=false");
-    const out: KeycloakGroupRep[] = [];
+    const out: ListedGroup[] = [];
     const seenPaths = new Set<string>();
 
-    const visit = async (group: KeycloakGroupRep): Promise<void> => {
+    const visit = async (group: KeycloakGroupRep, parentPath?: string): Promise<void> => {
       if (!seenPaths.has(group.path)) {
         seenPaths.add(group.path);
-        out.push(group);
+        out.push({ group, parentPath });
       }
       const inlineChildren = group.subGroups ?? [];
       const expectedCount = group.subGroupCount ?? inlineChildren.length;
@@ -1409,7 +1428,7 @@ export class KeycloakConnector implements Connector<KeycloakExternalRef> {
               `/groups/${encodeURIComponent(group.id)}/children?briefRepresentation=false`,
             );
       for (const child of children) {
-        await visit(child);
+        await visit(child, group.path);
       }
     };
 
