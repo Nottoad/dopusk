@@ -176,6 +176,11 @@ export function SettingsView() {
     return count === 2 ? t("settings.approvals.two") : t("settings.approvals.one");
   };
 
+  const ownerAutoApprovalLabel = (enabled: boolean): string =>
+    enabled
+      ? t("settings.approvals.ownerAutoApproval.on")
+      : t("settings.approvals.ownerAutoApproval.off");
+
   const requestForOthersLabel = (value: RequestForOthersPolicy): string => {
     switch (value) {
       case "all":
@@ -260,6 +265,13 @@ export function SettingsView() {
         field: "standardMode",
         was: standardModeLabel(serverSettings.approvals.standardMode),
         willBe: standardModeLabel(values.standardMode),
+      });
+    }
+    if (modifiedFields.has("autoApproveOwnerRequests")) {
+      entries.push({
+        field: "autoApproveOwnerRequests",
+        was: ownerAutoApprovalLabel(serverSettings.approvals.autoApproveOwnerRequests),
+        willBe: ownerAutoApprovalLabel(values.autoApproveOwnerRequests),
       });
     }
     if (modifiedFields.has("justification")) {
@@ -379,6 +391,8 @@ export function SettingsView() {
         return t("settings.approvals.privilegedCount.label");
       case "standardMode":
         return t("settings.approvals.standardMode.label");
+      case "autoApproveOwnerRequests":
+        return t("settings.approvals.ownerAutoApproval.label");
       case "justification":
         return t("settings.justification.label");
       case "standardTerm.perpetualDefault":
@@ -1002,6 +1016,31 @@ export function SettingsView() {
                           label: t("settings.approvals.mode.ownerThenAdmin"),
                         },
                       ]}
+                    />
+                  </SettingRow>
+                )}
+              </form.Field>
+
+              <form.Field name="autoApproveOwnerRequests">
+                {(field) => (
+                  <SettingRow
+                    label={t("settings.approvals.ownerAutoApproval.label")}
+                    description={t("settings.approvals.ownerAutoApproval.desc")}
+                    modified={modifiedFields.has("autoApproveOwnerRequests")}
+                    meta={renderFieldMeta(
+                      "autoApproveOwnerRequests",
+                      ownerAutoApprovalLabel(serverSettings.approvals.autoApproveOwnerRequests),
+                      previousServerSettings
+                        ? ownerAutoApprovalLabel(
+                            previousServerSettings.approvals.autoApproveOwnerRequests,
+                          )
+                        : undefined,
+                    )}
+                  >
+                    <Checkbox
+                      label={t("settings.approvals.ownerAutoApproval.enable")}
+                      checked={field.state.value}
+                      onCheckedChange={(checked) => field.handleChange(checked)}
                     />
                   </SettingRow>
                 )}

@@ -62,6 +62,12 @@ export const settings = {
   "settings.approvals.mode.ownerOrAdmin": "Владелец или администратор",
   "settings.approvals.mode.ownerOnly": "Только владелец",
   "settings.approvals.mode.ownerThenAdmin": "Владелец, затем администратор",
+  "settings.approvals.ownerAutoApproval.label": "Автоматическое согласование заявок владельцев",
+  "settings.approvals.ownerAutoApproval.desc":
+    "Первый шаг согласуется автоматически, когда владелец системы или позиции запрашивает обычный доступ в\u00a0своей зоне ответственности для другого человека. Второй шаг согласует другой человек.",
+  "settings.approvals.ownerAutoApproval.enable": "Включить автоматическое согласование",
+  "settings.approvals.ownerAutoApproval.on": "Включено",
+  "settings.approvals.ownerAutoApproval.off": "Выключено",
   "settings.justification.label": "Обязательное обоснование",
   "settings.justification.desc":
     "Поле «Обоснование» в\u00a0заявке. По\u00a0умолчанию\u00a0— всегда.",

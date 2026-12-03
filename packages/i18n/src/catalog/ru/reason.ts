@@ -1,5 +1,6 @@
 export const reason = {
   "reason.approval.no_other_owner": "нет другого владельца ресурса для решения",
+  "reason.approval.owner_request_auto_approved": "согласовано автоматически: заявка владельца",
   // Каталог системных причин, раздел 4 (docs/WRITING.md)
   "reason.cancel.author_cancelled": "отменена автором",
   "reason.cancel.retired": "доступ выведен из\u00a0оборота",

@@ -26929,11 +26929,16 @@
                                   "const": 2
                                 }
                               ]
+                            },
+                            "autoApproveOwnerRequests": {
+                              "default": false,
+                              "type": "boolean"
                             }
                           },
                           "required": [
                             "standardMode",
-                            "privilegedRequired"
+                            "privilegedRequired",
+                            "autoApproveOwnerRequests"
                           ],
                           "additionalProperties": false
                         },
@@ -27342,6 +27347,9 @@
                                 "const": 2
                               }
                             ]
+                          },
+                          "autoApproveOwnerRequests": {
+                            "type": "boolean"
                           }
                         },
                         "additionalProperties": false
@@ -27527,6 +27535,9 @@
                                 "const": 2
                               }
                             ]
+                          },
+                          "autoApproveOwnerRequests": {
+                            "type": "boolean"
                           }
                         },
                         "additionalProperties": false
@@ -27712,6 +27723,9 @@
                                 "const": 2
                               }
                             ]
+                          },
+                          "autoApproveOwnerRequests": {
+                            "type": "boolean"
                           }
                         },
                         "additionalProperties": false
@@ -27903,11 +27917,16 @@
                                   "const": 2
                                 }
                               ]
+                            },
+                            "autoApproveOwnerRequests": {
+                              "default": false,
+                              "type": "boolean"
                             }
                           },
                           "required": [
                             "standardMode",
-                            "privilegedRequired"
+                            "privilegedRequired",
+                            "autoApproveOwnerRequests"
                           ],
                           "additionalProperties": false
                         },

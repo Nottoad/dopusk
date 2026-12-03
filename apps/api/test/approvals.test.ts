@@ -1,10 +1,13 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { type AppConfig, loadConfig } from "@dopusk/config";
 import {
+  adminSettingsResponseSchema,
   approvalsDecidedResponseSchema,
   approvalsListResponseSchema,
   errorEnvelopeSchema,
   itemDecisionResponseSchema,
+  requestDetailSchema,
+  updateAdminSettingsResponseSchema,
 } from "@dopusk/contract";
 import { type Actor, AUDIT_ACTION, getSettingsState, updateAdminSettings } from "@dopusk/core";
 import {
@@ -514,6 +517,165 @@ describe("Approvals HTTP API (/api/approvals, /api/request-items/:id/decision)",
           { clock },
         )
       ).revision;
+    }
+  });
+
+  it("persists the owner auto-approval flag through the admin settings API", async () => {
+    const before = await call("GET", "/api/admin/settings", "admin1");
+    const initial = adminSettingsResponseSchema.parse(before.body);
+    expect(initial.settings.approvals.autoApproveOwnerRequests).toBe(false);
+    const save = await call("PUT", "/api/admin/settings", "admin1", {
+      revision: initial.revision,
+      settings: { approvals: { autoApproveOwnerRequests: true } },
+    });
+    expect(save.status).toBe(200);
+    const updated = updateAdminSettingsResponseSchema.parse(save.body);
+    expect(updated.revision).toBe(initial.revision + 1);
+    expect(updated.settings.approvals).toEqual({
+      ...initial.settings.approvals,
+      autoApproveOwnerRequests: true,
+    });
+    const after = await call("GET", "/api/admin/settings", "admin1");
+    expect(adminSettingsResponseSchema.parse(after.body).settings.approvals).toEqual(
+      updated.settings.approvals,
+    );
+    const reset = await call("PUT", "/api/admin/settings", "admin1", {
+      revision: updated.revision,
+      settings: { approvals: { autoApproveOwnerRequests: false } },
+    });
+    expect(reset.status).toBe(200);
+    expect(updateAdminSettingsResponseSchema.parse(reset.body).settings.approvals).toEqual(
+      initial.settings.approvals,
+    );
+  });
+
+  it.each([
+    { name: "setting off", enabled: false, ownership: "system" },
+    { name: "system owner", enabled: true, ownership: "system", auto: true },
+    { name: "access owner", enabled: true, ownership: "access", auto: true },
+    { name: "privileged access", enabled: true, ownership: "system", privileged: true },
+    { name: "request for self", enabled: true, ownership: "system", self: true },
+    { name: "different system", enabled: true, ownership: "none" },
+    { name: "two steps", enabled: true, ownership: "system", auto: true, twoSteps: true },
+  ])("applies owner request auto-approval: $name", async (scenario) => {
+    const slug = scenario.name.replaceAll(" ", "-");
+    const ownerId = String(actors.owner1?.personId);
+    const system = await db
+      .insertInto("target_system")
+      .values({ code: slug, name: scenario.name, connector_type: "keycloak", mark: 1 })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    const entitlement = await db
+      .insertInto("entitlement")
+      .values({
+        system_id: system.id,
+        code: slug,
+        name: scenario.name,
+        external_ref: JSON.stringify({ object: `/${slug}` }),
+        approval_class: scenario.privileged ? "privileged" : "standard",
+        is_requestable: true,
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    if (scenario.ownership === "system") {
+      await db
+        .insertInto("system_owner")
+        .values({ system_id: system.id, person_id: ownerId })
+        .execute();
+    }
+    if (scenario.ownership === "access") {
+      await db
+        .insertInto("entitlement_owner")
+        .values({ entitlement_id: entitlement.id, person_id: ownerId })
+        .execute();
+    }
+    const value = JSON.stringify({
+      standardMode: scenario.twoSteps ? "owner_then_admin" : "owner_or_admin",
+      privilegedRequired: 1,
+      autoApproveOwnerRequests: scenario.enabled,
+    });
+    await db
+      .insertInto("setting")
+      .values({
+        key: "approvals",
+        value,
+        updated_at: clock.now(),
+        updated_by: String(actors.admin1?.personId),
+      })
+      .onConflict((conflict) => conflict.column("key").doUpdateSet({ value }))
+      .execute();
+
+    const created = await call("POST", "/api/requests", "owner1", {
+      beneficiaryId: scenario.self ? actors.owner1?.personId : actors.user2?.personId,
+      justification: "Project work",
+      items: [{ entitlementId: Number(entitlement.id) }],
+    });
+    expect(created.status).toBe(201);
+    const detail = requestDetailSchema.parse(created.body);
+    const [item] = detail.items;
+    if (!item) throw new Error("Missing request item");
+    const final = scenario.auto && !scenario.twoSteps;
+    expect(detail.status).toBe(final ? "in_progress" : "pending");
+    expect(item.status).toBe(final ? "approved" : "pending");
+    expect(item.decisions).toEqual(
+      scenario.auto
+        ? [
+            expect.objectContaining({
+              step: 1,
+              decision: "approved",
+              approver: expect.objectContaining({ id: Number(ownerId) }),
+            }),
+          ]
+        : [],
+    );
+    const grant = await db
+      .selectFrom("access_grant")
+      .select(["id", "status"])
+      .where("request_item_id", "=", String(item.id))
+      .executeTakeFirst();
+    const decisionPath = `/api/request-items/${item.id}/decision`;
+    if (!final) {
+      expect(grant).toBeUndefined();
+      const ownerDecision = await call("POST", decisionPath, "owner1", { decision: "approved" });
+      expect(ownerDecision.status).toBe(403);
+      expect(errorEnvelopeSchema.parse(ownerDecision.body).details).toMatchObject({
+        reason: "own_request",
+      });
+    }
+    if (scenario.auto) {
+      const audit = await db
+        .selectFrom("audit_event")
+        .select(["actor_kind", "details"])
+        .where("action", "=", AUDIT_ACTION.DECISION_RECORDED)
+        .where("object_type", "=", "request_item")
+        .where("object_id", "=", String(item.id))
+        .executeTakeFirstOrThrow();
+      expect(audit).toMatchObject({
+        actor_kind: "system",
+        details: { approvalReason: "owner_request_auto_approved", decision: "approved", step: 1 },
+      });
+    }
+    if (grant) {
+      expect(grant.status).toBe("pending");
+      const task = await db
+        .selectFrom("outbox_task")
+        .select("status")
+        .where("grant_id", "=", grant.id)
+        .where("operation", "=", "sync_grant")
+        .executeTakeFirstOrThrow();
+      expect(task.status).toBe("queued");
+    }
+    if (scenario.twoSteps) {
+      const queue = await call("GET", "/api/approvals", "admin1");
+      expect(approvalsListResponseSchema.parse(queue.body).items).toContainEqual(
+        expect.objectContaining({ itemId: item.id, step: 2 }),
+      );
+      const approved = await call("POST", decisionPath, "admin1", { decision: "approved" });
+      expect(approved.status).toBe(200);
+      expect(itemDecisionResponseSchema.parse(approved.body)).toMatchObject({
+        step: 2,
+        item: { status: "approved" },
+      });
     }
   });
 });

@@ -6,6 +6,7 @@ import {
   type Clock,
   cancelRequest,
   cancelRequestItem,
+  createOutbox,
   createRequest,
   getRequestDetail,
   listRequests,
@@ -37,6 +38,7 @@ export function createRequestHandlers(
   deps: RequestHandlersDeps,
 ): Pick<ContractHandlers, RequestHandlerKeys> {
   const notifier = createNotifier({ boss: deps.boss, config: deps.config });
+  const outbox = createOutbox({ boss: deps.boss, outboxConfig: deps.config.outbox });
   // Job enqueue shares the write transaction, so the queue must be up before the write starts.
   const mutationOptions = async (): Promise<RequestOptions> => {
     if (!(await deps.bossReady())) {
@@ -47,6 +49,7 @@ export function createRequestHandlers(
       correlationId: getAuditCorrelationId(),
       secretValues: deps.secretValues,
       identitySystemCode: deps.config.auth.identitySystem,
+      outbox,
       notify: (trx, event) => notifier.notify(trx, event),
     };
   };

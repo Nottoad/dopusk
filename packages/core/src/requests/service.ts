@@ -12,6 +12,7 @@ import type {
 import type { DB, DopuskDatabase, Entitlement, RequestItem } from "@dopusk/db";
 import type { Selectable, Transaction } from "kysely";
 import type { Actor } from "../actor";
+import { autoApproveOwnerRequest } from "../approvals/service";
 import {
   AUDIT_ACTION,
   AUDIT_OBJECT_TYPE,
@@ -27,7 +28,7 @@ import { resolveRequestedLevel } from "../catalog/levels";
 import { toTerm } from "../catalog/service";
 import type { Clock } from "../clock";
 import { AppError, type ValidationIssue } from "../errors";
-import type { WorkerScheduleRegistration } from "../outbox";
+import type { OutboxService, WorkerScheduleRegistration } from "../outbox";
 import { getEffectiveSettings, getSettings } from "../settings";
 import {
   type Caller,
@@ -55,6 +56,7 @@ export interface RequestOptions {
   logger?: AuditLogger;
   secretValues?: readonly string[];
   identitySystemCode?: string;
+  outbox?: OutboxService;
   notify: RequestNotifier;
 }
 
@@ -175,7 +177,7 @@ export async function createRequest(
   return auditedTransaction(
     db,
     { actor: principal, ...auditOptions(options) },
-    async ({ trx, audit: record, clock }) => {
+    async ({ trx, audit: record, clock, correlationId }) => {
       const now = clock.now();
       const settings = await getSettings(trx);
       const beneficiaryId = String(input.beneficiaryId ?? principal.personId);
@@ -374,11 +376,39 @@ export async function createRequest(
         requestedUntil: item.requestedUntil,
         stepsTotal: stepsTotalOf(item.entitlement, settings),
       }));
+      const receipt = await record({
+        action: AUDIT_ACTION.REQUEST_SENT,
+        objectType: AUDIT_OBJECT_TYPE.REQUEST,
+        objectId: Number(request.id),
+        details: {
+          beneficiaryId: Number(beneficiaryId),
+          personName: beneficiary.full_name,
+          items: notifiable.map((item) => ({
+            itemId: Number(item.id),
+            entitlementName: item.entitlementName,
+            requestedUntil: item.requestedUntil?.toISOString() ?? null,
+          })),
+        },
+      });
+      const automatic = await autoApproveOwnerRequest(
+        { trx, actor: principal, clock, correlationId },
+        {
+          request,
+          requesterName: requester.full_name,
+          items,
+          entitlements,
+          settings,
+          now,
+          notify: options.notify,
+          outbox: options.outbox,
+          secretValues: options.secretValues,
+        },
+      );
       await notifyAwaitingApproval(
         trx,
         options.notify,
         { id: request.id, requesterName: requester.full_name },
-        notifiable,
+        notifiable.filter((item) => !automatic.decidedItemIds.has(item.id)),
         clock,
       );
       await notifySubmitted(trx, options.notify, {
@@ -402,23 +432,13 @@ export async function createRequest(
         );
       }
 
-      const receipt = await record({
-        action: AUDIT_ACTION.REQUEST_SENT,
-        objectType: AUDIT_OBJECT_TYPE.REQUEST,
-        objectId: Number(request.id),
-        details: {
-          beneficiaryId: Number(beneficiaryId),
-          personName: beneficiary.full_name,
-          items: notifiable.map((item) => ({
-            itemId: Number(item.id),
-            entitlementName: item.entitlementName,
-            requestedUntil: item.requestedUntil?.toISOString() ?? null,
-          })),
-        },
-      });
       return {
-        result: await buildRequestDetail(trx, request, caller),
-        audit: receipt,
+        result: await buildRequestDetail(
+          trx,
+          automatic.decidedItemIds.size > 0 ? await lockRequestRow(trx, request.id) : request,
+          caller,
+        ),
+        audits: [receipt, ...automatic.receipts],
       };
     },
   );

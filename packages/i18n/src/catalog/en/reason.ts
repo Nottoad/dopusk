@@ -1,5 +1,6 @@
 export const reason = {
   "reason.approval.no_other_owner": "no other resource owner can decide",
+  "reason.approval.owner_request_auto_approved": "approved automatically: owner request",
   // Section 4 reason catalog (docs/WRITING.md)
   "reason.cancel.author_cancelled": "cancelled by requester",
   "reason.cancel.retired": "access retired",

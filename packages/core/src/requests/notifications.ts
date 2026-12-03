@@ -1,9 +1,11 @@
 import type { DB } from "@dopusk/db";
 import type { Transaction } from "kysely";
+import type { ApprovalNotifierEvent } from "../approvals/notifications";
 import { resolveApproversForItems } from "../approvals/pool";
 import type { Clock } from "../clock";
 
 export type RequestNotifierEvent =
+  | Extract<ApprovalNotifierEvent, { event: "item.approved" }>
   | {
       event: "request.awaiting_approval";
       dedupeKey: string;

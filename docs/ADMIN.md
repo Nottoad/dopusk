@@ -89,6 +89,7 @@ Open **Settings** (`/admin/settings`) to manage working rules stored in PostgreS
 | **Visibility** | Request visibility | `All employees` | `All employees` or `Request participants and admins` (controls request progress, justification, decisions, and history; users always see their own) |
 | **Approval and justification** | Approvals for standard access | `1` approval (`Owner or admin`) | Who approves: `Owner or admin`, `Owner only`, or `Owner, then admin` (two steps) |
 | **Approval and justification** | Approvals for privileged access | `1` approval | `1` or `2 different people`; privileged access is always approved by an admin |
+| **Approval and justification** | Automatic approval of owner requests | `Off` | Counts as the first approval when a system or access owner submits a new standard access request for someone else in an area they own |
 | **Approval and justification** | Required justification | `Always` | `Always` or `Privileged only` |
 | **Durations by class** | Standard class | `No expiry` | Default duration (or `No expiry`), maximum duration, reminder days (default `14, 7, 1`) |
 | **Durations by class** | Privileged class | `30` days (max `90` days) | Default duration, maximum duration, reminder days (default `14, 7, 1`) |
@@ -100,6 +101,8 @@ Open **Settings** (`/admin/settings`) to manage working rules stored in PostgreS
 | **Language** | Default language | `Russian` | `Russian` or `English` (see [Default language](#default-language)) |
 
 For standard access in owner-or-admin mode, eligible owners and admins can approve. In owner-only and owner-then-admin modes, if no access-specific owner can approve the first step, it goes to eligible system owners, or to eligible admins if none are available. In owner-only mode, the second step goes to eligible admins if no owner remains eligible. The requester, recipient and previous approver cannot decide; two steps require two different people. Privileged access continues to require admins. If no eligible person remains, the item waits for an administrator to resolve the missing coverage.
+
+When automatic approval is on, a system owner can request any standard access in their system for another person, and an access owner can request the items they own for another person. The rule applies to each item in new requests submitted by signed-in users. The audit log records **Approved automatically: owner request**. A one-step item enters the provisioning queue, and a two-step item waits for another approver. Requests for the owner's own access and privileged items follow the regular rules.
 
 **System owners** are configured on each system's detail page (`/systems/:code`, linked from **Settings** and **Systems**). System owners are saved immediately, recorded in the audit log, and inherited by every access item in that system.
 

@@ -94,6 +94,7 @@ export const adminSettingsSchema = z.object({
   approvals: z.object({
     standardMode: standardApproverModeSchema,
     privilegedRequired: z.union([z.literal(1), z.literal(2)]),
+    autoApproveOwnerRequests: z.boolean().default(false),
   }),
   justification: justificationPolicySchema,
   terms: z.object({
@@ -161,6 +162,7 @@ export const updateAdminSettingsBodySchema = z.object({
       .object({
         standardMode: standardApproverModeSchema.optional(),
         privilegedRequired: z.union([z.literal(1), z.literal(2)]).optional(),
+        autoApproveOwnerRequests: z.boolean().optional(),
       })
       .optional(),
     justification: justificationPolicySchema.optional(),
