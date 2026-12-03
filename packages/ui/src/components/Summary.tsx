@@ -23,6 +23,7 @@ export type SummaryProps = { label: string } & (
   | ({ state: "ready" } & SummaryFigure & SummaryFoot)
 );
 
+// TEMP(keep unmigrated screens compiling until PR 2, #158, remove after screens migrate to SummaryProps)
 interface LegacySummaryProps extends SummaryFigure {
   state?: never;
   segments?: readonly SummarySegment[];
@@ -33,7 +34,8 @@ export function Summary(props: SummaryProps | LegacySummaryProps) {
   const { state } = props;
   const label = state === undefined ? props.ariaLabel : props.label;
   const loading = state === "loading";
-  const ready = loading || state === "unavailable" ? undefined : props;
+  const unavailable = state === "unavailable";
+  const ready = loading || unavailable ? undefined : props;
   const tone = ready?.tone;
   const numClass = tone && tone !== "default" ? `sum-n ${tone}` : "sum-n";
   const segments =
@@ -41,7 +43,12 @@ export function Summary(props: SummaryProps | LegacySummaryProps) {
   const note = state === "ready" ? props.note : undefined;
 
   return (
-    <section className="summary summary-fixed" aria-label={label} aria-busy={loading || undefined}>
+    <section
+      className="summary summary-fixed"
+      aria-label={unavailable ? undefined : label}
+      aria-hidden={unavailable || undefined}
+      aria-busy={loading || undefined}
+    >
       {loading ? (
         <div className="sum-top sum-loading">
           <Skeleton className="w-(--size-56) h-ui-24 max-w-full" />

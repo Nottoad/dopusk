@@ -89,7 +89,16 @@ try {
             .evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().height));
           expect(new Set(heights).size, `${context} example row heights`).toBe(1);
           await expect(summaries.first()).toHaveAttribute("aria-busy", "true");
-          await expect(summaries.last()).toHaveText("");
+          const unavailable = summaries.last();
+          await expect(unavailable).toHaveText("");
+          const unavailableAria = await unavailable.evaluate((element) => ({
+            hidden: element.getAttribute("aria-hidden"),
+            label: element.getAttribute("aria-label"),
+          }));
+          expect(unavailableAria, `${context} unavailable summary accessibility`).toEqual({
+            hidden: "true",
+            label: null,
+          });
 
           const legend = examples.locator(".sleg");
           await expect(legend.locator(":scope > span")).toHaveCount(6);
@@ -109,6 +118,10 @@ try {
           const skeleton = page.locator(".page-head[aria-busy=true]");
           await checkSummaryGeometry(skeleton.locator(".summary"), width, context);
           await expect(skeleton.locator(".ph-tabs")).toHaveCSS("height", "44px");
+          await expect(skeleton.locator(".ph-acts .sk")).toHaveCSS(
+            "height",
+            width < 768 ? "44px" : "36px",
+          );
           if (width < 1024) {
             await expect(skeleton.locator(".ph-acts")).toHaveCSS("padding-left", "16px");
           }

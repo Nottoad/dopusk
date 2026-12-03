@@ -84,7 +84,7 @@ export function PageHeadSkeleton({
       }
       who={who && <Skeleton className="max-w-(--size-160)" />}
       summary={<Summary state="loading" label={summaryLabel} />}
-      actions={actions && <Skeleton className="h-(--size-36) w-ui-80" />}
+      actions={actions && <Skeleton className="h-(--size-36) w-ui-80 app-mobile:h-(--size-44)" />}
       tabs={
         tabs && (
           <div className="ph-sk-tabs">
