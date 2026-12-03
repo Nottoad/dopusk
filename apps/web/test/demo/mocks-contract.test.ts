@@ -38,6 +38,8 @@ import {
   systemsListResponseSchema,
   taskResponseSchema,
   userSessionsResponseSchema,
+  vpnDevicesResponseSchema,
+  vpnGrantDevicesResponseSchema,
 } from "@dopusk/contract";
 import { getResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -71,6 +73,8 @@ const GET_SCHEMAS: Record<GetRouteKey, z.ZodType | null> = {
   "approvals.list": approvalsListResponseSchema,
   "approvals.decided": approvalsDecidedResponseSchema,
   "grants.mine": grantsMineResponseSchema,
+  "vpn.grantDevices": vpnGrantDevicesResponseSchema,
+  "vpn.personDevices": vpnDevicesResponseSchema,
   "people.list": peopleListResponseSchema,
   "people.get": personCardSchema,
   "onboarding.check": onboardingCheckResponseSchema,
@@ -125,6 +129,7 @@ async function routePaths(): Promise<Record<GetRouteKey, string>> {
   const catalogId = (await first("/api/catalog", catalogListResponseSchema)).id;
   const entitlementId = (await first("/api/admin/catalog", adminCatalogListResponseSchema)).id;
   const requestId = (await first("/api/requests", requestsListResponseSchema)).id;
+  const grantId = (await first("/api/grants/mine", grantsMineResponseSchema)).id;
   const personId = (await first("/api/people", peopleListResponseSchema)).id;
   const userId = (await first("/api/admin/users", adminUsersListResponseSchema)).id;
   const systemCode = (await first("/api/admin/systems", adminSystemsListResponseSchema)).code;
@@ -136,6 +141,8 @@ async function routePaths(): Promise<Record<GetRouteKey, string>> {
     "adminEntitlements.get": entitlementId,
     "systems.icon": systemCode,
     "requests.get": requestId,
+    "vpn.grantDevices": grantId,
+    "vpn.personDevices": personId,
     "people.get": personId,
     "adminUsers.sessions": userId,
     "adminSystems.objects": systemCode,
@@ -162,7 +169,8 @@ async function contractViolations(role: "admin" | "user"): Promise<string[]> {
   for (const [key, schema] of Object.entries(GET_SCHEMAS) as [GetRouteKey, z.ZodType | null][]) {
     if (!schema) continue;
     const { status, body } = await call(paths[key]);
-    const expectedStatus = key === "adminCatalog.tags" && role !== "admin" ? 403 : 200;
+    const adminOnly = key === "adminCatalog.tags" || key === "vpn.personDevices";
+    const expectedStatus = adminOnly && role !== "admin" ? 403 : 200;
     if (status !== expectedStatus) {
       violations.push(`${key} ${paths[key]}: status ${status}`);
       continue;
