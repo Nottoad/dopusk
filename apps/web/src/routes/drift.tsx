@@ -1,4 +1,4 @@
-import { driftKindSchema } from "@dopusk/contract";
+import { driftListQuerySchema } from "@dopusk/contract";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { z } from "zod";
 import { DriftView } from "../features/drift/DriftView";
@@ -7,14 +7,13 @@ import type { DriftFilters } from "../features/drift/driftHelpers";
 const driftSearchSchema = z.object({
   tab: z.enum(["drift", "closed", "runs"]).optional().catch(undefined),
   system: z.string().optional().catch(undefined),
-  kind: driftKindSchema.optional().catch(undefined),
-  entitlement: z.coerce.number().int().positive().optional().catch(undefined),
+  kind: driftListQuerySchema.shape.kind.catch(undefined),
+  entitlement: driftListQuerySchema.shape.entitlement.catch(undefined),
   q: z.string().optional().catch(undefined),
 });
 
 export const Route = createFileRoute("/drift")({
-  validateSearch: (search: Record<string, unknown>): Partial<DriftFilters> =>
-    driftSearchSchema.parse(search),
+  validateSearch: driftSearchSchema,
   component: DriftRoute,
 });
 

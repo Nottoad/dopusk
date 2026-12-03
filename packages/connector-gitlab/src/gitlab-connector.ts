@@ -2,6 +2,8 @@ import { redactSecrets } from "@dopusk/config";
 import type {
   AccountResult,
   ConnectionCheck,
+  ConnectionCheckPermission,
+  ConnectionCheckWarning,
   Connector,
   ConnectorAccount,
   ConnectorContext,
@@ -254,7 +256,7 @@ export class GitLabConnector implements Connector<GitLabExternalRef> {
     }
 
     this.connection = parsedConn.data;
-    this.baseUrl = parsedConn.data.baseUrl.replace(/\/+$/, "");
+    this.baseUrl = parsedConn.data.baseUrl;
     this.token = resolveToken(context.secrets);
     this.allowedScope = resolveGitLabAllowedScope(parsedConn.data.scope);
     this.protectedAccounts = resolveGitLabProtectedAccounts(parsedConn.data.protectedAccounts);
@@ -269,8 +271,8 @@ export class GitLabConnector implements Connector<GitLabExternalRef> {
   }
 
   async check(): Promise<ConnectionCheck> {
-    const missingPermissions: string[] = [];
-    const warnings: string[] = [];
+    const missingPermissions: ConnectionCheckPermission[] = [];
+    const warnings: ConnectionCheckWarning[] = [];
 
     let version: string | undefined;
     try {
@@ -278,13 +280,13 @@ export class GitLabConnector implements Connector<GitLabExternalRef> {
       if (versionResp.status === 401) {
         return {
           reachable: true,
+          error: { code: "system_denied" },
           missingPermissions: ["authentication"],
-          warnings: ["GitLab rejected the token (HTTP 401): token is invalid, expired, or revoked"],
+          warnings: [],
         };
       }
       if (versionResp.status === 403) {
         missingPermissions.push("api");
-        warnings.push("GitLab denied /version probe (HTTP 403): check token scopes");
       } else {
         const parsed = this.parseJson(versionResp.bodyText, gitlabVersionSchema, "GET /version");
         version = parsed.version;
@@ -293,8 +295,9 @@ export class GitLabConnector implements Connector<GitLabExternalRef> {
       if (error instanceof ConnectorError && error.kind === "retryable") {
         return {
           reachable: false,
+          error: { code: "system_unavailable" },
           missingPermissions: [],
-          warnings: [error.message],
+          warnings: ["no_response"],
         };
       }
       throw error;
@@ -308,12 +311,10 @@ export class GitLabConnector implements Connector<GitLabExternalRef> {
       });
       if (tokenResp.status === 401) {
         missingPermissions.push("authentication");
-        warnings.push("GitLab rejected the token on /personal_access_tokens/self (HTTP 401)");
       } else if (tokenResp.status === 403) {
         missingPermissions.push("api");
-        warnings.push("Token lacks permission to inspect /personal_access_tokens/self (HTTP 403)");
       } else if (tokenResp.status === 404) {
-        warnings.push("Token metadata endpoint /personal_access_tokens/self returned 404");
+        warnings.push("token_details_unavailable");
       } else {
         const tokenInfo = this.parseJson(
           tokenResp.bodyText,
@@ -324,20 +325,19 @@ export class GitLabConnector implements Connector<GitLabExternalRef> {
         credentialExpiresAt = parseGitLabDate(tokenInfo.expires_at);
         if (tokenInfo.revoked === true || tokenInfo.active === false) {
           missingPermissions.push("authentication");
-          warnings.push("GitLab reports the token as inactive or revoked");
         }
         if (!scopes.includes("api")) {
           missingPermissions.push("api");
-          warnings.push("GitLab token is missing the required 'api' scope");
         }
       }
     } catch (error) {
       if (error instanceof ConnectorError && error.kind === "retryable") {
         return {
           reachable: false,
+          error: { code: "system_unavailable" },
           version,
           missingPermissions,
-          warnings: [...warnings, error.message],
+          warnings: [...warnings, "no_response"],
         };
       }
       throw error;
@@ -351,40 +351,36 @@ export class GitLabConnector implements Connector<GitLabExternalRef> {
         if (!missingPermissions.includes("authentication")) {
           missingPermissions.push("authentication");
         }
-        warnings.push("Administrative probe failed (HTTP 401)");
       } else if (adminResp.status === 403) {
         if (!scopes.includes("admin_mode")) {
           missingPermissions.push("admin_mode");
-          warnings.push(
-            "Administrative probe denied (HTTP 403): missing 'admin_mode' scope (required when Admin Mode is enabled) or administrator privileges",
-          );
         } else {
           missingPermissions.push("admin");
-          warnings.push(
-            "Administrative probe denied (HTTP 403): token account does not have administrator privileges",
-          );
         }
       }
     } catch (error) {
       if (error instanceof ConnectorError && error.kind === "retryable") {
         return {
           reachable: false,
+          error: { code: "system_unavailable" },
           version,
           missingPermissions,
-          warnings: [...warnings, error.message],
+          warnings: [...warnings, "no_response"],
           ...(credentialExpiresAt ? { credentialExpiresAt } : {}),
         };
       }
       throw error;
     }
 
-    return {
-      reachable: true,
+    const details = {
       ...(version !== undefined ? { version } : {}),
-      missingPermissions,
       warnings,
       ...(credentialExpiresAt ? { credentialExpiresAt } : {}),
     };
+    if (missingPermissions.length > 0) {
+      return { ...details, reachable: true, missingPermissions, error: { code: "system_denied" } };
+    }
+    return { ...details, reachable: true, missingPermissions: [] };
   }
 
   async getTokenAccount(): Promise<ConnectorAccount & { readonly email?: string }> {

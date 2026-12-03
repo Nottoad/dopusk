@@ -153,7 +153,7 @@ async function resolveExpiry(
     });
     return configured;
   }
-  if (check.missingPermissions.includes("authentication")) {
+  if (check.missingPermissions.some((permission) => permission === "authentication")) {
     recordConnectorSecretRejected(system.code, credentialOf(system).label);
     if (notify) {
       await notifySecretRejected(deps, system);

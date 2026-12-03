@@ -114,7 +114,7 @@ function createInitialSystems(): AdminSystemSummary[] {
       snapshotAt: MOCK_NOW,
       snapshotMissing: false,
       mark: 0,
-      lastCheck: { ok: true, checkedAt: MOCK_NOW },
+      lastCheck: { ok: true, checkedAt: MOCK_NOW, warnings: [] },
     }),
     createAdminSystemSummary({
       code: "gitlab",
@@ -126,7 +126,7 @@ function createInitialSystems(): AdminSystemSummary[] {
       snapshotAt: MOCK_NOW,
       snapshotMissing: false,
       mark: 1,
-      lastCheck: { ok: true, checkedAt: MOCK_NOW },
+      lastCheck: { ok: true, checkedAt: MOCK_NOW, warnings: [] },
     }),
   ];
 }
@@ -139,6 +139,15 @@ function createInitialEntitlements(): AdminEntitlementDetail[] {
       code: "grafana-editor",
       name: "Grafana Editor",
       description: "Editor role in Grafana via Keycloak group",
+      details: [
+        "For engineers who maintain **team dashboards**.",
+        "",
+        "- Create and edit dashboards.",
+        "- Read metrics from configured data sources.",
+        "- Follow the [dashboard guide](https://example.com/guides/dashboards).",
+        "",
+        "Data source and user permissions stay with system administrators.",
+      ].join("\n"),
       externalObject: "/grafana/editor",
       externalRef: {
         object: "/grafana/editor",
@@ -163,7 +172,7 @@ function createInitialEntitlements(): AdminEntitlementDetail[] {
       reconcileMode: "observe",
       effectiveMode: "observe",
       ceiling: "enforce",
-      applyState: "applied",
+      applyState: "imported",
       revision: 1,
       retired: false,
       activeGrantsCount: 3,
@@ -193,7 +202,7 @@ function createInitialEntitlements(): AdminEntitlementDetail[] {
       reconcileMode: "enforce",
       effectiveMode: "observe",
       ceiling: "observe",
-      applyState: "applied",
+      applyState: "not_needed",
       revision: 2,
       retired: false,
       activeGrantsCount: 4,
@@ -234,7 +243,7 @@ function createInitialEntitlements(): AdminEntitlementDetail[] {
       system: createSystemSummaryRef(),
       code: "vpn-ops",
       name: "VPN Operations",
-      description: "Imported group draft awaiting review",
+      description: undefined,
       externalObject: "/vpn/ops",
       externalRef: {
         object: "/vpn/ops",
@@ -251,7 +260,7 @@ function createInitialEntitlements(): AdminEntitlementDetail[] {
       reconcileMode: "off",
       effectiveMode: "off",
       ceiling: "enforce",
-      applyState: "applied",
+      applyState: "imported",
       revision: 1,
       retired: false,
       activeGrantsCount: 0,
@@ -309,7 +318,8 @@ function createInitialEntitlements(): AdminEntitlementDetail[] {
         reconcileMode: "observe",
         effectiveMode: "observe",
         ceiling: isGitLab ? "observe" : "enforce",
-        applyState: "applied",
+        applyState: index === 0 ? "retrying" : isGitLab ? "not_needed" : "applied",
+        lastApplyError: index === 0 ? "system_unavailable" : undefined,
         revision: 1,
         retired: false,
         activeGrantsCount: 0,
@@ -664,6 +674,7 @@ export function createCatalogAdminMock(): CatalogAdminMockController {
       const draft = url.searchParams.get("draft");
       const requestable = url.searchParams.get("requestable");
       const noOwners = url.searchParams.get("noOwners");
+      const noDescription = url.searchParams.get("noDescription");
       const notApplied = url.searchParams.get("notApplied");
       const retired = url.searchParams.get("retired");
 
@@ -675,6 +686,9 @@ export function createCatalogAdminMock(): CatalogAdminMockController {
           if (draft === "true" && !item.draft) return false;
           if (requestable !== null && item.isRequestable !== (requestable === "true")) return false;
           if (noOwners === "true" && item.owners.length > 0) return false;
+          const missingDescription = !item.description?.trim();
+          if (noDescription !== null && missingDescription !== (noDescription === "true"))
+            return false;
           if (notApplied === "true" && item.applyState !== "failed") return false;
           if (retired === "false" && item.retired) return false;
           if (retired === "true" && !item.retired) return false;
@@ -682,7 +696,8 @@ export function createCatalogAdminMock(): CatalogAdminMockController {
             return (
               item.name.toLowerCase().includes(q) ||
               item.code.toLowerCase().includes(q) ||
-              item.externalObject.toLowerCase().includes(q)
+              item.externalObject.toLowerCase().includes(q) ||
+              item.description?.toLowerCase().includes(q) === true
             );
           }
           return true;
@@ -781,6 +796,7 @@ export function createCatalogAdminMock(): CatalogAdminMockController {
         code,
         name,
         description: typeof body.description === "string" ? body.description : undefined,
+        details: typeof body.details === "string" ? body.details : undefined,
         externalObject: externalRef.object,
         externalRef,
         owners: [...(SYSTEM_INHERITED_OWNERS[sys.code] ?? [])],
@@ -806,7 +822,7 @@ export function createCatalogAdminMock(): CatalogAdminMockController {
         reconcileMode,
         effectiveMode: computeEffectiveMode(reconcileMode, ceiling),
         ceiling,
-        applyState: sys.type === "keycloak" ? "pending" : "applied",
+        applyState: sys.type === "keycloak" ? "pending" : "not_needed",
         revision: 1,
         retired: false,
         activeGrantsCount: 0,
@@ -910,6 +926,12 @@ export function createCatalogAdminMock(): CatalogAdminMockController {
             : typeof body.description === "string"
               ? body.description
               : current.description,
+        details:
+          body.details === null
+            ? undefined
+            : typeof body.details === "string"
+              ? body.details
+              : current.details,
         externalObject: nextRef.object,
         externalRef: nextRef,
         approvalClass,
@@ -1342,7 +1364,7 @@ function createCatalogImportHandlers(ctx: {
           reconcileMode: "off",
           effectiveMode: "off",
           ceiling: sys?.effectiveCeiling ?? "observe",
-          applyState: "applied",
+          applyState: "imported",
           revision: 1,
           retired: false,
           activeGrantsCount: 0,

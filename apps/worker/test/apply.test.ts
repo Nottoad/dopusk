@@ -76,7 +76,7 @@ class StubApplyConnector implements Connector<KeycloakExternalRef> {
   }
 
   async check() {
-    return { reachable: true, missingPermissions: [], warnings: [] };
+    return { reachable: true as const, missingPermissions: [], warnings: [] };
   }
 
   async listObjects(): Promise<readonly ExternalObject[]> {

@@ -1,0 +1,106 @@
+@layer components {
+  .seg {
+    display: inline-flex;
+    gap: 2px;
+  }
+
+  .seg i {
+    width: 16px;
+    height: 4px;
+    border-radius: 2px;
+    background: var(--line);
+  }
+
+  .seg i.d {
+    background: var(--ink);
+  }
+
+  .seg i.n {
+    background: var(--accent);
+  }
+
+  .seg i.e {
+    background: var(--err);
+  }
+
+  .stp {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    list-style: none;
+  }
+
+  .stp li {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .stp .rail {
+    height: 16px;
+    display: flex;
+    align-items: center;
+  }
+
+  .stp .nd {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid var(--field);
+    border-radius: 4px;
+    background: var(--card);
+    color: var(--onbtn);
+  }
+
+  .stp .nd.d {
+    background: var(--ink);
+    border-color: var(--ink);
+  }
+
+  .stp .nd.n {
+    border: 2px solid var(--accent);
+  }
+
+  .stp .nd.e {
+    background: var(--err);
+    border-color: var(--err);
+    color: var(--onerr);
+  }
+
+  .stp .ln {
+    flex: 1 1 auto;
+    height: 1px;
+    background: var(--line);
+  }
+
+  .stp .ln.d {
+    background: var(--ink);
+  }
+
+  @container app (max-width: 767px) {
+    .stp {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .stp li {
+      flex-direction: row;
+      gap: 12px;
+      min-height: 48px;
+    }
+
+    .stp .rail {
+      flex: none;
+      width: 16px;
+      height: auto;
+      flex-direction: column;
+    }
+
+    .stp .ln {
+      flex: 1 1 auto;
+      width: 1px;
+      height: auto;
+    }
+  }
+}

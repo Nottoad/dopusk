@@ -469,7 +469,7 @@ describe("Drift & Reconcile HTTP API", () => {
     expect(cappedSummary.systems.every((s) => s.ceiling === "observe")).toBe(true);
   });
 
-  it("accepts extra access, rejects missing and own drift, links accounts with email check and notifies", async () => {
+  it("accepts matching extra access and refuses GitLab level mismatch, missing access and own drift", async () => {
     currentActor = actors.admin;
 
     const openRes = await app.handle(new Request("http://localhost/api/drift?open=true"));
@@ -561,9 +561,44 @@ describe("Drift & Reconcile HTTP API", () => {
     const linked = externalAccountSchema.parse(await linkRes.json());
     expect(linked.personId).toBe(Number(linkTargetPersonId));
 
-    const postLinkAcceptRes = await app.handle(
-      new Request(`http://localhost/api/drift/${unlinkedDrift.id}/accept`, { method: "POST" }),
-    );
+    const acceptLinkedDrift = () =>
+      app.handle(
+        new Request(`http://localhost/api/drift/${unlinkedDrift.id}/accept`, { method: "POST" }),
+      );
+    const setMembershipLevel = (accessLevel: string) =>
+      db
+        .updateTable("external_object")
+        .set({ attrs: JSON.stringify({ accessLevel }) })
+        .where("system_id", "=", glSystemId)
+        .where("kind", "=", "membership")
+        .where("parent_external_id", "=", "eng/backend")
+        .where("external_id", "=", "gl-unlinked")
+        .executeTakeFirstOrThrow();
+
+    await setMembershipLevel("Maintainer");
+    const levelMismatchRes = await acceptLinkedDrift();
+    expect(levelMismatchRes.status).toBe(409);
+    expect(errorEnvelopeSchema.parse(await levelMismatchRes.json())).toMatchObject({
+      code: "conflict",
+      details: { reason: "access_level_mismatch" },
+    });
+    const driftAfterMismatch = await db
+      .selectFrom("drift_event")
+      .select("resolved_at")
+      .where("id", "=", String(unlinkedDrift.id))
+      .executeTakeFirstOrThrow();
+    expect(driftAfterMismatch.resolved_at).toBeNull();
+    expect(
+      await db
+        .selectFrom("access_grant")
+        .select("id")
+        .where("person_id", "=", linkTargetPersonId)
+        .where("entitlement_id", "=", glEntId)
+        .executeTakeFirst(),
+    ).toBeUndefined();
+
+    await setMembershipLevel("Developer");
+    const postLinkAcceptRes = await acceptLinkedDrift();
     expect(postLinkAcceptRes.status).toBe(200);
     driftAcceptResponseSchema.parse(await postLinkAcceptRes.json());
 

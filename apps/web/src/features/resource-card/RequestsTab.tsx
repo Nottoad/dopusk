@@ -16,9 +16,8 @@ import { createColumnHelper, tableFeatures, useTable } from "@tanstack/react-tab
 import { useMemo } from "react";
 import { getErrorDisplay } from "../../lib/errors";
 import { useI18n } from "../../lib/i18n";
-import { TableMeta } from "../lists/TableMeta";
-import "../lists/row-link.css";
 import { requestsListQueryOptions } from "../../services";
+import { TableMeta } from "../lists/TableMeta";
 import { BlockErrorState } from "../shell/StateScreens";
 
 export interface RequestsTabProps {

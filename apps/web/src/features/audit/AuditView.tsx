@@ -27,7 +27,6 @@ import { useI18n } from "../../lib/i18n";
 import { auditListQueryOptions, meQueryOptions } from "../../services";
 import { ShowMoreButton } from "../lists/ShowMoreButton";
 import { TableMeta } from "../lists/TableMeta";
-import "../lists/row-link.css";
 import { BlockErrorState, LostConnectionBanner, NoAccessState } from "../shell/StateScreens";
 import { AuditExpandedDetails } from "./AuditExpandedDetails";
 import { AuditFilterForm } from "./AuditFilterForm";
@@ -281,7 +280,11 @@ export function AuditView({ search, onSearchChange, onReset }: AuditViewProps) {
       });
     }
     if (canLoadMore) {
-      return t("audit.leadMore", { count: events.length });
+      return selectPlural(events.length, locale, {
+        one: t("audit.leadMoreOne", { count: events.length }),
+        few: t("audit.leadMoreFew", { count: events.length }),
+        other: t("audit.leadMoreOther", { count: events.length }),
+      });
     }
     return selectPlural(events.length, locale, {
       one: t("audit.leadCountOne", { count: events.length }),

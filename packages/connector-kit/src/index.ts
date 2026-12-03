@@ -1,6 +1,8 @@
 export type {
   AccountResult,
   ConnectionCheck,
+  ConnectionCheckPermission,
+  ConnectionCheckWarning,
   Connector,
   ConnectorAccount,
   ConnectorPerson,

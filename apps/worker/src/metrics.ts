@@ -11,7 +11,7 @@ import {
   type WorkerScheduleRegistration,
 } from "@dopusk/core";
 import type { DopuskDatabase } from "@dopusk/db";
-import { getMeter, type ObservabilityRuntime } from "@dopusk/observability";
+import { getAppLogger, getMeter, type ObservabilityRuntime } from "@dopusk/observability";
 
 type AppMeter = ReturnType<typeof getMeter>;
 type AppCounter = ReturnType<AppMeter["createCounter"]>;
@@ -117,6 +117,7 @@ export interface WorkerMetricsMonitor {
 
 export function createWorkerMetricsMonitor(deps: WorkerMetricsMonitorDeps): WorkerMetricsMonitor {
   const meter = deps.observability?.metrics.meter ?? getMeter();
+  const logger = deps.observability?.logger ?? getAppLogger("worker");
   const refreshIntervalMs = deps.refreshIntervalMs ?? DEFAULT_REFRESH_INTERVAL_MS;
   const outcomeMinIntervalMs =
     deps.outcomeRefreshMinIntervalMs ?? DEFAULT_OUTCOME_REFRESH_MIN_INTERVAL_MS;
@@ -308,7 +309,7 @@ export function createWorkerMetricsMonitor(deps: WorkerMetricsMonitorDeps): Work
         }
       }
     } catch {
-      // Keep the last observed gauges if the database is temporarily unavailable.
+      logger.warn("Failed to refresh worker metrics");
     }
   };
 

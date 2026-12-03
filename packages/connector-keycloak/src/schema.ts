@@ -1,3 +1,4 @@
+import { httpBaseUrlSchema } from "@dopusk/config";
 import type {
   ConnectorSchema,
   ExternalObject,
@@ -92,15 +93,9 @@ const keycloakImportSchema = z
   })
   .strict();
 
-const httpUrlSchema = z
-  .url({ message: "Expected a valid URL" })
-  .refine((value) => value.startsWith("http://") || value.startsWith("https://"), {
-    message: "Expected an http or https URL",
-  });
-
 export const keycloakConnectionSchema = z
   .object({
-    baseUrl: httpUrlSchema,
+    baseUrl: httpBaseUrlSchema,
     realm: z.string().trim().min(1, "Keycloak realm is required"),
     clientId: z.string().trim().min(1, "Keycloak clientId is required"),
     forbiddenRoles: keycloakForbiddenRolesSchema.optional(),

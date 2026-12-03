@@ -2,7 +2,6 @@ import type {
   CancelReason,
   ConnectorErrorReason,
   CurrentApprovers,
-  OnboardingAccountStep,
   RequestDetail,
   RequestItemDetail,
   TimelineStep,
@@ -25,7 +24,7 @@ import { assertCanReadRequest, buildRequestDetail } from "../requests/read";
 
 export interface RequestTimelineOptions {
   clock?: Clock;
-  identitySystemCode?: string;
+  identitySystemCode: string;
 }
 
 interface GrantSummary {
@@ -378,77 +377,6 @@ async function loadItemAuditContext(
   return context;
 }
 
-async function loadOnboardingAccountStep(
-  db: RequestsDb,
-  beneficiaryId: string,
-  identitySystemCode?: string,
-): Promise<OnboardingAccountStep> {
-  let systemId: string | undefined;
-  if (identitySystemCode !== undefined) {
-    const sys = await db
-      .selectFrom("target_system")
-      .select("id")
-      .where("code", "=", identitySystemCode)
-      .executeTakeFirst();
-    systemId = sys?.id;
-    if (systemId === undefined) {
-      return { status: "awaiting_approval" };
-    }
-  }
-
-  let taskQuery = db
-    .selectFrom("outbox_task")
-    .select(["id", "status", "result", "last_error", "created_at", "finished_at"])
-    .where("operation", "=", "ensure_account")
-    .where("person_id", "=", beneficiaryId)
-    .where("idempotency_key", "not like", "%:invite");
-  if (systemId !== undefined) {
-    taskQuery = taskQuery.where("system_id", "=", systemId);
-  }
-
-  let accountQuery = db
-    .selectFrom("external_account")
-    .select(["created_at"])
-    .where("person_id", "=", beneficiaryId)
-    .where("disabled_at", "is", null);
-  if (systemId !== undefined) {
-    accountQuery = accountQuery.where("system_id", "=", systemId);
-  }
-
-  const [task, account] = await Promise.all([
-    taskQuery.orderBy("id", "desc").limit(1).executeTakeFirst(),
-    accountQuery.orderBy("id", "desc").limit(1).executeTakeFirst(),
-  ]);
-
-  if (task) {
-    const taskId = Number(task.id);
-    if (task.status === "queued") {
-      return { status: "creating", taskId };
-    }
-    if (task.status === "done") {
-      return {
-        status: "created",
-        taskId,
-        createdAt: (account?.created_at ?? task.finished_at ?? task.created_at).toISOString(),
-      };
-    }
-    return {
-      status: "failed",
-      taskId,
-      error: resolveTaskFailureReason(task.result, task.last_error),
-    };
-  }
-
-  if (account) {
-    return {
-      status: "created",
-      createdAt: account.created_at.toISOString(),
-    };
-  }
-
-  return { status: "awaiting_approval" };
-}
-
 // ":active:" tasks belong to later extensions and reconciler re-issues, not to the item that granted access.
 function selectSyncTask(
   kind: RequestItemDetail["kind"],
@@ -604,19 +532,16 @@ async function buildRequestTimelineDetail(
   db: RequestsDb,
   request: RequestRow,
   caller: Caller,
-  options: RequestTimelineOptions = {},
+  options: RequestTimelineOptions,
 ): Promise<RequestDetail> {
-  const detail = await buildRequestDetail(db, request, caller);
+  const detail = await buildRequestDetail(db, request, caller, options.identitySystemCode);
   const pendingItemIds = detail.items
     .filter((item) => item.status === "pending")
     .map((item) => item.id);
 
-  const [approversByItemId, grantsByItemId, accountStep] = await Promise.all([
+  const [approversByItemId, grantsByItemId] = await Promise.all([
     resolveApproversForItems(db, pendingItemIds, { clock: options.clock }),
     loadGrantsByItemId(db, detail.items),
-    request.kind === "onboarding"
-      ? loadOnboardingAccountStep(db, request.beneficiary_id, options.identitySystemCode)
-      : Promise.resolve(undefined),
   ]);
 
   const grantIds = [...new Set([...grantsByItemId.values()].map((grant) => grant.id))];
@@ -670,7 +595,6 @@ async function buildRequestTimelineDetail(
 
   return {
     ...detail,
-    ...(accountStep !== undefined ? { accountStep } : {}),
     items,
   };
 }
@@ -679,7 +603,7 @@ export async function getRequestTimelineDetail(
   db: RequestsDb,
   actor: Actor | null,
   id: number,
-  options: RequestTimelineOptions = {},
+  options: RequestTimelineOptions,
 ): Promise<RequestDetail> {
   const caller = callerOf(actor);
   const request = await loadRequestRow(db, id);

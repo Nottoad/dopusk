@@ -96,6 +96,7 @@ function getDevSystems(): AdminSystemSummary[] {
       lastCheck: {
         ok: true,
         checkedAt: "2026-11-27T12:40:00Z",
+        warnings: [],
       },
       owners: devSystemOwners.get("gitlab") ?? [],
     }),

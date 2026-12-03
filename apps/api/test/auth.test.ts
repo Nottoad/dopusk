@@ -11,6 +11,20 @@ import { blockOutboundNetwork } from "./offline";
 
 blockOutboundNetwork();
 
+it("normalizes the configured OIDC issuer while preserving the realm path", () => {
+  const config = loadConfig(
+    {
+      DOPUSK_APP_BASE_URL: "https://panel.example.test",
+      DOPUSK_AUTH_ISSUER: "https://idp.example.test/keycloak/realms/main///",
+      DOPUSK_AUTH_CLIENT_ID: "dopusk-web",
+      DOPUSK_AUTH_IDENTITY_SYSTEM: "keycloak",
+    },
+    { yaml: "systems: [{ code: keycloak, name: Keycloak, type: keycloak }]" },
+  );
+
+  expect(config.auth.issuer).toBe("https://idp.example.test/keycloak/realms/main");
+});
+
 const EXPECTED_DISABLED_ADMIN_PATHS = [
   "/admin/create-user",
   "/admin/update-user",

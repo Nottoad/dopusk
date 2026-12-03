@@ -52,12 +52,11 @@ export const approvals = {
   "approvals.footerCount": "Items: {count}",
   "approvals.footerNote":
     "A comment is required to reject. Each decision is a separate audit log event.",
-  "approvals.footerNotePrivileged":
-    "A comment is required to reject. Privileged access is granted after approvals from two different admins.",
-  "approvals.decidedFooterNote":
-    "Decisions are final. A privileged item is granted after a second approval by another admin.",
+  "approvals.footerNotePrivilegedTwoSteps":
+    "A comment is required to reject. Two-step privileged access requires approvals from two different admins.",
+  "approvals.decidedFooterNote": "Decisions are final.",
   "approvals.noApproverFooterNote":
-    "Items without an eligible approver stay here until a second admin or resource owner is added.",
+    "Items stay here until someone is eligible to approve the current step.",
   "approvals.emptyTitle": "Nothing to approve",
   "approvals.emptyBody":
     "Every item that was waiting for you is decided. New ones will appear here, with a count in the menu.",
@@ -109,7 +108,9 @@ export const approvals = {
   "approvals.bulkPrivilegedHint":
     "This is the first of two approvals. Access is granted after a second admin decides.",
   "approvals.bulkPrivilegedFinalHint": "Final approval: access granting starts right away.",
-  "approvals.bulkCommentLabel": "Comment — one for all selected items ({count})",
+  "approvals.bulkCommentLabelOne": "Comment for {count} selected item",
+  "approvals.bulkCommentLabelFew": "Comment for {count} selected items",
+  "approvals.bulkCommentLabelOther": "Comment for {count} selected items",
   "approvals.bulkSending": "Sending {done} of {total}…",
   "approvals.bulkKeepOpen": "Keep this window open: decisions are sent one by one.",
   "approvals.bulkResultApproved": "Approved {ok} of {total}",
@@ -120,6 +121,6 @@ export const approvals = {
   "approvals.decidedAwaitingSecond": "Awaiting second approval",
   "approvals.decidedGranting": "Approved, granting",
   "approvals.noApproverStep2": "Needs a second admin (step 2 of 2)",
-  "approvals.noApproverNoOwner": "No other owner or second admin",
+  "approvals.noApproverNoOwner": "No eligible owner or admin",
   "approvals.openUsers": "Users and roles",
 } as const;

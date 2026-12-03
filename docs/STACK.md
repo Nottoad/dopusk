@@ -15,7 +15,7 @@ Version selection rules:
 | Bun | **1.4.5** (`.tool-versions`, `packageManager`, base image `oven/bun:1.4.5-slim`) | Native runtime, no `bun build --compile`; isolated linker; `--env-file` in scripts |
 | Container image | `linux/amd64` and `linux/arm64`: base image pinned by multi-arch index digest; built via buildx + QEMU (`docker/setup-qemu-action`) | PRs build `arm64` without publishing (`build-arm64` in `image.yml`); layer checks, Trivy, and runtime smoke run on `amd64` |
 | Node | **24.22.3** (`.tool-versions`, CI) | Used by tools with `engines` requirements: Vitest 5, msw, commitlint, kysely-ctl, Playwright |
-| TypeScript | **7.0.2** (`tsgo`) | Work around tsgo search-schema inference regression in TanStack Router (`router#7709`) with explicit types |
+| TypeScript | **7.0.2** (`tsgo`) | TanStack Router infers search types from Zod validators |
 | Elysia / Eden | **1.4.32** / **1.4.9** | HTTP API and typed client |
 | Schemas | zod **4.6.7** | DTOs in `packages/contract` |
 | better-auth | **1.7.29** | OIDC (`genericOAuth`) and `admin` plugin; review security changelogs on updates |

@@ -1,9 +1,6 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { z } from "zod";
-import {
-  type CatalogAdminFilters,
-  CatalogAdminListView,
-} from "../../../features/catalog-admin/CatalogAdminListView";
+import { CatalogAdminListView } from "../../../features/catalog-admin/CatalogAdminListView";
 
 const optionalBoolParam = z
   .union([z.boolean(), z.literal("true"), z.literal("1")])
@@ -17,13 +14,13 @@ const catalogAdminSearchSchema = z.object({
   draft: optionalBoolParam,
   notRequestable: optionalBoolParam,
   noOwners: optionalBoolParam,
+  noDescription: optionalBoolParam,
   notApplied: optionalBoolParam,
   retired: optionalBoolParam,
 });
 
 export const Route = createFileRoute("/admin/catalog/")({
-  validateSearch: (search: Record<string, unknown>): CatalogAdminFilters =>
-    catalogAdminSearchSchema.parse(search),
+  validateSearch: catalogAdminSearchSchema,
   component: CatalogAdminIndexRoute,
 });
 
@@ -42,6 +39,7 @@ function CatalogAdminIndexRoute() {
             draft: next.draft ? true : undefined,
             notRequestable: next.notRequestable ? true : undefined,
             noOwners: next.noOwners ? true : undefined,
+            noDescription: next.noDescription ? true : undefined,
             notApplied: next.notApplied ? true : undefined,
             retired: next.retired ? true : undefined,
           }),

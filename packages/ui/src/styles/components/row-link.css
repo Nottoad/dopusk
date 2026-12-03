@@ -1,0 +1,28 @@
+@layer components {
+  .tbl tbody tr:has(.row-link) {
+    position: relative;
+  }
+
+  .tbl .row-link::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+  }
+
+  .tbl .row-link:focus-visible::after {
+    outline: solid var(--accent);
+  }
+
+  .tbl tr:has(.row-link) :is(button:not(.row-link), input, select, textarea, a:not(.row-link)) {
+    position: relative;
+    z-index: 1;
+  }
+
+  .tbl button.row-link {
+    border: 0;
+    padding: 0;
+    background: none;
+    color: inherit;
+    text-align: left;
+  }
+}

@@ -1,28 +1,24 @@
-import {
-  actorKindSchema,
-  auditActionSchema,
-  auditObjectTypeSchema,
-  queryDateOrDatetimeSchema,
-} from "@dopusk/contract";
+import { auditListQuerySchema } from "@dopusk/contract";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { z } from "zod";
 import { AuditView } from "../features/audit/AuditView";
-import type { AuditSearch } from "../features/audit/auditFormat";
+
+const auditQuery = auditListQuerySchema.shape;
 
 const auditSearchSchema = z.object({
   period: z.enum(["24h", "7d", "30d", "all", "custom"]).optional().catch(undefined),
-  from: queryDateOrDatetimeSchema.catch(undefined),
-  to: queryDateOrDatetimeSchema.catch(undefined),
+  from: auditQuery.from.catch(undefined),
+  to: auditQuery.to.catch(undefined),
   actor: z.string().optional().catch(undefined),
-  actorKind: actorKindSchema.optional().catch(undefined),
-  action: auditActionSchema.optional().catch(undefined),
-  objectType: auditObjectTypeSchema.optional().catch(undefined),
-  objectId: z.coerce.number().int().positive().optional().catch(undefined),
-  correlationId: z.uuid().optional().catch(undefined),
+  actorKind: auditQuery.actorKind.catch(undefined),
+  action: auditQuery.action.catch(undefined),
+  objectType: auditQuery.objectType.catch(undefined),
+  objectId: auditQuery.objectId.catch(undefined),
+  correlationId: auditQuery.correlationId.catch(undefined),
 });
 
 export const Route = createFileRoute("/audit")({
-  validateSearch: (search: Record<string, unknown>): AuditSearch => auditSearchSchema.parse(search),
+  validateSearch: auditSearchSchema,
   component: AuditRoute,
 });
 

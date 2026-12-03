@@ -34,6 +34,16 @@ const REAL_KEYCLOAK_SERVERINFO = {
 };
 
 describe("Keycloak connector schema", () => {
+  it("normalizes the connection base URL while preserving its path prefix", () => {
+    const connection = keycloakConnectionSchema.parse({
+      baseUrl: "https://idp.example.test/keycloak///",
+      realm: "main",
+      clientId: "dopusk-worker",
+    });
+
+    expect(connection.baseUrl).toBe("https://idp.example.test/keycloak");
+  });
+
   it("exports schema subpath without network dependencies and rejects invalid object paths", () => {
     expect(SUBPATH_SCHEMA).toBe(KEYCLOAK_CONNECTOR_SCHEMA);
     expect(KEYCLOAK_CONNECTOR_SCHEMA.type).toBe(KEYCLOAK_CONNECTOR_TYPE);
@@ -273,9 +283,7 @@ describe("Keycloak connector client behavior", () => {
     const check1 = await connector.check();
     expect(check1.reachable).toBe(true);
     expect(check1.version).toBeUndefined();
-    expect(check1.warnings).toEqual([
-      "Keycloak version unknown: /admin/serverinfo did not include systemInfo.version",
-    ]);
+    expect(check1.warnings).toEqual(["version_unknown"]);
     expect(tokenCalls).toBe(1);
 
     // Within TTL (60s - 6s margin = 54s): cached token is reused.
@@ -330,10 +338,8 @@ describe("Keycloak connector client behavior", () => {
     const check = await connector.check();
     expect(check.reachable).toBe(true);
     expect(check.version).toBeUndefined();
-    expect(check.warnings).toEqual([
-      "Keycloak version unknown: /admin/serverinfo did not include systemInfo.version",
-    ]);
-    expect(check.missingPermissions).toEqual(["roles:view"]);
+    expect(check.warnings).toEqual(["version_unknown"]);
+    expect(check.missingPermissions).toEqual(["roles_view"]);
   });
 
   it("reports failure when admin probes return 401 after token refresh or unexpected status", async () => {
@@ -365,9 +371,15 @@ describe("Keycloak connector client behavior", () => {
     );
 
     const check401 = await missingScopeConnector.check();
-    expect(check401.reachable).toBe(false);
+    expect(check401).toMatchObject({ reachable: false, error: { code: "system_denied" } });
     expect(check401.missingPermissions.length).toBeGreaterThan(0);
-    expect(check401.warnings.some((w) => w.includes("401"))).toBe(true);
+    expect(check401.warnings).toContain("response_forbidden");
+    expect(check401.warnings).not.toContain("credentials_rejected");
+    await expect(missingScopeConnector.listObjects()).rejects.toMatchObject({
+      name: "ConnectorError",
+      kind: "permanent",
+      reason: "system_denied",
+    });
 
     const unexpectedProbeConnector = createKeycloakConnector(
       {
@@ -403,7 +415,7 @@ describe("Keycloak connector client behavior", () => {
     );
 
     const unexpectedCheck = await unexpectedProbeConnector.check();
-    expect(unexpectedCheck.warnings.some((w) => w.includes("400"))).toBe(true);
+    expect(unexpectedCheck.warnings).toContain("unexpected_response");
   });
 
   it("never follows 307 redirects on token or admin endpoints across origins", async () => {
@@ -564,8 +576,13 @@ describe("Keycloak connector client behavior", () => {
       fetch: async () => new Response(`invalid client secret ${secret}`, { status: 401 }),
     });
     const failedCheck = await authFailConnector.check();
-    expect(failedCheck.reachable).toBe(false);
-    expect(failedCheck.warnings.join(" ")).not.toContain(secret);
+    expect(failedCheck).toMatchObject({
+      reachable: false,
+      error: { code: "system_denied" },
+      credentialsRejected: true,
+      warnings: ["credentials_rejected"],
+    });
+    expect(JSON.stringify(failedCheck)).not.toContain(secret);
 
     const forbiddenAndAttrsConnector = makeConnector({
       fetch: async (input) => {

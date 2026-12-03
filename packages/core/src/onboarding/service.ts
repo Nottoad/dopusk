@@ -544,9 +544,13 @@ export async function createOnboarding(
         },
       });
 
-      const detail = await buildRequestDetail(trx, request, callerOf(admin));
       return {
-        result: { ...detail, accountStep: { status: "awaiting_approval" } },
+        result: await buildRequestDetail(
+          trx,
+          request,
+          callerOf(admin),
+          options.config.auth.identitySystem,
+        ),
         audit: receipt,
       };
     },

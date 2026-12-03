@@ -42,13 +42,54 @@ export interface ConnectorPerson {
   readonly externUid?: string;
 }
 
-export interface ConnectionCheck {
-  readonly reachable: boolean;
+// Closed lists: docs/WRITING.md, section 4.4.
+export const CONNECTION_CHECK_PERMISSIONS = [
+  "authentication",
+  "api",
+  "admin_mode",
+  "admin",
+  "realm_view",
+  "groups_view",
+  "groups_view_members",
+  "groups_manage_memberships",
+  "roles_view",
+  "clients_view",
+  "users_view",
+] as const;
+export type ConnectionCheckPermission = (typeof CONNECTION_CHECK_PERMISSIONS)[number];
+
+export const CONNECTION_CHECK_WARNINGS = [
+  "server_error",
+  "response_forbidden",
+  "unexpected_response",
+  "credentials_rejected",
+  "no_response",
+  "realm_not_found",
+  "version_unsupported",
+  "version_unknown",
+  "fine_grained_permissions_disabled",
+  "admin_permissions_disabled",
+  "token_details_unavailable",
+] as const;
+export type ConnectionCheckWarning = (typeof CONNECTION_CHECK_WARNINGS)[number];
+
+export type ConnectionCheck = {
   readonly version?: string;
-  readonly missingPermissions: readonly string[];
-  readonly warnings: readonly string[];
+  readonly warnings: readonly ConnectionCheckWarning[];
   readonly credentialExpiresAt?: Date;
-}
+} & (
+  | {
+      readonly reachable: true;
+      readonly missingPermissions: readonly never[];
+      readonly error?: never;
+    }
+  | {
+      readonly reachable: boolean;
+      readonly missingPermissions: readonly ConnectionCheckPermission[];
+      readonly error: { readonly code: "system_denied" | "system_unavailable" };
+      readonly credentialsRejected?: true;
+    }
+);
 
 type ExternalObjectKind = "group" | "role" | "account";
 

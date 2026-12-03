@@ -1,19 +1,13 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { z } from "zod";
 import { ApprovalsView } from "../features/approvals/ApprovalsView";
-import type { ApprovalsTab } from "../features/approvals/utils";
-
-export interface ApprovalsSearch {
-  tab: ApprovalsTab;
-}
 
 const approvalsSearchSchema = z.object({
-  tab: z.enum(["awaiting", "decided", "no_approver"]).catch("awaiting"),
+  tab: z.enum(["awaiting", "decided", "no_approver"]).default("awaiting").catch("awaiting"),
 });
 
 export const Route = createFileRoute("/approvals")({
-  validateSearch: (search: Record<string, unknown>): ApprovalsSearch =>
-    approvalsSearchSchema.parse(search),
+  validateSearch: approvalsSearchSchema,
   component: ApprovalsRoute,
 });
 

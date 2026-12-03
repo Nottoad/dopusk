@@ -14,13 +14,12 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { createColumnHelper, tableFeatures, useTable } from "@tanstack/react-table";
-import { useMemo } from "react";
+import { useCallback, useMemo } from "react";
 import { ApiError, getErrorDisplay } from "../../lib/errors";
 import { useI18n } from "../../lib/i18n";
-import { TableMeta } from "../lists/TableMeta";
-import "../lists/row-link.css";
 import { driftListQueryOptions } from "../../services";
 import { getNextRunText, getObjectDriftText } from "../drift/driftHelpers";
+import { TableMeta } from "../lists/TableMeta";
 import { BlockErrorState } from "../shell/StateScreens";
 
 export interface DriftTabProps {
@@ -46,20 +45,28 @@ export function DriftTab({ entitlementId, isAdmin }: DriftTabProps) {
     [driftQuery.data?.items],
   );
 
-  const compactDetail = (item: DriftItem) => {
-    if (item.kind !== "object" && item.level)
-      return getReasonText(locale, "drift", "level_differs", {
-        actual: item.level.actual,
-        expected: item.level.expected,
-      });
-    const details = item.kind === "object" ? getObjectDriftText(item, locale) : undefined;
-    const status = item.lastError
-      ? getReasonText(locale, "connector", item.lastError)
-      : item.effectiveMode === "enforce"
-        ? getNextRunText(item.kind, locale)
-        : undefined;
-    return [details, status].filter(Boolean).join(" · ") || "—";
-  };
+  const compactDetail = useCallback(
+    (item: DriftItem) => {
+      const object = item.kind === "object";
+      const details = object
+        ? getObjectDriftText(item, locale)
+        : item.level
+          ? getReasonText(locale, "drift", "level_differs", {
+              actual: item.level.actual,
+              expected: item.level.expected,
+            })
+          : undefined;
+      const status = item.lastError
+        ? getReasonText(locale, "connector", item.lastError)
+        : item.effectiveMode === "observe"
+          ? t("resourceCard.drift.observeOnly")
+          : item.effectiveMode === "enforce" && (object || !details)
+            ? getNextRunText(item.kind, locale)
+            : undefined;
+      return [details, status].filter(Boolean).join(" · ") || "—";
+    },
+    [locale, t],
+  );
 
   const columns = useMemo(
     () => [
@@ -124,42 +131,9 @@ export function DriftTab({ entitlementId, isAdmin }: DriftTabProps) {
         header: () => t("resourceCard.drift.colDetails"),
         cell: ({ row }) => {
           const item = row.original;
-          if (item.kind === "object") {
-            const details = getObjectDriftText(item, locale);
-            return (
-              <div className="col">
-                {details ? <span className="sm">{details}</span> : null}
-                {item.lastError ? (
-                  <span className="sm err-tx">
-                    {getReasonText(locale, "connector", item.lastError)}
-                  </span>
-                ) : item.effectiveMode === "enforce" ? (
-                  <span className="sm mu">{getNextRunText(item.kind, locale)}</span>
-                ) : null}
-              </div>
-            );
-          }
-          if (item.level) {
-            return (
-              <span className="sm">
-                {getReasonText(locale, "drift", "level_differs", {
-                  actual: item.level.actual,
-                  expected: item.level.expected,
-                })}
-              </span>
-            );
-          }
-          if (item.lastError) {
-            return (
-              <span className="sm err-tx">
-                {getReasonText(locale, "connector", item.lastError)}
-              </span>
-            );
-          }
-          if (item.effectiveMode === "enforce") {
-            return <span className="sm mu">{getNextRunText(item.kind, locale)}</span>;
-          }
-          return <span className="sm mu">—</span>;
+          return (
+            <span className={item.lastError ? "sm err-tx" : "sm mu"}>{compactDetail(item)}</span>
+          );
         },
       }),
       columnHelper.display({
@@ -170,7 +144,7 @@ export function DriftTab({ entitlementId, isAdmin }: DriftTabProps) {
         ),
       }),
     ],
-    [locale, t],
+    [compactDetail, locale, t],
   );
 
   const table = useTable({

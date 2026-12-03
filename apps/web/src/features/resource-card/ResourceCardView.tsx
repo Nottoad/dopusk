@@ -5,6 +5,8 @@ import {
   Button,
   PageHead,
   Panel,
+  PanelBody,
+  PanelHeader,
   SkeletonRows,
   StatusBadge,
   Summary,
@@ -19,6 +21,8 @@ import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { ApiError, getErrorDisplay } from "../../lib/errors";
 import { useI18n } from "../../lib/i18n";
+import { SafeMarkdown } from "../../lib/markdown/SafeMarkdown";
+import { useApplyWait } from "../../lib/useApplyWait";
 import {
   adminKeys,
   auditListQueryOptions,
@@ -29,6 +33,11 @@ import {
   requestsListQueryOptions,
   useEffectiveSettings,
 } from "../../services";
+import {
+  ENTITLEMENT_APPLY_WAIT_LIMITS,
+  isApplyPending,
+  isEntitlementApplyPending,
+} from "../catalog-admin/CatalogAdminShared";
 import {
   BlockErrorState,
   LostConnectionBanner,
@@ -50,52 +59,26 @@ export interface ResourceCardViewProps {
   onTabChange: (tab: ResourceCardTab) => void;
 }
 
-const MAX_APPLY_POLLS = 30;
-const MAX_APPLY_POLL_MS = 2 * 60 * 1000;
-
 export function ResourceCardView({ entitlementId, tab, onTabChange }: ResourceCardViewProps) {
   const { t, locale } = useI18n();
   const toast = useToast();
   const queryClient = useQueryClient();
   const [hasEditErrorBanner, setHasEditErrorBanner] = useState(false);
 
-  const detailPollMetaRef = useRef<{ id: number; startedAt: number; baseCount: number } | null>(
-    null,
-  );
   const prevApplyRef = useRef<{
     id: number;
     applyState: CatalogDetail["applyState"];
   } | null>(null);
 
   const meQuery = useQuery(meQueryOptions());
+  const applyRefetchInterval = useApplyWait<CatalogDetail>({
+    key: entitlementId,
+    isPending: isEntitlementApplyPending,
+    ...ENTITLEMENT_APPLY_WAIT_LIMITS,
+  });
   const detailQuery = useQuery({
     ...catalogDetailQueryOptions(entitlementId),
-    refetchInterval: (q) => {
-      if (q.state.status === "error") {
-        detailPollMetaRef.current = null;
-        return false;
-      }
-      const data = q.state.data;
-      if (!data || data.retired || data.applyState !== "pending") {
-        detailPollMetaRef.current = null;
-        return false;
-      }
-      if (!detailPollMetaRef.current || detailPollMetaRef.current.id !== entitlementId) {
-        detailPollMetaRef.current = {
-          id: entitlementId,
-          startedAt: Date.now(),
-          baseCount: q.state.dataUpdateCount,
-        };
-      }
-      const polls = Math.max(0, q.state.dataUpdateCount - detailPollMetaRef.current.baseCount);
-      if (
-        polls >= MAX_APPLY_POLLS ||
-        Date.now() - detailPollMetaRef.current.startedAt >= MAX_APPLY_POLL_MS
-      ) {
-        return false;
-      }
-      return polls <= 1 ? 2000 : 5000;
-    },
+    refetchInterval: applyRefetchInterval,
   });
   const effectiveSettingsQuery = useEffectiveSettings();
 
@@ -108,7 +91,7 @@ export function ResourceCardView({ entitlementId, tab, onTabChange }: ResourceCa
       return;
     }
     const prev = prevApplyRef.current;
-    if (prev && prev.id === detail.id && prev.applyState === "pending") {
+    if (prev && prev.id === detail.id && isApplyPending(prev.applyState)) {
       if (detail.applyState === "applied") {
         toast.showSuccess(t("catalogAdmin.toast.applied"));
         void queryClient.invalidateQueries({ queryKey: catalogKeys.all });
@@ -379,10 +362,25 @@ export function ResourceCardView({ entitlementId, tab, onTabChange }: ResourceCa
 
       <div className="cols">
         <div className="stack">
+          {activeTab !== "edit" && (detail.details?.trim() || isAdmin) ? (
+            <Panel>
+              <PanelHeader title={t("resourceCard.details.title")} />
+              <PanelBody pad>
+                {detail.details?.trim() ? (
+                  <SafeMarkdown text={detail.details} />
+                ) : (
+                  <Button variant="tertiary" size="sm" onClick={() => onTabChange("edit")}>
+                    {t("resourceCard.details.add")}
+                  </Button>
+                )}
+              </PanelBody>
+            </Panel>
+          ) : null}
           {activeTab === "holders" ? (
             <HoldersTab
               detail={detail}
               canRevoke={isOwnerOrAdmin}
+              canRetryRevoke={isAdmin}
               accessVisibility={effectiveSettingsQuery.data?.accessVisibility}
             />
           ) : null}
@@ -406,6 +404,7 @@ export function ResourceCardView({ entitlementId, tab, onTabChange }: ResourceCa
         </div>
 
         <ResourceSidebar
+          key={detail.id}
           detail={detail}
           isOwnerOrAdmin={isOwnerOrAdmin}
           isAdmin={isAdmin}

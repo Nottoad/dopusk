@@ -1,9 +1,18 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { loadConfig } from "@dopusk/config";
-import { ConnectorError, ConnectorSecretRejectedError } from "@dopusk/connector-kit";
+import { createGitLabConnector } from "@dopusk/connector-gitlab";
+import { createKeycloakConnector } from "@dopusk/connector-keycloak";
+import {
+  type ConnectionCheck,
+  ConnectorError,
+  ConnectorSecretRejectedError,
+} from "@dopusk/connector-kit";
 import { FakeConnector } from "@dopusk/connector-kit/testing";
 import {
+  createOutboxRegistry,
+  createWorkerRunner,
   getTaskStatus,
+  listAdminSystems,
   listSnapshotObjects,
   requestSystemCheck,
   requestSystemRefresh,
@@ -11,6 +20,8 @@ import {
 import { createApiBoss, createWorkerBoss, grantAppRolePrivileges, migratePgBoss } from "@dopusk/db";
 import { initObservability } from "@dopusk/observability";
 import { createTestDatabase, ManualClock, type TestDatabase } from "@dopusk/testing";
+import { reportSecretRejected } from "../src/handlers/secrets";
+import { registerSnapshotHandlers } from "../src/handlers/snapshot";
 import {
   createSnapshotRefreshSchedule,
   createWorker,
@@ -308,11 +319,16 @@ describe("worker snapshot, check_connection, and favicon handlers", () => {
     });
     let throwRejection = true;
     const connector = new (class extends FakeConnector {
-      override async check() {
+      override async check(): Promise<ConnectionCheck> {
         if (throwRejection) {
           throw new ConnectorSecretRejectedError("Credentials rejected");
         }
-        return { reachable: true, missingPermissions: ["authentication"], warnings: [] };
+        return {
+          reachable: true,
+          error: { code: "system_denied" },
+          missingPermissions: ["authentication"],
+          warnings: [],
+        };
       }
     })();
     const worker = createWorker({
@@ -367,6 +383,165 @@ describe("worker snapshot, check_connection, and favicon handlers", () => {
     }
   }, 30_000);
 
+  it.each(["timeout", "secret-alert-error", "mixed-probes"] as const)(
+    "stores a readable reason for a check with %s",
+    async (scenario) => {
+      const config = buildConfig();
+      const connector = createGitLabConnector(
+        { connection: { baseUrl: "https://gitlab.example.com" }, secrets: { token: "test-token" } },
+        {
+          fetch: Object.assign(
+            async (input: string | URL | Request) => {
+              if (scenario === "timeout") await Bun.sleep(1_500);
+              if (scenario === "mixed-probes" && !String(input).endsWith("/version")) {
+                throw new Error("connection reset");
+              }
+              return new Response(null, { status: scenario === "mixed-probes" ? 403 : 401 });
+            },
+            { preconnect: () => {} },
+          ),
+        },
+      );
+      const registry = registerSnapshotHandlers(createOutboxRegistry(), {
+        config,
+        resolveConnector: () => connector,
+        onSecretRejected: async () => {
+          if (scenario === "secret-alert-error") throw new Error("alert unavailable");
+        },
+      });
+      const runner = createWorkerRunner({
+        db: tdb.appDb,
+        boss: createWorkerBoss(tdb.appUrl, { superviseIntervalSeconds: 1 }),
+        clock,
+        registry,
+        pollingIntervalSeconds: 0.5,
+      });
+      const actor = {
+        kind: "user" as const,
+        userId: "u-admin",
+        personId: adminPersonId,
+        login: "snap-admin",
+        role: "admin" as const,
+        locale: "en" as const,
+      };
+
+      await runner.start();
+      try {
+        const { taskId } = await requestSystemCheck(tdb.appDb, apiBoss, actor, "fake-sys", {
+          retryLimit: 0,
+          expireInSeconds: scenario === "timeout" ? 1 : 10,
+        });
+        const row = await waitForTask(tdb, taskId);
+        if (scenario === "mixed-probes") {
+          expect(row.status).toBe("done");
+          expect(row.result).toMatchObject({
+            ok: false,
+            reachable: false,
+            error: { code: "system_unavailable" },
+            missingPermissions: ["api"],
+            warnings: ["no_response"],
+          });
+        } else {
+          expect(row.status).toBe("failed");
+          expect(row.attempts).toBe(1);
+          expect(row.result).toEqual({ kind: "retryable", code: "system_unavailable" });
+          const task = await getTaskStatus(tdb.appDb, actor, taskId);
+          expect(task.error).toBe("system_unavailable");
+        }
+        const systems = await listAdminSystems(tdb.appDb, actor, config);
+        expect(systems.items[0]?.lastCheck).toMatchObject({
+          ok: false,
+          error: { code: "system_unavailable" },
+        });
+      } finally {
+        await runner.stop();
+      }
+    },
+  );
+
+  it.each([
+    { tokenStatus: 200, warning: "response_forbidden", events: [] },
+    { tokenStatus: 404, warning: "response_forbidden", events: [] },
+    { tokenStatus: 401, warning: "credentials_rejected", events: ["secret.rejected"] },
+  ])(
+    "alerts only on rejected Keycloak credentials with token HTTP $tokenStatus",
+    async (scenario) => {
+      const config = buildConfig();
+      const events: string[] = [];
+      const connector = createKeycloakConnector(
+        {
+          connection: { baseUrl: "https://idp.example.com", realm: "main", clientId: "dopusk" },
+          secrets: { clientSecretEnv: "fixture-client-secret" },
+        },
+        {
+          clock,
+          fetch: async (input) => {
+            if (!String(input).endsWith("/protocol/openid-connect/token")) {
+              return new Response(null, { status: 401 });
+            }
+            if (scenario.tokenStatus === 200) {
+              return Response.json({ access_token: "fixture-token", expires_in: 300 });
+            }
+            return new Response(null, { status: scenario.tokenStatus });
+          },
+        },
+      );
+      const registry = registerSnapshotHandlers(createOutboxRegistry(), {
+        config,
+        resolveConnector: () => connector,
+        onSecretRejected: (systemCode, error) =>
+          reportSecretRejected(
+            {
+              config,
+              db: tdb.appDb,
+              clock,
+              notifier: {
+                notify: async (_trx, input) => {
+                  events.push(input.event);
+                  return { status: "unrouted", dedupeKey: input.dedupeKey, emails: 0 };
+                },
+              },
+            },
+            systemCode,
+            error,
+          ),
+      });
+      const runner = createWorkerRunner({
+        db: tdb.appDb,
+        boss: createWorkerBoss(tdb.appUrl),
+        clock,
+        registry,
+        pollingIntervalSeconds: 0.5,
+      });
+      try {
+        await runner.start();
+        const { taskId } = await requestSystemCheck(
+          tdb.appDb,
+          apiBoss,
+          {
+            kind: "user",
+            userId: "u-admin",
+            personId: adminPersonId,
+            login: "snap-admin",
+            role: "admin",
+            locale: "en",
+          },
+          "fake-sys",
+        );
+        const row = await waitForTask(tdb, taskId);
+        expect(row.status).toBe("done");
+        expect(events).toEqual([...scenario.events]);
+        expect(row.result).toMatchObject({
+          ok: false,
+          error: { code: "system_denied" },
+          warnings: expect.arrayContaining([scenario.warning]),
+        });
+      } finally {
+        await runner.stop();
+      }
+    },
+  );
+
   it("refreshes snapshot with fake connector, handles check_connection without secrets, preserves previous snapshot on error, and tests all favicon rules", async () => {
     const config = buildConfig();
     const fake = new FakeConnector({
@@ -381,18 +556,28 @@ describe("worker snapshot, check_connection, and favicon handlers", () => {
     });
 
     let failConnector = false;
-    let checkError: ConnectorError | null = null;
+    let checkError: Error | null = null;
+    let unreachable = false;
     const connectorProxy: FakeConnector = Object.assign(Object.create(fake), {
       describe: () => fake.describe(),
-      check: async () => {
+      check: async (): Promise<ConnectionCheck> => {
         if (checkError) {
           throw checkError;
         }
+        if (unreachable) {
+          return {
+            reachable: false,
+            error: { code: "system_unavailable" },
+            missingPermissions: [],
+            warnings: ["no_response"],
+          };
+        }
         return {
           reachable: true,
-          version: "1.2.3",
-          missingPermissions: ["groups:view"],
-          warnings: ["Secret warning fake-connector-secret-999"],
+          error: { code: "system_denied" },
+          version: "1.2.3 fake-connector-secret-999",
+          missingPermissions: ["groups_view"],
+          warnings: [],
         };
       },
       listObjects: async () => {
@@ -438,9 +623,31 @@ describe("worker snapshot, check_connection, and favicon handlers", () => {
       expect(checkView.result).toMatchObject({
         ok: false,
         reachable: true,
-        version: "1.2.3",
-        missingPermissions: ["groups:view"],
+        version: "1.2.3 ***",
+        missingPermissions: ["groups_view"],
+        warnings: [],
+        error: { code: "system_denied" },
       });
+      const deniedSystems = await listAdminSystems(tdb.appDb, adminActor, config);
+      expect(deniedSystems.items[0]?.lastCheck).toEqual({
+        ok: false,
+        checkedAt: "2026-09-01T10:00:00.000Z",
+        error: { code: "system_denied" },
+        missingPermissions: ["groups_view"],
+        warnings: [],
+      });
+
+      // An unreachable system is reported as system_unavailable
+      unreachable = true;
+      const unreachableCheck = await requestSystemCheck(tdb.appDb, apiBoss, adminActor, "fake-sys");
+      const unreachableRow = await waitForTask(tdb, unreachableCheck.taskId);
+      expect(unreachableRow.status).toBe("done");
+      expect(unreachableRow.result).toMatchObject({
+        ok: false,
+        warnings: ["no_response"],
+        error: { code: "system_unavailable" },
+      });
+      unreachable = false;
 
       // 2. Before snapshot, failed favicon scenarios leave target_system.icon/icon_at empty
       serverMode = "all-404";
@@ -626,6 +833,20 @@ describe("worker snapshot, check_connection, and favicon handlers", () => {
       expect(permCheckView.status).toBe("failed");
       expect(permCheckView.error).toBe("system_denied");
       expect(permCheckView.result).toBeUndefined();
+
+      // An error the connector did not classify is stored with a code too
+      checkError = new Error("connect ECONNREFUSED fake-connector-secret-999");
+      const plainCheck = await requestSystemCheck(tdb.appDb, apiBoss, adminActor, "fake-sys", {
+        retryLimit: 0,
+      });
+      const plainCheckRow = await waitForTask(tdb, plainCheck.taskId, 10_000, 1);
+      expect(plainCheckRow.status).toBe("failed");
+      expect(plainCheckRow.result).toEqual({ kind: "retryable", code: "system_unavailable" });
+      const failedSystems = await listAdminSystems(tdb.appDb, adminActor, config);
+      expect(failedSystems.items[0]?.lastCheck).toMatchObject({
+        ok: false,
+        error: { code: "system_unavailable" },
+      });
     } finally {
       await worker.stop();
     }

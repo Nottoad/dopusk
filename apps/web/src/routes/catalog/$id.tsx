@@ -1,22 +1,14 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { z } from "zod";
-import {
-  type ResourceCardTab,
-  ResourceCardView,
-} from "../../features/resource-card/ResourceCardView";
+import { ResourceCardView } from "../../features/resource-card/ResourceCardView";
 import { NotFoundState } from "../../features/shell/StateScreens";
-
-export interface ResourceCardSearch {
-  tab?: ResourceCardTab;
-}
 
 const resourceCardSearchSchema = z.object({
   tab: z.enum(["holders", "requests", "drift", "history", "edit"]).optional().catch(undefined),
 });
 
 export const Route = createFileRoute("/catalog/$id")({
-  validateSearch: (search: Record<string, unknown>): ResourceCardSearch =>
-    resourceCardSearchSchema.parse(search),
+  validateSearch: resourceCardSearchSchema,
   component: ResourceCardRoute,
 });
 

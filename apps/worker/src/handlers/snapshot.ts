@@ -36,23 +36,6 @@ export function intervalMsToCron(intervalMs: number): string {
   return cron;
 }
 
-function summarizeCheckMessage(
-  checkResult: ConnectionCheck,
-  secretValues: readonly string[],
-): string | undefined {
-  const parts: string[] = [];
-  if (checkResult.missingPermissions.length > 0) {
-    parts.push(`Missing permissions: ${checkResult.missingPermissions.join(", ")}`);
-  }
-  if (checkResult.warnings.length > 0) {
-    parts.push(...checkResult.warnings);
-  }
-  if (parts.length === 0) {
-    return undefined;
-  }
-  return redactSecrets(parts.join("; "), secretValues);
-}
-
 export function registerSnapshotHandlers(
   registry: OutboxRegistry,
   deps: SnapshotHandlerDeps,
@@ -70,32 +53,31 @@ export function registerSnapshotHandlers(
         toTaskError(error, secretValues, systemCode);
       }
 
-      const missingPermissions = checkResult.missingPermissions.map((perm) =>
-        redactSecrets(perm, secretValues),
-      );
-      const warnings = checkResult.warnings.map((warning) => redactSecrets(warning, secretValues));
       const version =
         checkResult.version !== undefined
           ? redactSecrets(checkResult.version, secretValues)
           : undefined;
-      const message = summarizeCheckMessage(checkResult, secretValues);
-      if (checkResult.missingPermissions.includes("authentication")) {
+      if (
+        (checkResult.error && checkResult.credentialsRejected) ||
+        checkResult.missingPermissions.some((permission) => permission === "authentication")
+      ) {
         await deps.onSecretRejected?.(
           systemCode,
           new ConnectorSecretRejectedError(
-            message ?? "Connector rejected credentials during connection check",
+            "Connector rejected credentials during connection check",
           ),
         );
       }
 
+      const { reachable, error, missingPermissions, warnings } = checkResult;
       return {
-        ok: checkResult.reachable && missingPermissions.length === 0,
-        reachable: checkResult.reachable,
+        ok: error === undefined,
+        reachable,
         ...(version !== undefined ? { version } : {}),
-        missingPermissions,
-        warnings,
+        missingPermissions: [...missingPermissions],
+        warnings: [...warnings],
         checkedAt: ctx.clock.now().toISOString(),
-        ...(message !== undefined ? { message } : {}),
+        ...(error !== undefined ? { error } : {}),
       };
     },
   });

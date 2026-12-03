@@ -76,7 +76,8 @@ export const onboarding = {
     "Account not created — your decision is needed. The approved access is waiting for the account.",
   "onboarding.accountFailedHint":
     "Keycloak did not respond in time; automatic attempts failed. Approvals are kept and need not be repeated.",
-  "onboarding.allGrantedSummaryOne": "Account created, access item granted. The person is active.",
+  "onboarding.allGrantedSummaryOne":
+    "Account created, {count} access item granted. The person is active.",
   "onboarding.allGrantedSummaryFew":
     "Account created, all {count} access items granted. The person is active.",
   "onboarding.allGrantedSummaryOther":

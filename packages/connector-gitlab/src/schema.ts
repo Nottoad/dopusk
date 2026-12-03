@@ -1,3 +1,4 @@
+import { httpBaseUrlSchema } from "@dopusk/config";
 import type { ConnectorSchema } from "@dopusk/connector-kit";
 import { z } from "zod";
 
@@ -130,15 +131,9 @@ const gitlabImportSchema = z
   })
   .strict();
 
-const httpUrlSchema = z
-  .url({ message: "Expected a valid URL" })
-  .refine((value) => value.startsWith("http://") || value.startsWith("https://"), {
-    message: "Expected an http or https URL",
-  });
-
 export const gitlabConnectionSchema = z
   .object({
-    baseUrl: httpUrlSchema,
+    baseUrl: httpBaseUrlSchema,
     oidcProvider: z.string().trim().min(1).optional(),
     createAccounts: z.boolean().optional(),
     scope: gitlabScopeSchema.optional(),

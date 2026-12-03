@@ -1,12 +1,15 @@
-import type {
-  AdminEntitlementDetail,
-  ApprovalClass,
-  ConnectorErrorReason,
-  ExternalRef,
-  OwnerPerson,
-  PersonDirectoryItem,
-  ReconcileMode,
-  TermPolicy,
+import {
+  type AdminEntitlementDetail,
+  type ApprovalClass,
+  approvalClassSchema,
+  type ConnectorErrorReason,
+  type ExternalRef,
+  type OwnerPerson,
+  type PersonDirectoryItem,
+  type ReconcileMode,
+  reconcileModeSchema,
+  type TermPolicy,
+  termPolicySchema,
 } from "@dopusk/contract";
 import { formatUnitDays } from "@dopusk/i18n";
 import {
@@ -45,7 +48,9 @@ import {
   countRemovedKeycloakRoles,
   extractKeycloakRoles,
   getModeLabel,
+  isApplyPending,
 } from "../catalog-admin/CatalogAdminShared";
+import { CatalogDetailsField } from "../catalog-admin/CatalogDetailsField";
 import { KeycloakGroupSection } from "../catalog-admin/KeycloakGroupSection";
 import { OwnerPicker } from "../catalog-admin/OwnerPicker";
 import { BlockErrorState } from "../shell/StateScreens";
@@ -62,6 +67,7 @@ export interface ResourceEditTabProps {
 interface EditFormValues {
   name: string;
   description: string;
+  details: string;
   isRequestable: boolean;
   approvalClass: ApprovalClass;
   approvalsChoice: "class" | "1" | "2";
@@ -96,6 +102,7 @@ function buildEditValues(detail: AdminEntitlementDetail | undefined): EditFormVa
     return {
       name: "",
       description: "",
+      details: "",
       isRequestable: true,
       approvalClass: "standard",
       approvalsChoice: "class",
@@ -119,6 +126,7 @@ function buildEditValues(detail: AdminEntitlementDetail | undefined): EditFormVa
   return {
     name: detail.name,
     description: detail.description ?? "",
+    details: detail.details ?? "",
     isRequestable: detail.isRequestable,
     approvalClass: detail.approvalClass,
     approvalsChoice: detail.configuredApprovalsRequired
@@ -194,17 +202,18 @@ export function ResourceEditTab({
         .object({
           name: z.string().trim().min(1, t("catalogAdmin.err.nameRequired")),
           description: z.string(),
+          details: z.string().max(4000, t("catalogAdmin.err.detailsLength")),
           isRequestable: z.boolean(),
-          approvalClass: z.enum(["standard", "privileged"]),
+          approvalClass: approvalClassSchema,
           approvalsChoice: z.enum(["class", "1", "2"]),
-          termPolicy: z.enum(["class", "fixed", "perpetual"]),
+          termPolicy: termPolicySchema,
           defaultTermDays: z.string(),
           maxTermDays: z.string(),
           externalObject: z.string().trim().min(1, t("catalogAdmin.err.objectRequired")),
           realmRoles: z.array(z.string()),
           clientRoles: z.record(z.string(), z.array(z.string())),
           gitlabAccessLevel: z.string(),
-          reconcileMode: z.enum(["off", "observe", "enforce"]),
+          reconcileMode: reconcileModeSchema,
         })
         .superRefine((val, ctx) => {
           if (val.termPolicy === "fixed") {
@@ -305,7 +314,12 @@ export function ResourceEditTab({
         id: entitlementId,
         body: {
           name: values.name.trim(),
-          description: values.description.trim() || null,
+          description:
+            values.description === (detail.description ?? "")
+              ? undefined
+              : values.description.trim() || null,
+          details:
+            values.details === (detail.details ?? "") ? undefined : values.details.trim() || null,
           externalRef,
           approvalClass: values.approvalClass,
           termPolicy: values.termPolicy,
@@ -339,7 +353,7 @@ export function ResourceEditTab({
       ]);
 
       toast.showSuccess(
-        updated.applyState === "pending"
+        isApplyPending(updated.applyState)
           ? t("catalogAdmin.toast.savedApplying")
           : t("catalogAdmin.toast.saved"),
       );
@@ -363,7 +377,8 @@ export function ResourceEditTab({
       if (Object.keys(display.fieldErrors).length > 0) {
         const mapped: Record<string, string> = {};
         for (const [k, v] of Object.entries(display.fieldErrors)) {
-          mapped[k === "externalRef.object" ? "externalObject" : k] = v;
+          mapped[k === "externalRef.object" ? "externalObject" : k] =
+            k === "details" ? t("catalogAdmin.err.detailsCharacters") : v;
         }
         setServerFieldErrors(mapped);
         setFormBannerError(t("catalogAdmin.form.errorSummary"));
@@ -574,9 +589,24 @@ export function ResourceEditTab({
                 <TextField
                   id="resource-edit-description"
                   label={t("catalogAdmin.form.description")}
+                  maxLength={200}
                   value={field.state.value}
                   onBlur={field.handleBlur}
                   onChange={(e) => field.handleChange(e.target.value)}
+                />
+              )}
+            </form.Field>
+            <form.Field name="details">
+              {(field) => (
+                <CatalogDetailsField
+                  id="resource-edit-details"
+                  value={field.state.value}
+                  error={
+                    serverFieldErrors.details ??
+                    (field.state.meta.errors[0] ? String(field.state.meta.errors[0]) : undefined)
+                  }
+                  onChange={field.handleChange}
+                  onBlur={field.handleBlur}
                 />
               )}
             </form.Field>
@@ -898,6 +928,9 @@ export function ResourceEditTab({
                     mode: getModeLabel(systemCeiling, t),
                   })}
                 </span>
+                {field.state.value === "observe" ? (
+                  <span className="hint">{t("resourceCard.sidebar.modeHint.observe")}</span>
+                ) : null}
                 {field.state.value === "enforce" ? (
                   <span className="hint">{t("catalogAdmin.form.enforceHint")}</span>
                 ) : null}

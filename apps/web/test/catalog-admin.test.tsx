@@ -323,7 +323,7 @@ describe("@dopusk/web catalog-admin review fixes", () => {
     renderCatalogApp("/admin/catalog/33");
 
     await waitFor(() => {
-      expect(screen.getByText("Applying")).toBeDefined();
+      expect(screen.getByText("Waiting to apply")).toBeDefined();
     });
 
     await waitFor(

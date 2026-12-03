@@ -1,14 +1,15 @@
 import { type AppConfig, systemClock } from "@dopusk/config";
 import type { ConnectorSchemaMap } from "@dopusk/connector-kit";
-import type {
-  AdminSettings,
-  DriftAcceptResponse,
-  ExternalAccount,
-  LinkExternalAccountBody,
-  TaskAccepted,
+import {
+  type AdminSettings,
+  type DriftAcceptResponse,
+  type ExternalAccount,
+  externalRefSchema,
+  type LinkExternalAccountBody,
+  type TaskAccepted,
 } from "@dopusk/contract";
 import type { DB, DopuskDatabase, Entitlement } from "@dopusk/db";
-import type { Selectable, Transaction } from "kysely";
+import { type Selectable, sql, type Transaction } from "kysely";
 import type { Actor } from "../actor";
 import { AUDIT_ACTION, AUDIT_OBJECT_TYPE, type AuditLogger, auditedTransaction } from "../audit";
 import { requireAdmin } from "../auth";
@@ -223,6 +224,7 @@ export async function acceptDrift(
           .selectFrom("entitlement")
           .selectAll()
           .where("id", "=", drift.entitlement_id)
+          .forShare()
           .executeTakeFirstOrThrow(),
       ]);
 
@@ -270,6 +272,26 @@ export async function acceptDrift(
         throw new AppError("conflict", "Cannot accept drift for a disabled person", {
           reason: "person_disabled",
         });
+      }
+
+      const ref = externalRefSchema.safeParse(entitlement.external_ref);
+      if (ref.success && ref.data.accessLevel !== undefined) {
+        const membership = await trx
+          .selectFrom("external_object")
+          .select(sql<string | null>`attrs ->> 'accessLevel'`.as("access_level"))
+          .where("system_id", "=", entitlement.system_id)
+          .where("kind", "=", "membership")
+          .where("parent_external_id", "=", ref.data.object)
+          .where("external_id", "=", account.external_id)
+          .executeTakeFirst();
+        if (
+          typeof membership?.access_level === "string" &&
+          membership.access_level !== ref.data.accessLevel
+        ) {
+          throw new AppError("conflict", "Membership level differs from the access item level", {
+            reason: "access_level_mismatch",
+          });
+        }
       }
 
       const [settings, system] = await Promise.all([
