@@ -6,7 +6,14 @@
     ["@dopusk/core"],
     ["@dopusk/connector-keycloak", "@dopusk/connector-gitlab", "@dopusk/notify", "@dopusk/ui"]
   ],
-  "apps": ["@dopusk/api", "@dopusk/worker", "@dopusk/web", "@dopusk/cli", "@dopusk/site"],
+  "apps": [
+    "@dopusk/api",
+    "@dopusk/worker",
+    "@dopusk/web",
+    "@dopusk/cli",
+    "@dopusk/site",
+    "@dopusk/telemetry"
+  ],
   "testOnly": ["@dopusk/testing"],
   "schemaOnlyFromConnectors": ["@dopusk/core", "@dopusk/api"]
 }
