@@ -14,6 +14,7 @@ export default defineConfig({
   outputDir: join(tmpdir(), "dopusk-playwright-screens"),
   use: {
     baseURL: "http://localhost:3000",
+    locale: "en-US",
     trace: "off",
   },
   projects: [

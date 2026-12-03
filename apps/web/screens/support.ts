@@ -29,7 +29,7 @@ export interface StandView {
   theme: (typeof THEMES)[number];
 }
 
-export function newStandContext(browser: Browser, view: StandView) {
+export function newStandContext(browser: Pick<Browser, "newContext">, view: StandView) {
   return browser.newContext({
     locale: view.locale === "ru" ? "ru-RU" : "en-US",
     colorScheme: view.theme,
