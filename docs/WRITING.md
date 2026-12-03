@@ -455,6 +455,7 @@ Canonical equivalents for UI, notifications, and docs. Only UI copy is translate
 | RU | EN | Where | Notes |
 |---|---|---|---|
 | сотрудник | employee; person | People | Nav section: `"People"`. Labels/columns/actions use `"person"` (`"Offboard person"`); `"employee"` contrasts with `"guest"` |
+| «Мой профиль» | My profile | Account menu | Opens your person card |
 | внешний участник (гость) | guest | Onboarding | |
 | учётная запись, учётка | account | Onboarding, Drift | Always `"account"` in EN |
 | учётка без человека | Unlinked account | Drift, Import | External account without a linked person |

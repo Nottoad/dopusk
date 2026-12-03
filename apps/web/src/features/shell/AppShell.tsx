@@ -467,8 +467,19 @@ export function AppShell({ productName, children }: AppShellProps) {
     me.adminCount < 2 &&
     pathname !== "/admin/setup";
   const routeAllowed = me ? canAccessRoute(me, pathname) : true;
+  const profileHref = canLinkToEntity(
+    { kind: "person", id: me?.person.id },
+    { me, currentPathname: pathname },
+  );
+  const openProfile = () => {
+    if (profileHref) {
+      setDrawerOpen(false);
+      void router.navigate({ to: profileHref });
+    }
+  };
 
   const userMenuItems = [
+    ...(profileHref ? [{ id: "profile", label: t("shell.myProfile"), onSelect: openProfile }] : []),
     { id: "sessions", label: t("shell.sessions.title"), onSelect: () => setSessionsOpen(true) },
     {
       id: "sign-out",
@@ -707,6 +718,11 @@ export function AppShell({ productName, children }: AppShellProps) {
                 </div>
               </div>
               {renderSideFoot()}
+              {profileHref ? (
+                <Button variant="secondary" size="md" onClick={openProfile}>
+                  {t("shell.myProfile")}
+                </Button>
+              ) : null}
               <Button variant="secondary" size="md" onClick={() => setSessionsOpen(true)}>
                 {t("shell.sessions.title")}
               </Button>

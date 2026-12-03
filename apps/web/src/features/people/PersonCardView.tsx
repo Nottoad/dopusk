@@ -46,6 +46,7 @@ import {
   meQueryOptions,
   personDetailQueryOptions,
 } from "../../services";
+import { type EntityLinkViewer, SystemLink } from "../links";
 import {
   hasInFlightPersonOperations,
   isLastAdminTarget,
@@ -569,7 +570,13 @@ function OwnsTable({ items }: { items: readonly OwnedResource[] }) {
   );
 }
 
-function AccountsTable({ accounts }: { accounts: readonly ExternalAccount[] }) {
+function AccountsTable({
+  accounts,
+  me,
+}: {
+  accounts: readonly ExternalAccount[];
+  me: EntityLinkViewer["me"];
+}) {
   const { t } = useI18n();
 
   const columns = useMemo(
@@ -593,9 +600,7 @@ function AccountsTable({ accounts }: { accounts: readonly ExternalAccount[] }) {
               />
               <div className="col flex-1 min-w-0">
                 <div className="cell-cut">
-                  <span className="b cut" title={account.system.name}>
-                    {account.system.name}
-                  </span>
+                  <SystemLink system={account.system} viewer={{ me }} className="b" />
                 </div>
                 <div className="cell-cut">
                   <span
@@ -669,7 +674,7 @@ function AccountsTable({ accounts }: { accounts: readonly ExternalAccount[] }) {
           ),
       }),
     ],
-    [t],
+    [me, t],
   );
 
   const table = useTable({
@@ -1188,7 +1193,7 @@ export function PersonCardView({ personId, tab, onTabChange }: PersonCardViewPro
                       description={t("people.accountsEmptyBody")}
                     />
                   ) : (
-                    <AccountsTable accounts={card.accounts} />
+                    <AccountsTable accounts={card.accounts} me={meQuery.data} />
                   )}
                 </PanelBody>
               </Panel>

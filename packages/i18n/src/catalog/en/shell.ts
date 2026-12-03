@@ -16,6 +16,7 @@ export const shell = {
   "shell.searchPeople": "People",
   "shell.searchCatalog": "Catalog",
   "shell.userMenuAria": "Account menu",
+  "shell.myProfile": "My profile",
   "shell.themeSwitch": "Switch theme: {mode}",
   "shell.themeShort.light": "Light",
   "shell.themeShort.dark": "Dark",

@@ -1,12 +1,13 @@
 import {
   createAdminSystemSummary,
+  createCatalogDetail,
   createMeResponse,
   createOwnerPerson,
 } from "@dopusk/contract/testing";
 import { translate } from "@dopusk/i18n";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
 import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
 import { I18nProvider } from "../../src/lib/i18n";
@@ -38,6 +39,35 @@ function renderRoute(pathname: string) {
     </QueryClientProvider>,
   );
 }
+
+it.each([
+  { role: "admin", owns: [10], viewer: "an admin" },
+  { role: "user", owns: [10], viewer: "an owner" },
+  { role: "user", owns: [], viewer: "a regular user" },
+] as const)("shows the resource sidebar system for $viewer", async ({ role, owns }) => {
+  const detail = createCatalogDetail();
+  mockServer.use(
+    http.get("*/api/me", () =>
+      HttpResponse.json(createMeResponse({ role, owns: [...owns], locale: "en" })),
+    ),
+    http.get(`*/api/catalog/${detail.id}`, () => HttpResponse.json(detail)),
+  );
+
+  renderRoute(`/catalog/${detail.id}`);
+
+  const heading = await screen.findByRole("heading", {
+    name: translate("en", "resourceCard.sidebar.properties"),
+  });
+  const sidebar = heading.closest("section");
+  if (!sidebar) throw new Error("Missing resource properties");
+  const label = within(sidebar).getByText(detail.system.name);
+  if (role === "admin") {
+    expect(label.closest("a")?.getAttribute("href")).toBe(`/systems/${detail.system.code}`);
+  } else {
+    expect(label.tagName).toBe("SPAN");
+    expect(label.closest("[href], [tabindex]")).toBeNull();
+  }
+});
 
 it("keeps the system owner's profile link and remove button separate", async () => {
   const owner = createOwnerPerson();
