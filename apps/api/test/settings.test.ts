@@ -60,8 +60,8 @@ describe("Settings HTTP API (/api/admin/settings and /api/settings/effective)", 
 
   let adminActor: Actor;
   let secondAdminActor: Actor;
-  let ownerActor: Actor;
-  let regularActor: Actor;
+  let ownerActor: Extract<Actor, { kind: "user" }>;
+  let regularActor: Extract<Actor, { kind: "user" }>;
   let adminPersonId: number;
   let secondAdminPersonId: number;
 
