@@ -134,6 +134,26 @@ function createInitialSystems(): AdminSystemSummary[] {
       mark: 1,
       lastCheck: { ok: true, checkedAt: MOCK_NOW, warnings: [] },
     }),
+    createAdminSystemSummary({
+      code: "ssh-prod",
+      name: "Production servers",
+      type: "ssh-ca",
+      connection: {
+        caPublicKey:
+          "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPCI25r3XjfjtDMwJgfpf5+SGKy9wl7rlXezLKaJfmsc",
+        additionalTrustedKeys: [
+          "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDAAetrKi0dKOGpNbIWGGSaD7HR5u/avXvzKOuZDfR7j",
+        ],
+        certTtl: "8h",
+        hostGroups: { "web-prod": ["deploy", "audit"] },
+      },
+      reconcileCeiling: "off",
+      effectiveCeiling: "off",
+      snapshotAt: MOCK_NOW,
+      snapshotMissing: false,
+      mark: 2,
+      lastCheck: { ok: true, checkedAt: MOCK_NOW, warnings: [] },
+    }),
   ];
 }
 
@@ -303,6 +323,22 @@ function createInitialEntitlements(): AdminEntitlementDetail[] {
       retired: true,
       retiredAt: "2026-11-20T10:00:00Z",
       activeGrantsCount: 2,
+      pendingItemsCount: 0,
+    }),
+    createAdminEntitlementDetail({
+      id: 19,
+      system: createSystemSummaryRef({ code: "ssh-prod", name: "Production servers", mark: 2 }),
+      code: "web-deploy",
+      name: "Web deployment shell",
+      description: "Deploy applications on the web servers.",
+      externalObject: "web-prod.deploy",
+      externalRef: { object: "web-prod.deploy" },
+      owners: [],
+      reconcileMode: "off",
+      effectiveMode: "off",
+      ceiling: "off",
+      applyState: "not_needed",
+      activeGrantsCount: 0,
       pendingItemsCount: 0,
     }),
     ...Array.from({ length: 50 }, (_, index) => {
@@ -597,7 +633,8 @@ export function createCatalogAdminMock(): CatalogAdminMockController {
       const url = new URL(request.url);
       const kind = url.searchParams.get("kind");
       const q = url.searchParams.get("q")?.trim().toLowerCase() ?? "";
-      const source = code === "gitlab" ? GITLAB_OBJECTS : KEYCLOAK_OBJECTS;
+      const source =
+        code === "ssh-prod" ? SSH_OBJECTS : code === "gitlab" ? GITLAB_OBJECTS : KEYCLOAK_OBJECTS;
       const filtered = source.filter((obj) => {
         if (kind && obj.kind !== kind) return false;
         if (q) {
@@ -1185,7 +1222,23 @@ interface SnapshotImportGroupDef {
   defaultDays?: number;
 }
 
+const SSH_OBJECTS: readonly SnapshotObject[] = ["web-prod.deploy", "web-prod.audit"].map(
+  (principal) => ({
+    kind: "group",
+    externalId: principal,
+    name: principal,
+    attrs: {},
+    seenAt: MOCK_NOW,
+  }),
+);
+
 const IMPORT_SNAPSHOT_GROUPS: Record<string, readonly SnapshotImportGroupDef[]> = {
+  "ssh-prod": SSH_OBJECTS.map(({ externalId }) => ({
+    path: externalId,
+    name: externalId,
+    roles: [],
+    members: 0,
+  })),
   keycloak: [
     {
       path: "/grafana/editor",
@@ -1310,7 +1363,7 @@ function createCatalogImportHandlers(ctx: {
     const current = ctx.getEntitlements();
     for (let idx = 0; idx < entitlementIds.length; idx += 1) {
       const ent = current.find((e) => e.id === entitlementIds[idx]);
-      if (!ent) continue;
+      if (!ent || ent.system.code === "ssh-prod") continue;
       if (idx === 0) {
         list.push({
           entitlementId: ent.id,
@@ -1425,11 +1478,10 @@ function createCatalogImportHandlers(ctx: {
           name: def.name,
           description: `Imported group ${def.path}`,
           externalObject: def.path,
-          externalRef: {
-            object: def.path,
-            realmRoles: def.roles,
-            clientRoles: {},
-          },
+          externalRef:
+            sys?.type === "ssh-ca"
+              ? { object: def.path }
+              : { object: def.path, realmRoles: def.roles, clientRoles: {} },
           owners: [],
           termPolicy: isPerpetual ? "perpetual" : "class",
           term: isPerpetual ? { perpetual: true } : { perpetual: false, defaultDays, maxDays: 90 },

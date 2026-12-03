@@ -64,6 +64,7 @@ export function GitLabLevelFields({
 interface ReconciliationFieldsProps {
   managedBy: ManagedBy;
   mode: ReconcileMode;
+  reconcileOffOnly: boolean;
   systemName: string;
   systemCeiling: ReconcileMode;
   onManagedByChange: (value: ManagedBy) => void;
@@ -73,15 +74,18 @@ interface ReconciliationFieldsProps {
 export function ReconciliationFields({
   managedBy,
   mode,
+  reconcileOffOnly,
   systemName,
   systemCeiling,
   onManagedByChange,
   onModeChange,
 }: ReconciliationFieldsProps) {
   const { t } = useI18n();
-  const modes = reconcileModeSchema.options.filter(
-    (value) => managedBy === "dopusk" || value !== "enforce",
+  const modes = reconcileModeSchema.options.filter((value) =>
+    reconcileOffOnly ? value === "off" : managedBy === "dopusk" || value !== "enforce",
   );
+
+  const effectiveMode = reconcileOffOnly ? "off" : mode;
 
   return (
     <div className="col gap-ui-16">
@@ -101,7 +105,7 @@ export function ReconciliationFields({
         <span className="lab">{t("catalogAdmin.form.reconcileMode")}</span>
         <PillGroup
           label={t("catalogAdmin.form.reconcileMode")}
-          value={mode}
+          value={effectiveMode}
           onValueChange={onModeChange}
           options={modes.map((value) => ({ value, label: getModeLabel(value, t) }))}
         />
@@ -111,10 +115,10 @@ export function ReconciliationFields({
             mode: getModeLabel(systemCeiling, t),
           })}
         </span>
-        {mode === "observe" ? (
+        {effectiveMode === "observe" ? (
           <span className="hint">{t("resourceCard.sidebar.modeHint.observe")}</span>
         ) : null}
-        {mode === "enforce" ? (
+        {effectiveMode === "enforce" ? (
           <span className="hint">{t("catalogAdmin.form.enforceHint")}</span>
         ) : null}
       </div>

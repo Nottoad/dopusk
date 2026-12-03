@@ -428,6 +428,46 @@ Set `accounts: jit` to create accounts with `NOLOGIN` and enable sign-in during 
 
 Use `accountRoles` for pre-existing authentication roles without data access. These roles and the requestable group list `roles` are disjoint. Give the connector `ADMIN OPTION` on each authentication role with `INHERIT FALSE, SET FALSE`, as for the access groups. For AWS RDS IAM authentication, set `accountRoles: [rds_iam]` and enable RDS IAM authentication on the cluster. In IAM, grant `rds-db:connect` for each person and their exact PostgreSQL login. dopusk adds the SQL membership when it creates the account. [AWS RDS database authentication](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/database-authentication.html)
 
+## Connecting an SSH certificate authority
+
+Generate a separate Ed25519 CA key pair for each trust zone and store the private key in the installation's secret store. Inject its complete unencrypted OpenSSH or PKCS#8 PEM value into the `worker` environment only.
+
+```bash
+ssh-keygen -t ed25519 -N '' -f dopusk_user_ca
+```
+
+Add the system to `systems` in the Helm values or the application configuration. Paste the contents of `dopusk_user_ca.pub` into `caPublicKey`. With Helm, add the private key to the Secret named by `secrets.worker.existingSecret` under the name from `caPrivateKeyEnv`.
+
+```yaml
+systems:
+  - code: ssh-prod
+    name: Production servers
+    type: ssh-ca
+    reconcileCeiling: "off"
+    connection:
+      caPublicKey: "<contents of dopusk_user_ca.pub>"
+      additionalTrustedKeys: []
+      certTtl: 8h
+      hostGroups:
+        web-prod: [deploy, audit]
+    secrets:
+      caPrivateKeyEnv: DOPUSK_SSH_PROD_CA_KEY
+```
+
+The certificate lifetime defaults to `8h` and accepts whole hours up to `24h`. Trusted public keys, including rotation keys in `additionalTrustedKeys`, are unique to each SSH system. `forbiddenLogins` defaults to `[root]`.
+
+Run the normal migration step to register the system. In **Systems**, open it, run **Test connection**, and refresh the snapshot. The connection check verifies that the worker's Ed25519 private key matches `caPublicKey`. Import the snapshot into the catalog to create one draft for each group and local login in `hostGroups`. In this example the drafts have principals `web-prod.deploy` and `web-prod.audit`. Manage which hosts belong to each group in your infrastructure configuration.
+
+Use the **Server setup** section on the system page when configuring OpenSSH. Add this drop-in on each host in the trust zone where `sshd` includes `/etc/ssh/sshd_config.d/*.conf`.
+
+```text
+# /etc/ssh/sshd_config.d/40-dopusk.conf
+TrustedUserCAKeys /etc/ssh/dopusk_user_ca.pub
+AuthorizedPrincipalsFile /etc/ssh/auth_principals/%u
+```
+
+Put `caPublicKey` and any `additionalTrustedKeys` into `/etc/ssh/dopusk_user_ca.pub`, one key per line. Create one principals file per local account, owned by `root:root` with mode `0644`. For example, on hosts in `web-prod`, put `web-prod.deploy` in `/etc/ssh/auth_principals/deploy`. Provision local accounts and their `sudo` rules with your infrastructure tooling. Before reloading `sshd`, validate its syntax with `sshd -t` and confirm both settings in `sshd -T`. For rotation sequencing, see [ADR-0008](adr/0008-ssh-certificate-authority.md).
+
 ## Exposing the panel
 
 The chart publishes the `api` Service (`service.port`, 80 by default). Two ways are built in, both off by default and independent of each other: turn on the one the cluster has, or neither when the installation brings its own object.
@@ -658,7 +698,7 @@ The behavior and the secrets keys of [`deploy/chart/values.yaml`](../deploy/char
 | `auth.sessionLifetime` | `12h` | Lifetime of a session |
 | `systems[].code` | — | Code of the system, unique among the systems |
 | `systems[].name` | — | Name of the system in the panel |
-| `systems[].type` | — | Connector: `keycloak`, `gitlab`, or `google-workspace` |
+| `systems[].type` | — | Connector: `keycloak`, `gitlab`, `google-workspace`, or [`ssh-ca`](#connecting-an-ssh-certificate-authority) |
 | `systems[].connection` | — | Address and settings of the system, without secrets. Keycloak and GitLab accept `protectedAccounts` (logins, emails, or external IDs protected from account disabling and password emails; ordinary membership is still reconciled). Keycloak: `baseUrl`, `realm`, `clientId` of the service client, `forbiddenRoles` (`realm`, `clients`) with the roles the connector never assigns on top of its built-in denylist (composite roles that contain them are recognised from the snapshot, see section 2), `personAttributes` (`title`, `team`) with the user attributes copied into the position and the team of a person, `actionLifespanSeconds` (lifetime in seconds of the "set password" email link, default `86400`), `nameFormat` (`lastFirst` default, or `firstLast`), `import` (`excludeGroups`, `excludeAccounts`, `serviceAccounts`, `legacyAccounts`, `externalAccounts`). GitLab: `baseUrl`, `oidcProvider` (identity provider name on GitLab accounts; required when `createAccounts` is `true`), `createAccounts` (`true` to create missing GitLab accounts), `scope` (`groups`, `projects`, `usernamePrefix`), `import` (`excludeGroups`, `excludeAccounts`, `serviceAccounts`, `legacyAccounts`, `externalAccounts`) |
 | `systems[].secrets` | — | Names of the variables that hold the secrets: Keycloak `clientSecretEnv`, GitLab `tokenEnv`, Google Workspace `serviceAccountKeyEnv` |
 | `systems[].secretExpiresAt` | — | Day the secrets expire; warnings 30 and 7 days before |

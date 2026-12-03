@@ -14,6 +14,13 @@ import {
   createPostgresConnectorSchema,
   POSTGRES_CONNECTOR_SCHEMA,
 } from "@dopusk/connector-postgres/schema";
+import {
+  createSshCaConnectorSchema,
+  SSH_CA_CONNECTOR_SCHEMA,
+  SSH_CA_CONNECTOR_TYPE,
+  type SshCaConnectionConfig,
+  sshCaConnectionSchema,
+} from "@dopusk/connector-ssh-ca/schema";
 
 interface SchemaRegistration {
   readonly schema: ConnectorSchema;
@@ -35,6 +42,10 @@ const registrations = new Map<string, SchemaRegistration>([
     POSTGRES_CONNECTOR_SCHEMA.type,
     { schema: POSTGRES_CONNECTOR_SCHEMA, forConnection: createPostgresConnectorSchema },
   ],
+  [
+    SSH_CA_CONNECTOR_SCHEMA.type,
+    { schema: SSH_CA_CONNECTOR_SCHEMA, forConnection: createSshCaConnectorSchema },
+  ],
 ]);
 
 export function getConnectorSchema(
@@ -48,22 +59,60 @@ export function getConnectorSchema(
   return registration?.schema;
 }
 
+function registerSshCaTrustedKeys(
+  config: SshCaConnectionConfig,
+  systemIndex: number,
+  zonesByKey: Map<string, number>,
+  issues: ConfigIssue[],
+): void {
+  const keys = [
+    { key: config.caPublicKey, field: "caPublicKey" },
+    ...config.additionalTrustedKeys.map((key, index) => ({
+      key,
+      field: `additionalTrustedKeys.${index}`,
+    })),
+  ];
+  for (const { key, field } of keys) {
+    const zone = zonesByKey.get(key);
+    if (zone === undefined) {
+      zonesByKey.set(key, systemIndex);
+    } else if (zone !== systemIndex) {
+      issues.push({
+        path: `systems.${systemIndex}.connection.${field}`,
+        message: `SSH CA key is also trusted by systems.${zone}`,
+      });
+    }
+  }
+}
+
 export function validateConfiguredConnections(
   systems: readonly SystemConfig[],
   secretValues: readonly string[],
 ): void {
   const issues: ConfigIssue[] = [];
+  const sshCaZonesByKey = new Map<string, number>();
   for (const [index, system] of systems.entries()) {
-    const schema = getConnectorSchema(system.type)?.connectionSchema;
-    if (!schema) continue;
-    const parsed = schema.safeParse(system.connection);
-    if (!parsed.success) {
+    const sshCa = system.type === SSH_CA_CONNECTOR_TYPE;
+    const sshConnection = sshCa ? sshCaConnectionSchema.safeParse(system.connection) : undefined;
+    const parsed =
+      sshConnection ??
+      getConnectorSchema(system.type)?.connectionSchema?.safeParse(system.connection);
+    if (parsed && !parsed.success) {
       for (const issue of parsed.error.issues) {
         issues.push({
           path: ["systems", index, "connection", ...issue.path].map(String).join("."),
           message: redactSecrets(issue.message, secretValues),
         });
       }
+    }
+    if (sshCa && system.reconcileCeiling !== "off") {
+      issues.push({
+        path: `systems.${index}.reconcileCeiling`,
+        message: 'SSH CA requires reconcileCeiling "off"',
+      });
+    }
+    if (sshConnection?.success) {
+      registerSshCaTrustedKeys(sshConnection.data, index, sshCaZonesByKey, issues);
     }
   }
   if (issues.length > 0) {

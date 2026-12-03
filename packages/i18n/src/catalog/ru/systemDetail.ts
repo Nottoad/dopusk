@@ -46,6 +46,11 @@ export const systemDetail = {
   "systemDetail.connection.param.groupDomain": "Домен групп",
   "systemDetail.connection.param.forbiddenGroups": "Исключённые группы",
   "systemDetail.connection.connectorGitlab": "GitLab",
+  "systemDetail.connection.connectorSshCa": "Центр сертификации SSH",
+  "systemDetail.ssh.title": "Настройка серверов",
+  "systemDetail.ssh.description": "Разместите эти файлы на\u00a0машинах этой зоны доверия.",
+  "systemDetail.ssh.principals":
+    "На\u00a0машинах каждой группы добавьте имя из\u00a0каталога в\u00a0файл с\u00a0именем локального логина в\u00a0{directory}.",
   "systemDetail.connection.copy": "Копировать",
   "systemDetail.connection.copyAria": "Копировать: {label}",
   "systemDetail.connection.copied": "Скопировано",

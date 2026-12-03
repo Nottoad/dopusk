@@ -1,4 +1,4 @@
-import { type AppConfig, redactSecrets } from "@dopusk/config";
+import { type AppConfig, redactSecrets, systemClock } from "@dopusk/config";
 import { createGitHubConnector, GITHUB_CONNECTOR_TYPE } from "@dopusk/connector-github";
 import { createGitLabConnector, GITLAB_CONNECTOR_TYPE } from "@dopusk/connector-gitlab";
 import {
@@ -14,6 +14,7 @@ import {
   UnknownConnectorTypeError,
 } from "@dopusk/connector-kit";
 import { createPostgresConnector, POSTGRES_CONNECTOR_TYPE } from "@dopusk/connector-postgres";
+import { createSshCaConnector, SSH_CA_CONNECTOR_TYPE } from "@dopusk/connector-ssh-ca";
 import type { Clock } from "@dopusk/core";
 
 export function createDefaultConnectorRegistry(clock?: Clock): ConnectorRegistry {
@@ -29,6 +30,8 @@ export function createDefaultConnectorRegistry(clock?: Clock): ConnectorRegistry
         clock ? { now: () => clock.now().getTime() } : undefined,
       ),
     [POSTGRES_CONNECTOR_TYPE]: createPostgresConnector,
+    [SSH_CA_CONNECTOR_TYPE]: (context: ConnectorContext) =>
+      createSshCaConnector(context, clock ?? systemClock),
   };
 }
 

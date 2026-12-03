@@ -78,6 +78,11 @@ export const catalogAdmin = {
   "catalogAdmin.form.sectionApproval": "Согласование и\u00a0срок",
   "catalogAdmin.form.sectionKeycloak": "Группа Keycloak",
   "catalogAdmin.form.sectionExternal": "Внешний объект",
+  "catalogAdmin.form.sectionSsh": "Имя в\u00a0SSH-сертификате",
+  "catalogAdmin.form.sshHostGroup": "Группа машин",
+  "catalogAdmin.form.sshLocalLogin": "Локальный логин",
+  "catalogAdmin.form.sshPrincipalFile": "Добавьте эту строку в\u00a0{path} на\u00a0машинах группы.",
+  "catalogAdmin.form.sshPrincipalLocked": "Имя нельзя изменить, пока действуют выданные доступы.",
   "catalogAdmin.form.sectionOwners": "Владельцы",
   "catalogAdmin.form.sectionOwnersSub": "все равноправны: согласует любой из\u00a0них",
   "catalogAdmin.form.sectionReconcile": "Сверка",
@@ -174,6 +179,10 @@ export const catalogAdmin = {
   "catalogAdmin.err.detailsLength": "Введите до\u00a04000\u00a0символов.",
   "catalogAdmin.err.detailsCharacters": "Удалите недопустимые символы из\u00a0подробного описания.",
   "catalogAdmin.err.objectRequired": "Укажите путь объекта",
+  "catalogAdmin.err.sshPrincipal":
+    "Укажите группу машин и\u00a0локальный логин строчными латинскими буквами, цифрами и\u00a0дефисами. В\u00a0логине допустимо подчёркивание.",
+  "catalogAdmin.err.sshLoginForbidden":
+    "Этот локальный логин запрещён в\u00a0настройках SSH-системы.",
   "catalogAdmin.err.defaultDaysPositive": "Срок по\u00a0умолчанию\u00a0— положительное число дней",
   "catalogAdmin.err.maxDaysPositive": "Максимум\u00a0— положительное число дней",
   "catalogAdmin.err.defaultGtMax": "Срок по\u00a0умолчанию\u00a0— не\u00a0больше максимума",

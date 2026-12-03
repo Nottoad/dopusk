@@ -165,7 +165,7 @@
           },
           "type": {
             "type": "string",
-            "enum": ["keycloak", "gitlab", "google-workspace"]
+            "enum": ["keycloak", "gitlab", "google-workspace", "ssh-ca"]
           },
           "connection": {
             "type": "object"
@@ -261,6 +261,27 @@
                   },
                   "additionalProperties": false
                 }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": { "type": { "const": "ssh-ca" } },
+              "required": ["type"]
+            },
+            "then": {
+              "required": ["connection", "secrets", "reconcileCeiling"],
+              "properties": {
+                "connection": {
+                  "required": ["caPublicKey"],
+                  "properties": { "caPublicKey": { "type": "string", "minLength": 1 } }
+                },
+                "secrets": {
+                  "required": ["caPrivateKeyEnv"],
+                  "properties": { "caPrivateKeyEnv": { "type": "string" } },
+                  "additionalProperties": false
+                },
+                "reconcileCeiling": { "const": "off" }
               }
             }
           }

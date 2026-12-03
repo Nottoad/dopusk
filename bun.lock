@@ -97,6 +97,7 @@
       "name": "@dopusk/web",
       "version": "0.0.0",
       "dependencies": {
+        "@dopusk/connector-ssh-ca": "workspace:*",
         "@dopusk/contract": "workspace:*",
         "@dopusk/i18n": "workspace:*",
         "@dopusk/ui": "workspace:*",
@@ -138,6 +139,7 @@
         "@dopusk/connector-keycloak": "workspace:*",
         "@dopusk/connector-kit": "workspace:*",
         "@dopusk/connector-postgres": "workspace:*",
+        "@dopusk/connector-ssh-ca": "workspace:*",
         "@dopusk/core": "workspace:*",
         "@dopusk/db": "workspace:*",
         "@dopusk/notify": "workspace:*",
@@ -292,6 +294,7 @@
         "@dopusk/connector-keycloak": "workspace:*",
         "@dopusk/connector-kit": "workspace:*",
         "@dopusk/connector-postgres": "workspace:*",
+        "@dopusk/connector-ssh-ca": "workspace:*",
         "@dopusk/contract": "workspace:*",
         "@dopusk/db": "workspace:*",
         "@dopusk/observability": "workspace:*",

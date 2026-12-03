@@ -392,6 +392,46 @@ kubectl -n dopusk logs -l job-name=dopusk-migrate --prefix --tail=-1
 - Администраторов двое.
 - С включённой почтой: `worker` в состоянии Ready, и тестовая заявка даёт письмо «Заявка подана» ([Почта](#почта)).
 
+## Подключение центра сертификации SSH
+
+Создайте отдельную пару ключей Ed25519 для каждой зоны доверия и сохраните закрытый ключ в хранилище секретов инсталляции. Передайте полное значение незашифрованного ключа OpenSSH или PKCS#8 PEM только в окружение `worker`.
+
+```bash
+ssh-keygen -t ed25519 -N '' -f dopusk_user_ca
+```
+
+Добавьте систему в `systems` в Helm values или конфигурации приложения. Вставьте содержимое `dopusk_user_ca.pub` в `caPublicKey`. При установке через Helm положите закрытый ключ в Secret `secrets.worker.existingSecret` под именем из `caPrivateKeyEnv`.
+
+```yaml
+systems:
+  - code: ssh-prod
+    name: Production servers
+    type: ssh-ca
+    reconcileCeiling: "off"
+    connection:
+      caPublicKey: "<содержимое dopusk_user_ca.pub>"
+      additionalTrustedKeys: []
+      certTtl: 8h
+      hostGroups:
+        web-prod: [deploy, audit]
+    secrets:
+      caPrivateKeyEnv: DOPUSK_SSH_PROD_CA_KEY
+```
+
+Срок действия сертификата задан в целых часах, по умолчанию `8h`, максимум `24h`. У каждой SSH-системы свой набор открытых ключей, включая ключи ротации в `additionalTrustedKeys`. Значение `forbiddenLogins` по умолчанию — `[root]`.
+
+Выполните обычный шаг миграции, чтобы зарегистрировать систему. Откройте её в разделе **«Системы»**, нажмите **«Проверить связь»** и обновите снимок. Проверка сверяет закрытый ключ Ed25519 в окружении `worker` с `caPublicKey`. Импортируйте снимок в каталог, чтобы создать черновик для каждой пары «группа машин × локальный логин» из `hostGroups`. В примере это `web-prod.deploy` и `web-prod.audit`. Состав групп задаётся в конфигурации инфраструктуры.
+
+Для настройки OpenSSH используйте блок **«Настройка серверов»** на странице системы. На каждой машине зоны доверия создайте файл в `/etc/ssh/sshd_config.d/`, если `sshd` загружает файлы из этого каталога.
+
+```text
+# /etc/ssh/sshd_config.d/40-dopusk.conf
+TrustedUserCAKeys /etc/ssh/dopusk_user_ca.pub
+AuthorizedPrincipalsFile /etc/ssh/auth_principals/%u
+```
+
+Поместите `caPublicKey` и все `additionalTrustedKeys` в `/etc/ssh/dopusk_user_ca.pub`, по одному ключу на строку. Для каждой локальной учётной записи создайте файл разрешённых имён (principals) с владельцем `root:root` и режимом `0644`. Например, на машинах группы `web-prod` запишите `web-prod.deploy` в `/etc/ssh/auth_principals/deploy`. Создавайте локальные учётные записи и управляйте правилами `sudo` через конфигурацию инфраструктуры. Перед перезагрузкой конфигурации `sshd` проверьте синтаксис через `sshd -t` и наличие обеих настроек в выводе `sshd -T`. Порядок ротации ключей описан в [ADR-0008](../adr/0008-ssh-certificate-authority.md).
+
 ## Публикация панели
 
 Chart публикует Service `api` (`service.port`, по умолчанию 80). Встроены два способа, оба выключены по умолчанию и не зависят друг от друга: включите тот, что есть в кластере, или ни один, если инсталляция приносит свой объект.
@@ -619,7 +659,7 @@ kubectl -n dopusk exec deploy/dopusk-api -- dopusk admin reactivate <login>
 | `auth.sessionLifetime` | `12h` | Время жизни сессии |
 | `systems[].code` | — | Код системы, уникальный среди систем |
 | `systems[].name` | — | Имя системы в панели |
-| `systems[].type` | — | Коннектор: `keycloak`, `gitlab` или `google-workspace` |
+| `systems[].type` | — | Коннектор: `keycloak`, `gitlab`, `google-workspace` или [`ssh-ca`](#подключение-центра-сертификации-ssh) |
 | `systems[].connection` | — | Адрес и настройки системы, без секретов. Keycloak и GitLab принимают `protectedAccounts` (логины, почты или внешние ID, защищённые от отключения и повторного письма с паролем; членство в обычных группах продолжает сверяться). Keycloak: `baseUrl`, `realm`, `clientId` служебного клиента, `forbiddenRoles` (`realm`, `clients`) с ролями, которые коннектор никогда не назначает, сверх встроенного списка запретов (составные роли, которые их содержат, распознаются по снимку, см. раздел 2), `personAttributes` (`title`, `team`) с атрибутами пользователя, которые копируются в должность и команду сотрудника, `actionLifespanSeconds` (время жизни ссылки письма «set password» в секундах, по умолчанию `86400`), `nameFormat` (`lastFirst` по умолчанию или `firstLast`), `import` (`excludeGroups`, `excludeAccounts`, `serviceAccounts`, `legacyAccounts`, `externalAccounts`). GitLab: `baseUrl`, `oidcProvider` (имя identity provider в учётных записях GitLab; обязательно, когда `createAccounts` — `true`), `createAccounts` (`true` — создавать недостающие учётные записи GitLab), `scope` (`groups`, `projects`, `usernamePrefix`), `import` (`excludeGroups`, `excludeAccounts`, `serviceAccounts`, `legacyAccounts`, `externalAccounts`) |
 | `systems[].secrets` | — | Имена переменных, которые держат секреты: Keycloak `clientSecretEnv`, GitLab `tokenEnv`, Google Workspace `serviceAccountKeyEnv` |
 | `systems[].secretExpiresAt` | — | День истечения секретов; предупреждения за 30 и 7 дней |

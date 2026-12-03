@@ -1,3 +1,4 @@
+import { SSH_CA_CONNECTOR_TYPE } from "@dopusk/connector-ssh-ca/schema";
 import {
   type AdminEntitlementDetail,
   type ApprovalClass,
@@ -85,6 +86,14 @@ import {
 } from "./CatalogTagInput";
 import { KeycloakGroupSection } from "./KeycloakGroupSection";
 import { OwnerPicker } from "./OwnerPicker";
+import { SshCatalogFields } from "./SshCatalogFields";
+import {
+  buildSshPrincipal,
+  getSshCatalogError,
+  type SshCatalogDraft,
+  splitSshPrincipal,
+  sshCatalogFieldsSchema,
+} from "./sshCatalogModel";
 
 export interface CatalogAdminFormViewProps {
   mode: "create" | "edit";
@@ -105,6 +114,7 @@ interface ResourceFormValues {
   defaultTermDays: string;
   maxTermDays: string;
   externalObject: string;
+  ssh: SshCatalogDraft;
   realmRoles: string[];
   clientRoles: Record<string, string[]>;
   gitlabLevel: string;
@@ -149,6 +159,7 @@ function buildInitialValues(
       defaultTermDays: "30",
       maxTermDays: "90",
       externalObject: "",
+      ssh: splitSshPrincipal(""),
       realmRoles: [],
       clientRoles: {},
       gitlabLevel: "developer",
@@ -181,6 +192,7 @@ function buildInitialValues(
     defaultTermDays: String(detail.defaultTermDays ?? detail.term.defaultDays ?? 30),
     maxTermDays: String(detail.maxTermDays ?? detail.term.maxDays ?? 90),
     externalObject: detail.externalRef.object || detail.externalObject,
+    ssh: splitSshPrincipal(detail.externalRef.object || detail.externalObject),
     realmRoles: kcRoles.realmRoles,
     clientRoles: kcRoles.clientRoles,
     gitlabLevel: level,
@@ -235,6 +247,10 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
   const [selectedSystemCode, setSelectedSystemCode] = useState<string>("");
   const effectiveSystemCode =
     mode === "edit" && detail ? detail.system.code : selectedSystemCode || defaultSystemCode;
+  const selectedSystem = systems.find((s) => s.code === effectiveSystemCode) ?? systems[0];
+  const systemType = selectedSystem?.type ?? "";
+  const isSshCa = systemType === SSH_CA_CONNECTOR_TYPE;
+  const sshConnection = isSshCa ? selectedSystem?.connection : undefined;
 
   const objectsQuery = useQuery({
     queryKey: [...systemKeys.objects(effectiveSystemCode), "all"],
@@ -326,7 +342,11 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
           termPolicy: termPolicySchema,
           defaultTermDays: z.string(),
           maxTermDays: z.string(),
-          externalObject: z.string().trim().min(1, t("catalogAdmin.err.objectRequired")),
+          externalObject: z
+            .string()
+            .trim()
+            .min(isSshCa ? 0 : 1, t("catalogAdmin.err.objectRequired")),
+          ssh: sshCatalogFieldsSchema,
           realmRoles: z.array(z.string()),
           clientRoles: z.record(z.string(), z.array(z.string())),
           gitlabLevel: z.string(),
@@ -336,6 +356,10 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
           reconcileMode: reconcileModeSchema,
         })
         .superRefine((val, ctx) => {
+          if (isSshCa) {
+            const error = getSshCatalogError(val.ssh, sshConnection);
+            if (error) ctx.addIssue({ code: "custom", path: ["ssh"], message: t(error) });
+          }
           if (val.termPolicy === "fixed") {
             const defNum = Number(val.defaultTermDays);
             const maxNum = Number(val.maxTermDays);
@@ -368,7 +392,7 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
             }
           }
         }),
-    [t],
+    [isSshCa, sshConnection, t],
   );
 
   const initialValues = useMemo(
@@ -377,6 +401,9 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
   );
 
   const buildExternalRef = (values: ResourceFormValues, systemType: string): ExternalRef => {
+    if (systemType === SSH_CA_CONNECTOR_TYPE) {
+      return { object: buildSshPrincipal(values.ssh) };
+    }
     const fields = getMembershipFields(systemType);
     if (fields) {
       return fields.externalRef(values.externalObject, values.memberRole);
@@ -411,9 +438,10 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
     const sys = systems.find((s) => s.code === values.system);
     const systemType = sys?.type ?? values.system;
     const externalRef = buildExternalRef(values, systemType);
+    const reconcileMode = systemType === SSH_CA_CONNECTOR_TYPE ? "off" : values.reconcileMode;
 
     if (
-      values.reconcileMode === "enforce" &&
+      reconcileMode === "enforce" &&
       !flags.enforce &&
       (mode === "create" || detail?.reconcileMode !== "enforce")
     ) {
@@ -457,7 +485,7 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
           approvalsRequired,
           isRequestable: values.isRequestable,
           managedBy: values.managedBy,
-          reconcileMode: values.reconcileMode,
+          reconcileMode,
         });
 
         if (customOwners.length > 0) {
@@ -494,7 +522,7 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
           approvalsRequired: approvalsRequired ?? null,
           isRequestable: values.isRequestable,
           managedBy: values.managedBy,
-          reconcileMode: values.reconcileMode,
+          reconcileMode,
           revision: detail.revision,
           ...(flags.removeRoles ? { confirm: true } : {}),
         },
@@ -681,8 +709,6 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
     );
   }
 
-  const selectedSystem = systems.find((s) => s.code === effectiveSystemCode) ?? systems[0];
-  const systemType = selectedSystem?.type ?? "";
   const membershipFields = getMembershipFields(systemType);
   const systemCeiling = detail?.ceiling ?? selectedSystem?.effectiveCeiling ?? "observe";
   const activeGrantsCount = detail?.activeGrantsCount ?? 0;
@@ -919,6 +945,7 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
                           field.handleChange(nextSys);
                           setSelectedSystemCode(nextSys);
                           form.setFieldValue("externalObject", "");
+                          form.setFieldValue("ssh", splitSshPrincipal(""));
                           form.setFieldValue("realmRoles", []);
                           form.setFieldValue("clientRoles", {});
                         }}
@@ -1171,9 +1198,11 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
           <Panel>
             <PanelHeader
               title={
-                systemType === "keycloak"
-                  ? t("catalogAdmin.form.sectionKeycloak")
-                  : t(membershipFields?.title ?? "catalogAdmin.form.sectionExternal")
+                isSshCa
+                  ? t("catalogAdmin.form.sectionSsh")
+                  : systemType === "keycloak"
+                    ? t("catalogAdmin.form.sectionKeycloak")
+                    : t(membershipFields?.title ?? "catalogAdmin.form.sectionExternal")
               }
               actions={
                 <SnapshotData
@@ -1194,7 +1223,22 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
               }
             />
             <PanelBody pad>
-              {systemType === "keycloak" ? (
+              {isSshCa ? (
+                <form.Field name="ssh">
+                  {(field) => (
+                    <SshCatalogFields
+                      value={field.state.value}
+                      connection={sshConnection}
+                      error={
+                        serverFieldErrors.externalObject ?? field.state.meta.errors[0]?.toString()
+                      }
+                      readOnly={mode === "edit" && activeGrantsCount > 0}
+                      onBlur={field.handleBlur}
+                      onChange={field.handleChange}
+                    />
+                  )}
+                </form.Field>
+              ) : systemType === "keycloak" ? (
                 <form.Subscribe
                   selector={(s) => ({
                     externalObject: s.values.externalObject,
@@ -1360,6 +1404,7 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
                       <ReconciliationFields
                         managedBy={managedBy.state.value}
                         mode={mode.state.value}
+                        reconcileOffOnly={isSshCa}
                         systemName={selectedSystem?.name ?? effectiveSystemCode}
                         systemCeiling={systemCeiling}
                         onManagedByChange={(value) => {
