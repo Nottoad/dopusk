@@ -153,6 +153,7 @@ async function suggestedLevels(
     ])
     .where("member.system_id", "=", systemId)
     .where("member.kind", "=", "membership")
+    .where(sql<boolean>`member.attrs ->> 'state' is distinct from 'pending'`)
     .execute();
   const counts = new Map<string, Map<string, number>>();
   for (const row of rows) {
@@ -182,14 +183,39 @@ async function suggestedLevels(
   return result;
 }
 
-function gitlabExternalRef(
+function groupLevelFields(
+  schema: ConnectorSchema,
+  path: string,
+  suggestedLevel: string | null,
+): Pick<ImportGroupPreviewItem, "levels" | "suggestedLevel" | "suggestedAccessLevel"> {
+  const levels = schema.levels?.(path);
+  if (!levels?.length) return {};
+  const legacy = levels.every((level) => gitlabImportAccessLevelSchema.safeParse(level).success);
+  return {
+    levels: [...levels],
+    suggestedLevel,
+    ...(legacy
+      ? {
+          suggestedAccessLevel:
+            gitlabImportAccessLevelSchema.safeParse(suggestedLevel).data ?? null,
+        }
+      : {}),
+  };
+}
+
+function leveledExternalRef(
   options: CatalogImportOptions,
   systemCode: string,
   path: string,
   level: string | undefined,
+  maxLevel: string | undefined,
 ): Json | undefined {
   if (level === undefined) return undefined;
-  return validateExternalRef(options.schemas, systemCode, { object: path, level });
+  return validateExternalRef(options.schemas, systemCode, {
+    object: path,
+    level,
+    ...(maxLevel === undefined ? {} : { maxLevel }),
+  });
 }
 
 function readRoles(attrs: Json): GroupRoles {
@@ -293,6 +319,7 @@ async function loadMemberCounts(db: ImportDb, systemId: string): Promise<Map<str
     .select((eb) => ["parent_external_id", eb.fn.countAll<string>().as("cnt")])
     .where("system_id", "=", systemId)
     .where("kind", "=", "membership")
+    .where(sql<boolean>`attrs ->> 'state' is distinct from 'pending'`)
     .groupBy("parent_external_id")
     .execute();
   return new Map(rows.map((row) => [row.parent_external_id, Number(row.cnt)]));
@@ -366,7 +393,9 @@ export async function previewGroupImport(
   for (const [path, group] of groups) {
     if (!isAllowed(path)) continue;
     const state =
-      excluded.has(path) || isForbiddenGroup(forbidden, path, group.attrs)
+      excluded.has(path) ||
+      schema.groupImportExcluded?.(path) ||
+      isForbiddenGroup(forbidden, path, group.attrs)
         ? "excluded"
         : existing.has(path)
           ? "exists"
@@ -391,12 +420,7 @@ export async function previewGroupImport(
       roles: displayRoles(group.roles),
       members: memberCounts.get(path) ?? 0,
       ...(warnings.length > 0 ? { warnings } : {}),
-      ...(requiresLevel
-        ? {
-            suggestedAccessLevel:
-              gitlabImportAccessLevelSchema.safeParse(levels.get(path)).data ?? null,
-          }
-        : {}),
+      ...(requiresLevel ? groupLevelFields(schema, path, levels.get(path) ?? null) : {}),
     });
   }
 
@@ -446,14 +470,17 @@ export async function applyGroupImport(
         continue;
       }
       const externalRef =
-        excluded.has(path) || isForbiddenGroup(forbidden, path, group.attrs)
+        excluded.has(path) ||
+        schema.groupImportExcluded?.(path) ||
+        isForbiddenGroup(forbidden, path, group.attrs)
           ? undefined
           : requiresLevel
-            ? gitlabExternalRef(
+            ? leveledExternalRef(
                 options,
                 system.code,
                 path,
                 input.accessLevels?.[path] ?? levels.get(path),
+                input.maxAccessLevels?.[path],
               )
             : importableExternalRef(options, system.code, path, group.roles, forbiddenInSnapshot);
       if (existing.has(path) || externalRef === undefined) {

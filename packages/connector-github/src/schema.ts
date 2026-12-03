@@ -123,9 +123,30 @@ export const GITHUB_CONNECTOR_SCHEMA: ConnectorSchema<GitHubExternalRef> = {
   secretKeys: ["privateKeyEnv"],
 };
 
-export function createGitHubConnectorSchema(connection: Readonly<Record<string, unknown>>) {
+export function createGitHubConnectorSchema(
+  connection: Readonly<Record<string, unknown>>,
+): ConnectorSchema<GitHubExternalRef> {
   const parsed = githubConnectionSchema.safeParse(connection);
-  return parsed.success && parsed.data.scope?.org === true
-    ? { ...GITHUB_CONNECTOR_SCHEMA, capabilities: ["disableAccount"] as const }
-    : GITHUB_CONNECTOR_SCHEMA;
+  if (!parsed.success) return GITHUB_CONNECTOR_SCHEMA;
+  const { org, scope } = parsed.data;
+  const teams = scope?.teams === undefined ? undefined : new Set(scope.teams);
+  const excludedTeams = new Set(parsed.data.import?.excludeTeams);
+  return {
+    ...GITHUB_CONNECTOR_SCHEMA,
+    supportsGroupImport: true,
+    groupImportRequiresAccessLevel: true,
+    capabilities:
+      scope?.org === true ? (["disableAccount"] as const) : GITHUB_CONNECTOR_SCHEMA.capabilities,
+    inScope: (_connection, object) => {
+      if (object === undefined) return true;
+      const ref = parseGitHubObject(object);
+      if (ref?.org !== org) return false;
+      if (ref.kind === "org") return scope?.org !== false;
+      return ref.kind === "team" && (teams?.has(ref.slug) ?? true);
+    },
+    groupImportExcluded: (object) => {
+      const ref = parseGitHubObject(object);
+      return ref?.kind === "team" && excludedTeams.has(ref.slug);
+    },
+  };
 }

@@ -46,9 +46,8 @@ export function createGitHubConnector(
     }
     if (
       ref.kind === "repo" ||
-      ref.org !== org ||
-      (ref.kind === "org" && !(operation === "read" ? includeOrg : manageOrg)) ||
-      (ref.kind === "team" && teamSlugs && !teamSlugs.has(ref.slug))
+      schema.inScope?.(context.connection, object) !== true ||
+      (ref.kind === "org" && operation === "write" && !manageOrg)
     ) {
       throw new ConnectorError("permanent", "system_denied", "GitHub object is outside scope");
     }

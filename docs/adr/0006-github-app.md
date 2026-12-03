@@ -59,6 +59,14 @@ connection to a GitHub user and inherits that user's organization access.
    failures are retryable. The rate-limit error carries the wait based on
    `Retry-After` or the primary limit's reset time when provided.
    [GitHub REST API rate limits](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api)
+6. **Import organization and team memberships.** The import API uses the
+   configured snapshot scope and the connector's level list for each object.
+   It imports active memberships for linked accounts even when their snapshot
+   has no email. For organization-level SAML SSO, the read installation token
+   reads external identities through GraphQL and the snapshot takes an email
+   address from SAML `nameId`. The usual unique email match links existing
+   people and GitHub accounts.
+   [GitHub external identities](https://docs.github.com/en/enterprise-cloud@latest/organizations/managing-membership-in-your-organization/exporting-member-information-for-your-organization)
 
 ## Consequences
 
@@ -68,6 +76,6 @@ expire, so a stopped worker delays revocation until it resumes. A team synchroni
 from an identity provider must be managed through that provider. Enterprise team
 membership can continue to grant organization access after direct membership ends.
 
-Repository collaborators and SAML account linking are follow-up work. Repository
-Administration permission would allow deleting repositories, so this connector
+Repository import and collaborator management are follow-up work. Repository
+Administration permission would allow deleting repositories. This connector
 uses only organization membership permissions.

@@ -26806,6 +26806,21 @@
                               null
                             ]
                           },
+                          "levels": {
+                            "minItems": 1,
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1
+                            }
+                          },
+                          "suggestedLevel": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "minLength": 1
+                          },
                           "skipReason": {
                             "type": "string",
                             "enum": [
@@ -26939,13 +26954,18 @@
                     },
                     "additionalProperties": {
                       "type": "string",
-                      "enum": [
-                        "guest",
-                        "reporter",
-                        "developer",
-                        "maintainer",
-                        "owner"
-                      ]
+                      "minLength": 1
+                    }
+                  },
+                  "maxAccessLevels": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "additionalProperties": {
+                      "type": "string",
+                      "minLength": 1
                     }
                   }
                 },
@@ -26981,13 +27001,18 @@
                     },
                     "additionalProperties": {
                       "type": "string",
-                      "enum": [
-                        "guest",
-                        "reporter",
-                        "developer",
-                        "maintainer",
-                        "owner"
-                      ]
+                      "minLength": 1
+                    }
+                  },
+                  "maxAccessLevels": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "additionalProperties": {
+                      "type": "string",
+                      "minLength": 1
                     }
                   }
                 },
@@ -27023,13 +27048,18 @@
                     },
                     "additionalProperties": {
                       "type": "string",
-                      "enum": [
-                        "guest",
-                        "reporter",
-                        "developer",
-                        "maintainer",
-                        "owner"
-                      ]
+                      "minLength": 1
+                    }
+                  },
+                  "maxAccessLevels": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "additionalProperties": {
+                      "type": "string",
+                      "minLength": 1
                     }
                   }
                 },

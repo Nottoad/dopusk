@@ -159,11 +159,17 @@ function importRules(accesses: LoadedAccesses, config: AppConfig): ImportRules {
   const connection = system?.type === accesses.connectorType ? system.connection : undefined;
   const schema = getConnectorSchema(accesses.connectorType, connection);
   const linkedScope = linkedMemberImportScope(schema);
+  const hasObjectScope = schema?.supportsGroupImport && schema.inScope;
   if (
-    linkedScope &&
+    (linkedScope || hasObjectScope || schema?.groupImportExcluded) &&
     accesses.rows.some((row) => {
       const object = externalObject(row);
-      return object === null || !linkedScope.has(object);
+      return (
+        object === null ||
+        linkedScope?.has(object) === false ||
+        schema?.inScope?.(connection, object) === false ||
+        schema?.groupImportExcluded?.(object) === true
+      );
     })
   ) {
     throw new AppError("validation", "Access item is outside the configured member import scope", {
@@ -311,6 +317,7 @@ async function loadPlans(
           .where("member.system_id", "=", systemId)
           .where("member.kind", "=", "membership")
           .where("member.parent_external_id", "in", objects)
+          .where(sql<boolean>`member.attrs ->> 'state' is distinct from 'pending'`)
           .orderBy("member.external_id", "asc")
           .execute();
   const memberIds = [...new Set(memberRows.map((row) => row.external_id))];
@@ -365,7 +372,7 @@ async function loadPlans(
         (rules.linkedAccountsOnly &&
           (attrs.tokenAccount === true ||
             account?.disabled_at != null ||
-            (connectorType === "postgres" &&
+            (rules.schema?.memberImportRequiresLoginRole &&
               (attrs.canLogin !== true ||
                 !isPlainRecord(member.member_attrs) ||
                 member.member_attrs.canLogin !== true)))) ||

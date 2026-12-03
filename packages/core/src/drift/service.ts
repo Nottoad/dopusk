@@ -16,7 +16,7 @@ import { externalObject } from "../catalog/external-ref";
 import { catalogAccessLevels } from "../catalog/levels";
 import { toTerm } from "../catalog/service";
 import type { Clock } from "../clock";
-import { findSystemConnection } from "../connector-schemas";
+import { findSystemConnection, getConnectorSchema } from "../connector-schemas";
 import { AppError } from "../errors";
 import type { OutboxService } from "../outbox";
 import { isProtectedAccount, normalizeProtectedAccounts } from "../reconcile";
@@ -143,27 +143,26 @@ function isSnapshotTokenAccount(attrs: unknown): boolean {
 async function assertNotProtectedAccountForEnforce(
   trx: Transaction<DB>,
   input: {
-    system: { id: string; connector_type: string };
+    systemId: string;
     targetAccount: { external_id: string; login: string | null } | undefined;
+    protectedAccounts: readonly string[];
   },
 ): Promise<void> {
   if (!input.targetAccount) return;
   const snapshotObj = await trx
     .selectFrom("external_object")
     .select("attrs")
-    .where("system_id", "=", input.system.id)
+    .where("system_id", "=", input.systemId)
     .where("kind", "=", "account")
     .where("parent_external_id", "=", "")
     .where("external_id", "=", input.targetAccount.external_id)
     .executeTakeFirst();
-  const isRoot =
-    input.system.connector_type === "gitlab" &&
-    isProtectedAccount(
-      input.targetAccount,
-      extractSnapshotEmail(snapshotObj?.attrs),
-      normalizeProtectedAccounts(["root"]),
-    );
-  if (isSnapshotTokenAccount(snapshotObj?.attrs) || isRoot) {
+  const isProtected = isProtectedAccount(
+    input.targetAccount,
+    extractSnapshotEmail(snapshotObj?.attrs),
+    normalizeProtectedAccounts(input.protectedAccounts),
+  );
+  if (isSnapshotTokenAccount(snapshotObj?.attrs) || isProtected) {
     throw new AppError("conflict", "Protected accounts cannot be modified", {
       reason: "protected_account",
     });
@@ -512,9 +511,16 @@ export async function enforceDrift(
           });
         }
       } else {
+        const connection = findSystemConnection(
+          options.config.systems,
+          system.code,
+          system.connector_type,
+        );
+        const schema = getConnectorSchema(system.connector_type, connection);
         await assertNotProtectedAccountForEnforce(trx, {
-          system,
+          systemId: system.id,
           targetAccount,
+          protectedAccounts: schema?.membershipProtectedAccounts ?? [],
         });
 
         if (drift.kind === "extra" && !account) {

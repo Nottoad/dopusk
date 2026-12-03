@@ -53,6 +53,8 @@ For PostgreSQL personal targets, an existing person link takes the place of emai
 
 For GitLab, use `connection.scope.groupTrees` to discover a group and its subgroups in each snapshot. GitLab inherits group access into subgroups and projects. Import a group for the shared access and select individual subgroups or projects where direct membership needs to be managed. Set `connection.scope.treeProjects: true` if you need to discover all projects in the tree.
 
+For GitHub, the import API accepts organization and team objects from the configured snapshot scope. Use `connection.import.excludeTeams` to skip specified teams and `connection.import.excludeAccounts` to skip specified members. Team memberships retain their observed `member` or `maintainer` level when allowed by the catalog item. Pending invitations are out of the membership import.
+
 For GitHub Enterprise Cloud with organization-level SAML SSO, the GitHub App reads linked SAML identities with its **Members: read** permission. If the SAML `nameId` is an email address, the snapshot can link the GitHub account to a person with a unique matching email. [GitHub's documentation on external identities](https://docs.github.com/en/enterprise-cloud@latest/organizations/managing-membership-in-your-organization/exporting-member-information-for-your-organization)
 
 ### Step 3: Observe Drift
