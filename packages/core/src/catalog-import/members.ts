@@ -1,4 +1,5 @@
 import { type AppConfig, type SystemConfig, systemClock } from "@dopusk/config";
+import type { ConnectorSchema } from "@dopusk/connector-kit";
 import type {
   AdminSettings,
   CatalogTerm,
@@ -56,12 +57,12 @@ export interface MemberImportOptions {
 // Account lists of the system's `connection.import`; an account is matched by login or external id.
 interface ImportRules {
   connection: SystemConfig["connection"] | undefined;
+  schema: ConnectorSchema | undefined;
   forbiddenGroups: ReadonlySet<string>;
   excluded: ReadonlySet<string>;
   service: ReadonlySet<string>;
   legacy: ReadonlySet<string>;
   external: ReadonlySet<string>;
-  usernamePrefix: string | null;
   linkedAccountsOnly: boolean;
 }
 
@@ -173,7 +174,6 @@ function importRules(accesses: LoadedAccesses, config: AppConfig): ImportRules {
   }
   const raw: unknown = system?.connection.import;
   const record = isPlainRecord(raw) ? raw : {};
-  const scope = system?.type === "gitlab" ? system.connection.scope : null;
   const list = (key: string) => {
     const values = record[key];
     return new Set(
@@ -191,12 +191,12 @@ function importRules(accesses: LoadedAccesses, config: AppConfig): ImportRules {
   }
   return {
     connection,
+    schema,
     forbiddenGroups: forbiddenGroupNames(system?.connection),
     excluded,
     service: list("serviceAccounts"),
     legacy: list("legacyAccounts"),
     external: list("externalAccounts"),
-    usernamePrefix: isPlainRecord(scope) ? nonEmpty(scope.usernamePrefix) : null,
     linkedAccountsOnly: linkedScope !== undefined,
   };
 }
@@ -369,8 +369,7 @@ async function loadPlans(
               (attrs.canLogin !== true ||
                 !isPlainRecord(member.member_attrs) ||
                 member.member_attrs.canLogin !== true)))) ||
-        (rules.usernamePrefix !== null &&
-          (login === null || !login.startsWith(rules.usernamePrefix)))
+        rules.schema?.importLoginAllowed?.(rules.connection, login) === false
       ) {
         skipped += 1;
         continue;

@@ -23,9 +23,9 @@ it("uses email-shaped SAML identities from every page for organization accounts"
               nodes: hasNextPage
                 ? [
                     { user: { databaseId: 11 }, samlIdentity: { nameId: "employee-11" } },
-                    { user: null, samlIdentity: { nameId: "unclaimed@example.test" } },
+                    { user: null, samlIdentity: { nameId: "unclaimed@example.com" } },
                   ]
-                : [{ user: { databaseId: 12 }, samlIdentity: { nameId: "Bob@Example.test" } }],
+                : [{ user: { databaseId: 12 }, samlIdentity: { nameId: "Bob@example.com" } }],
             },
           },
         },
@@ -36,7 +36,7 @@ it("uses email-shaped SAML identities from every page for organization accounts"
 
   const accounts = (await connector.listObjects()).filter(({ kind }) => kind === "account");
   expect(accounts.find(({ externalId }) => externalId === "12")?.attrs.email).toBe(
-    "bob@example.test",
+    "bob@example.com",
   );
   expect(accounts.find(({ externalId }) => externalId === "11")?.attrs.email).toBeUndefined();
   expect(accounts).toHaveLength(2);
