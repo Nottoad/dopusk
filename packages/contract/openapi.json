@@ -18628,6 +18628,11 @@
                                 "exclusiveMinimum": 0,
                                 "maximum": 9007199254740991
                               },
+                              "entitlementId": {
+                                "type": "integer",
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991
+                              },
                               "entitlementName": {
                                 "type": "string"
                               },
