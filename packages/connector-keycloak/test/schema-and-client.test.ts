@@ -283,7 +283,7 @@ describe("Keycloak connector client behavior", () => {
     const check1 = await connector.check();
     expect(check1.reachable).toBe(true);
     expect(check1.version).toBeUndefined();
-    expect(check1.warnings).toEqual(["version_unknown"]);
+    expect(check1.warnings).toEqual([]);
     expect(tokenCalls).toBe(1);
 
     // Within TTL (60s - 6s margin = 54s): cached token is reused.
@@ -301,7 +301,7 @@ describe("Keycloak connector client behavior", () => {
     expect(tokenCalls).toBe(3);
   });
 
-  it("warns with version unknown on real serverinfo shape without systemInfo and reports missing permissions", async () => {
+  it("reports missing permissions without a warning on real serverinfo shape without systemInfo", async () => {
     const connector = createKeycloakConnector(
       {
         connection: {
@@ -338,7 +338,7 @@ describe("Keycloak connector client behavior", () => {
     const check = await connector.check();
     expect(check.reachable).toBe(true);
     expect(check.version).toBeUndefined();
-    expect(check.warnings).toEqual(["version_unknown"]);
+    expect(check.warnings).toEqual([]);
     expect(check.missingPermissions).toEqual(["roles_view"]);
   });
 

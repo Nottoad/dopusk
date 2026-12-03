@@ -210,7 +210,7 @@ Prefixed by operation outcome: `Not granted`, `Not revoked`, `Not applied`, `Acc
 | `system_unavailable` | the system is unavailable | Retry later |
 | `unknown` | cause not identified | See the audit log for details |
 
-A connection check (`GET /api/admin/systems`, `lastCheck`) reports a failed check with the same failure codes in `error.code` and adds two closed lists that the panel shows by code: the permissions the service account lacks (`missingPermissions[]`, keys `reason.checkPermission.<code>`) and the notices of the check (`warnings[]`, keys `reason.checkWarning.<code>`), also present on a passed check. The check carries no free text.
+A connection check (`GET /api/admin/systems`, `lastCheck`) reports a failed check with the same failure codes in `error.code` and adds two closed lists that the panel shows by code: the permissions the service account lacks (`missingPermissions[]`, keys `reason.checkPermission.<code>`) and the notices of the check (`warnings[]`, keys `reason.checkWarning.<code>`), also present on a passed check. The check carries no free text. A warning code outside the list below is dropped when a stored check is read.
 
 When polling a connection check, the systems list, system detail and setup show the localized outcome as soon as the task returns it. The success notice and setup snapshot refresh require `result.ok: true`.
 
@@ -237,7 +237,6 @@ When polling a connection check, the systems list, system detail and setup show 
 | `no_response` | the system did not respond |
 | `realm_not_found` | the realm was not found in the sign-in system |
 | `version_unsupported` | the system version is below the minimum supported one |
-| `version_unknown` | the system version is unknown |
 | `fine_grained_permissions_disabled` | fine-grained admin permissions are disabled in the sign-in system |
 | `admin_permissions_disabled` | admin permissions are not enabled on the realm |
 | `token_details_unavailable` | the system does not expose token details |
@@ -507,7 +506,7 @@ as plain link labels.
 | сотрудник отключён | person offboarded | Requests, My access | Cancel/revoke reason `offboarding` |
 | не отозвано / не применён | Not revoked / Not applied | Catalog admin, Offboarding | Failure prefixes |
 | служебная учётная запись | service account | Connectors | Connector account in target system |
-| аварийный выключатель сверки | reconciliation override | Drift, Settings | `DOPUSK_RECONCILE_CEILING`; banner: `"Reconciliation is limited: …"` |
+| аварийный выключатель сверки | reconciliation override | Drift, Settings | `DOPUSK_RECONCILE_CEILING`; banner: `"Reconciliation is limited: …"`. In `observe` and `off`, an expired grant is closed in dopusk only and the system is not written; `off` also disables reconciliation. |
 
 ### Tone Rules
 

@@ -755,7 +755,7 @@ describe("core snapshot storage, reconciliation, and queries", () => {
     expect(JSON.stringify(adminList)).not.toContain("super-secret-kc-value");
   });
 
-  it("returns the codes of the last connection check and rejects a stored result without them", async () => {
+  it("returns the codes of the last connection check, drops an unknown warning code and rejects a stored result without the others", async () => {
     const config = loadConfig(
       {
         DOPUSK_ENV: "test",
@@ -865,6 +865,21 @@ describe("core snapshot storage, reconciliation, and queries", () => {
       warnings: ["version_unsupported"],
     });
 
+    await insertCheck({
+      idempotency_key: "code-check-prose-warning",
+      status: "done",
+      result: JSON.stringify({
+        ok: true,
+        warnings: ["version_unsupported", "Keycloak realm main not found"],
+        checkedAt: "2026-08-02T12:06:00.000Z",
+      }),
+    });
+    expect(await lastCheck()).toEqual({
+      ok: true,
+      checkedAt: "2026-08-02T12:06:00.000Z",
+      warnings: ["version_unsupported"],
+    });
+
     for (const [key, status, result] of [
       ["uncoded", "done", { ok: false, reachable: true, missingPermissions: [], warnings: [] }],
       [
@@ -877,7 +892,6 @@ describe("core snapshot storage, reconciliation, and queries", () => {
           warnings: [],
         },
       ],
-      ["prose-warning", "done", { ok: true, warnings: ["Keycloak realm main not found"] }],
       ["failed-uncoded", "failed", { kind: "retryable" }],
     ] as const) {
       await insertCheck({

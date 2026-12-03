@@ -540,8 +540,7 @@ export function SystemDetailView({ code }: SystemDetailViewProps) {
             <Button
               variant="secondary"
               size="sm"
-              busy={isChecking}
-              busyLabel={t("systems.checking")}
+              busy={isChecking || isRefreshing}
               onClick={handleTestConnection}
             >
               {t("systems.testConnection")}

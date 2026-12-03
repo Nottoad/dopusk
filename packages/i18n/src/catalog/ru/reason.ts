@@ -47,7 +47,6 @@ export const reason = {
   "reason.connector.unknown.action": "Подробности\u00a0— в\u00a0журнале аудита",
   "reason.check.invalidResult": "Не\u00a0удалось прочитать результат проверки связи",
   "reason.check.missingPermissions": "Недостающие права ({details})",
-  "reason.check.warnings": "Предупреждения ({details})",
   "reason.checkPermission.authentication": "действующие учётные данные служебной учётной записи",
   "reason.checkPermission.api": "область действия api у токена",
   "reason.checkPermission.admin_mode": "область действия admin_mode у токена",
@@ -67,7 +66,6 @@ export const reason = {
   "reason.checkWarning.no_response": "система не отвечает",
   "reason.checkWarning.realm_not_found": "область (realm) не найдена в системе входа",
   "reason.checkWarning.version_unsupported": "версия системы ниже минимально поддерживаемой",
-  "reason.checkWarning.version_unknown": "версия системы не определена",
   "reason.checkWarning.fine_grained_permissions_disabled":
     "в системе входа отключены мелкозернистые права администратора",
   "reason.checkWarning.admin_permissions_disabled":
