@@ -12,6 +12,7 @@ import {
   createConnector,
   UnknownConnectorTypeError,
 } from "@dopusk/connector-kit";
+import { createPostgresConnector, POSTGRES_CONNECTOR_TYPE } from "@dopusk/connector-postgres";
 import type { Clock } from "@dopusk/core";
 
 export function createDefaultConnectorRegistry(clock?: Clock): ConnectorRegistry {
@@ -24,6 +25,7 @@ export function createDefaultConnectorRegistry(clock?: Clock): ConnectorRegistry
         context,
         clock ? { now: () => clock.now().getTime() } : undefined,
       ),
+    [POSTGRES_CONNECTOR_TYPE]: createPostgresConnector,
   };
 }
 

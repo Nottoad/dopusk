@@ -197,6 +197,10 @@ stateDiagram-v2
 - **Keycloak (`@dopusk/connector-keycloak`, Keycloak >= 26.8.2).** Manages groups, realm/client role mappings, group membership, account creation (`UPDATE_PASSWORD` action email), and account disable + session logout via a confidential service client under FGAP v2 ([ADR-0002](adr/0002-keycloak-service-client.md)). Enforces built-in and configured `forbiddenRoles` using whitespace-trimmed canonical role names (`canonicalRoleName`), both at catalog validation time and against transitive composite role closures marked during snapshot refresh.
 - **GitLab (`@dopusk/connector-gitlab`).** Manages `group:<path>` and `project:<path>` memberships with `expires_at` and a default `level` (`guest`..`owner`) per entitlement and an optional `maxLevel` at or above it, plus optional OIDC-linked account creation and user blocking. Uses a dedicated admin PAT (`api`, plus `admin_mode` when enabled) with defense-in-depth `connection.scope` (`groups`, `projects`, `usernamePrefix`) and `protectedAccounts` for account operations (ordinary memberships of active administrators and configured accounts remain reconcilable; `root` and the token account also remain protected from membership changes) ([ADR-0003](adr/0003-gitlab-admin-token.md)).
 
+### PostgreSQL targets
+
+- **PostgreSQL (`@dopusk/connector-postgres`, PostgreSQL >= 16).** Each target is a separate system with a worker-only connection URL and a pool of up to two sessions. A catalog item's `external_ref.object` names a pre-existing, allowlisted group role. The worker creates passwordless roles, sets up configured authentication memberships at creation, and manages direct access group memberships. Personal roles keep sign-in after the last revoke. JIT roles start at `NOLOGIN` and allow sign-in while they hold an access group. A per-account advisory lock serializes changes. The worker commits `NOLOGIN` before terminating sessions and releases the lock after termination, so a concurrent grant cannot re-enable sign-in before cleanup. The snapshot uses the existing account, group and membership kinds, including direct members that cannot sign in. The deployment configures authentication and the privileges of each group role. See [ADR-0004](adr/0004-database-access.md).
+
 ---
 
 ## 6. Sizing Targets and Operational Defaults
@@ -226,6 +230,7 @@ stateDiagram-v2
 6. **Non-instantaneous revocation in target tools.** Existing OIDC sessions or PATs in external systems remain valid until their own TTL expires even after membership revocation or account disablement.
 7. **Manual offboarding trigger.** There is no HRIS integration in MVP; an administrator initiates offboarding manually.
 8. **Cross-origin guard scope.** Browsers that send neither `Sec-Fetch-Site` nor `Origin` on unsafe requests pass the cross-origin guard alongside non-browser clients.
+9. **PostgreSQL expiry depends on the worker.** PostgreSQL role memberships have no expiry timestamp. If the worker is down at expiry, access and JIT sign-in remain available until it processes the last revoke and terminates sessions. A personal account can still sign in after its last membership is revoked, until offboarding disables it. The `expired_to_revoked_duration_seconds` metric measures completed revocation delay. `DopuskExpiredGrantsUnrevoked` alerts on grants still pending revocation after expiry. See the [connector failure and queue backlog runbook](runbooks/connector-failure-queue-backlog.md).
 
 ---
 

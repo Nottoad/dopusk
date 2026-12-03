@@ -61,6 +61,16 @@ export const reason = {
   "reason.checkPermission.delegated_admin":
     "доступ через отдельную учётную запись с пользовательской ролью",
   "reason.checkPermission.users_view": "просмотр пользователей",
+  "reason.checkPermission.postgres_create_role":
+    "отдельная роль PostgreSQL с CREATEROLE и без SUPERUSER",
+  "reason.checkPermission.postgres_signal_backend": "наследуемое членство в pg_signal_backend",
+  "reason.checkPermission.postgres_sql_role_management": "управление ролями PostgreSQL через SQL",
+  "reason.checkPermission.postgres_group_role":
+    "существующие непривилегированные роли с NOLOGIN для всех настроенных групп",
+  "reason.checkPermission.postgres_role_admin_option":
+    "ADMIN OPTION для всех настроенных групповых ролей PostgreSQL",
+  "reason.checkPermission.postgres_role_isolation":
+    "INHERIT FALSE и SET FALSE для всех настроенных групповых ролей PostgreSQL",
   "reason.checkWarning.server_error": "система не обработала запрос",
   "reason.checkWarning.response_forbidden": "система отклонила запрос служебной учётной записи",
   "reason.checkWarning.unexpected_response": "система вернула нестандартный ответ",
@@ -77,6 +87,10 @@ export const reason = {
   "reason.checkWarning.delegated_admin_unsafe":
     "укажите учётную запись без прав суперадминистратора",
   "reason.checkWarning.nested_groups": "в некоторых группах есть непрямые участники",
+  "reason.checkWarning.postgres_provider_connector_required":
+    "для Yandex Managed PostgreSQL требуется коннектор провайдера",
+  "reason.checkWarning.postgres_role_writable":
+    "у некоторых настроенных ролей PostgreSQL есть права записи в этой базе",
   "reason.checkWarning.token_details_unavailable": "система не отдаёт сведения о токене",
 
   "reason.drift.extra": "лишнее право",

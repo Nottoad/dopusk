@@ -8,6 +8,7 @@
       "@dopusk/connector-keycloak",
       "@dopusk/connector-gitlab",
       "@dopusk/connector-google-workspace",
+      "@dopusk/connector-postgres",
       "@dopusk/notify",
       "@dopusk/ui"
     ]

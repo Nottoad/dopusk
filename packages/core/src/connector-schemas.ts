@@ -6,6 +6,10 @@ import {
   KEYCLOAK_CONNECTOR_SCHEMA,
 } from "@dopusk/connector-keycloak/schema";
 import type { ConnectorSchema } from "@dopusk/connector-kit";
+import {
+  createPostgresConnectorSchema,
+  POSTGRES_CONNECTOR_SCHEMA,
+} from "@dopusk/connector-postgres/schema";
 
 interface SchemaRegistration {
   readonly schema: ConnectorSchema;
@@ -19,6 +23,10 @@ const registrations = new Map<string, SchemaRegistration>([
   ],
   [GITLAB_CONNECTOR_SCHEMA.type, { schema: GITLAB_CONNECTOR_SCHEMA }],
   [GOOGLE_WORKSPACE_CONNECTOR_SCHEMA.type, { schema: GOOGLE_WORKSPACE_CONNECTOR_SCHEMA }],
+  [
+    POSTGRES_CONNECTOR_SCHEMA.type,
+    { schema: POSTGRES_CONNECTOR_SCHEMA, forConnection: createPostgresConnectorSchema },
+  ],
 ]);
 
 export function getConnectorSchema(

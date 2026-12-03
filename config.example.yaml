@@ -68,6 +68,20 @@ systems:
     mark: 1
     reconcileCeiling: observe
 
+  # Optional PostgreSQL target. Configure the URL in the worker environment before enabling it.
+  # - code: pg-dev
+  #   name: Development database
+  #   type: postgres
+  #   connection:
+  #     accounts: personal # Use jit to allow sign-in only while a grant remains.
+  #     roles: [app_ro]
+  #     accountRoles: [] # For AWS RDS IAM, use [rds_iam].
+  #     adoptExisting: false
+  #     protectedAccounts: [app_service]
+  #   secrets:
+  #     urlEnv: DOPUSK_PG_DEV_URL
+  #   reconcileCeiling: observe
+
 lifecycle:
   expiryEvery: 5m
 

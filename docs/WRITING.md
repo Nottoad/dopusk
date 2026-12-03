@@ -228,6 +228,12 @@ When polling a connection check, the systems list, system detail and setup show 
 | `clients_view` | view clients |
 | `users_view` | view users |
 | `delegated_admin` | use a dedicated admin account with a custom role |
+| `postgres_create_role` | dedicated PostgreSQL role with CREATEROLE and no SUPERUSER |
+| `postgres_signal_backend` | inherited membership in pg_signal_backend |
+| `postgres_sql_role_management` | SQL role management in PostgreSQL |
+| `postgres_group_role` | existing unprivileged NOLOGIN roles for all configured groups |
+| `postgres_role_admin_option` | ADMIN OPTION on all configured PostgreSQL group roles |
+| `postgres_role_isolation` | INHERIT FALSE and SET FALSE on all configured PostgreSQL group roles |
 
 | Warning | EN text |
 |---|---|
@@ -244,6 +250,8 @@ When polling a connection check, the systems list, system detail and setup show 
 | `token_details_unavailable` | the system does not expose token details |
 | `delegated_admin_unsafe` | use a delegated account without Super Admin privileges |
 | `nested_groups` | some groups have indirect members |
+| `postgres_provider_connector_required` | Yandex Managed PostgreSQL requires its provider connector |
+| `postgres_role_writable` | some configured PostgreSQL roles have write privileges in this database |
 
 ### 4.5. Reconciliation
 

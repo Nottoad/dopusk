@@ -127,6 +127,8 @@ The `provisioning` and `failed` steps include `attempts` when the associated out
 
 A `check_connection` task with `status: done` returns the check in `result`, including `ok`, `checkedAt`, `warnings`, and `missingPermissions`. The result includes `reachable` when the connector recorded it and `version` when known. A completed check that did not pass has `ok: false` and includes `result.error.code`. A task that could not complete has `status: failed` and returns the reason code in the task's top-level `error` field. An expired check reports `system_unavailable`.
 
+PostgreSQL connection checks report role, permission and provider conditions using the codes in [WRITING.md, section 4.4](WRITING.md#44-external-system-operation-failure).
+
 ## Import
 
 | Method | Path | Caller | DTO |

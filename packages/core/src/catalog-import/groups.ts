@@ -74,6 +74,11 @@ function asStringArray(value: unknown): string[] {
   return items.filter((item): item is string => typeof item === "string");
 }
 
+export function linkedMemberImportScope(schema?: ConnectorSchema): ReadonlySet<string> | undefined {
+  const scope = schema?.externalRef.meta()?.linkedMemberImportScope;
+  return Array.isArray(scope) ? new Set(asStringArray(scope)) : undefined;
+}
+
 function auditOptions(admin: UserActor, options: CatalogImportOptions): AuditedTransactionOptions {
   return {
     actor: admin,
@@ -328,6 +333,7 @@ export async function previewGroupImport(
   const system = await loadSystem(db, systemCode);
   const schema = groupImportSchema(system, options.schemas);
   const scope = schema.groupImportRequiresAccessLevel ? gitlabScope(system, options.config) : null;
+  const allowedObjects = scope?.objects ?? linkedMemberImportScope(schema);
 
   const meta = await getSystemSnapshotMeta(db, system.id);
   if (meta.snapshotMissing || meta.snapshotAt === null) {
@@ -350,7 +356,7 @@ export async function previewGroupImport(
 
   const items: ImportGroupPreviewItem[] = [];
   for (const [path, group] of groups) {
-    if (scope && !scope.objects.has(path)) continue;
+    if (allowedObjects && !allowedObjects.has(path)) continue;
     const state =
       excluded.has(path) || isForbiddenGroup(forbidden, path, group.attrs)
         ? "excluded"
@@ -409,6 +415,7 @@ export async function applyGroupImport(
     const scope = schema.groupImportRequiresAccessLevel
       ? gitlabScope(system, options.config)
       : null;
+    const allowedObjects = scope?.objects ?? linkedMemberImportScope(schema);
     const [existing, takenCodes, forbiddenInSnapshot, levels] = await Promise.all([
       loadExistingObjects(trx, system.id),
       loadTakenCodes(trx, system.id),
@@ -427,7 +434,7 @@ export async function applyGroupImport(
 
     for (const path of input.paths) {
       const group = groups.get(path);
-      if (!group || (scope && !scope.objects.has(path))) {
+      if (!group || (allowedObjects && !allowedObjects.has(path))) {
         report.disappeared.push(path);
         continue;
       }

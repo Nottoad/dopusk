@@ -135,6 +135,9 @@ When creating (`/admin/catalog/new`) or editing (`/admin/catalog/:id`) a resourc
   - If the group does not exist in Keycloak yet, saving creates an `apply_entitlement` job (`Applying` -> `Applied`) to create it and assign its roles.
   - Once a resource has active grants, its group path is locked, while roles can still be edited. Removing roles from a group with active members requires confirmation showing how many people are affected.
 - **GitLab:** specify the existing target (`group:<path>` or `project:<path>`) and **Access level** (`guest`, `reporter`, `developer`, `maintainer`, `owner`). GitLab catalog items follow the **one group — one level** rule: one group or project corresponds to one catalog item with a single fixed access level.
+- **PostgreSQL:** register an existing read-only group role from the system's `connection.roles` using the catalog API with `externalRef: { "object": "app_ro" }`. The worker provisions the personal role at the first grant if the account is missing. Keep `adoptExisting` off unless the installation has verified that each matching PostgreSQL login belongs to the corresponding person. See [Connecting a PostgreSQL target](INSTALL.md#connecting-a-postgresql-target).
+
+For PostgreSQL targets in `jit` mode, set a fixed duration in days. The first grant enables sign-in. Revoking the last direct membership in the access group list disables sign-in and terminates the open sessions. The account and its `accountRoles` authentication memberships persist for the next grant.
 
 ### Lifecycle: apply, retire, restore, delete
 
@@ -148,7 +151,7 @@ When creating (`/admin/catalog/new`) or editing (`/admin/catalog/:id`) a resourc
 Use **Import groups and memberships** (`/admin/catalog` -> **Import groups**, or `/admin/import`) to populate the catalog from an existing target system without modifying external systems:
 
 1. **Step 1 — Groups:** select a system and refresh the snapshot if needed. Review groups marked `New`, `Already in catalog`, or `Excluded` (groups carrying a `forbidden_role` are skipped automatically). Select groups and click **Import** to create catalog drafts (`isRequestable: false`, `reconcileMode: observe`).
-2. **Step 2 — Members:** review the grant preview for each imported resource (duration defaults to `No expiry` when the class or item is perpetual, otherwise the default duration) and inspect **Unlinked accounts** (accounts disabled in the source, missing an email, or holding a different GitLab access level than the catalog item cannot be imported automatically). Click **Import members** to create active grants with origin `imported`.
+2. **Step 2 — Members:** review the grant preview for each imported resource (duration defaults to `No expiry` when the class or item is perpetual, otherwise the default duration) and inspect **Unlinked accounts**. Accounts disabled in the source, missing a required email, or holding a different GitLab access level need review. Click **Import members** to create active grants with origin `imported`.
 3. **Step 3 — Summary:** review counts (`Drafts created`, `Groups skipped`, `Disappeared from snapshot`, `Grants created`, `Grants skipped`, `Unlinked accounts`) and optionally download the CSV report.
 
 For GitLab, configure an explicit `connection.scope.groups` or `connection.scope.projects` list before importing. Only the listed groups and projects are included; descendants are not discovered automatically. Each object has one catalog access level: the preview suggests the most frequent supported level among its direct members, and the administrator selects the level. An object without a supported member level needs an explicit selection. When `connection.scope.usernamePrefix` is set, only matching member logins are imported. Planner and Security Manager are not supported.
@@ -156,6 +159,10 @@ For GitLab, configure an explicit `connection.scope.groups` or `connection.scope
 Keep the GitLab system ceiling at `observe`: team leads can grant access within their groups and projects themselves, and dopusk reports those changes as discrepancies. Members whose level differs from the catalog item are not imported as grants and can appear as extra access during reconciliation.
 
 Do not use **Accept** for extra GitLab access whose actual level differs from the catalog item. Accept creates a grant at the catalog level; **Grant again** or `enforce` can then lower the actual access level.
+
+For PostgreSQL targets in `personal` mode, import uses the current `connection.roles` list and direct memberships from the latest snapshot. It skips `NOLOGIN` roles, protected accounts and the connector account. A linked PostgreSQL account can be imported without email. Accounts without a person link appear under **Unlinked accounts** with the existing missing-email reason. Import requires the existing link even when an account and a person share a login.
+
+The drift **Link to person** action requires an email match. To establish a PostgreSQL account link through the regular grant workflow, verify the existing role belongs to the intended person, enable `adoptExisting` for the target, and submit an approved access request for that person. The worker links the existing role during account provisioning. Refresh the snapshot and import the remaining memberships after the link exists. Import records access in dopusk. Memberships granted by someone outside dopusk retain their original grantor, who must remove them at the source when that access is revoked.
 
 After importing: open the drafts in **Catalog management**, assign owners and durations, enable **Can be requested in the catalog**, and observe drift in `observe` mode before enabling `enforce`.
 
@@ -179,6 +186,8 @@ Open a person's page (`/people/:id`) and click **Offboard person**:
 2. In a single transaction, dopusk marks the person offboarded, blocks sign-in, deletes all active sessions, cancels pending request items, moves active grants to `revoking`, and enqueues `disable_account` (high priority) and revocation jobs.
 3. Track progress on `/people/:id?tab=offboarding`. If one target system is temporarily unavailable, the others still complete; click **Retry** on failed steps once the system recovers.
 4. For accidental offboarding, see [First administrator and emergency CLI](#first-administrator-and-emergency-cli).
+
+For PostgreSQL, offboarding keeps the role and its audit identity, switches it to `NOLOGIN`, and ends its sessions. To allow dopusk to disable an adopted role, a database administrator must give the connector `ADMIN OPTION` on that role.
 
 ## Reconciliation and drift
 
@@ -210,6 +219,12 @@ Open **Reconciliation** (`/drift`) to inspect system summaries and open drift it
 - **Not granted (`lastError`):** when re-granting fails permanently (or exhausts retries), the grant stays `active` and the drift item remains open with a reason such as `Not granted: group not found in the system` or `Not granted: no account in the system` and a **Retry** button. Automatic retries stop until the snapshot changes. Fix the resource in **Catalog management** or the user account in the target system, then click **Retry**.
 - **Own account:** drift items on your own account cannot be resolved by you (`another admin decides`).
 - **Protected accounts:** active dopusk administrators and accounts in `systems[].connection.protectedAccounts` are protected from account disabling and password emails. Ordinary group membership is still reconciled and may be changed. GitLab `root` and each connector's own service account remain protected from membership changes. Keycloak service-client permissions also protect users holding privileged roles and the configured accounts, and deny membership changes to privileged groups. Re-run `keycloak-setup` after role, group or administrator changes. Review reconciliation mode for groups needed to sign in to dopusk.
+
+For PostgreSQL, `protectedAccounts` prevents new grants and excludes the accounts from automatic reconciliation. A scheduled or manual revoke can still remove a membership that dopusk issued before an account became protected or privileged. List service roles in `protectedAccounts` before enabling enforcement. The snapshot reports direct memberships, including nested groups as direct members. The connector must be the sole grantor for memberships it manages. If another grantor's membership remains after a revoke, dopusk reports an error and a database administrator must remove the remaining grant at the source. Retire the access item and revoke its outstanding grants before removing its group from `connection.roles`.
+
+If a JIT revoke removes the final dopusk-issued membership and only outside memberships remain in `roles`, the grant stays in `revoking`. The error identifies the remaining roles and grantors. Remove those memberships in PostgreSQL, then retry with `POST /api/grants/:id/retry` to disable sign-in and end the sessions.
+
+If a JIT revoke reports a protection error or insufficient role administration after removing the final membership, a database administrator must set the account to `NOLOGIN` and terminate its sessions. Retry the revoke once both are done. The account can stay on the protected list.
 
 ## Rotating connector secrets
 

@@ -23,6 +23,12 @@ export const connectionCheckPermissionSchema = z.enum([
   "clients_view",
   "users_view",
   "delegated_admin",
+  "postgres_create_role",
+  "postgres_signal_backend",
+  "postgres_sql_role_management",
+  "postgres_group_role",
+  "postgres_role_admin_option",
+  "postgres_role_isolation",
 ]);
 export type ConnectionCheckPermission = z.infer<typeof connectionCheckPermissionSchema>;
 
@@ -40,6 +46,8 @@ export const connectionCheckWarningSchema = z.enum([
   "token_details_unavailable",
   "delegated_admin_unsafe",
   "nested_groups",
+  "postgres_provider_connector_required",
+  "postgres_role_writable",
 ]);
 export type ConnectionCheckWarning = z.infer<typeof connectionCheckWarningSchema>;
 
