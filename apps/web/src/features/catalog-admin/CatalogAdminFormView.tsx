@@ -86,6 +86,12 @@ import {
 } from "./CatalogTagInput";
 import { KeycloakGroupSection } from "./KeycloakGroupSection";
 import { OwnerPicker } from "./OwnerPicker";
+import {
+  type ResourceLinkDraft,
+  ResourceLinkField,
+  resourceLinkDraftError,
+  resourceLinkDraftSchema,
+} from "./ResourceLinkField";
 import { SshCatalogFields } from "./SshCatalogFields";
 import {
   buildSshPrincipal,
@@ -107,6 +113,7 @@ interface ResourceFormValues {
   description: string;
   tags: CatalogTagDraft;
   details: string;
+  resourceLink: ResourceLinkDraft;
   isRequestable: boolean;
   approvalClass: ApprovalClass;
   approvalsChoice: "class" | "1" | "2";
@@ -152,6 +159,7 @@ function buildInitialValues(
       description: "",
       tags: { items: [], input: "" },
       details: "",
+      resourceLink: { linkMode: "auto", link: "" },
       isRequestable: true,
       approvalClass: "standard",
       approvalsChoice: "class",
@@ -183,6 +191,7 @@ function buildInitialValues(
     description: detail.description ?? "",
     tags: { items: detail.tags, input: "" },
     details: detail.details ?? "",
+    resourceLink: { linkMode: detail.linkMode, link: detail.link ?? "" },
     isRequestable: detail.isRequestable,
     approvalClass: detail.approvalClass,
     approvalsChoice: detail.configuredApprovalsRequired
@@ -336,6 +345,7 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
           description: z.string(),
           tags: catalogTagDraftSchema,
           details: z.string().max(4000, t("catalogAdmin.err.detailsLength")),
+          resourceLink: resourceLinkDraftSchema,
           isRequestable: z.boolean(),
           approvalClass: approvalClassSchema,
           approvalsChoice: z.enum(["class", "1", "2"]),
@@ -356,6 +366,10 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
           reconcileMode: reconcileModeSchema,
         })
         .superRefine((val, ctx) => {
+          const linkError = resourceLinkDraftError(val.resourceLink);
+          if (linkError) {
+            ctx.addIssue({ code: "custom", path: ["resourceLink"], message: t(linkError) });
+          }
           if (isSshCa) {
             const error = getSshCatalogError(val.ssh, sshConnection);
             if (error) ctx.addIssue({ code: "custom", path: ["ssh"], message: t(error) });
@@ -467,6 +481,7 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
     const defaultTermDays =
       values.termPolicy === "fixed" ? Number(values.defaultTermDays) : undefined;
     const maxTermDays = values.termPolicy === "fixed" ? Number(values.maxTermDays) : undefined;
+    const { linkMode, link } = values.resourceLink;
 
     try {
       if (mode === "create") {
@@ -477,6 +492,8 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
           description: values.description.trim() || undefined,
           tags: collectCatalogTags(values.tags),
           details: values.details.trim() || undefined,
+          linkMode,
+          link: linkMode === "manual" ? link : undefined,
           externalRef,
           approvalClass: values.approvalClass,
           termPolicy: values.termPolicy,
@@ -514,6 +531,8 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
           details:
             values.details === (detail.details ?? "") ? undefined : values.details.trim() || null,
           tags: changedCatalogTags(values.tags, detail.tags),
+          linkMode,
+          link: linkMode === "manual" ? link : null,
           externalRef,
           approvalClass: values.approvalClass,
           termPolicy: values.termPolicy,
@@ -1046,6 +1065,38 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
                     />
                   )}
                 </form.Field>
+                <form.Subscribe
+                  selector={({ values }) =>
+                    isSshCa ? buildSshPrincipal(values.ssh) : values.externalObject.trim()
+                  }
+                >
+                  {(object) => (
+                    <form.Field name="resourceLink">
+                      {(field) => {
+                        const linkError = field.state.meta.isBlurred
+                          ? resourceLinkDraftError(field.state.value)
+                          : undefined;
+                        return (
+                          <ResourceLinkField
+                            id="catalog-admin-link"
+                            value={field.state.value}
+                            preview={object === detail?.externalRef.object ? detail : undefined}
+                            systemName={selectedSystem?.name ?? effectiveSystemCode}
+                            error={
+                              serverFieldErrors.link ||
+                              (linkError ? t(linkError) : field.state.meta.errors[0])
+                            }
+                            onChange={(value) => {
+                              setServerFieldErrors((prev) => ({ ...prev, link: "" }));
+                              field.handleChange(value);
+                            }}
+                            onBlur={field.handleBlur}
+                          />
+                        );
+                      }}
+                    </form.Field>
+                  )}
+                </form.Subscribe>
                 <form.Field name="isRequestable">
                   {(field) => (
                     <Checkbox

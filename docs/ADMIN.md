@@ -132,6 +132,14 @@ When creating (`/admin/catalog/new`) or editing (`/admin/catalog/:id`) a resourc
 - **Owners:** **System owners** are inherited automatically from the system; **Access-specific owners** can be added or removed per item. All owners are equal—any of them can approve requests or revoke grants for that item.
 - **Reconciliation mode:** `Off`, `Observe`, or `Enforce` (capped by the system ceiling and any global override).
 
+### Resource links
+
+The **Link** field in the resource properties controls the address on the resource card and on Home.
+
+- **Automatic** uses the address from the latest system snapshot. The form shows the source or explains why the address is missing. If several addresses are available, selecting one switches to **Custom link** and fills in the address. Save a new resource or a changed target object to see its automatic address.
+- **Custom link** uses an HTTP or HTTPS address you enter. The form still shows the automatic address or why it is missing. Anyone who can see the resource can see its link. Keep passwords, tokens, and other secrets out of the address, including its query parameters.
+- **Hide link** hides the address on the resource card and removes the resource from Home. Grants remain visible in **My access**.
+
 ### Groups, roles, and target objects
 
 - **Keycloak:** specify the **Group path** (e.g. `/dev-team/backend`) and select **Realm roles** and **Client roles** from the latest system snapshot (use **Refresh** if the snapshot is missing or stale). Roles on the connector's built-in or configured `forbiddenRoles` denylist are disabled.

@@ -9,8 +9,10 @@ import {
   type ImportMemberOrphan,
   type OwnerPerson,
   type PersonDirectoryItem,
+  parseResourceLink,
   type ReconcileMode,
   type SnapshotObject,
+  updateEntitlementBodySchema,
 } from "@dopusk/contract";
 import {
   createAdminEntitlementDetail,
@@ -135,6 +137,18 @@ function createInitialSystems(): AdminSystemSummary[] {
       lastCheck: { ok: true, checkedAt: MOCK_NOW, warnings: [] },
     }),
     createAdminSystemSummary({
+      code: "github",
+      name: "GitHub",
+      type: "github",
+      connection: { baseUrl: "https://github.example.com/api/v3", org: "engineering" },
+      reconcileCeiling: "observe",
+      effectiveCeiling: "observe",
+      snapshotAt: MOCK_NOW,
+      snapshotMissing: false,
+      mark: 3,
+      lastCheck: { ok: true, checkedAt: MOCK_NOW, warnings: [] },
+    }),
+    createAdminSystemSummary({
       code: "ssh-prod",
       name: "Production servers",
       type: "ssh-ca",
@@ -176,6 +190,11 @@ function createInitialEntitlements(): AdminEntitlementDetail[] {
         "Data source and user permissions stay with system administrators.",
       ].join("\n"),
       externalObject: "/grafana/editor",
+      autoLink: {
+        url: "https://grafana.example.com/",
+        source: "snapshot",
+        from: { client: "grafana", field: "home" },
+      },
       externalRef: {
         object: "/grafana/editor",
         realmRoles: ["grafana-editor"],
@@ -213,6 +232,7 @@ function createInitialEntitlements(): AdminEntitlementDetail[] {
       description: "Maintainer access to core engineering group",
       tags: ["prod", "source"],
       externalObject: "group:engineering/core",
+      autoLink: { url: "https://git.example.com/engineering/core", source: "snapshot" },
       externalRef: {
         object: "group:engineering/core",
         level: "maintainer",
@@ -247,6 +267,7 @@ function createInitialEntitlements(): AdminEntitlementDetail[] {
       name: "Kubernetes Read-Only",
       description: "Cluster viewer access via Keycloak group",
       externalObject: "/k8s/readonly",
+      autoLinkMissing: "no_client",
       externalRef: {
         object: "/k8s/readonly",
         realmRoles: ["k8s-viewer"],
@@ -278,10 +299,15 @@ function createInitialEntitlements(): AdminEntitlementDetail[] {
       description: undefined,
       tags: ["network", "review"],
       externalObject: "/vpn/ops",
+      autoLinkMissing: "ambiguous",
+      linkCandidates: [
+        { client: "vpn", url: "https://vpn.example.com/" },
+        { client: "network-console", url: "https://network.example.com/" },
+      ],
       externalRef: {
         object: "/vpn/ops",
         realmRoles: ["vpn-user"],
-        clientRoles: {},
+        clientRoles: { vpn: ["user"], "network-console": ["operator"] },
       },
       owners: [],
       term: { perpetual: false, defaultDays: 30, maxDays: 90 },
@@ -306,6 +332,13 @@ function createInitialEntitlements(): AdminEntitlementDetail[] {
       name: "Legacy Wiki",
       description: "Deprecated internal wiki readers group",
       externalObject: "/wiki/readers",
+      linkMode: "manual",
+      link: "https://wiki.example.com/archive",
+      autoLink: {
+        url: "https://wiki.example.com/",
+        source: "snapshot",
+        from: { client: "wiki", field: "root" },
+      },
       externalRef: {
         object: "/wiki/readers",
         realmRoles: [],
@@ -335,6 +368,7 @@ function createInitialEntitlements(): AdminEntitlementDetail[] {
       name: "Web deployment shell",
       description: "Deploy applications on the web servers.",
       externalObject: "web-prod.deploy",
+      autoLinkMissing: "no_url",
       externalRef: { object: "web-prod.deploy" },
       owners: [],
       reconcileMode: "off",
@@ -343,6 +377,18 @@ function createInitialEntitlements(): AdminEntitlementDetail[] {
       applyState: "not_needed",
       activeGrantsCount: 0,
       pendingItemsCount: 0,
+    }),
+    createAdminEntitlementDetail({
+      id: 20,
+      system: createSystemSummaryRef({ code: "github", name: "GitHub", mark: 3 }),
+      code: "github-platform",
+      name: "Platform team",
+      externalObject: "team:platform",
+      externalRef: { object: "team:platform" },
+      autoLink: {
+        url: "https://github.example.com/orgs/engineering/teams/platform",
+        source: "snapshot",
+      },
     }),
     ...Array.from({ length: 50 }, (_, index) => {
       const id = index + 101;
@@ -357,6 +403,15 @@ function createInitialEntitlements(): AdminEntitlementDetail[] {
         externalRef: isGitLab
           ? { object: `group:engineering/item-${id}`, level: "developer" }
           : { object: `/groups/item-${id}`, realmRoles: [`role-${id}`], clientRoles: {} },
+        ...(index === 0
+          ? {
+              autoLink: {
+                url: "https://tools.example.com/",
+                source: "snapshot",
+                from: { client: "tools", field: "redirect" },
+              },
+            }
+          : { autoLinkMissing: "no_snapshot" }),
         owners: [...(SYSTEM_INHERITED_OWNERS[isGitLab ? "gitlab" : "keycloak"] ?? [])],
         term: { perpetual: false, defaultDays: 90, maxDays: 180 },
         termPolicy: "class",
@@ -511,9 +566,48 @@ function toCatalogListItem(detail: AdminEntitlementDetail): AdminCatalogItem {
     configuredApprovalsRequired: _cfg,
     activeGrantsCount: _ag,
     pendingItemsCount: _pi,
+    linkMode: _linkMode,
+    link: _link,
+    autoLink: _autoLink,
+    autoLinkMissing: _autoLinkMissing,
+    linkCandidates: _linkCandidates,
     ...rest
   } = detail;
   return rest;
+}
+
+const linkUpdateSchema = updateEntitlementBodySchema.pick({ linkMode: true, link: true });
+
+function readLinkUpdate(body: unknown, current?: AdminEntitlementDetail) {
+  const parsed = linkUpdateSchema.safeParse(body);
+  if (!parsed.success) {
+    return HttpResponse.json(
+      {
+        code: "validation",
+        message: "Invalid resource link settings",
+        details: {
+          issues: parsed.error.issues.map(({ path, message }) => ({
+            path: path.join("."),
+            message,
+          })),
+        },
+      },
+      { status: 422 },
+    );
+  }
+  const linkMode = parsed.data.linkMode ?? current?.linkMode ?? "auto";
+  if (linkMode !== "manual") return { linkMode, link: undefined };
+  const value = parsed.data.link === undefined ? current?.link : parsed.data.link;
+  const link = value ? parseResourceLink(value)?.href : undefined;
+  if (link) return { linkMode, link };
+  return HttpResponse.json(
+    {
+      code: "validation",
+      message: "A manual resource link is required",
+      details: { issues: [{ path: "link", message: "link_required" }] },
+    },
+    { status: 422 },
+  );
 }
 
 function countRolesInRef(ref: Record<string, unknown>): number {
@@ -811,6 +905,8 @@ export function createCatalogAdminMock(): CatalogAdminMockController {
       const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
       const tags = catalogTagsInputSchema.optional().safeParse(body.tags);
       if (!tags.success) return tagValidationError(tags.error, "tags");
+      const linkUpdate = readLinkUpdate(body);
+      if (linkUpdate instanceof HttpResponse) return linkUpdate;
       const systemCode = typeof body.system === "string" ? body.system : "keycloak";
       const code = typeof body.code === "string" ? body.code : "";
       const name = typeof body.name === "string" ? body.name : "";
@@ -890,6 +986,8 @@ export function createCatalogAdminMock(): CatalogAdminMockController {
         tags: canonicalCatalogTags(tags.data ?? []),
         externalObject: externalRef.object,
         externalRef,
+        ...linkUpdate,
+        autoLinkMissing: "no_snapshot",
         owners: [...(SYSTEM_INHERITED_OWNERS[sys.code] ?? [])],
         approvalClass,
         approvalsRequired,
@@ -951,6 +1049,9 @@ export function createCatalogAdminMock(): CatalogAdminMockController {
           { status: 409 },
         );
       }
+
+      const linkUpdate = readLinkUpdate(body, current);
+      if (linkUpdate instanceof HttpResponse) return linkUpdate;
 
       const nextRef =
         typeof body.externalRef === "object" && body.externalRef !== null
@@ -1030,6 +1131,12 @@ export function createCatalogAdminMock(): CatalogAdminMockController {
 
       const updated: AdminEntitlementDetail = {
         ...current,
+        ...linkUpdate,
+        ...(nextRef.object !== current.externalObject && {
+          autoLink: undefined,
+          autoLinkMissing: "no_snapshot",
+          linkCandidates: undefined,
+        }),
         name: typeof body.name === "string" ? body.name : current.name,
         tags: tags.data ? canonicalCatalogTags(tags.data) : current.tags,
         description:

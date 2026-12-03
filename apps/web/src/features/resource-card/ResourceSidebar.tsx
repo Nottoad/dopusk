@@ -1,4 +1,4 @@
-import type { CatalogDetail, ConnectorErrorReason } from "@dopusk/contract";
+import { type CatalogDetail, type ConnectorErrorReason, parseResourceLink } from "@dopusk/contract";
 import {
   Avatar,
   Button,
@@ -136,6 +136,7 @@ export function ResourceSidebar({
       : effectiveApplyState && getApplyStateHint(effectiveApplyState, detail.system.name, t);
   const effectiveMode = detail.effectiveMode ?? detail.reconcileMode;
   const maxLevel = detail.levels?.at(-1);
+  const address = detail.link ? parseResourceLink(detail.link.url) : undefined;
 
   const handleLifecycleConfirm = () => {
     if (!lifecycleConfirm || !adminDetail) return;
@@ -227,6 +228,22 @@ export function ResourceSidebar({
               <dt>{t("resourceCard.sidebar.code")}</dt>
               <dd className="mono13">{detail.code}</dd>
             </div>
+            {address ? (
+              <div>
+                <dt>{t("resourceCard.sidebar.address")}</dt>
+                <dd>
+                  <a
+                    className="mono underline wrap-anywhere"
+                    href={address.href}
+                    title={address.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    {address.host}
+                  </a>
+                </dd>
+              </div>
+            ) : null}
             {detail.tags.length ? (
               <div>
                 <dt>{t("catalog.tags.label")}</dt>

@@ -64,6 +64,12 @@ import {
 } from "../catalog-admin/CatalogTagInput";
 import { KeycloakGroupSection } from "../catalog-admin/KeycloakGroupSection";
 import { OwnerPicker } from "../catalog-admin/OwnerPicker";
+import {
+  type ResourceLinkDraft,
+  ResourceLinkField,
+  resourceLinkDraftError,
+  resourceLinkDraftSchema,
+} from "../catalog-admin/ResourceLinkField";
 import { SshCatalogFields } from "../catalog-admin/SshCatalogFields";
 import {
   buildSshPrincipal,
@@ -88,6 +94,7 @@ interface EditFormValues {
   description: string;
   tags: CatalogTagDraft;
   details: string;
+  resourceLink: ResourceLinkDraft;
   isRequestable: boolean;
   approvalClass: ApprovalClass;
   approvalsChoice: "class" | "1" | "2";
@@ -120,6 +127,7 @@ function buildEditValues(detail: AdminEntitlementDetail | undefined): EditFormVa
       description: "",
       tags: { items: [], input: "" },
       details: "",
+      resourceLink: { linkMode: "auto", link: "" },
       isRequestable: true,
       approvalClass: "standard",
       approvalsChoice: "class",
@@ -149,6 +157,7 @@ function buildEditValues(detail: AdminEntitlementDetail | undefined): EditFormVa
     description: detail.description ?? "",
     tags: { items: detail.tags, input: "" },
     details: detail.details ?? "",
+    resourceLink: { linkMode: detail.linkMode, link: detail.link ?? "" },
     isRequestable: detail.isRequestable,
     approvalClass: detail.approvalClass,
     approvalsChoice: detail.configuredApprovalsRequired
@@ -233,6 +242,7 @@ export function ResourceEditTab({
           description: z.string(),
           tags: catalogTagDraftSchema,
           details: z.string().max(4000, t("catalogAdmin.err.detailsLength")),
+          resourceLink: resourceLinkDraftSchema,
           isRequestable: z.boolean(),
           approvalClass: approvalClassSchema,
           approvalsChoice: z.enum(["class", "1", "2"]),
@@ -253,6 +263,10 @@ export function ResourceEditTab({
           reconcileMode: reconcileModeSchema,
         })
         .superRefine((val, ctx) => {
+          const linkError = resourceLinkDraftError(val.resourceLink);
+          if (linkError) {
+            ctx.addIssue({ code: "custom", path: ["resourceLink"], message: t(linkError) });
+          }
           if (isSshCa) {
             const error = getSshCatalogError(val.ssh, sshConnection);
             if (error) ctx.addIssue({ code: "custom", path: ["ssh"], message: t(error) });
@@ -353,6 +367,7 @@ export function ResourceEditTab({
     const defaultTermDays =
       values.termPolicy === "fixed" ? Number(values.defaultTermDays) : undefined;
     const maxTermDays = values.termPolicy === "fixed" ? Number(values.maxTermDays) : undefined;
+    const { linkMode, link } = values.resourceLink;
 
     try {
       const updated = await updateMutation.mutateAsync({
@@ -366,6 +381,8 @@ export function ResourceEditTab({
           details:
             values.details === (detail.details ?? "") ? undefined : values.details.trim() || null,
           tags: changedCatalogTags(values.tags, detail.tags),
+          linkMode,
+          link: linkMode === "manual" ? link : null,
           externalRef,
           approvalClass: values.approvalClass,
           termPolicy: values.termPolicy,
@@ -672,6 +689,38 @@ export function ResourceEditTab({
                 />
               )}
             </form.Field>
+            <form.Subscribe
+              selector={({ values }) =>
+                isSshCa ? buildSshPrincipal(values.ssh) : values.externalObject.trim()
+              }
+            >
+              {(object) => (
+                <form.Field name="resourceLink">
+                  {(field) => {
+                    const linkError = field.state.meta.isBlurred
+                      ? resourceLinkDraftError(field.state.value)
+                      : undefined;
+                    return (
+                      <ResourceLinkField
+                        id="resource-edit-link"
+                        value={field.state.value}
+                        preview={object === detail.externalRef.object ? detail : undefined}
+                        systemName={detail.system.name}
+                        error={
+                          serverFieldErrors.link ||
+                          (linkError ? t(linkError) : field.state.meta.errors[0])
+                        }
+                        onChange={(value) => {
+                          setServerFieldErrors((prev) => ({ ...prev, link: "" }));
+                          field.handleChange(value);
+                        }}
+                        onBlur={field.handleBlur}
+                      />
+                    );
+                  }}
+                </form.Field>
+              )}
+            </form.Subscribe>
             <form.Field name="isRequestable">
               {(field) => (
                 <Checkbox
