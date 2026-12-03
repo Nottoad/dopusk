@@ -105,7 +105,7 @@ describe("SSH certificate issuance", () => {
         id: userId,
         person_id: id,
         name: login,
-        email: `${login}@example.com`,
+        email: login.includes("@") ? login : `${login}@example.com`,
         locale: "en",
       })
       .execute();
@@ -216,6 +216,52 @@ describe("SSH certificate issuance", () => {
       .executeTakeFirstOrThrow();
     expect(task.payload).toEqual({ publicKey, grantIds: [id] });
   });
+
+  it("issues a certificate for a holder whose login is an email address", async () => {
+    const holder = await person("alice@example.com");
+    await grant(holder, "mailgroup", null);
+    const { taskId } = await request(holder);
+
+    const worker = newWorker();
+    await worker.start();
+    try {
+      expect(await awaitTask(holder, taskId)).toMatchObject({
+        status: "done",
+        result: { principals: ["mailgroup.deploy"] },
+      });
+      const stored = await certificate(taskId);
+      expect(stored?.key_id).toBe(`dopusk:alice@example.com:${stored?.serial}`);
+    } finally {
+      await worker.stop();
+    }
+  }, 30_000);
+
+  it("rejects a foreign grant in a queued SSH certificate task", async () => {
+    const holder = await person("queued-holder");
+    const other = await person("queued-other");
+    await grant(holder, "owned", null);
+    const foreign = await grant(other, "foreign", null);
+    const { taskId } = await request(holder);
+    await tdb.appDb
+      .updateTable("outbox_task")
+      .set({ payload: { publicKey, grantIds: [foreign] } })
+      .where("id", "=", String(taskId))
+      .execute();
+
+    const worker = newWorker();
+    await worker.start();
+    try {
+      expect(await awaitTask(holder, taskId)).toMatchObject({
+        status: "failed",
+        attempts: 1,
+        error: "ssh_grant_inactive",
+      });
+      expect(await certificate(taskId)).toBeUndefined();
+      expect(await issuedAudits(holder)).toEqual([]);
+    } finally {
+      await worker.stop();
+    }
+  }, 30_000);
 
   it("rechecks grants and people after queueing, bounds validity, and alerts on a CA mismatch", async () => {
     const holder = await person("engineer");

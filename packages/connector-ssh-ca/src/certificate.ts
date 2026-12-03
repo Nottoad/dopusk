@@ -31,7 +31,7 @@ export async function issueSshCertificate(
   input: IssueSshCertificateInput,
 ): Promise<IssuedSshCertificate> {
   const { serial, login } = input;
-  if (serial < 1n || serial > MAX_SERIAL || !/^[a-zA-Z0-9._-]+$/.test(login)) {
+  if (serial < 1n || serial > MAX_SERIAL || login.length === 0 || /[\p{C}\s]/u.test(login)) {
     throw new ConnectorError("permanent", "system_denied", "Invalid SSH certificate identity");
   }
 

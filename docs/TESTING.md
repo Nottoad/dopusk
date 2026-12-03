@@ -14,6 +14,7 @@ Goal — finish the MVP quickly rather than chase coverage. Test only what is ex
   - who can approve: own request, privileged access, two approvals by different people;
   - durations and revocation on expiry;
   - `sync_grant`: granting, revocation, race "revoked while grant is in flight";
+  - SSH certificates: only active people with their own active grants receive certificates; revoking a grant or disabling the holder while issuance is queued prevents issuance; certificate validity never exceeds grant expiry or system TTL, and principals are nonempty;
   - outbox: a job from a rolled-back transaction does not run, handler failure retries, idempotency key;
   - offboarding and its race with granting;
   - reconciler: extra and missing access, in-flight operations excluded, stale snapshot yields no conclusions; enforcement in `enforce` mode (extra and missing) and system ceiling `observe`;
