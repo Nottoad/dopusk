@@ -20,6 +20,9 @@ const createBinding = z.object({
   roleRef: z.object({ name: z.string(), apiGroup: z.string(), kind: z.string() }),
   subjects: z.array(z.object({ kind: z.string(), name: z.string() }).loose()).optional(),
 });
+const deleteBinding = z.object({
+  preconditions: z.object({ uid: z.string(), resourceVersion: z.string() }),
+});
 const review = z.object({
   spec: z.object({
     resourceAttributes: z.object({
@@ -172,12 +175,14 @@ export function createKubernetesStub(options: StubOptions = {}) {
       if (!input.success) return status(400, "BadRequest");
       const bindingKey = `${namespace}/${input.data.metadata.name}`;
       if (bindings.has(bindingKey)) return status(409, "AlreadyExists");
+      resourceVersion += 1;
       const binding = {
         metadata: {
           name: input.data.metadata.name,
           namespace,
           labels: input.data.metadata.labels ?? {},
-          resourceVersion: String(++resourceVersion),
+          uid: `binding-${resourceVersion}`,
+          resourceVersion: String(resourceVersion),
         },
         roleRef: input.data.roleRef,
         subjects: input.data.subjects ?? [],
@@ -185,7 +190,16 @@ export function createKubernetesStub(options: StubOptions = {}) {
       bindings.set(bindingKey, binding);
       return Response.json(binding, { status: 201 });
     }
-    if (method === "DELETE" && name && bindings.delete(key)) {
+    if (method === "DELETE" && name) {
+      const binding = bindings.get(key);
+      if (!binding) return status(404, "NotFound");
+      const input = deleteBinding.safeParse(await request.json().catch(() => undefined));
+      if (!input.success) return status(400, "BadRequest");
+      const { uid, resourceVersion: version } = input.data.preconditions;
+      if (binding.metadata.uid !== uid || binding.metadata.resourceVersion !== version) {
+        return status(409, "Conflict");
+      }
+      bindings.delete(key);
       resourceVersion += 1;
       return Response.json({ status: "Success" });
     }

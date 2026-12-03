@@ -35,6 +35,8 @@ export const reason = {
   "reason.connector.system_denied.action":
     "Проверьте права служебной учётной записи, затем повторите",
   "reason.connector.protected_account": "учётная запись защищена",
+  "reason.connector.unmanaged_access": "доступ также выдан вне dopusk",
+  "reason.connector.unmanaged_access.action": "Удалите привязку в\u00a0системе, затем повторите",
   "reason.connector.email_missing": "у\u00a0сотрудника нет почты",
   "reason.connector.email_missing.action": "Укажите почту сотрудника, затем повторите",
   "reason.connector.email_mismatch": "у\u00a0учётной записи с\u00a0этим логином другая почта",

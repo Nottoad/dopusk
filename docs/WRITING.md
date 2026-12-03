@@ -204,6 +204,7 @@ Prefixed by operation outcome: `Not granted`, `Not revoked`, `Not applied`, `Acc
 | `role_missing` | role or client not found in the system | Fix the resource roles in the catalog, then retry |
 | `system_denied` | the system denied the operation | Check the service account permissions, then retry |
 | `protected_account` | account is protected | — |
+| `unmanaged_access` | access is also granted outside dopusk | Remove the binding in the system, then retry |
 | `email_missing` | person has no email | Add the person's email, then retry |
 | `email_mismatch` | account with this login has a different email | Check the login and the email |
 | `mail_not_configured` | email is not set up in the sign-in system | Set up email delivery, then retry |
