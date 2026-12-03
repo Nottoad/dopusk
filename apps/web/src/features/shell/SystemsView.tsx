@@ -143,44 +143,38 @@ export function SystemsView({ queryText = "", onQueryChange }: SystemsViewProps)
     }
   };
 
-  const handleTestConnection = (sys: AdminSystemSummary) => {
+  const handleTestConnection = async (sys: AdminSystemSummary) => {
     setCheckResults((prev) => {
       const next = { ...prev };
       delete next[sys.code];
       return next;
     });
     setCheckRequests((prev) => ({ ...prev, [sys.code]: true }));
-    checkMutation.mutate(sys.code, {
-      onSuccess: (accepted) => {
-        setCheckTaskIds((prev) => ({ ...prev, [sys.code]: accepted.taskId }));
-      },
-      onError: (err) => {
-        const code = getConnectorError(err);
-        setCheckResults((prev) => ({
-          ...prev,
-          [sys.code]: { kind: "failed", failure: { code } },
-        }));
-      },
-      onSettled: () => {
-        setCheckRequests((prev) => ({ ...prev, [sys.code]: false }));
-      },
-    });
+    try {
+      const { taskId } = await checkMutation.mutateAsync(sys.code);
+      setCheckTaskIds((prev) => ({ ...prev, [sys.code]: taskId }));
+    } catch (error) {
+      const code = getConnectorError(error);
+      setCheckResults((prev) => ({
+        ...prev,
+        [sys.code]: { kind: "failed", failure: { code } },
+      }));
+    } finally {
+      setCheckRequests((prev) => ({ ...prev, [sys.code]: false }));
+    }
   };
 
-  const handleRefreshSnapshot = (sys: AdminSystemSummary) => {
+  const handleRefreshSnapshot = async (sys: AdminSystemSummary) => {
     setRefreshErrors((prev) => ({ ...prev, [sys.code]: null }));
     setRefreshRequests((prev) => ({ ...prev, [sys.code]: true }));
-    refreshMutation.mutate(sys.code, {
-      onSuccess: (accepted) => {
-        setRefreshTaskIds((prev) => ({ ...prev, [sys.code]: accepted.taskId }));
-      },
-      onError: () => {
-        setRefreshErrors((prev) => ({ ...prev, [sys.code]: { code: "unknown" } }));
-      },
-      onSettled: () => {
-        setRefreshRequests((prev) => ({ ...prev, [sys.code]: false }));
-      },
-    });
+    try {
+      const { taskId } = await refreshMutation.mutateAsync(sys.code);
+      setRefreshTaskIds((prev) => ({ ...prev, [sys.code]: taskId }));
+    } catch {
+      setRefreshErrors((prev) => ({ ...prev, [sys.code]: { code: "unknown" } }));
+    } finally {
+      setRefreshRequests((prev) => ({ ...prev, [sys.code]: false }));
+    }
   };
 
   const columns = [
@@ -248,7 +242,7 @@ export function SystemsView({ queryText = "", onQueryChange }: SystemsViewProps)
             isRefreshing={isRefreshing(sys.code)}
             errorText={refreshFailure ? failureText(refreshFailure) : undefined}
             refreshAriaLabel={`${t("systems.refreshSnapshot")}: ${sys.name}`}
-            onRefresh={() => handleRefreshSnapshot(sys)}
+            onRefresh={() => void handleRefreshSnapshot(sys)}
           />
         );
       },
@@ -276,7 +270,7 @@ export function SystemsView({ queryText = "", onQueryChange }: SystemsViewProps)
               variant="secondary"
               size="sm"
               busy={isChecking(sys.code) || isRefreshing(sys.code)}
-              onClick={() => handleTestConnection(sys)}
+              onClick={() => void handleTestConnection(sys)}
             >
               {t("systems.testConnection")}
             </Button>

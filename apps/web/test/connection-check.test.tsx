@@ -1,4 +1,4 @@
-import type { SystemLastCheck } from "@dopusk/contract";
+import type { AdminSystemSummary, SystemLastCheck } from "@dopusk/contract";
 import {
   createAdminSettingsResponse,
   createAdminSystemSummary,
@@ -11,7 +11,7 @@ import {
 import { getReasonText, type Locale, translate } from "@dopusk/i18n";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "../src/lib/i18n";
@@ -125,19 +125,20 @@ describe("connection check request on the systems list", () => {
   const checkAction = "Test connection";
   const refreshAction = "Refresh snapshot: Keycloak";
 
-  function renderList(handlers: Parameters<typeof mockServer.use>) {
+  function renderList(
+    handlers: Parameters<typeof mockServer.use>,
+    systems: AdminSystemSummary[] = [createAdminSystemSummary()],
+  ) {
     mockServer.use(
       http.get("*/api/me", () => HttpResponse.json(createMeResponse({ role: "admin" }))),
       http.get("*/api/admin/settings", () => HttpResponse.json(createAdminSettingsResponse())),
       http.get("*/api/admin/setup", () => HttpResponse.json(createSetupState())),
-      http.get("*/api/admin/systems", () =>
-        HttpResponse.json({ items: [createAdminSystemSummary()] }),
-      ),
-      // The job stays queued, so the list keeps polling it.
+      http.get("*/api/admin/systems", () => HttpResponse.json({ items: systems })),
+      ...handlers,
+      // The default job stays queued, so the list keeps polling it.
       http.get("*/api/tasks/901", () =>
         HttpResponse.json(createTaskResponse({ operation: "check_connection", status: "queued" })),
       ),
-      ...handlers,
     );
 
     const router = createRouter({
@@ -164,23 +165,37 @@ describe("connection check request on the systems list", () => {
 
   it("locks the check action from its request to the end of the job and keeps its label", async () => {
     const reply = heldReply();
+    const pollReply = heldReply();
+    const poll = vi.fn(async () => {
+      await pollReply.held;
+      return HttpResponse.json(createTaskResponse({ operation: "check_connection" }));
+    });
     renderList([
       http.post("*/api/admin/systems/keycloak/check", async () => {
         await reply.held;
         return HttpResponse.json(createTaskAccepted(), { status: 202 });
       }),
+      http.get("*/api/tasks/901", poll),
     ]);
 
-    fireEvent.click(await screen.findByRole("button", { name: checkAction }));
     // The button remounts once it turns busy.
     const action = () => screen.getByRole("button", { name: checkAction });
-    await waitFor(() => expect(action()).toHaveProperty("disabled", true));
-    expect(action().textContent).toBe(checkAction);
+    try {
+      fireEvent.click(await screen.findByRole("button", { name: checkAction }));
+      expect(action()).toHaveProperty("disabled", true);
+      expect(action().textContent).toBe(checkAction);
 
-    reply.accept();
-    await waitFor(() => expect(screen.getAllByText("Checking…").length).toBeGreaterThan(0));
-    expect(action()).toHaveProperty("disabled", true);
-    expect(action().textContent).toBe(checkAction);
+      reply.accept();
+      await waitFor(() => expect(poll).toHaveBeenCalledOnce());
+      expect(action()).toHaveProperty("disabled", true);
+      expect(action().textContent).toBe(checkAction);
+
+      pollReply.accept();
+      await waitFor(() => expect(action()).toHaveProperty("disabled", false));
+    } finally {
+      reply.accept();
+      pollReply.accept();
+    }
   });
 
   it("locks the check action while the snapshot refresh request is in flight", async () => {
@@ -213,4 +228,61 @@ describe("connection check request on the systems list", () => {
       expect(screen.getByRole("button", { name: checkAction })).toHaveProperty("disabled", false),
     );
   });
+
+  it.each([
+    { action: "check", operation: "check_connection" },
+    { action: "refresh", operation: "refresh_snapshot" },
+  ] as const)(
+    "keeps concurrent $action requests independent across systems",
+    async ({ action, operation }) => {
+      const keycloakReply = heldReply();
+      const gitlabReply = heldReply();
+      renderList(
+        [
+          http.post(`*/api/admin/systems/keycloak/${action}`, async () => {
+            await keycloakReply.held;
+            return HttpResponse.json(createTaskAccepted(), { status: 202 });
+          }),
+          http.post(`*/api/admin/systems/gitlab/${action}`, async () => {
+            await gitlabReply.held;
+            return HttpResponse.json(createTaskAccepted({ taskId: 902 }), { status: 202 });
+          }),
+          http.get("*/api/tasks/901", () => HttpResponse.json(createTaskResponse({ operation }))),
+          http.get("*/api/tasks/902", () =>
+            HttpResponse.json(createTaskResponse({ id: 902, operation })),
+          ),
+        ],
+        [
+          createAdminSystemSummary(),
+          createAdminSystemSummary({ code: "gitlab", name: "GitLab", type: "gitlab" }),
+        ],
+      );
+
+      await screen.findByRole("link", { name: "Keycloak" });
+      const row = (name: string) => within(screen.getByRole("row", { name: new RegExp(name) }));
+      const check = (name: string) => row(name).getByRole("button", { name: checkAction });
+      const request = (name: string) =>
+        row(name).getByRole("button", {
+          name: action === "check" ? checkAction : `Refresh snapshot: ${name}`,
+        });
+
+      try {
+        fireEvent.click(request("Keycloak"));
+        expect(check("GitLab")).toHaveProperty("disabled", false);
+        fireEvent.click(request("GitLab"));
+        expect(check("Keycloak")).toHaveProperty("disabled", true);
+        expect(check("GitLab")).toHaveProperty("disabled", true);
+
+        keycloakReply.accept();
+        await waitFor(() => expect(check("Keycloak")).toHaveProperty("disabled", false));
+        expect(check("GitLab")).toHaveProperty("disabled", true);
+
+        gitlabReply.accept();
+        await waitFor(() => expect(check("GitLab")).toHaveProperty("disabled", false));
+      } finally {
+        keycloakReply.accept();
+        gitlabReply.accept();
+      }
+    },
+  );
 });
