@@ -8,18 +8,17 @@ interface ComposeService {
   tmpfs?: string[];
 }
 
+interface ComposeModel {
+  configs: Record<string, { file?: string }>;
+  services: Record<string, ComposeService>;
+}
+
 const COMPOSE_FILE = resolve(import.meta.dir, "../deploy/compose/minimal/compose.yaml");
 
-// Fictional values: the committed file requires every variable and ships none.
+// Fictional values for required Compose variables.
 const ENV = {
   DOPUSK_VERSION: "test",
-  DOPUSK_APP_URL: "https://dopusk.example.com",
   DOPUSK_BOOTSTRAP_ADMIN: "admin@example.com",
-  DOPUSK_KEYCLOAK_URL: "https://idp.example.com",
-  DOPUSK_KEYCLOAK_REALM: "main",
-  DOPUSK_OIDC_CLIENT_ID: "dopusk-web",
-  DOPUSK_KEYCLOAK_CLIENT_ID: "dopusk-service",
-  DOPUSK_GITLAB_URL: "https://git.example.com",
   DOPUSK_AUTH_SECRET: "test-session-secret",
   DOPUSK_OIDC_CLIENT_SECRET: "test-oidc-secret",
   DOPUSK_KEYCLOAK_CLIENT_SECRET: "test-keycloak-secret",
@@ -28,17 +27,23 @@ const ENV = {
   DOPUSK_DB_APP_PASSWORD: "test-app-password",
 };
 
-function render(): Record<string, ComposeService> {
+function render(): ComposeModel {
   const resolved = Bun.spawnSync(
     ["docker", "compose", "-f", COMPOSE_FILE, "config", "--format", "json"],
     { env: { ...process.env, ...ENV }, stdout: "pipe", stderr: "pipe" },
   );
   expect(resolved.exitCode).toBe(0);
-  return JSON.parse(resolved.stdout.toString()).services;
+  return JSON.parse(resolved.stdout.toString());
 }
 
 describe("minimal Compose hardening", () => {
-  const services = render();
+  const { configs, services } = render();
+
+  it("mounts the dopusk configuration from a file on the host", () => {
+    expect(configs["dopusk-config"]?.file).toBe(
+      resolve(import.meta.dir, "../deploy/compose/minimal/config.yaml"),
+    );
+  });
 
   for (const name of ["api", "worker", "migrate"]) {
     it(`${name} runs with a read-only root, no new privileges, no capabilities and a tmpfs /tmp`, () => {

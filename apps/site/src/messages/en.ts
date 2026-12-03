@@ -248,11 +248,12 @@ export const en = {
         icon: "server",
         label: "Docker Compose",
         summary:
-          "Single-host deployment with PostgreSQL, `migrate`, `api` and `worker`. Fill every placeholder and secret in `.env` before validating and starting.",
+          "Single-host deployment with PostgreSQL, `migrate`, `api` and `worker`. Set the image version and secrets in `.env`, and the URLs and client IDs in `config.yaml`.",
         commands: [
           "cd deploy/compose/minimal",
           "[ -e .env ] || install -m 600 .env.example .env",
-          "# edit .env: set DOPUSK_VERSION, URLs and secrets",
+          "[ -e config.yaml ] || install -m 644 config.example.yaml config.yaml",
+          "# edit .env and config.yaml before starting",
           "docker compose config -q && docker compose up -d",
         ],
         link: { label: "Docker Compose guide", path: "deploy/compose/minimal/README.md" },

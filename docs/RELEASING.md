@@ -56,7 +56,8 @@ The notes are built from the Conventional Commits between the previous release r
 - **Breaking changes**: `type!:` headers and commits with a `BREAKING CHANGE:` footer;
 - **Features** (`feat`), **Fixes** (`fix`), **Performance** (`perf`);
 - **Maintenance**, collapsed: every other type and headers that are not Conventional Commits;
-- a line naming the added migrations: rolling back over them needs a restore from a backup.
+- a line naming the added migrations: rolling back over them needs a restore from a backup;
+- `Rollback without restore: yes` or `Rollback without restore: no` for the previous release. Use `yes` only after verifying that the new release adds no dopusk migrations, leaves the pg-boss schema unchanged and supports rolling back to that release with the upgraded database. Use `no` if any of these conditions is unverified.
 
 The first release says "First public release." Commit headers become the lines of the notes, so write them for the people who install dopusk.
 
