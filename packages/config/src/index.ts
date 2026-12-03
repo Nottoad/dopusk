@@ -69,6 +69,7 @@ export {
 export interface ConfigIssue {
   path: string;
   message: string;
+  code?: string;
 }
 
 export class ConfigError extends Error {
@@ -248,14 +249,13 @@ function collectDeclaredSecretEnvNames(rawObj: Record<string, unknown>): string[
     const email = notify.email;
     if (email && typeof email === "object" && "smtp" in email) {
       const smtp = email.smtp;
-      if (
-        smtp &&
-        typeof smtp === "object" &&
-        "passwordEnv" in smtp &&
-        typeof smtp.passwordEnv === "string" &&
-        smtp.passwordEnv.trim() !== ""
-      ) {
-        names.add(smtp.passwordEnv);
+      if (smtp && typeof smtp === "object") {
+        const fields = smtp as Record<string, unknown>;
+        for (const envName of [fields.userEnv, fields.passwordEnv]) {
+          if (typeof envName === "string" && envName.trim() !== "") {
+            names.add(envName.trim());
+          }
+        }
       }
     }
   }
@@ -362,6 +362,9 @@ function formatZodIssues(
   const issues: ConfigIssue[] = error.issues.map((issue) => {
     const path = issue.path.length > 0 ? issue.path.map(String).join(".") : "(root)";
     const safeMessage = redactSecrets(issue.message, secretValues);
+    if (issue.code === "custom" && typeof issue.params?.code === "string") {
+      return { path, message: safeMessage, code: issue.params.code };
+    }
     return { path, message: safeMessage };
   });
   const summary = issues.map((issue) => `${issue.path}: ${issue.message}`).join("; ");
@@ -431,7 +434,7 @@ function resolveProfileSecrets(
   profile: ProcessProfile,
   warn: (message: string) => void,
   secretValues: readonly string[],
-): { secretPresence: Record<string, boolean>; secrets: ProcessSecrets } {
+): { secretPresence: Record<string, boolean>; secrets: ProcessSecrets; smtpUser?: string } {
   const issues: ConfigIssue[] = [];
   const secretPresence: Record<string, boolean> = {};
 
@@ -488,8 +491,10 @@ function resolveProfileSecrets(
   }
 
   const emailConfig = parsed.notify.email;
-  const smtpPasswordEnv = emailConfig?.enabled ? emailConfig.smtp?.passwordEnv : undefined;
-  const smtpUser = emailConfig?.smtp?.user;
+  const smtp = emailConfig?.enabled ? emailConfig.smtp : undefined;
+  const smtpUserEnv = smtp?.userEnv;
+  const smtpPasswordEnv = smtp?.passwordEnv;
+  const smtpUser = smtpUserEnv !== undefined ? trackEnv(smtpUserEnv) : undefined;
   const smtpPassword = smtpPasswordEnv !== undefined ? trackEnv(smtpPasswordEnv) : undefined;
 
   const secrets: ProcessSecrets = { connectors: {} };
@@ -541,14 +546,25 @@ function resolveProfileSecrets(
     }
   }
 
-  if (profile === "api" && smtpPassword !== undefined) {
-    warn(
-      `[config] Warning: SMTP password env var ${smtpPasswordEnv} is set in api process environment`,
-    );
+  if (profile === "api") {
+    if (smtpUser !== undefined) {
+      warn(`[config] Warning: SMTP user env var ${smtpUserEnv} is set in api process environment`);
+    }
+    if (smtpPassword !== undefined) {
+      warn(
+        `[config] Warning: SMTP password env var ${smtpPasswordEnv} is set in api process environment`,
+      );
+    }
   }
 
   if (profile === "worker") {
-    if (smtpPasswordEnv !== undefined && smtpUser !== undefined) {
+    if (smtpUserEnv !== undefined && smtpUser === undefined) {
+      issues.push({
+        path: "notify.email.smtp.userEnv",
+        message: `Missing required SMTP user in env var ${smtpUserEnv}`,
+      });
+    }
+    if (smtpPasswordEnv !== undefined && (smtp?.user !== undefined || smtpUserEnv !== undefined)) {
       if (smtpPassword === undefined) {
         issues.push({
           path: "notify.email.smtp.passwordEnv",
@@ -609,7 +625,7 @@ function resolveProfileSecrets(
     throw new ConfigError(redactSecrets(`Invalid configuration: ${summary}`, secretValues), issues);
   }
 
-  return { secretPresence, secrets };
+  return { secretPresence, secrets, smtpUser: profile === "worker" ? smtpUser : undefined };
 }
 
 export function loadConfig(
@@ -633,6 +649,10 @@ export function loadConfig(
 
   const parsed = parsedResult.data;
   const resolved = resolveProfileSecrets(parsed, env, profile, warn, secretValues);
+  const smtp = parsed.notify.email?.smtp;
+  if (smtp && resolved.smtpUser !== undefined) {
+    smtp.user = resolved.smtpUser;
+  }
   const version = getNonEmptyEnv(env, `${ENV_PREFIX}VERSION`);
   const deployment = getNonEmptyEnv(env, `${ENV_PREFIX}DEPLOYMENT`);
 
@@ -661,12 +681,18 @@ export function getConfigSecretValues(config: AppConfig): string[] {
   for (const val of Object.values(config.secrets.notifyWebhooks ?? {})) {
     if (val) secretValueSet.add(val);
   }
+  const smtp = config.notify.email?.smtp;
+  if (smtp?.userEnv && smtp.user) secretValueSet.add(smtp.user);
   if (config.secrets.smtpPassword) secretValueSet.add(config.secrets.smtpPassword);
   return [...secretValueSet].filter((val) => val.trim() !== "").sort((a, b) => b.length - a.length);
 }
 
 export function formatConfigForPrint(config: AppConfig): string {
   const secretValues = getConfigSecretValues(config);
+  const email = config.notify.email;
+  const notify = email?.smtp?.userEnv
+    ? { ...config.notify, email: { ...email, smtp: { ...email.smtp, user: undefined } } }
+    : config.notify;
 
   const secretSummary: Record<string, string> = {};
   for (const [envName, isSet] of Object.entries(config.secretPresence).sort(([a], [b]) =>
@@ -693,7 +719,7 @@ export function formatConfigForPrint(config: AppConfig): string {
     snapshot: config.snapshot,
     outbox: config.outbox,
     observability: config.observability,
-    notify: config.notify,
+    notify,
     telemetry: config.telemetry,
     ...(config.bootstrapAdmin !== undefined ? { bootstrapAdmin: config.bootstrapAdmin } : {}),
     ...(config.reconcileCeiling !== undefined ? { reconcileCeiling: config.reconcileCeiling } : {}),

@@ -76,7 +76,8 @@ By default there are no channels: nothing is sent and no webhook secret is neede
 | `notify.email.smtp.host` | `""` | SMTP relay host; required when enabled |
 | `notify.email.smtp.port` | `587` | SMTP relay port |
 | `notify.email.smtp.security` | `starttls` | `starttls`, `tls` or `none` |
-| `notify.email.smtp.user` | `""` | Relay account; empty means no authentication. With a user the password is required: enable `secrets.worker.smtp` |
+| `notify.email.smtp.user` | `""` | Relay account. Set either `user` or `userEnv` and enable `secrets.worker.smtp` for the password. Leave both empty for a relay without authentication |
+| `notify.email.smtp.userEnv` | `""` | Worker environment variable for the relay account. The chart sets it from the SMTP Secret when email is enabled |
 
 ### Secrets
 
@@ -94,9 +95,10 @@ The chart reads three Secrets, one per process. By default it only references ex
 | `secrets.worker.databaseUrlKey` | `DOPUSK_DATABASE_URL` | Key with the connection string of the application role |
 | `secrets.worker.connectorKeys` | `{}` | Per variable (`existingSecret`, `key`) when a connector secret or a channel webhook lives in another Secret or under another key |
 | `secrets.worker.smtp.enabled` | `false` | Pass the SMTP password to `worker` only; takes effect while `notify.email.enabled` is `true` |
-| `secrets.worker.smtp.existingSecret` | `""` | Secret that holds the password; empty reads `secrets.worker.existingSecret` |
+| `secrets.worker.smtp.existingSecret` | `""` | Secret that holds the SMTP credentials; empty reads `secrets.worker.existingSecret` |
 | `secrets.worker.smtp.key` | `DOPUSK_SMTP_PASSWORD` | Key of the password in that Secret |
 | `secrets.worker.smtp.envName` | `DOPUSK_SMTP_PASSWORD` | Variable of the `worker` container, written to the config as `passwordEnv` |
+| `secrets.worker.smtp.userKey` | `""` | Key of the relay account in that Secret. Empty uses the value of `notify.email.smtp.userEnv` as the key |
 | `secrets.worker.stringData` | `{}` | Key to value of the Secret of `worker`; accepted only with `secrets.create: true` |
 | `secrets.migrate.existingSecret` | `dopusk-migrate-secrets` | Secret of `migrate` |
 | `secrets.migrate.databaseUrlKey` | `DOPUSK_DATABASE_URL` | Key with the connection string of the schema owner |

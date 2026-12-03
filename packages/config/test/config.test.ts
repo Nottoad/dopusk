@@ -712,6 +712,7 @@ ${email}
     smtp:
       host: smtp.example.com
       user: mailer`;
+  const envUserEmail = enabledEmail.replace("user: mailer", "userEnv: RELAY_ACCOUNT");
 
   it("is off by default and applies SMTP defaults when enabled", () => {
     expect(loadConfig({}, { yaml: BASE_YAML }).notify.email).toBeUndefined();
@@ -779,6 +780,7 @@ notify:
       { ...workerEnv, DOPUSK_SMTP_PASSWORD: password },
       { yaml, profile: "worker" },
     );
+    expect(worker.notify.email?.smtp?.user).toBe("mailer");
     expect(worker.secrets.smtpPassword).toBe(password);
     expect(getConfigSecretValues(worker)).toContain(password);
     expect(formatConfigForPrint(worker)).not.toContain(password);
@@ -802,6 +804,70 @@ notify:
       profile: "worker",
     });
     expect(withoutUser.secrets.smtpPassword).toBeUndefined();
+  });
+
+  it("resolves and redacts an environment-sourced login for the worker only", () => {
+    const user = "relay\taccount-id-35c29c";
+    const env = {
+      ...workerEnv,
+      RELAY_ACCOUNT: user,
+      DOPUSK_SMTP_PASSWORD: "relay-password",
+    };
+    const yaml = emailYaml(envUserEmail);
+    const worker = loadConfig(env, { yaml, profile: "worker" });
+    expect(worker.notify.email?.smtp?.user).toBe(user);
+    expect(worker.secrets.smtpPassword).toBe(env.DOPUSK_SMTP_PASSWORD);
+    expect(worker.secretPresence.RELAY_ACCOUNT).toBe(true);
+    expect(getConfigSecretValues(worker)).toContain(user);
+    const printed = formatConfigForPrint(worker);
+    expect(printed).toContain("userEnv: RELAY_ACCOUNT");
+    expect(printed).not.toContain("account-id-35c29c");
+
+    const warnings: string[] = [];
+    const api = loadConfig(
+      { ...env, DOPUSK_AUTH_SECRET: "session", DOPUSK_OIDC_CLIENT_SECRET: "oidc" },
+      { yaml, profile: "api", warn: (message) => warnings.push(message) },
+    );
+    expect(api.notify.email?.smtp?.user).toBeUndefined();
+    expect(warnings.join("\n")).toContain("SMTP user env var RELAY_ACCOUNT");
+    expect(warnings.join("\n")).not.toContain(user);
+    expect(loadConfig({}, { yaml }).notify.email?.smtp?.user).toBeUndefined();
+    expect(
+      loadConfig(workerEnv, {
+        yaml: emailYaml(envUserEmail.replace("enabled: true", "enabled: false")),
+        profile: "worker",
+      }).notify.email?.smtp?.user,
+    ).toBeUndefined();
+  });
+
+  it("requires the referenced SMTP user and password for the worker", () => {
+    const yaml = emailYaml(envUserEmail);
+    expect(() =>
+      loadConfig(
+        { ...workerEnv, RELAY_ACCOUNT: " ", DOPUSK_SMTP_PASSWORD: "relay-password" },
+        { yaml, profile: "worker" },
+      ),
+    ).toThrow(/notify\.email\.smtp\.userEnv: .*RELAY_ACCOUNT/);
+    expect(() =>
+      loadConfig({ ...workerEnv, RELAY_ACCOUNT: "mailer" }, { yaml, profile: "worker" }),
+    ).toThrow(/notify\.email\.smtp\.passwordEnv/);
+  });
+
+  it("rejects two SMTP user sources with a configuration issue code", () => {
+    let caught: unknown;
+    try {
+      loadConfig({}, { yaml: emailYaml(`${enabledEmail}\n      userEnv: RELAY_ACCOUNT`) });
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(caught).toBeInstanceOf(ConfigError);
+    expect((caught as ConfigError).issues).toContainEqual(
+      expect.objectContaining({
+        path: "notify.email.smtp.userEnv",
+        code: "smtp_user_source_conflict",
+      }),
+    );
   });
 });
 

@@ -63,7 +63,8 @@ Chart создаёт для `worker` отдельный ServiceAccount с име
 | | `GITLAB_ADMIN_TOKEN` | `worker` | Токен выделенной учётной записи администратора GitLab |
 | | `DOPUSK_GOOGLE_WORKSPACE_KEY` | `worker` | JSON служебной учётной записи Google Workspace, если настроен коннектор |
 | | `DOPUSK_NOTIFY_WEBHOOK_URL` | `worker` | Входящий webhook мессенджера или webhook-канала; только когда канал в `notify.channels` называет эту переменную. Без каналов Secret не нуждается в webhook |
-| | `DOPUSK_SMTP_PASSWORD` | `worker` | Пароль учётной записи SMTP-релея; только с `notify.email.enabled`, SMTP `user` и `secrets.worker.smtp.enabled`. Релей без аутентификации не нуждается в ключе |
+| | `DOPUSK_SMTP_USER` | `worker` | Пример имени переменной логина SMTP-релея. Используется, если почта включена и `notify.email.smtp.userEnv` указывает на эту переменную |
+| | `DOPUSK_SMTP_PASSWORD` | `worker` | Пароль учётной записи SMTP-релея. Используется с `notify.email.enabled`, одним из полей SMTP `user` или `userEnv` и `secrets.worker.smtp.enabled` |
 | `dopusk-migrate-secrets` | `DOPUSK_DATABASE_URL` | `migrate` | Строка подключения владельца схемы |
 
 Имена Secret, их ключей и переменных коннекторов — это values (`secrets.*`, `systems[].secrets`); в таблице — значения по умолчанию, которые сохраняют примеры. База не хранит секретов.
@@ -555,7 +556,7 @@ networkPolicy:
 ```
 
 - **Релей, порт и режим TLS.** Используйте релей инсталляции (или корпоративный), который принимает почту из кластера. Режим следует порту: `starttls` на 587, `tls` (неявный TLS) на 465, `none` — только для доверенного релея внутри сети на 25 или локальном порту. Сертификат релея должен быть доверенным для образа; для частного CA смонтируйте его через `worker.extraVolumes` и задайте `NODE_EXTRA_CA_CERTS` через `worker.extraEnv`, как в [Дополнительных переменных и томах](#дополнительные-переменные-и-тома).
-- **Пароль.** Ключ `DOPUSK_SMTP_PASSWORD` идёт в Secret `worker` (см. [секреты](#секреты) и `externalsecret.example.yaml`); `secrets.worker.smtp.existingSecret`, `key` и `envName` указывают на другой Secret, ключ или имя переменной. При SMTP `user` без пароля `worker` останавливается на старте и пишет в лог имя недостающей переменной; `api` только предупреждает, когда видит переменную. Без `user` релей используется без аутентификации и ключ не нужен.
+- **Логин и пароль SMTP.** Укажите логин в `notify.email.smtp.user` или задайте `notify.email.smtp.userEnv: DOPUSK_SMTP_USER`, если логин хранится в Secret. Для передачи пароля включите `secrets.worker.smtp.enabled`. Оба значения берутся из `secrets.worker.smtp.existingSecret`, а если это поле пустое, из `secrets.worker.existingSecret`. По умолчанию ключ логина совпадает с именем переменной. Другой ключ можно задать через `secrets.worker.smtp.userKey`. Ключ и переменная пароля по умолчанию называются `DOPUSK_SMTP_PASSWORD`. Их можно переопределить полями `key` и `envName` в той же секции. Если настроенные учётные данные отсутствуют, `worker` останавливается при запуске и сообщает имя переменной. Для релея без аутентификации опустите `user` и `userEnv` и оставьте передачу пароля выключенной.
 - **Отправитель.** `from` — адрес с необязательным отображаемым именем. Домен адреса принадлежит инсталляции: опубликуйте SPF-запись, разрешающую релей, подписывайте почту DKIM на релее и добавьте политику DMARC; без этого почтовые клиенты относят письма в спам. dopusk отправляет от адреса как есть и ставит `Auto-Submitted: auto-generated` и `Message-ID` вида `<notification.<id>@<domain of from>>`.
 - **Исходящий трафик.** NetworkPolicy `worker` разрешает только перечисленных пиров: добавьте адрес и порт релея в `networkPolicy.worker.egress`. Без правила письма остаются в состоянии `failed` после окна повторов. NetworkPolicy не знает имён хостов: укажите CIDR адреса релея.
 - **Язык.** Письмо следует языку получателя, а при его отсутствии — языку по умолчанию (**«Настройки»**).
@@ -674,7 +675,7 @@ kubectl -n dopusk exec deploy/dopusk-api -- dopusk admin reactivate <login>
 | `notify.routes` | `{}` | Событие → имя канала; `"*"` — маршрут по умолчанию |
 | `notify.email.enabled` | `false` | Письма участникам; см. [Почта](#почта). Выключено — не рендерится ничего, связанного с SMTP |
 | `notify.email.from` | пусто | Отправитель с необязательным отображаемым именем; обязателен, когда включено |
-| `notify.email.smtp.host`, `.port`, `.security`, `.user` | пусто, `587`, `starttls`, пусто | SMTP-релей: хост (обязателен, когда включено), порт, `starttls`, `tls` или `none` и учётная запись (пусто — без аутентификации) |
+| `notify.email.smtp.host`, `.port`, `.security`, `.user`, `.userEnv` | пусто, `587`, `starttls`, пусто, пусто | Хост SMTP-релея (обязателен, когда почта включена), порт, режим TLS (`starttls`, `tls` или `none`), логин или имя переменной логина. Для релея без аутентификации опустите оба поля логина |
 | `observability.otlpEndpoint` | пусто | OTLP-эндпоинт для трейсов; пусто выключает экспорт |
 | `observability.metricsPort` | `9464` | Порт `/metrics` на `api` и `worker` |
 
@@ -694,7 +695,7 @@ kubectl -n dopusk exec deploy/dopusk-api -- dopusk admin reactivate <login>
 | `secrets.worker.databaseUrlKey` | `DOPUSK_DATABASE_URL` | Ключ со строкой подключения роли приложения |
 | `secrets.worker.stringData` | `{}` | Ключ → значение Secret `worker`; только с `secrets.create: true` |
 | `secrets.worker.connectorKeys` | `{}` | На переменную (`existingSecret`, `key`), когда секрет коннектора или webhook канала лежит в другом Secret или под другим ключом |
-| `secrets.worker.smtp` | выключено | `enabled`, `existingSecret` (пусто — Secret `worker`), `key` и `envName` (оба `DOPUSK_SMTP_PASSWORD`): пароль SMTP для `worker`, используется при `notify.email.enabled` |
+| `secrets.worker.smtp` | выключено | Из `existingSecret` читаются оба настроенных значения, при пустом поле используется Secret `worker`. `userKey` по умолчанию совпадает с именем переменной логина. `enabled` включает передачу пароля, его `key` и `envName` по умолчанию равны `DOPUSK_SMTP_PASSWORD` |
 | `secrets.migrate.existingSecret` | `dopusk-migrate-secrets` | Secret `migrate` |
 | `secrets.migrate.databaseUrlKey` | `DOPUSK_DATABASE_URL` | Ключ со строкой подключения владельца схемы |
 | `secrets.migrate.stringData` | `{}` | Ключ → значение Secret `migrate`; только с `secrets.create: true` |

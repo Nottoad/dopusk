@@ -70,8 +70,17 @@ spec:
                   name: {{ $override.existingSecret | default $.Values.secrets.worker.existingSecret }}
                   key: {{ $override.key | default $envName }}
             {{- end }}
-            {{- if include "dopusk.smtpSecretActive" . }}
             {{- $smtp := .Values.secrets.worker.smtp }}
+            {{- $emailSmtp := .Values.notify.email.smtp | default dict }}
+            {{- $smtpUserEnv := $emailSmtp.userEnv }}
+            {{- if and .Values.notify.email.enabled $smtpUserEnv }}
+            - name: {{ $smtpUserEnv | quote }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $smtp.existingSecret | default .Values.secrets.worker.existingSecret }}
+                  key: {{ $smtp.userKey | default $smtpUserEnv | quote }}
+            {{- end }}
+            {{- if include "dopusk.smtpSecretActive" . }}
             - name: {{ $smtp.envName }}
               valueFrom:
                 secretKeyRef:

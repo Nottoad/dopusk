@@ -145,4 +145,5 @@ notify:
       security: starttls
       # With a user, the password is read from the worker environment variable below.
       user: dopusk
+      # userEnv: DOPUSK_SMTP_USER  # Use in place of user when the login comes from a secret.
       passwordEnv: DOPUSK_SMTP_PASSWORD
