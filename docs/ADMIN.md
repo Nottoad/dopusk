@@ -158,6 +158,8 @@ For GitLab, configure at least one of `connection.scope.groups`, `connection.sco
 
 The preview suggests the most frequent supported level among direct human members as the catalog default. An object without a supported member level needs an explicit selection. When `connection.scope.usernamePrefix` is set, the preview and import use only matching member logins. Planner and Security Manager are not supported.
 
+Member import skips accounts GitLab identifies as bots or internal users. They count toward **Grants skipped**. Reconciliation also skips their memberships.
+
 Import stores each GitLab member’s actual level on the grant when it is within the allowed range. Members outside the range can appear as extra access during reconciliation.
 
 **Accept** records extra GitLab access with its actual level when allowed by the catalog item. If the level is outside the allowed range, dopusk returns `level_not_allowed`.
