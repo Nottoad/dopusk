@@ -195,6 +195,8 @@ Effective reconciliation mode for an access item is the lowest of three levels (
 > [!WARNING]
 > Before switching any group or system to `enforce`, keep it in `observe` first (at least 3 days for initial pilot groups) and resolve every open drift item. `enforce` has no safety brake: on the next reconciliation run it automatically removes extra access in target systems and re-grants missing access.
 
+In effective `enforce`, dopusk recreates deleted Keycloak groups at their catalog paths, adds missing direct realm and client roles, and removes extra direct roles. Reconciliation restores active memberships after the next successful snapshot that contains the group. When applying the group settings fails permanently or exhausts retries, the drift item shows the reason and automatic retries pause until the observed details change. Before upgrading, set `DOPUSK_RECONCILE_CEILING=observe`, wait for a successful snapshot, and review the **Group settings** drift items before removing the override.
+
 ### Reviewing drift
 
 Open **Reconciliation** (`/drift`) to inspect system summaries and open drift items (tabs: **Drift**, **Closed**, **Runs**):
