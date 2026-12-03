@@ -5,7 +5,7 @@ import { Migrator } from "kysely/migration";
 import { TSFileMigrationProvider } from "kysely-ctl";
 import { migrateToLatest } from "../src/index";
 
-it("renames the GitLab entitlement level on a populated database and restores it on rollback", async () => {
+it("renames GitLab entitlement and membership levels on upgrade and restores them on rollback", async () => {
   const { ownerDb: db, stop } = await createTestDatabase();
   try {
     const migrator = new Migrator({
@@ -44,9 +44,45 @@ it("renames the GitLab entitlement level on a populated database and restores it
       ])
       .execute();
 
+    const membership = { accessLevel: "maintainer", expiresAt: "2027-01-15" };
+    const membershipWithoutLevel = { expiresAt: "2027-02-01" };
+    const account = { accessLevel: "guest" };
+    const keycloakMembership = { accessLevel: "reporter" };
+    await db
+      .insertInto("external_object")
+      .values([
+        {
+          system_id: gitlab.id,
+          kind: "membership",
+          external_id: "1",
+          parent_external_id: group.object,
+          attrs: membership,
+        },
+        {
+          system_id: gitlab.id,
+          kind: "membership",
+          external_id: "2",
+          parent_external_id: project.object,
+          attrs: membershipWithoutLevel,
+        },
+        { system_id: gitlab.id, kind: "account", external_id: "3", attrs: account },
+        {
+          system_id: keycloak.id,
+          kind: "membership",
+          external_id: "4",
+          parent_external_id: otherConnector.object,
+          attrs: keycloakMembership,
+        },
+      ])
+      .execute();
+
     const readRefs = async () =>
       (await db.selectFrom("entitlement").select("external_ref").orderBy("code").execute()).map(
         (row) => row.external_ref,
+      );
+    const readAttrs = async () =>
+      (await db.selectFrom("external_object").select("attrs").orderBy("external_id").execute()).map(
+        (row) => row.attrs,
       );
 
     await migrateToLatest(db);
@@ -56,10 +92,22 @@ it("renames the GitLab entitlement level on a populated database and restores it
       noLevel,
       otherConnector,
     ]);
+    expect(await readAttrs()).toEqual([
+      { level: "maintainer", expiresAt: membership.expiresAt },
+      membershipWithoutLevel,
+      account,
+      keycloakMembership,
+    ]);
 
     const rollback = await migrator.migrateTo(previousMigration);
     if (rollback.error) throw rollback.error;
     expect(await readRefs()).toEqual([group, project, noLevel, otherConnector]);
+    expect(await readAttrs()).toEqual([
+      membership,
+      membershipWithoutLevel,
+      account,
+      keycloakMembership,
+    ]);
   } finally {
     await stop();
   }

@@ -57,7 +57,7 @@ Let scheduled snapshot refreshes and reconciliation runs collect drift in `obser
 
 For GitLab, a database uniqueness constraint (`entitlement_object_uq` on `(system_id, external_ref->>'object')`) permits only one catalog entitlement per `group:<path>` or `project:<path>`, each with one fixed `level` (**one object — one level**). Keep `reconcileCeiling: observe` on GitLab (or narrow `connection.scope`) if managed groups contain members at other access levels that must not be overwritten or downgraded under `enforce`.
 
-Refresh the GitLab snapshot after upgrading through migration 010 so membership levels are available for reconciliation and imports.
+Migration 010 carries saved GitLab membership levels forward with the catalog references. Reconciliation, drift acceptance, and member imports can use those levels before the next snapshot refresh.
 
 ### Step 4: Enable `enforce` Selectively
 
