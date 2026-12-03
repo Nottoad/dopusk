@@ -1,29 +1,18 @@
+import { paramIdSchema } from "@dopusk/contract";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { z } from "zod";
-import {
-  type MyAccessFilter,
-  type MyAccessTab,
-  MyAccessView,
-} from "../features/my-access/MyAccessView";
+import { MyAccessView } from "../features/my-access/MyAccessView";
 import { useSetupAutoOpen } from "../features/setup/useSetupAutoOpen";
-
-export interface MyAccessSearch {
-  tab?: MyAccessTab;
-  q?: string;
-  filter?: MyAccessFilter;
-  extend?: number;
-}
 
 const myAccessSearchSchema = z.object({
   tab: z.enum(["active", "history"]).optional().catch(undefined),
   q: z.string().optional().catch(undefined),
   filter: z.enum(["all", "expiring", "privileged"]).optional().catch(undefined),
-  extend: z.coerce.number().int().positive().optional().catch(undefined),
+  extend: paramIdSchema.optional().catch(undefined),
 });
 
 export const Route = createFileRoute("/")({
-  validateSearch: (search: Record<string, unknown>): MyAccessSearch =>
-    myAccessSearchSchema.parse(search),
+  validateSearch: myAccessSearchSchema,
   component: MyAccessRoute,
 });
 

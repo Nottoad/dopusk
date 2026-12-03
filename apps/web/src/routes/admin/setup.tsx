@@ -1,18 +1,14 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { z } from "zod";
 import { SetupView } from "../../features/setup/SetupView";
-import { SETUP_STEPS, type SetupStep } from "../../features/setup/setupModel";
-
-export interface SetupSearch {
-  step: SetupStep;
-}
+import { SETUP_STEPS } from "../../features/setup/setupModel";
 
 const setupSearchSchema = z.object({
-  step: z.enum(SETUP_STEPS).catch("sign-in"),
+  step: z.enum(SETUP_STEPS).default("sign-in").catch("sign-in"),
 });
 
 export const Route = createFileRoute("/admin/setup")({
-  validateSearch: (search: Record<string, unknown>): SetupSearch => setupSearchSchema.parse(search),
+  validateSearch: setupSearchSchema,
   component: SetupRoute,
 });
 
