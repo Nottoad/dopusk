@@ -15,6 +15,11 @@ const catalogSearchSchema = z.object({
   for: catalogListQuerySchema.shape.for.catch(undefined),
   panel: z.enum(["cart", "holders", "sessions"]).optional().catch(undefined),
   holdersId: paramIdSchema.optional().catch(undefined),
+  // The router's search parser hands a lone id as a number and its own URL form as an array.
+  items: z
+    .preprocess((val) => String(val).split(","), z.array(paramIdSchema))
+    .optional()
+    .catch(undefined),
 });
 
 export const Route = createFileRoute("/catalog/")({

@@ -19,7 +19,7 @@ import {
   Tag,
   XIcon,
 } from "@dopusk/ui";
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { createColumnHelper, tableFeatures, useTable } from "@tanstack/react-table";
 import { Fragment, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -27,6 +27,7 @@ import { ApiError, getErrorDisplay } from "../../lib/errors";
 import { useI18n } from "../../lib/i18n";
 import {
   canRequestForOthers,
+  catalogDetailQueryOptions,
   catalogListQueryOptions,
   effectiveSettingsQueryOptions,
   meQueryOptions,
@@ -58,6 +59,7 @@ export interface CatalogViewSearchState {
   for?: number;
   panel?: "cart" | "holders";
   holdersId?: number;
+  items?: number[];
 }
 
 interface CatalogPickerProps {
@@ -335,6 +337,42 @@ export function CatalogView({
       onUpdateSearch((prev) => ({ ...prev, panel: "cart", holdersId: undefined }));
     }
   };
+
+  // "Request again" arrives as ?items=<ids>: the items join the draft, then step 1 opens.
+  const requestAgainIds = search.items;
+  const requestAgainQueries = useQueries({
+    queries: [...new Set(requestAgainIds ?? [])].map((id) => catalogDetailQueryOptions(id)),
+  });
+  const handledRequestAgainRef = useRef<string | undefined>(undefined);
+
+  useEffect(() => {
+    if (!requestAgainIds?.length) {
+      handledRequestAgainRef.current = undefined;
+      return;
+    }
+    const key = requestAgainIds.join(",");
+    if (!me || handledRequestAgainRef.current === key) return;
+    const settled = requestAgainQueries.every(
+      (query) => !query.isFetching && (query.isSuccess || query.isError),
+    );
+    if (!settled) return;
+    handledRequestAgainRef.current = key;
+    const found = requestAgainQueries.flatMap((query) => (query.isSuccess ? [query.data] : []));
+    if (found.length > 0) {
+      updateDraft((prev) => ({
+        ...prev,
+        items: [
+          ...prev.items,
+          ...found
+            .filter((item) => !prev.items.some((existing) => existing.entitlementId === item.id))
+            .map(catalogItemToDraftItem),
+        ],
+      }));
+    }
+    onUpdateSearch((prev) => ({ ...prev, panel: "cart", holdersId: undefined, items: undefined }), {
+      replace: true,
+    });
+  }, [me, requestAgainIds, requestAgainQueries, updateDraft, onUpdateSearch]);
 
   const handleRemoveFromCart = (entitlementId: number) => {
     updateDraft((prev) => ({
