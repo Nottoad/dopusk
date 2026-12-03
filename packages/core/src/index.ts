@@ -254,6 +254,7 @@ export {
   type RequestSshCertificateInput,
   requestSshCertificate,
 } from "./ssh/certificates";
+export { getSshCa, listSshCertificates } from "./ssh/read";
 export {
   getTaskStatus,
   requestSystemCheck,

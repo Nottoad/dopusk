@@ -81,6 +81,18 @@ export const ROUTES = {
     access: "requester_or_admin",
     caller: "requester, admin",
   },
+  "ssh.create": {
+    method: "POST",
+    path: "/api/ssh/certificates",
+    access: "authenticated",
+    caller: "all",
+  },
+  "ssh.list": {
+    method: "GET",
+    path: "/api/ssh/certificates",
+    access: "authenticated",
+    caller: "all",
+  },
 
   "catalog.list": {
     method: "GET",
@@ -189,6 +201,12 @@ export const ROUTES = {
     path: "/api/systems/:code/icon",
     access: "authenticated",
     caller: "all",
+  },
+  "systems.sshCa": {
+    method: "GET",
+    path: "/api/systems/:code/ssh-ca",
+    access: "admin",
+    caller: "admin",
   },
 
   "requests.create": {

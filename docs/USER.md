@@ -16,7 +16,7 @@ Open the account menu in the header and choose **My sessions** to see your devic
 
 - **With an expiry date:** dopusk sends reminders before expiry (by default 14, 7, and 1 days prior). Click **Extend** (or open the **Now** block when an item expires soon) to choose a new duration up to the allowed maximum and send an extension request. Once submitted, the grant shows **Extension pending**.
 - **No expiry:** requires no extension.
-- **Give up access:** open the `⋯` menu on an active item to return access early. Access is revoked immediately in the target system and moves to the **History** tab.
+- **Give up access:** open the `⋯` menu on an active item to return access early. The grant moves to the **History** tab.
 - **History:** shows revoked, expired, and given-up access with the revocation reason. Revoked access can only be restored with a new request.
 
 ![My access](screens/02-my-access.png)
@@ -31,7 +31,7 @@ For access with multiple levels, request another level on the active grant. Incr
 
    ```sh
    ssh-keygen -L -f ~/.ssh/dopusk-cert.pub
-   ssh -i ~/.ssh/id_ed25519 -o CertificateFile=~/.ssh/dopusk-cert.pub deploy@web.example.com
+   ssh -l deploy -i ~/.ssh/id_ed25519 -o CertificateFile=~/.ssh/dopusk-cert.pub web.example.com
    ```
 
 Request a fresh certificate when the current one expires. Its lifetime is limited by the system's certificate lifetime and the earliest expiry of the grants it uses. Giving up access stops new issuance immediately. A certificate already issued can still start a session until its displayed expiry.

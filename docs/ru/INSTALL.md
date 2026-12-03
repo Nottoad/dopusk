@@ -435,7 +435,7 @@ AuthorizedPrincipalsFile /etc/ssh/auth_principals/%u
 
 Поместите `caPublicKey` и все `additionalTrustedKeys` в `/etc/ssh/dopusk_user_ca.pub`, по одному ключу на строку. Для каждой локальной учётной записи создайте файл разрешённых имён (principals) с владельцем `root:root` и режимом `0644`. Например, на машинах группы `web-prod` запишите `web-prod.deploy` в `/etc/ssh/auth_principals/deploy`. Создавайте локальные учётные записи и управляйте правилами `sudo` через конфигурацию инфраструктуры. Перед перезагрузкой конфигурации `sshd` проверьте синтаксис через `sshd -t` и наличие обеих настроек в выводе `sshd -T`. Храните аварийный ключ или учётную запись SSH вне dopusk, чтобы сохранить доступ при недоступности выпуска сертификатов.
 
-Плановая ротация и экстренный отзыв доверия описаны в [ADR-0008](../adr/0008-ssh-certificate-authority.md) и [инструкции на случай компрометации](../runbooks/credential-compromise.md#compromised-ssh-certificate-authority).
+Плановая ротация и экстренный отзыв доверия описаны в [ADR-0008](../adr/0008-ssh-certificate-authority.md) и [инструкции на случай компрометации](runbooks/credential-compromise.md).
 
 ## Публикация панели
 

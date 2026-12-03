@@ -54,8 +54,6 @@ export const sshCertificateListResponseSchema = createListResponseSchema(
 );
 export type SshCertificateListResponse = z.infer<typeof sshCertificateListResponseSchema>;
 
-export const sshCaParamsSchema = z.object({ id: paramCodeSchema });
-
 export const sshCaResponseSchema = z.object({
   caPublicKey: z.string().min(1),
   additionalTrustedKeys: z.array(z.string().min(1)),

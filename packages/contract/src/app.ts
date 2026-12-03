@@ -204,6 +204,16 @@ import {
   setupStateResponseSchema,
 } from "./schemas/setup";
 import {
+  type ListSshCertificatesQuery,
+  listSshCertificatesQuerySchema,
+  type RequestSshCertificateBody,
+  requestSshCertificateBodySchema,
+  type SshCaResponse,
+  type SshCertificateListResponse,
+  sshCaResponseSchema,
+  sshCertificateListResponseSchema,
+} from "./schemas/ssh";
+import {
   type AdminSystemsListResponse,
   adminSystemsListResponseSchema,
   type SystemObjectsQuery,
@@ -255,6 +265,14 @@ export interface ContractHandlers {
   >;
   "me.revokeOtherSessions": RouteHandler<HandlerBaseContext, RevokeSessionsResponse>;
   "tasks.get": RouteHandler<HandlerBaseContext & { params: { id: number } }, TaskResponse>;
+  "ssh.create": RouteHandler<
+    HandlerBaseContext & { body: RequestSshCertificateBody },
+    TaskAccepted
+  >;
+  "ssh.list": RouteHandler<
+    HandlerBaseContext & { query: ListSshCertificatesQuery },
+    SshCertificateListResponse
+  >;
 
   "catalog.list": RouteHandler<
     HandlerBaseContext & { query: CatalogListQuery },
@@ -322,6 +340,7 @@ export interface ContractHandlers {
   >;
   "systems.list": RouteHandler<HandlerBaseContext, SystemsListResponse>;
   "systems.icon": RouteHandler<HandlerBaseContext & { params: { code: string } }, Response>;
+  "systems.sshCa": RouteHandler<HandlerBaseContext & { params: { code: string } }, SshCaResponse>;
 
   "requests.create": RouteHandler<HandlerBaseContext & { body: CreateRequestBody }, RequestDetail>;
   "requests.list": RouteHandler<
@@ -574,6 +593,20 @@ function registerRoutes(
         response: withErrors(200, taskResponseSchema),
       },
     )
+    .post(
+      "/ssh/certificates",
+      async ({ request, headers, body, status }) =>
+        status(202, await getHandler("ssh.create")({ request, headers, body })),
+      { body: requestSshCertificateBodySchema, response: withErrors(202, taskAcceptedSchema) },
+    )
+    .get(
+      "/ssh/certificates",
+      ({ request, headers, query }) => getHandler("ssh.list")({ request, headers, query }),
+      {
+        query: listSshCertificatesQuerySchema,
+        response: withErrors(200, sshCertificateListResponseSchema),
+      },
+    )
     .get(
       "/catalog",
       ({ request, headers, query }) => getHandler("catalog.list")({ request, headers, query }),
@@ -724,6 +757,11 @@ function registerRoutes(
         params: systemCodeParamsSchema,
         response: errorOnlyResponses,
       },
+    )
+    .get(
+      "/systems/:code/ssh-ca",
+      ({ request, headers, params }) => getHandler("systems.sshCa")({ request, headers, params }),
+      { params: systemCodeParamsSchema, response: withErrors(200, sshCaResponseSchema) },
     )
     .post(
       "/requests",
