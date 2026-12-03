@@ -326,7 +326,7 @@ export interface VpnDevice {
   origin: string;
   person_id: Int8;
   protocol: string;
-  public_key: string;
+  public_key: string | null;
   revoked_at: Timestamp | null;
   system_id: Int8;
 }

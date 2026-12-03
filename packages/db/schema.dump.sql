@@ -879,7 +879,7 @@ CREATE TABLE public.vpn_device (
     protocol text NOT NULL,
     name text NOT NULL,
     origin text NOT NULL,
-    public_key text NOT NULL,
+    public_key text,
     address inet,
     cert_serial text,
     certificate text,
@@ -898,7 +898,9 @@ CREATE TABLE public.vpn_device (
     CONSTRAINT vpn_device_emailed_openvpn_check CHECK (((protocol <> 'openvpn'::text) OR (origin <> 'emailed'::text) OR (cert_serial IS NOT NULL))),
     CONSTRAINT vpn_device_name_check CHECK (((char_length(name) >= 1) AND (char_length(name) <= 64))),
     CONSTRAINT vpn_device_origin_check CHECK ((origin = ANY (ARRAY['browser'::text, 'own_key'::text, 'emailed'::text, 'imported'::text]))),
-    CONSTRAINT vpn_device_protocol_check CHECK ((protocol = ANY (ARRAY['wireguard'::text, 'amneziawg'::text, 'openvpn'::text])))
+    CONSTRAINT vpn_device_peer_origin_check CHECK (((protocol = 'openvpn'::text) OR (origin = ANY (ARRAY['emailed'::text, 'imported'::text])))),
+    CONSTRAINT vpn_device_protocol_check CHECK ((protocol = ANY (ARRAY['wireguard'::text, 'amneziawg'::text, 'openvpn'::text]))),
+    CONSTRAINT vpn_device_public_key_required_check CHECK (((public_key IS NOT NULL) OR ((protocol = 'openvpn'::text) AND (origin = 'imported'::text))))
 );
 
 

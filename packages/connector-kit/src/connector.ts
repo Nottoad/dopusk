@@ -124,13 +124,20 @@ export interface ExternalMember {
 export interface GrantOptions {
   readonly expiresAt?: Date;
   readonly level?: string;
-  readonly devices?: readonly {
-    readonly id: string;
-    readonly protocol: "wireguard" | "amneziawg" | "openvpn";
-    readonly publicKey: string;
-    readonly address?: string;
-    readonly certificate?: { readonly serial: string; readonly notAfter: Date };
-  }[];
+  readonly devices?: readonly (
+    | {
+        readonly id: string;
+        readonly protocol: "wireguard" | "amneziawg";
+        readonly publicKey: string;
+        readonly address: string;
+      }
+    | {
+        readonly id: string;
+        readonly protocol: "openvpn";
+        readonly publicKey?: string;
+        readonly certificate?: { readonly serial: string; readonly notAfter: Date };
+      }
+  )[];
 }
 
 export type MutationResult =

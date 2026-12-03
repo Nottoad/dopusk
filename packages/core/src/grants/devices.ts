@@ -17,15 +17,23 @@ export async function readActiveGrantDevices(
     .$narrowType<{ protocol: GrantDevice["protocol"] }>()
     .execute();
 
-  return rows.map(({ id, protocol, public_key, address, cert_serial, cert_not_after }) => ({
-    id,
-    protocol,
-    publicKey: public_key,
-    ...(address !== null ? { address } : {}),
-    ...(cert_serial !== null && cert_not_after !== null
-      ? { certificate: { serial: cert_serial, notAfter: cert_not_after } }
-      : {}),
-  }));
+  return rows.map(({ id, protocol, public_key, address, cert_serial, cert_not_after }) => {
+    if (protocol === "openvpn") {
+      return {
+        id,
+        protocol,
+        ...(public_key !== null ? { publicKey: public_key } : {}),
+        ...(cert_serial !== null && cert_not_after !== null
+          ? { certificate: { serial: cert_serial, notAfter: cert_not_after } }
+          : {}),
+      };
+    }
+
+    if (public_key === null || address === null) {
+      throw new Error(`VPN device ${id} is missing its public key or address`);
+    }
+    return { id, protocol, publicKey: public_key, address };
+  });
 }
 
 export async function revokeGrantDevices(

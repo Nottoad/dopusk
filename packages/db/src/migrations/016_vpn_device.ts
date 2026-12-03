@@ -46,7 +46,7 @@ export async function up<T>(db: Kysely<T>): Promise<void> {
       protocol       text NOT NULL CHECK (protocol IN ('wireguard', 'amneziawg', 'openvpn')),
       name           text NOT NULL CHECK (char_length(name) BETWEEN 1 AND 64),
       origin         text NOT NULL CHECK (origin IN ('browser', 'own_key', 'emailed', 'imported')),
-      public_key     text NOT NULL,
+      public_key     text,
       address        inet,
       cert_serial    text UNIQUE,
       certificate    text,
@@ -58,6 +58,10 @@ export async function up<T>(db: Kysely<T>): Promise<void> {
       CHECK ((protocol = 'openvpn') = (address IS NULL)),
       CHECK (protocol = 'openvpn' OR cert_serial IS NULL),
       CHECK (protocol = 'openvpn' OR public_key ~ '^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$'),
+      CONSTRAINT vpn_device_public_key_required_check
+        CHECK (public_key IS NOT NULL OR (protocol = 'openvpn' AND origin = 'imported')),
+      CONSTRAINT vpn_device_peer_origin_check
+        CHECK (protocol = 'openvpn' OR origin IN ('emailed', 'imported')),
       CHECK ((cert_serial IS NULL) = (cert_not_after IS NULL)),
       CHECK (certificate IS NULL OR cert_serial IS NOT NULL),
       CHECK (origin = 'imported' OR (certificate IS NULL) = (cert_serial IS NULL)),
