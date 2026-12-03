@@ -93,6 +93,17 @@ export async function checkKubernetes(
   const warnings = new Set<ConnectionCheckWarning>();
   const missingPermissions = new Set<ConnectionCheckPermission>();
   const namespaces = [...new Set(connection.scope.namespaces)];
+  const required: readonly (ResourceAttributes & { permission: ConnectionCheckPermission })[] = [
+    { verb: "list", resource: "rolebindings", permission: "groups_view_members" },
+    { verb: "create", resource: "rolebindings", permission: "groups_manage_memberships" },
+    { verb: "delete", resource: "rolebindings", permission: "groups_manage_memberships" },
+    ...connection.levels.map((name) => ({
+      verb: "bind",
+      resource: "clusterroles",
+      name,
+      permission: "roles_bind" as const,
+    })),
+  ];
   const credentialExpiresAt = credentialExpiry(token);
   let version: string | undefined;
   try {
@@ -105,18 +116,15 @@ export async function checkKubernetes(
     }
 
     for (const namespace of namespaces) {
-      if ((await probeNamedRead(() => http.namespaceExists(namespace))) !== "found") {
-        missingPermissions.add("groups_view");
-      }
+      const outcome = await probeNamedRead(() => http.namespaceExists(namespace));
+      if (outcome === "denied") missingPermissions.add("groups_view");
+      if (outcome === "missing") warnings.add("unexpected_response");
       const rules = await http.rules(namespace);
-      if (!hasRule(rules, "list", "rolebindings")) {
-        missingPermissions.add("groups_view_members");
-      }
-      if (!["create", "delete"].every((verb) => hasRule(rules, verb, "rolebindings"))) {
-        missingPermissions.add("groups_manage_memberships");
-      }
-      if (!connection.levels.every((level) => hasRule(rules, "bind", "clusterroles", level))) {
-        missingPermissions.add("roles_bind");
+      for (const { permission, ...attributes } of required) {
+        const allowed = rules
+          ? hasRule(rules, attributes.verb, attributes.resource, attributes.name)
+          : await http.allowed({ ...attributes, group: rbacGroup, namespace });
+        if (!allowed) missingPermissions.add(permission);
       }
     }
 

@@ -201,7 +201,7 @@ export class KubernetesHttp {
     }
   }
 
-  async rules(namespace: string): Promise<readonly ResourceRule[]> {
+  async rules(namespace: string): Promise<readonly ResourceRule[] | undefined> {
     const { status } = await this.request(
       new URL(`apis/${authorizationGroup}/selfsubjectrulesreviews`, this.base),
       rulesReviewSchema,
@@ -213,7 +213,7 @@ export class KubernetesHttp {
         },
       },
     );
-    if (status.incomplete || status.evaluationError) throw invalidResponse();
+    if (status.incomplete || status.evaluationError) return undefined;
     return status.resourceRules ?? [];
   }
 

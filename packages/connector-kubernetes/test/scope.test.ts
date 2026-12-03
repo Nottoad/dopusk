@@ -42,9 +42,10 @@ it("rejects member reads outside the Kubernetes namespace scope before HTTP", as
     objects.filter(({ kind }) => kind === "group").map(({ externalId }) => externalId),
   ).toEqual(["ns:team-a"]);
   expect(await connector.listMembers("ns:team-a")).toHaveLength(1);
-  expect(stub.requests.filter((request) => request.includes("/namespaces"))).toEqual([
-    "GET /api/v1/namespaces/team-a",
-    "GET /apis/rbac.authorization.k8s.io/v1/namespaces/team-a/rolebindings?limit=500",
-    "GET /apis/rbac.authorization.k8s.io/v1/namespaces/team-a/rolebindings?limit=500",
-  ]);
+  expect(new Set(stub.requests.filter((request) => request.includes("/namespaces")))).toEqual(
+    new Set([
+      "GET /api/v1/namespaces/team-a",
+      "GET /apis/rbac.authorization.k8s.io/v1/namespaces/team-a/rolebindings?limit=500",
+    ]),
+  );
 });

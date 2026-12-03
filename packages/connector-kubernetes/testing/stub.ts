@@ -57,6 +57,8 @@ interface StubOptions {
   readonly pageSize?: number;
   readonly failOnPage?: number;
   readonly rules?: readonly ResourceRule[];
+  readonly rulesIncomplete?: boolean;
+  readonly rulesEvaluationError?: string;
   readonly allowed?: (attributes: ResourceAttributes) => boolean;
 }
 
@@ -81,7 +83,7 @@ export function createKubernetesStub(options: StubOptions = {}) {
 
   function list(namespace: string, url: URL): Response {
     const selector = url.searchParams.get("labelSelector")?.split(",") ?? [];
-    const items = [...bindings.values()].filter(
+    const items = (namespaces.has(namespace) ? [...bindings.values()] : []).filter(
       (binding) =>
         binding.metadata.namespace === namespace &&
         selector.every((match) => {
@@ -139,7 +141,11 @@ export function createKubernetesStub(options: StubOptions = {}) {
     }
     if (method === "POST" && pathname === "/apis/authorization.k8s.io/v1/selfsubjectrulesreviews") {
       return Response.json({
-        status: { resourceRules: options.rules ?? defaultRules, incomplete: false },
+        status: {
+          resourceRules: options.rules ?? defaultRules,
+          incomplete: options.rulesIncomplete ?? false,
+          evaluationError: options.rulesEvaluationError,
+        },
       });
     }
     if (
@@ -153,9 +159,10 @@ export function createKubernetesStub(options: StubOptions = {}) {
       });
     }
     const [, namespace, name] = roleBindingPath.exec(pathname) ?? [];
-    if (!namespace || !namespaces.has(namespace)) return status(404, "NotFound");
-    const key = `${namespace}/${name}`;
+    if (!namespace) return status(404, "NotFound");
     if (method === "GET" && !name) return list(namespace, url);
+    if (!namespaces.has(namespace)) return status(404, "NotFound");
+    const key = `${namespace}/${name}`;
     if (method === "GET" && name) {
       const binding = bindings.get(key);
       return binding ? Response.json(binding) : status(404, "NotFound");

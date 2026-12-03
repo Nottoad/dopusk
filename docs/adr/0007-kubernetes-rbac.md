@@ -47,8 +47,11 @@ with active grants.
    ValidatingAdmissionPolicy to restrict service account creates and deletes
    to dopusk-owned bindings with an approved role and subject. Validate
    `oldObject` for deletes. The connection check reads named objects and uses
-   self-reviews to report missing or excessive RBAC permissions. Verify
-   admission separately on a test cluster.
+   self-reviews to report missing or excessive RBAC permissions. If a
+   SelfSubjectRulesReview is incomplete or reports an evaluation error, the
+   connector checks each required permission with SelfSubjectAccessReview.
+   Verify admission separately on a test cluster.
+   [SelfSubjectRulesReview](https://kubernetes.io/docs/reference/kubernetes-api/definitions/self-subject-rules-review-v1-authorization/)
    [Validating Admission Policy](https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/)
 5. **Thin HTTP client.** Use Bun's `fetch` with TLS verification and an optional
    public cluster CA. The worker receives the service account bearer token via
@@ -74,3 +77,8 @@ RoleBindings in managed namespaces. The connector observes direct users on
 ladder roles. Other RBAC roles, external group membership and cluster-wide
 grants can independently grant permissions. Verify the setup on a test
 cluster before enabling it in an installation. CI uses an in-memory API stub.
+
+Snapshot refresh reads RoleBindings during object discovery to collect accounts
+and group binding metadata. It reads them again for each namespace's direct
+membership. When all scoped namespaces exist, the refresh makes three reads per
+namespace plus one per ladder role before accounting for pagination.
