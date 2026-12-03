@@ -58,6 +58,15 @@ const PEOPLE: readonly DemoPerson[] = [
     team: PRODUCT,
   },
   {
+    id: 5,
+    login: "svc-gitlab-runner",
+    name: "GitLab CI Runner",
+    english: { login: "svc-gitlab-runner", name: "GitLab CI Runner" },
+    russian: { name: "GitLab CI Runner" },
+    title: { en: "CI Job Runner", ru: "Исполнитель задач CI" },
+    team: INFRASTRUCTURE,
+  },
+  {
     id: 6,
     login: "timur.akhmetov",
     name: "Timur Akhmetov",
@@ -176,13 +185,16 @@ const LAST_NAMES = [
   ["Marin", "Лапина", "lapina"],
 ] as const;
 
-const GENERATED_PEOPLE = Array.from({ length: 101 }, (_, index): DemoPerson => {
+const HOLDER_COUNT = 53;
+const USER_COUNT = 51;
+
+const GENERATED_PEOPLE = Array.from({ length: HOLDER_COUNT + USER_COUNT }, (_, index) => {
   const [first, russianFirst, firstLogin] =
     FIRST_NAMES[index % FIRST_NAMES.length] ?? FIRST_NAMES[0];
   const [last, russianLast, lastLogin] =
     LAST_NAMES[Math.floor(index / FIRST_NAMES.length)] ?? LAST_NAMES[0];
-  const holder = index < 53;
-  const number = holder ? index + 1 : index - 53 + 9;
+  const holder = index < HOLDER_COUNT;
+  const number = holder ? index + 1 : index - HOLDER_COUNT + 9;
   return {
     id: 1000 + index,
     login: `${holder ? "holder" : "user"}.${number}`,
@@ -260,7 +272,15 @@ export function demoPersonId(login: string, defaultId: number): number {
 }
 
 const LOGIN_FIELDS = new Set(["login", "actorLogin", "personLogin", "targetLogin"]);
-const NAME_FIELDS = new Set(["fullName", "name", "actorName", "personName", "targetName"]);
+const NAME_FIELDS = new Set([
+  "fullName",
+  "name",
+  "actorName",
+  "personName",
+  "targetName",
+  "approvedBy",
+  "person",
+]);
 
 function localizeField(key: string, value: string, locale: Locale): string {
   if (LOGIN_FIELDS.has(key)) {

@@ -275,4 +275,26 @@ describe("browser mocks shipped in the demo", () => {
     const card = personCardSchema.parse((await call(`/api/people/${participant?.id}`)).body);
     expect(card.person).toMatchObject(participant ?? {});
   });
+
+  it.each([
+    ["en", "Theo Georgiou", "theo.georgiou"],
+    ["ru", "Олег Кузнецов", "oleg.kuznetsov"],
+  ] as const)(
+    "shows the localized approver in audit details in %s",
+    async (locale, fullName, login) => {
+      await signInAs("admin", locale);
+      const approver = personCardSchema.parse((await call("/api/people/2")).body).person;
+      expect(approver).toMatchObject({ fullName, login });
+
+      const audit = auditListResponseSchema.parse((await call("/api/audit")).body);
+      const approvalEvents = audit.items.filter(
+        ({ details }) => typeof details.approvedBy === "string",
+      );
+      expect(approvalEvents.length).toBeGreaterThan(0);
+      for (const { details } of approvalEvents) {
+        expect(details.approvedBy).toBe(approver.fullName);
+      }
+      expect(approvalEvents.some(({ actorLogin }) => actorLogin === approver.login)).toBe(true);
+    },
+  );
 });
