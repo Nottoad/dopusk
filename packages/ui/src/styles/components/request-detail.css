@@ -108,7 +108,7 @@
 
   .request-stage-action a {
     text-decoration: underline;
-    text-underline-offset: 0.15em;
+    text-underline-offset: var(--underline-offset-relative);
   }
 
   .request-stage-steps {
@@ -195,7 +195,7 @@
     color: var(--muted);
   }
 
-  @media (width < 48rem) {
+  @variant max-md {
     .request-item-head {
       grid-template-columns: auto minmax(0, 1fr);
     }

@@ -2,19 +2,19 @@
   /* Buttons: 36, 44, 48 */
   .btn {
     flex: none;
-    height: 36px;
-    padding: 0 12px;
+    height: var(--size-36);
+    padding: 0 var(--size-12);
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 8px;
-    border: 1px solid transparent;
-    border-radius: 8px;
+    gap: var(--size-8);
+    border: var(--line-thin) solid transparent;
+    border-radius: var(--radius-sm);
     background: transparent;
     color: var(--ink);
     font-family: var(--fs);
-    font-size: 13px;
-    line-height: 20px;
+    font-size: var(--size-13);
+    line-height: var(--size-20);
     font-weight: 600;
     white-space: nowrap;
     max-width: 100%;
@@ -49,7 +49,7 @@
   }
 
   .btn.t.inline {
-    height: 24px;
+    height: var(--size-24);
     padding: 0;
     font-weight: 500;
   }
@@ -70,23 +70,23 @@
   }
 
   .btn.m {
-    height: 44px;
-    padding: 0 16px;
+    height: var(--size-44);
+    padding: 0 var(--size-16);
   }
 
   .btn.l {
-    height: 48px;
-    padding: 0 20px;
-    font-size: 15px;
+    height: var(--size-48);
+    padding: 0 var(--size-20);
+    font-size: var(--size-15);
   }
 
   .btn.i {
-    width: 36px;
+    width: var(--size-36);
     padding: 0;
   }
 
   .btn.i.m {
-    width: 44px;
+    width: var(--size-44);
   }
 
   .btn.s:hover:not(:disabled):not(.off),
@@ -108,20 +108,20 @@
     cursor: wait;
   }
 
-  @container app (max-width: 767px) {
+  @variant app-mobile {
     .btn {
-      height: 44px;
-      padding: 0 16px;
+      height: var(--size-44);
+      padding: 0 var(--size-16);
     }
 
     .btn.i {
-      width: 44px;
+      width: var(--size-44);
       padding: 0;
     }
 
     .btn.l {
-      height: 48px;
-      padding: 0 20px;
+      height: var(--size-48);
+      padding: 0 var(--size-20);
     }
   }
 }

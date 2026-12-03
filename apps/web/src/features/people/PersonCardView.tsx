@@ -245,7 +245,7 @@ function GrantsTable({
           const sys = grant.entitlement.system;
           const subtitle = `${sys.name} · ${grant.entitlement.code}`;
           return (
-            <div className="row" style={{ gap: 12, minWidth: 0 }}>
+            <div className="row gap-ui-12 min-w-0">
               <SystemMark
                 name={sys.name}
                 code={sys.code}
@@ -316,7 +316,7 @@ function GrantsTable({
         cell: ({ row }) => {
           const grant = row.original;
           return (
-            <div className="col" style={{ gap: 4 }}>
+            <div className="col gap-ui-4">
               <div>
                 {grant.origin === "import" ? (
                   <Tag>{t(getGrantOriginLabelKey(grant.origin))}</Tag>
@@ -475,7 +475,7 @@ function OwnsTable({ items }: { items: readonly OwnedResource[] }) {
           const item = row.original;
           const subtitle = `${item.system.name} · ${item.code}`;
           return (
-            <div className="row" style={{ gap: 12, minWidth: 0 }}>
+            <div className="row gap-ui-12 min-w-0">
               <SystemMark
                 name={item.system.name}
                 code={item.system.code}
@@ -572,7 +572,7 @@ function AccountsTable({ accounts }: { accounts: readonly ExternalAccount[] }) {
             ? t("people.accountOriginCreatedShort")
             : t("people.accountOriginLinkedShort");
           return (
-            <div className="row" style={{ gap: 12, minWidth: 0 }}>
+            <div className="row gap-ui-12 min-w-0">
               <SystemMark
                 name={account.system.name}
                 code={account.system.code}
@@ -939,7 +939,7 @@ export function PersonCardView({ personId, tab, onTabChange }: PersonCardViewPro
   const departmentRole = [person.team, person.title].filter(Boolean).join(" · ");
 
   return (
-    <div className="stack" style={{ gap: isCompact ? 16 : 24 }}>
+    <div className={["stack", isCompact ? "gap-ui-16" : "gap-ui-24"].join(" ")}>
       <PageHead
         crumbs={
           <>
@@ -949,14 +949,14 @@ export function PersonCardView({ personId, tab, onTabChange }: PersonCardViewPro
           </>
         }
         title={
-          <span className="row" style={{ gap: 12 }}>
+          <span className="row gap-ui-12">
             <Avatar
               seed={person.login}
               kind={mapPersonAvatarKind(person.kind)}
               size={56}
               label={person.fullName}
             />
-            <span style={{ minWidth: 0 }}>{person.fullName}</span>
+            <span className="min-w-0">{person.fullName}</span>
           </span>
         }
         lead={leadText}

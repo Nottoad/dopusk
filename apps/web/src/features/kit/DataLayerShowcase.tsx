@@ -165,7 +165,7 @@ export function DataLayerShowcase() {
           }
         />
         <PanelBody pad>
-          <div className="col" style={{ gap: 16 }}>
+          <div className="col gap-ui-16">
             <SnapshotData
               snapshotAt={FRESH_SNAPSHOT_AT}
               now={FRESH_SNAPSHOT_NOW}
@@ -198,7 +198,7 @@ export function DataLayerShowcase() {
           }
         />
         <PanelBody pad>
-          <div className="col" style={{ gap: 12 }}>
+          <div className="col gap-ui-12">
             <JobStatus status="queued" />
             <JobStatus status="done" finishedAt={FRESH_SNAPSHOT_AT} />
             <JobStatus
@@ -223,7 +223,7 @@ export function DataLayerShowcase() {
       <Panel>
         <PanelHeader title={t("kit.section.systems")} subtitle={t("common.reconciliation")} />
         <PanelBody pad>
-          <div className="col" style={{ gap: 16 }}>
+          <div className="col gap-ui-16">
             <SelectField
               id="kit-mock-scenario"
               label={t("kit.tabs.aria")}
@@ -255,13 +255,9 @@ export function DataLayerShowcase() {
                 description={t("kit.state.emptyBody")}
               />
             ) : (
-              <div className="col" style={{ gap: 8 }}>
+              <div className="col gap-ui-8">
                 {systemsQuery.data.items.map((sys) => (
-                  <div
-                    key={sys.code}
-                    className="row"
-                    style={{ justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}
-                  >
+                  <div key={sys.code} className="row justify-between gap-ui-12 flex-wrap">
                     <span className="b">{sys.name}</span>
                     <SnapshotData
                       snapshotAt={sys.snapshotAt}
@@ -287,18 +283,14 @@ export function DataLayerShowcase() {
       <Panel>
         <PanelHeader title={t("kit.section.overlays")} subtitle={t("kit.state.forbiddenTitle")} />
         <PanelBody pad>
-          <div className="col" style={{ gap: 16 }}>
+          <div className="col gap-ui-16">
             {ERROR_TOAST_CODES.map((code) => {
               const message = getReasonText(locale, "auth", code, {
                 person: t("kit.mono.sampleApprover"),
               });
               return (
-                <div
-                  key={code}
-                  className="row"
-                  style={{ justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}
-                >
-                  <div className="col" style={{ gap: 4, minWidth: 0 }}>
+                <div key={code} className="row justify-between gap-ui-12 flex-wrap">
+                  <div className="col gap-ui-4 min-w-0">
                     <span className="sm mono">{code}</span>
                     <span className="sm mu">{message}</span>
                   </div>
@@ -312,12 +304,8 @@ export function DataLayerShowcase() {
             {CONNECTOR_ERROR_CODES.map((code) => {
               const message = getReasonText(locale, "connector", code);
               return (
-                <div
-                  key={code}
-                  className="row"
-                  style={{ justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}
-                >
-                  <div className="col" style={{ gap: 4, minWidth: 0 }}>
+                <div key={code} className="row justify-between gap-ui-12 flex-wrap">
+                  <div className="col gap-ui-4 min-w-0">
                     <span className="sm mono">{code}</span>
                     <span className="sm mu">{message}</span>
                   </div>

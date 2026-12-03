@@ -676,7 +676,7 @@ export function OnboardingView({
         >
           {showErrorBanner ? (
             <div className="ban err" role="alert">
-              <div className="col" style={{ gap: 4 }}>
+              <div className="col gap-ui-4">
                 <span className="b">
                   {submitBannerError ??
                     (isLoginTakenError
@@ -705,7 +705,7 @@ export function OnboardingView({
           <Panel>
             <PanelHeader title={t("onboarding.personSectionTitle")} />
             <PanelBody pad>
-              <div className="col" style={{ gap: 16 }}>
+              <div className="col gap-ui-16">
                 <form.Field name="fullName">
                   {(field) => (
                     <TextField
@@ -748,7 +748,7 @@ export function OnboardingView({
                   )}
                 </form.Field>
 
-                <div className="col" style={{ gap: 8 }}>
+                <div className="col gap-ui-8">
                   <form.Field name="login">
                     {(field) => (
                       <TextField
@@ -852,7 +852,7 @@ export function OnboardingView({
 
                 <form.Field name="kind">
                   {(field) => (
-                    <div className="col" style={{ gap: 4 }}>
+                    <div className="col gap-ui-4">
                       <span className="lab">{t("onboarding.kindLabel")}</span>
                       <PillGroup
                         label={t("onboarding.kindLabel")}
@@ -986,7 +986,7 @@ export function OnboardingView({
           <Panel>
             <PanelHeader title={t("requestForm.whatHappensNext")} />
             <PanelBody pad>
-              <ul className="col" style={{ gap: 8 }}>
+              <ul className="col gap-ui-8">
                 <li>{t("onboarding.nextStep1")}</li>
                 <li>{t("onboarding.nextStep2")}</li>
                 <li>{t("onboarding.nextStep3")}</li>
@@ -1004,7 +1004,7 @@ export function OnboardingView({
         closeLabel={t("common.close")}
         pad={false}
         footer={
-          <div className="row justify-between" style={{ gap: 12 }}>
+          <div className="row justify-between gap-ui-12">
             <span className="sm b">
               {selectedItems.length > 0 ? selectedCountLabel : t("onboarding.accessEmptyTitle")}
             </span>

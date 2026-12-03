@@ -168,15 +168,14 @@ export function OffboardPersonDialog({
     >
       <form
         noValidate
-        className="col"
-        style={{ gap: 16 }}
+        className="col gap-ui-16"
         onSubmit={(e) => {
           e.preventDefault();
           e.stopPropagation();
           void form.handleSubmit();
         }}
       >
-        <div className="sunk col" style={{ padding: 12, gap: 8 }}>
+        <div className="sunk col p-ui-12 gap-ui-8">
           <span>
             {consequences.hasAuthUser
               ? t("offboarding.dialog.signInBlocked")
@@ -239,9 +238,9 @@ export function OffboardPersonDialog({
         ) : null}
 
         {discardPromptOpen ? (
-          <div className="sunk col" style={{ padding: 12, gap: 12 }} role="alert">
+          <div className="sunk col p-ui-12 gap-ui-12" role="alert">
             <span className="b">{t("offboarding.dialog.discardPrompt")}</span>
-            <div className="row" style={{ gap: 8, justifyContent: "flex-end", flexWrap: "wrap" }}>
+            <div className="row gap-ui-8 justify-end flex-wrap">
               <Button variant="secondary" size="sm" onClick={() => setDiscardPromptOpen(false)}>
                 {t("offboarding.dialog.discardKeep")}
               </Button>

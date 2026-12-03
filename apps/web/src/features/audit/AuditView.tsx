@@ -131,7 +131,7 @@ export function AuditView({ search, onSearchChange, onReset }: AuditViewProps) {
         if (event.actorKind === "agent") {
           return (
             <div className="cell-cut">
-              <div className="row" style={{ gap: 8, minWidth: 0 }}>
+              <div className="row gap-ui-8 min-w-0">
                 <Avatar seed={event.actorLogin} kind="service" size={24} />
                 <span className="mono cut" title={event.actorLogin}>
                   {event.actorLogin}
@@ -143,7 +143,7 @@ export function AuditView({ search, onSearchChange, onReset }: AuditViewProps) {
         }
         return (
           <div className="cell-cut">
-            <div className="row" style={{ gap: 8, minWidth: 0 }}>
+            <div className="row gap-ui-8 min-w-0">
               <Avatar seed={event.actorLogin} kind="person" size={24} />
               <span className="mono cut" title={event.actorLogin}>
                 {event.actorLogin}
@@ -176,7 +176,7 @@ export function AuditView({ search, onSearchChange, onReset }: AuditViewProps) {
         const href = resolveAuditObjectLink(event);
         return (
           <div className="cell-cut">
-            <div className="col" style={{ minWidth: 0 }}>
+            <div className="col min-w-0">
               {href ? (
                 <Link to={href as "/"} className="cut" title={display.title}>
                   {display.title}
@@ -432,11 +432,8 @@ export function AuditView({ search, onSearchChange, onReset }: AuditViewProps) {
                           })}
                         </tr>
                         {isExpanded ? (
-                          <tr style={{ borderTopWidth: 0 }}>
-                            <td
-                              colSpan={columns.length}
-                              style={{ paddingTop: 0, paddingBottom: 16, borderTopWidth: 0 }}
-                            >
+                          <tr className="border-t-0">
+                            <td colSpan={columns.length} className="pt-0 pb-ui-16 border-t-0">
                               <AuditExpandedDetails
                                 event={row.original}
                                 onShowRelated={(correlationId) => {

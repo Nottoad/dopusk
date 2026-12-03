@@ -209,7 +209,7 @@ export function ResourceSidebar({
             <div>
               <dt>{t("resourceCard.sidebar.system")}</dt>
               <dd>
-                <span className="row" style={{ gap: 8 }}>
+                <span className="row gap-ui-8">
                   <SystemMark
                     name={detail.system.name}
                     code={detail.system.code}
@@ -288,7 +288,7 @@ export function ResourceSidebar({
               <div>
                 <dt>{t("resourceCard.sidebar.reconciliation")}</dt>
                 <dd>
-                  <span className="col" style={{ gap: 4 }}>
+                  <span className="col gap-ui-4">
                     <span>{getModeLabel(detail.reconcileMode, t)}</span>
                     {detail.effectiveMode && detail.effectiveMode !== detail.reconcileMode ? (
                       <span className="sm mu">
@@ -331,7 +331,7 @@ export function ResourceSidebar({
               {detail.owners.map((owner) => (
                 <div key={owner.id} className="li">
                   <Avatar seed={owner.login} size={24} />
-                  <div className="col" style={{ minWidth: 0, flex: "1 1 0" }}>
+                  <div className="col min-w-0 flex-fill">
                     <Link
                       to={`/people/${owner.id}` as "/"}
                       className="b cut"

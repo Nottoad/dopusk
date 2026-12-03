@@ -2,43 +2,43 @@
   .tbl {
     width: 100%;
     border-collapse: collapse;
-    font-size: 13px;
-    line-height: 20px;
+    font-size: var(--size-13);
+    line-height: var(--size-20);
   }
 
   .tbl th {
-    height: 36px;
-    padding: 0 12px;
+    height: var(--size-36);
+    padding: 0 var(--size-12);
     text-align: left;
-    font-size: 12px;
-    line-height: 16px;
+    font-size: var(--size-12);
+    line-height: var(--size-16);
     font-weight: 500;
     color: var(--muted);
-    border-bottom: 1px solid var(--line);
+    border-bottom: var(--line-thin) solid var(--line);
     white-space: nowrap;
   }
 
   .tbl td {
-    height: 44px;
-    padding: 0 12px;
-    border-top: 1px solid var(--line);
+    height: var(--size-44);
+    padding: 0 var(--size-12);
+    border-top: var(--line-thin) solid var(--line);
   }
 
   .tbl th:first-child,
   .tbl td:first-child {
-    padding-left: 16px;
+    padding-left: var(--size-16);
   }
 
   .tbl th:last-child,
   .tbl td:last-child {
-    padding-right: 16px;
+    padding-right: var(--size-16);
   }
 
   .tbl.r2 td {
     height: auto;
-    min-height: 56px;
-    padding-top: 8px;
-    padding-bottom: 8px;
+    min-height: var(--size-56);
+    padding-top: var(--size-8);
+    padding-bottom: var(--size-8);
   }
 
   .tbl.tbl-fixed {
@@ -46,23 +46,23 @@
   }
 
   .tbl.tbl-fixed .col-anchor {
-    width: 56px;
+    width: var(--size-56);
   }
 
   .tbl.tbl-fixed .col-owners {
-    width: 124px;
+    width: var(--size-124);
   }
 
   .tbl.tbl-fixed .col-dur {
-    width: 104px;
+    width: var(--size-104);
   }
 
   .tbl.tbl-fixed .col-holders {
-    width: 88px;
+    width: var(--size-88);
   }
 
   .tbl.tbl-fixed .col-act {
-    width: 136px;
+    width: var(--size-136);
   }
 
   .tbl .num {
@@ -75,7 +75,7 @@
   }
 
   .tbl td.act {
-    padding-right: 4px;
+    padding-right: var(--size-4);
     white-space: nowrap;
   }
 
@@ -83,11 +83,11 @@
     display: flex;
     align-items: center;
     justify-content: flex-end;
-    gap: 4px;
+    gap: var(--size-4);
   }
 
   .tbl .tbl-anchor {
-    width: 48px;
+    width: var(--size-48);
   }
 
   .tbl tr.hov td,
@@ -136,7 +136,7 @@
   }
 
   .tbl td.col-main > :first-child {
-    min-width: 13rem;
+    min-width: var(--table-primary-min-width);
   }
 
   .tbl td.col-main .b.cut {
@@ -149,11 +149,11 @@
 
   .tbl td.col-main .row:has(> .b.cut + .tag) {
     flex-wrap: wrap;
-    row-gap: 2px;
+    row-gap: var(--size-2);
   }
 
   .tbl .cell-wrap {
-    max-width: 20rem;
+    max-width: var(--table-cell-max-width);
   }
 
   .tbl .cell-wrap .st {
@@ -162,8 +162,8 @@
 
   .tbl-meta {
     display: none;
-    font-size: 12px;
-    line-height: 16px;
+    font-size: var(--size-12);
+    line-height: var(--size-16);
     color: var(--muted);
     white-space: nowrap;
     overflow: hidden;
@@ -175,14 +175,14 @@
   }
 
   .avs.overlap > * + * {
-    margin-inline-start: -4px;
+    margin-inline-start: calc(-1 * var(--size-4));
   }
 
   .avs.overlap .av {
-    box-shadow: 0 0 0 2px var(--card);
+    box-shadow: 0 0 0 var(--size-2) var(--card);
   }
 
-  @container tbl (max-width: 1040px) {
+  @variant table-hide-secondary {
     .tbl:has(.tbl-meta):not(.people-card-accounts) th.col-p-low,
     .tbl:has(.tbl-meta):not(.people-card-accounts) td.col-p-low,
     .tbl.people-card-accounts th.col-p-low.col-fit,
@@ -196,11 +196,11 @@
 
     .tbl:has(.tbl-meta) th,
     .tbl:has(.tbl-meta) td {
-      padding-inline: 8px;
+      padding-inline: var(--size-8);
     }
   }
 
-  @container tbl (max-width: 767px) {
+  @variant table-compact {
     .tbl:has(.tbl-meta) th.col-p-med,
     .tbl:has(.tbl-meta) td.col-p-med {
       display: none;
@@ -215,7 +215,7 @@
     }
   }
 
-  @container app (max-width: 1279px) {
+  @variant app-compact {
     .tbl:not(:has(.tbl-meta)) th.col-p-low,
     .tbl:not(:has(.tbl-meta)) td.col-p-low {
       display: none;
@@ -227,11 +227,11 @@
 
     .tbl:not(:has(.tbl-meta)) th,
     .tbl:not(:has(.tbl-meta)) td {
-      padding-inline: 8px;
+      padding-inline: var(--size-8);
     }
   }
 
-  @container app (max-width: 1023px) {
+  @variant app-hide-sidebar {
     .tbl:not(:has(.tbl-meta)) th.col-p-med,
     .tbl:not(:has(.tbl-meta)) td.col-p-med {
       display: none;
@@ -242,7 +242,7 @@
     }
   }
 
-  @container app (max-width: 767px) {
+  @variant app-mobile {
     .tbl,
     .tbl tbody {
       display: block;
@@ -256,9 +256,9 @@
     .tbl tbody tr {
       display: grid;
       grid-template-columns: minmax(0, 1fr);
-      gap: 8px;
-      padding: 12px 16px;
-      border-top: 1px solid var(--line);
+      gap: var(--size-8);
+      padding: var(--size-12) var(--size-16);
+      border-top: var(--line-thin) solid var(--line);
     }
 
     .tbl tbody tr:first-child {
@@ -291,13 +291,13 @@
     .tbl td[data-label] {
       display: flex;
       justify-content: space-between;
-      gap: 12px;
+      gap: var(--size-12);
     }
 
     .tbl td[data-label]::before {
       content: attr(data-label);
       color: var(--muted);
-      font-size: 12px;
+      font-size: var(--size-12);
       flex: none;
     }
 
@@ -307,12 +307,12 @@
 
     .tbl td.act {
       order: 1;
-      padding-top: 4px;
+      padding-top: var(--size-4);
     }
 
     .tbl td.act > span {
       justify-content: flex-start;
-      gap: 8px;
+      gap: var(--size-8);
     }
 
     .tbl:not(:has(.tbl-meta)) td,

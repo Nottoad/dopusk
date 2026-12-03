@@ -3,21 +3,21 @@
     position: relative;
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: var(--size-4);
   }
 
   .picker-pop {
     position: absolute;
-    top: calc(100% + 4px);
+    top: calc(100% + var(--size-4));
     left: 0;
     right: 0;
     z-index: 70;
-    max-height: 320px;
+    max-height: var(--size-320);
     overflow-y: auto;
-    padding: 8px;
+    padding: var(--size-8);
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: var(--size-4);
   }
 
   .picker-m-head,
@@ -26,14 +26,14 @@
   }
 
   .picker-opt {
-    min-height: 44px;
+    min-height: var(--size-44);
     width: 100%;
-    padding: 8px 12px;
+    padding: var(--size-8) var(--size-12);
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: var(--size-12);
     border: 0;
-    border-radius: 8px;
+    border-radius: var(--radius-sm);
     background: transparent;
     color: var(--ink);
     text-align: left;
@@ -54,10 +54,10 @@
   }
 
   .picker-hint {
-    padding: 4px 12px;
+    padding: var(--size-4) var(--size-12);
   }
 
-  @container app (max-width: 767px) {
+  @variant app-mobile {
     .picker-pop {
       position: fixed;
       inset: 0;
@@ -65,15 +65,15 @@
       max-height: none;
       border-radius: 0;
       border: 0;
-      padding: 16px;
-      gap: 8px;
+      padding: var(--size-16);
+      gap: var(--size-8);
     }
 
     .picker-m-head {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 8px;
+      gap: var(--size-8);
     }
 
     .picker-m-search {

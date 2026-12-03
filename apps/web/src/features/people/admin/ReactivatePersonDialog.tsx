@@ -75,7 +75,7 @@ export function ReactivatePersonDialog({ open, card, onOpenChange }: ReactivateP
         void handleConfirm();
       }}
     >
-      <div className="sunk col" style={{ padding: 12, gap: 8 }}>
+      <div className="sunk col p-ui-12 gap-ui-8">
         <span>{t("people.admin.reactivate.statusActive")}</span>
         <span>
           {card.authUser

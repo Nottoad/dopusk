@@ -202,7 +202,7 @@ export function RequestStep3View({ onBackToStep2, onCreated }: RequestStep3ViewP
         <div className="stack">
           {submitSummaryError ? (
             <div className="ban err" role="alert">
-              <div className="col" style={{ gap: 4 }}>
+              <div className="col gap-ui-4">
                 <span className="b">{t("requestForm.submitErrorTitle")}</span>
                 <span>{submitSummaryError}</span>
               </div>
@@ -212,10 +212,10 @@ export function RequestStep3View({ onBackToStep2, onCreated }: RequestStep3ViewP
           <Panel>
             <PanelHeader title={t("requestForm.summaryTitle")} />
             <PanelBody>
-              <div className="li justify-between" style={{ paddingTop: 12, paddingBottom: 12 }}>
-                <div className="col" style={{ gap: 4 }}>
+              <div className="li justify-between py-ui-12">
+                <div className="col gap-ui-4">
                   <span className="sm mu">{t("requestForm.requestedBy")}</span>
-                  <div className="row" style={{ gap: 8 }}>
+                  <div className="row gap-ui-8">
                     <Avatar seed={me.person.login} size={24} />
                     <span className="b">{me.person.fullName}</span>
                     <span className="sm mu mono">{me.person.login}</span>
@@ -223,11 +223,11 @@ export function RequestStep3View({ onBackToStep2, onCreated }: RequestStep3ViewP
                 </div>
               </div>
 
-              <div className="li justify-between" style={{ paddingTop: 12, paddingBottom: 12 }}>
-                <div className="col" style={{ gap: 4 }}>
+              <div className="li justify-between py-ui-12">
+                <div className="col gap-ui-4">
                   <span className="sm mu">{t("requestForm.recipient")}</span>
                   {recipientPerson ? (
-                    <div className="row" style={{ gap: 8 }}>
+                    <div className="row gap-ui-8">
                       <Avatar
                         seed={recipientPerson.login}
                         kind={recipientPerson.kind === "guest" ? "external" : "person"}
@@ -243,13 +243,10 @@ export function RequestStep3View({ onBackToStep2, onCreated }: RequestStep3ViewP
                 </Link>
               </div>
 
-              <div
-                className="li items-start justify-between"
-                style={{ paddingTop: 12, paddingBottom: 12 }}
-              >
-                <div className="col min-w-0 flex-1" style={{ gap: 12 }}>
+              <div className="li items-start justify-between py-ui-12">
+                <div className="col min-w-0 flex-1 gap-ui-12">
                   <span className="sm mu">{t("requestForm.items")}</span>
-                  <div className="col" style={{ gap: 12 }}>
+                  <div className="col gap-ui-12">
                     {sendableItems.map((item) => {
                       const perpetual = isItemPerpetual(item.term);
                       const expiryStr = resolveItemExpiryDateStr(item);
@@ -269,11 +266,10 @@ export function RequestStep3View({ onBackToStep2, onCreated }: RequestStep3ViewP
                       return (
                         <div
                           key={item.entitlementId}
-                          className={itemError ? "item-err-box" : "sunk"}
-                          style={{ padding: 12 }}
+                          className={itemError ? "item-err-box p-ui-12" : "sunk p-ui-12"}
                         >
-                          <div className="row items-start justify-between" style={{ gap: 8 }}>
-                            <div className="row min-w-0 flex-1 items-start" style={{ gap: 8 }}>
+                          <div className="row items-start justify-between gap-ui-8">
+                            <div className="row min-w-0 flex-1 items-start gap-ui-8">
                               <SystemMark
                                 name={item.system.name}
                                 code={item.system.code}
@@ -281,8 +277,8 @@ export function RequestStep3View({ onBackToStep2, onCreated }: RequestStep3ViewP
                                 iconAt={item.system.iconAt}
                                 size={24}
                               />
-                              <div className="col min-w-0 flex-1" style={{ gap: 4 }}>
-                                <div className="row flex-wrap" style={{ gap: 8 }}>
+                              <div className="col min-w-0 flex-1 gap-ui-4">
+                                <div className="row flex-wrap gap-ui-8">
                                   <span className="b cut" title={item.name}>
                                     {item.name}
                                   </span>
@@ -333,11 +329,8 @@ export function RequestStep3View({ onBackToStep2, onCreated }: RequestStep3ViewP
                 </Link>
               </div>
 
-              <div
-                className="li items-start justify-between"
-                style={{ paddingTop: 12, paddingBottom: 12 }}
-              >
-                <div className="col min-w-0 flex-1" style={{ gap: 4 }}>
+              <div className="li items-start justify-between py-ui-12">
+                <div className="col min-w-0 flex-1 gap-ui-4">
                   <span className="sm mu">{t("requestForm.justificationTitle")}</span>
                   <span className={draft.justification.trim() ? "" : "mu"}>
                     {draft.justification.trim() || t("requestForm.justificationNotProvided")}
@@ -353,7 +346,7 @@ export function RequestStep3View({ onBackToStep2, onCreated }: RequestStep3ViewP
           <Panel>
             <PanelHeader title={t("requestForm.whatHappensNext")} />
             <PanelBody pad>
-              <ul className="col" style={{ gap: 8, paddingLeft: 16 }}>
+              <ul className="col gap-ui-8 pl-ui-16">
                 <li>{t("requestForm.nextNotify")}</li>
                 <li>
                   {effectiveSettings?.requestVisibility === "all"

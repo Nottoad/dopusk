@@ -92,7 +92,7 @@ export function HoldersTab({
           const { person } = row.original;
           return (
             <div className="cell-cut">
-              <div className="row" style={{ gap: 12, minWidth: 0 }}>
+              <div className="row gap-ui-12 min-w-0">
                 <Avatar seed={person.login} kind={getAvatarKind(person.kind)} size={32} />
                 <div className="col flex-1 min-w-0">
                   <Link

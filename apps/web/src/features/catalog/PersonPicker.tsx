@@ -228,14 +228,14 @@ export function PersonPicker({
           {peopleQuery.isLoading ? (
             <SkeletonRows rows={2} />
           ) : peopleQuery.isError ? (
-            <div className="col" style={{ gap: 8, padding: 8 }}>
+            <div className="col gap-ui-8 p-ui-8">
               <span className="sm mu">{t("state.loadErrorTitle")}</span>
               <Button variant="secondary" size="sm" onClick={() => void peopleQuery.refetch()}>
                 {t("common.retry")}
               </Button>
             </div>
           ) : results.length === 0 ? (
-            <div className="col" style={{ gap: 8, padding: 8 }}>
+            <div className="col gap-ui-8 p-ui-8">
               <span className="sm mu">{t("cart.personSearchEmpty")}</span>
               {isAdmin ? (
                 <Link to={"/onboarding" as "/"} className="sm">
@@ -287,7 +287,7 @@ export function PersonPicker({
                       size={24}
                     />
                     <div className="col min-w-0 flex-1">
-                      <div className="row" style={{ gap: 8 }}>
+                      <div className="row gap-ui-8">
                         <span className="b cut" title={person.fullName}>
                           {person.fullName}
                         </span>

@@ -108,7 +108,7 @@ export function ApprovalsQueueTable({
 
           return (
             <div className="cell-cut">
-              <div className="row" style={{ gap: 12, minWidth: 0 }}>
+              <div className="row gap-ui-12 min-w-0">
                 <SystemMark
                   name={entitlement.system.name}
                   code={entitlement.system.code}
@@ -117,7 +117,7 @@ export function ApprovalsQueueTable({
                   size={32}
                 />
                 <div className="col flex-1 min-w-0">
-                  <div className="row" style={{ gap: 8, minWidth: 0 }}>
+                  <div className="row gap-ui-8 min-w-0">
                     <Link
                       to={`/requests/${item.requestId}` as "/"}
                       className={own ? "b mu cut row-link" : "b cut row-link"}
@@ -164,9 +164,9 @@ export function ApprovalsQueueTable({
           const own = isOwnApprovalItem(item, me);
           const waiting = formatElapsedDuration(item.requestCreatedAt, locale, t);
           return (
-            <div className="col" style={{ gap: 4 }}>
+            <div className="col gap-ui-4">
               {item.stepsTotal === 2 ? (
-                <div className="row" style={{ gap: 8 }}>
+                <div className="row gap-ui-8">
                   <TwoApprovals
                     ariaLabel={t("approvals.twoApprovalsAria", {
                       step: item.step,
@@ -196,7 +196,7 @@ export function ApprovalsQueueTable({
           const own = isOwnApprovalItem(item, me);
           if (own) {
             return (
-              <span className="row" style={{ gap: 4 }}>
+              <span className="row gap-ui-4">
                 <Button variant="secondary" size="sm" disabled>
                   {t("common.approve")}
                 </Button>
@@ -215,7 +215,7 @@ export function ApprovalsQueueTable({
           const disabled = selectionMode || bulkBusy || isApproving;
 
           return (
-            <span style={{ gap: 8 }}>
+            <span className="gap-ui-8">
               <Button
                 variant="secondary"
                 size="sm"
@@ -338,7 +338,7 @@ export function ApprovalsQueueTable({
                           />
                         ) : null}
                         {isSelfRequest ? (
-                          <div className="row flex-1 min-w-0" style={{ gap: 8 }}>
+                          <div className="row flex-1 min-w-0 gap-ui-8">
                             <Avatar
                               seed={group.author.login}
                               kind={mapPersonKindToAvatar(group.author.kind)}
@@ -347,11 +347,8 @@ export function ApprovalsQueueTable({
                             <span className="b">{selfPhrase}</span>
                           </div>
                         ) : (
-                          <div
-                            className="row flex-1 min-w-0 flex-wrap"
-                            style={{ columnGap: 8, rowGap: 4 }}
-                          >
-                            <span className="row" style={{ gap: 8 }}>
+                          <div className="row flex-1 min-w-0 flex-wrap gap-x-ui-8 gap-y-ui-4">
+                            <span className="row gap-ui-8">
                               <Avatar
                                 seed={group.author.login}
                                 kind={mapPersonKindToAvatar(group.author.kind)}
@@ -360,7 +357,7 @@ export function ApprovalsQueueTable({
                               <span className="b">{group.author.fullName}</span>
                             </span>
                             <span>{t("approvals.requestedForConnector")}</span>
-                            <span className="row" style={{ gap: 8 }}>
+                            <span className="row gap-ui-8">
                               <Avatar
                                 seed={group.beneficiary.login}
                                 kind={mapPersonKindToAvatar(group.beneficiary.kind)}
@@ -373,7 +370,7 @@ export function ApprovalsQueueTable({
                             ) : null}
                           </div>
                         )}
-                        <div className="row whitespace-nowrap" style={{ gap: 8, flex: "none" }}>
+                        <div className="row whitespace-nowrap gap-ui-8 flex-none">
                           <Link
                             to={`/requests/${group.requestId}` as "/"}
                             className="nom"
