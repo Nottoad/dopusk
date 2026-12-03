@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@dopusk/config": "workspace:*",
+    "@dopusk/connector-github": "workspace:*",
     "@dopusk/connector-gitlab": "workspace:*",
     "@dopusk/connector-google-workspace": "workspace:*",
     "@dopusk/connector-keycloak": "workspace:*",

@@ -1,4 +1,5 @@
 import { ConfigError, type ConfigIssue, redactSecrets, type SystemConfig } from "@dopusk/config";
+import { GITHUB_CONNECTOR_SCHEMA } from "@dopusk/connector-github/schema";
 import { GITLAB_CONNECTOR_SCHEMA } from "@dopusk/connector-gitlab/schema";
 import { GOOGLE_WORKSPACE_CONNECTOR_SCHEMA } from "@dopusk/connector-google-workspace/schema";
 import {
@@ -17,6 +18,7 @@ const registrations = new Map<string, SchemaRegistration>([
     KEYCLOAK_CONNECTOR_SCHEMA.type,
     { schema: KEYCLOAK_CONNECTOR_SCHEMA, forConnection: createKeycloakConnectorSchema },
   ],
+  [GITHUB_CONNECTOR_SCHEMA.type, { schema: GITHUB_CONNECTOR_SCHEMA }],
   [GITLAB_CONNECTOR_SCHEMA.type, { schema: GITLAB_CONNECTOR_SCHEMA }],
   [GOOGLE_WORKSPACE_CONNECTOR_SCHEMA.type, { schema: GOOGLE_WORKSPACE_CONNECTOR_SCHEMA }],
 ]);
