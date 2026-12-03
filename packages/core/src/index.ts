@@ -267,7 +267,7 @@ export {
 } from "./visibility";
 export {
   issueVpnProfile,
-  revokeUndeliveredVpnProfile,
+  recoverUndeliveredVpnProfile,
   type VpnProfileDelivery,
   type VpnProfileOptions,
 } from "./vpn/issue";

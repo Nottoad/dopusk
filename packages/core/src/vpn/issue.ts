@@ -158,7 +158,7 @@ async function applyDevices(
   }
 }
 
-export async function revokeUndeliveredVpnProfile(
+async function revokeUndeliveredVpnProfile(
   trx: Transaction<DB>,
   task: ProfileTask,
   clock: Clock,
@@ -182,6 +182,27 @@ export async function revokeUndeliveredVpnProfile(
   const devices = await readActiveGrantDevices(trx, task.grantId);
   const account = await loadAccount(trx, target.id, person);
   await applyDevices(options, target, account, devices, options.secretValues ?? []);
+}
+
+export async function recoverUndeliveredVpnProfile(
+  trx: Transaction<DB>,
+  task: ProfileTask,
+  clock: Clock,
+  options: VpnProfileOptions,
+  reapply: boolean,
+): Promise<TaskError | undefined> {
+  // Keep the failure notification when the gateway cannot confirm revocation.
+  await sql`SAVEPOINT revoke_undelivered_profile`.execute(trx);
+  let recoveryError: TaskError | undefined;
+  try {
+    await revokeUndeliveredVpnProfile(trx, task, clock, options, reapply);
+  } catch (error) {
+    if (!(error instanceof TaskError)) throw error;
+    await sql`ROLLBACK TO SAVEPOINT revoke_undelivered_profile`.execute(trx);
+    recoveryError = error;
+  }
+  await sql`RELEASE SAVEPOINT revoke_undelivered_profile`.execute(trx);
+  return recoveryError;
 }
 
 function toIpv4Number(address: string): number {

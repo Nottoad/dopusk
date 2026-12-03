@@ -217,6 +217,13 @@ Prefixed by operation outcome: `Not granted`, `Not revoked`, `Not applied`, `Acc
 | `email_mismatch` | account with this login has a different email | Check the login and the email |
 | `mail_not_configured` | email is not set up in the sign-in system | Set up email delivery, then retry |
 | `smtp_insecure` | VPN profile delivery requires secure SMTP | Configure SMTP with TLS or STARTTLS, then retry |
+| `smtp_unavailable` | the SMTP relay is unavailable | — |
+| `smtp_rejected` | the SMTP relay rejected the email | — |
+| `smtp_auth_failed` | the SMTP relay rejected the credentials | — |
+| `smtp_not_configured` | SMTP delivery is disabled or misconfigured | — |
+| `recipient_unavailable` | the recipient has no valid email address | — |
+| `vpn_endpoint_unknown` | the VPN endpoint is missing or incomplete | — |
+| `vpn_address_pool_exhausted` | the VPN address pool has no free addresses | — |
 | `system_unavailable` | the system is unavailable | Retry later |
 | `ssh_grant_inactive` | the selected SSH access is no longer active | Select active SSH access and try again |
 | `ssh_key_unsupported` | this SSH public key cannot be used | Choose a supported SSH public key and try again |

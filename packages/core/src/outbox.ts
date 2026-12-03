@@ -612,12 +612,13 @@ type OutboxOperationHandler<Op extends OutboxOperation = OutboxOperation> = (
 
 // Runs after the failed status commits, potentially more than once or after a newer task.
 // Implementations must be idempotent and check that the task is still the latest for its key.
+// Return a TaskError to commit completed work and retry recovery.
 type OutboxFailureHandler<Op extends OutboxOperation = OutboxOperation> = (
   trx: Transaction<DB>,
   task: OutboxTaskFor<Op>,
   error: OutboxFailureInfo,
   ctx: { clock: Clock },
-) => Promise<void>;
+) => Promise<TaskError | undefined> | Promise<void>;
 
 export interface OutboxOperationRegistration<Op extends OutboxOperation = OutboxOperation> {
   execute: OutboxOperationHandler<Op>;
@@ -634,7 +635,7 @@ interface InternalRegisteredOperation {
     row: Selectable<OutboxTask>,
     error: OutboxFailureInfo,
     ctx: { clock: Clock },
-  ) => Promise<void>;
+  ) => Promise<TaskError | undefined> | Promise<void>;
 }
 
 export interface OutboxRegistry {
@@ -975,12 +976,23 @@ export function createWorkerRunner(deps: WorkerRunnerDeps): WorkerRunner {
             .where("id", "=", locked.id)
             .returningAll()
             .executeTakeFirstOrThrow();
-          await registration.onFailure?.(trx, row, failure, { clock: deps.clock });
+          const recoveryError = await registration.onFailure?.(trx, row, failure, {
+            clock: deps.clock,
+          });
+          if (recoveryError) {
+            await trx
+              .updateTable("outbox_task")
+              .set({ last_error: expectedPending })
+              .where("id", "=", row.id)
+              .execute();
+          }
+          return recoveryError;
         })
-        .then(() => {
+        .then((recoveryError) => {
           if (failureTrx) {
             flushTransactionAuditLogs(failureTrx, deps.logger);
           }
+          if (recoveryError) throw recoveryError;
           failureAttemptOrder.delete(job.task_id);
         })
         .catch((error: unknown) => {

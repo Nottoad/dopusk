@@ -1,6 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { loadConfig } from "@dopusk/config";
-import type { ConnectorAccount, GrantOptions, MutationResult } from "@dopusk/connector-kit";
+import {
+  type ConnectorAccount,
+  ConnectorError,
+  ConnectorSecretRejectedError,
+  type GrantOptions,
+  type MutationResult,
+} from "@dopusk/connector-kit";
 import { FakeConnector } from "@dopusk/connector-kit/testing";
 import { renderProfileQrPng } from "@dopusk/connector-vpn";
 import { enqueueOutboxTask, TaskError } from "@dopusk/core";
@@ -27,12 +33,21 @@ function profileKeys(profile: string): [string, string] {
 class Gateway extends FakeConnector {
   readonly applied = new Map<string, (readonly string[])[]>();
   readonly active = new Map<string, Map<string, string>>();
+  readonly rejected = new Set<string>();
+  readonly loseConfirmation = new Set<string>();
+  readonly offline = new Set<string>();
 
   override async grant(
     account: ConnectorAccount,
     _ref: Parameters<FakeConnector["grant"]>[1],
     options?: GrantOptions,
   ): Promise<MutationResult> {
+    if (this.rejected.has(account.externalId)) {
+      throw new ConnectorSecretRejectedError("VPN client certificate rejected");
+    }
+    if (this.offline.has(account.externalId)) {
+      throw new ConnectorError("retryable", "system_unavailable", "VPN gateway is offline");
+    }
     const current = this.active.get(account.externalId) ?? new Map<string, string>();
     const next = new Map<string, string>();
     for (const device of options?.devices ?? []) {
@@ -45,6 +60,10 @@ class Gateway extends FakeConnector {
     const history = this.applied.get(account.externalId) ?? [];
     history.push([...next.keys()]);
     this.applied.set(account.externalId, history);
+    if (this.loseConfirmation.delete(account.externalId)) {
+      this.offline.add(account.externalId);
+      throw new ConnectorError("retryable", "system_unavailable", "VPN gateway did not confirm");
+    }
     return { result: "changed" };
   }
 }
@@ -65,7 +84,7 @@ describe("VPN profile worker", () => {
   const accountNames = new Map<string, string>();
   const deliveries = new Map<string, Delivery[]>();
   const failures = new Map<string, TaskError["kind"]>();
-  const logs: unknown[] = [];
+  const logs: [string, unknown][] = [];
 
   async function sendProfile(message: VpnProfileEmail) {
     const keys = profileKeys(message.profile);
@@ -155,7 +174,7 @@ describe("VPN profile worker", () => {
           ],
           notify: {
             channels: [{ name: "ops", adapter: "none" }],
-            routes: { "vpn.profile_failed": "ops" },
+            routes: { "vpn.profile_failed": "ops", "secret.rejected": "ops" },
           },
         }),
       },
@@ -189,7 +208,7 @@ describe("VPN profile worker", () => {
     await tdb?.stop();
   }, 60_000);
 
-  async function issue(login: string, status = "pending", grantStatus = "active") {
+  async function issue(login: string, status = "pending", grantStatus = "active", retryLimit = 1) {
     const { id: personId } = await tdb.appDb
       .insertInto("person")
       .values({
@@ -227,7 +246,7 @@ describe("VPN profile worker", () => {
       enqueueOutboxTask(trx, apiBoss, {
         operation: "issue_vpn_profile",
         grantId,
-        retryLimit: 1,
+        retryLimit,
         retryDelaySeconds: 0,
         retryBackoff: false,
       }),
@@ -269,6 +288,64 @@ describe("VPN profile worker", () => {
     throw new Error("Undelivered VPN device was not revoked");
   }
 
+  async function awaitFailureNotice(taskId: string, fromLog?: number) {
+    const deadline = Date.now() + 10_000;
+    while (Date.now() < deadline) {
+      const cleanupFailed =
+        fromLog !== undefined &&
+        logs.slice(fromLog).some(([message]) => message === "outbox failure handler failed");
+      const notice = await tdb.appDb
+        .selectFrom("notification")
+        .select(["event", "payload"])
+        .where("dedupe_key", "=", `vpn.profile_failed:${taskId}`)
+        .executeTakeFirst();
+      if (notice || cleanupFailed) return notice;
+      await Bun.sleep(50);
+    }
+    throw new Error("VPN failure notice did not settle");
+  }
+
+  it("reports a rejected gateway client certificate", async () => {
+    const login = "profile-certificate";
+    gateway.rejected.add(login);
+    const { taskId } = await issue(login);
+    expect(await awaitFailureNotice(taskId)).toMatchObject({
+      event: "vpn.profile_failed",
+      payload: { reasonCode: "system_denied" },
+    });
+    const notice = await tdb.appDb
+      .selectFrom("notification")
+      .select(["event", "payload"])
+      .where("dedupe_key", "=", "secret.rejected:gateway:2026-06-01")
+      .executeTakeFirst();
+    expect(notice).toMatchObject({
+      event: "secret.rejected",
+      payload: { systemName: "Gateway" },
+    });
+  });
+
+  it("alerts while the gateway is offline and retries revocation when it recovers", async () => {
+    const login = "profile-gateway-offline";
+    gateway.loseConfirmation.add(login);
+    const fromLog = logs.length;
+    const { taskId, grantId } = await issue(login, "pending", "active", 0);
+    try {
+      expect(await awaitFailureNotice(taskId, fromLog)).toMatchObject({
+        event: "vpn.profile_failed",
+        payload: { reasonCode: "system_unavailable" },
+      });
+      expect(gateway.active.get(login)?.size).toBe(1);
+      expect(await devices(grantId)).toHaveLength(0);
+      expect(deliveries.has(recipient(login))).toBe(false);
+    } finally {
+      gateway.offline.delete(login);
+    }
+
+    const deadline = Date.now() + 10_000;
+    while (gateway.active.get(login)?.size && Date.now() < deadline) await Bun.sleep(50);
+    expect(gateway.active.get(login)?.size).toBe(0);
+  });
+
   it("applies the device and its PSK before sending the profile and QR", async () => {
     const login = "profile-first";
     const account = "linked-profile-account";
@@ -295,12 +372,7 @@ describe("VPN profile worker", () => {
       expect(task.status).toBe(login === delivered ? "done" : "failed");
       if (login === rejected) {
         const device = await awaitRevocation(grantId);
-        const notice = await tdb.appDb
-          .selectFrom("notification")
-          .select(["event", "payload"])
-          .where("dedupe_key", "=", `vpn.profile_failed:${taskId}`)
-          .executeTakeFirst();
-        expect(notice).toMatchObject({
+        expect(await awaitFailureNotice(taskId)).toMatchObject({
           event: "vpn.profile_failed",
           payload: { reasonCode: "smtp_rejected" },
         });

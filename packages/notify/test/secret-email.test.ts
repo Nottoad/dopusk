@@ -9,8 +9,12 @@ const FROM = "noreply@example.com";
 const MESSAGE_ID = "<profile-1@example.com>";
 const PROFILE =
   "[Interface]\nPrivateKey = fixture-client-key\n\n[Peer]\nPresharedKey = fixture-psk\n";
+const QR_PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR1sAAAAASUVORK5CYII=",
+  "base64",
+);
 
-it("sends the profile as a MIME attachment and preserves notification rows", async () => {
+it("sends the profile and tunnel QR as MIME attachments and preserves notification rows", async () => {
   const db = await createTestDatabase();
   const smtp = await startFakeSmtp();
   try {
@@ -27,6 +31,7 @@ it("sends the profile as a MIME attachment and preserves notification rows", asy
 
     const cases = [
       { locale: "en", protocol: "wg", name: "WireGuard", filename: "vpn.conf", profile: PROFILE },
+      { locale: "ru", protocol: "awg", name: "AmneziaWG", filename: "vpn.conf", profile: PROFILE },
       {
         locale: "ru",
         protocol: "ovpn",
@@ -37,7 +42,7 @@ it("sends the profile as a MIME attachment and preserves notification rows", asy
     ] as const;
     for (const { locale, protocol, name, filename, profile } of cases) {
       await sender.sendVpnProfile(
-        { to: TO, locale, protocol, profile, messageId: MESSAGE_ID },
+        { to: TO, locale, protocol, profile, qrPng: QR_PNG, messageId: MESSAGE_ID },
         new AbortController().signal,
       );
 
@@ -59,6 +64,11 @@ it("sends the profile as a MIME attachment and preserves notification rows", asy
       expect(mail.parts.find((part) => part.contentType === "application/octet-stream")?.text).toBe(
         profile,
       );
+      const tunnel = protocol !== "ovpn";
+      expect(html?.includes('src="cid:vpn-profile-qr"')).toBe(tunnel);
+      expect(data.includes("Content-ID: <vpn-profile-qr>")).toBe(tunnel);
+      expect(mail.parts.some((part) => part.contentType === "image/png")).toBe(tunnel);
+      expect(data.replaceAll("\r\n", "").includes(QR_PNG.toString("base64"))).toBe(tunnel);
     }
 
     expect(smtp.mails).toHaveLength(cases.length);

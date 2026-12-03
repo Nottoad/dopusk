@@ -66,6 +66,7 @@ const BACKEND_AUDIT_ACTIONS = [
   "drift.resolved",
   "connector.service_account",
   "ssh_certificate.issued",
+  "vpn_profile.issued",
 ] as const;
 
 const BACKEND_OBJECT_TYPES = [
@@ -81,6 +82,7 @@ const BACKEND_OBJECT_TYPES = [
   "setting",
   "cli",
   "ssh_certificate",
+  "vpn_device",
 ] as const;
 
 const LOCALES: readonly Locale[] = ["ru", "en"];

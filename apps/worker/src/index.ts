@@ -339,6 +339,8 @@ export function createWorker(deps: WorkerDeps): WorkerRuntime {
       secretValues,
       logger,
       sendProfile: deps.sendVpnProfile,
+      onSecretRejected: (systemCode, error) =>
+        reportSecretRejected(secretAlerts, systemCode, error),
     });
     registry = withReconcileAfterSnapshot(registry, {
       config: deps.config,

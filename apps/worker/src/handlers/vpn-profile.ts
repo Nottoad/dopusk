@@ -4,7 +4,7 @@ import { renderProfileQrPng } from "@dopusk/connector-vpn";
 import {
   issueVpnProfile,
   type OutboxRegistry,
-  revokeUndeliveredVpnProfile,
+  recoverUndeliveredVpnProfile,
   TaskError,
   type VpnProfileOptions,
   type WorkerLogger,
@@ -19,6 +19,7 @@ interface VpnProfileHandlerDeps extends SystemConnectorDeps {
   notifier: Notifier;
   logger?: WorkerLogger;
   sendProfile?: ProfileSender;
+  onSecretRejected: (systemCode: string, error: unknown) => Promise<void>;
 }
 
 function generateKeys() {
@@ -49,6 +50,7 @@ export function registerVpnProfileHandler(
       try {
         await deps.resolveConnector(systemCode).grant(account, ref, { devices });
       } catch (error) {
+        await deps.onSecretRejected(systemCode, error);
         toTaskError(error, secretValues, systemCode);
       }
     },
@@ -82,7 +84,6 @@ export function registerVpnProfileHandler(
   registry.register("issue_vpn_profile", {
     execute: (task, ctx) => issueVpnProfile(task, ctx, options),
     async onFailure(trx, task, failure, { clock }) {
-      await revokeUndeliveredVpnProfile(trx, task, clock, options, failure.kind === "retryable");
       const entitlement = await trx
         .selectFrom("access_grant")
         .innerJoin("entitlement", "entitlement.id", "access_grant.entitlement_id")
@@ -99,6 +100,7 @@ export function registerVpnProfileHandler(
           reasonCode: failure.code ?? "unknown",
         },
       });
+      return recoverUndeliveredVpnProfile(trx, task, clock, options, failure.kind === "retryable");
     },
   });
 }

@@ -78,13 +78,6 @@ export const notify = {
 
   "notify.vpn.profile_failed.title": "VPN profile not sent: {resource}",
   "notify.vpn.profile_failed.body": "Delivery failed on {date}: {reason}. {action}.",
-  "reason.connector.smtp_unavailable": "the SMTP relay is unavailable",
-  "reason.connector.smtp_rejected": "the SMTP relay rejected the email",
-  "reason.connector.smtp_auth_failed": "the SMTP relay rejected the credentials",
-  "reason.connector.smtp_not_configured": "SMTP delivery is disabled or misconfigured",
-  "reason.connector.recipient_unavailable": "the recipient has no valid email address",
-  "reason.connector.vpn_endpoint_unknown": "the VPN endpoint is missing or incomplete",
-  "reason.connector.vpn_address_pool_exhausted": "the VPN address pool has no free addresses",
 
   "notify.role.granted.title": "Admin role granted: {person}",
   "notify.role.granted.body":
