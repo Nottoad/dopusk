@@ -12,6 +12,7 @@
       "@dopusk/connector-kubernetes",
       "@dopusk/connector-postgres",
       "@dopusk/connector-ssh-ca",
+      "@dopusk/connector-tailscale",
       "@dopusk/notify",
       "@dopusk/ui"
     ]

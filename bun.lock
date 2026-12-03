@@ -266,6 +266,18 @@
         "typescript": "catalog:",
       },
     },
+    "packages/connector-tailscale": {
+      "name": "@dopusk/connector-tailscale",
+      "version": "0.0.0",
+      "dependencies": {
+        "@dopusk/connector-kit": "workspace:*",
+        "zod": "catalog:",
+      },
+      "devDependencies": {
+        "@types/bun": "catalog:",
+        "typescript": "catalog:",
+      },
+    },
     "packages/contract": {
       "name": "@dopusk/contract",
       "version": "0.0.0",
@@ -592,6 +604,8 @@
     "@dopusk/connector-postgres": ["@dopusk/connector-postgres@workspace:packages/connector-postgres"],
 
     "@dopusk/connector-ssh-ca": ["@dopusk/connector-ssh-ca@workspace:packages/connector-ssh-ca"],
+
+    "@dopusk/connector-tailscale": ["@dopusk/connector-tailscale@workspace:packages/connector-tailscale"],
 
     "@dopusk/contract": ["@dopusk/contract@workspace:packages/contract"],
 
