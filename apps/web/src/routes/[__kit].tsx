@@ -50,7 +50,7 @@ import {
   useToast,
 } from "@dopusk/ui";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { z } from "zod";
 import { useI18n } from "../lib/i18n";
 
@@ -336,8 +336,18 @@ function ResourceTilesShowcase() {
   const { t, locale } = useI18n();
   const [tilesMode, setTilesMode] = useState<"tiles" | "skeleton" | "empty">("tiles");
   const [pinnedIds, setPinnedIds] = useState<readonly string[]>(["grafana", "gl-api"]);
+  const pinButtonRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const pendingFocusId = useRef<string | null>(null);
+
+  useEffect(() => {
+    const id = pendingFocusId.current;
+    if (!id) return;
+    pendingFocusId.current = null;
+    pinButtonRefs.current.get(id)?.focus();
+  }, [pinnedIds]);
 
   const togglePin = (id: string) => {
+    pendingFocusId.current = id;
     setPinnedIds((prev) =>
       prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
     );
@@ -378,6 +388,13 @@ function ResourceTilesShowcase() {
         }
         pinTitle={pinned ? t("kit.tiles.unpinTitle") : t("kit.tiles.pinTitle")}
         onTogglePin={() => togglePin(tile.id)}
+        pinButtonRef={(node) => {
+          if (node) {
+            pinButtonRefs.current.set(tile.id, node);
+          } else {
+            pinButtonRefs.current.delete(tile.id);
+          }
+        }}
       />
     );
   };
@@ -475,7 +492,13 @@ function ResourceTilesShowcase() {
         )}
       </PanelBody>
       <PanelFooter
-        count={t("kit.tiles.footerCount", { count: SAMPLE_TILES.length })}
+        count={
+          tilesMode === "skeleton"
+            ? t("kit.tiles.footerLoading")
+            : t("kit.tiles.footerCount", {
+                count: tilesMode === "empty" ? 0 : SAMPLE_TILES.length,
+              })
+        }
         note={t("kit.tiles.footerNote")}
         actions={
           <div className="row gap-ui-12" aria-hidden="true">

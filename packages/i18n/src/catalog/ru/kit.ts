@@ -101,7 +101,7 @@ export const kit = {
   "kit.tiles.toggleSkeleton": "Показать скелет",
   "kit.tiles.toggleEmpty": "Показать пустоту",
   "kit.tiles.grpPinned": "Закреплённые",
-  "kit.tiles.grpPinnedNote": "сохранено в\u00a0этом браузере",
+  "kit.tiles.grpPinnedNote": "закреплено сверху в\u00a0этом примере",
   "kit.tiles.grpApps": "Приложения",
   "kit.tiles.grpAppsNote": "ссылки из\u00a0каталога",
   "kit.tiles.grpGitlab": "GitLab",
@@ -120,6 +120,7 @@ export const kit = {
     "У\u00a0Ваших действующих доступов не\u00a0указаны адреса перехода. Права и\u00a0сроки\u00a0— в\u00a0«Моих доступах».",
   "kit.tiles.emptyAction": "Открыть «Мои доступы»",
   "kit.tiles.footerCount": "Ресурсов со\u00a0ссылками: {count}",
+  "kit.tiles.footerLoading": "Загрузка ресурсов",
   "kit.tiles.footerNote": "Иконки: Главная, внешняя ссылка, булавка (обычная и\u00a0закреплённая).",
 
   "kit.dialog.revokeTitle": "Отозвать 3\u00a0доступа у\u00a0Елены Соколовой?",

@@ -1,21 +1,42 @@
-import { Children, type MouseEventHandler, type ReactNode } from "react";
+import {
+  Children,
+  Fragment,
+  isValidElement,
+  type MouseEventHandler,
+  type ReactNode,
+  type Ref,
+} from "react";
 import { SystemMark } from "./Art";
 import { ExternalLinkIcon, PinIcon, StatusIcon } from "./Icons";
 import { Skeleton } from "./Skeleton";
 
+const HTTP_AUTHORITY_RE = /^https?:\/\//i;
+
 function safeTileHref(raw: string): string | undefined {
   const trimmed = raw.trim();
+  if (!HTTP_AUTHORITY_RE.test(trimmed)) return undefined;
   try {
     const url = new URL(trimmed);
     if (url.protocol !== "http:" && url.protocol !== "https:") return undefined;
-    if (url.username || url.password) return undefined;
-    return trimmed;
+    if (url.username || url.password || url.hostname.length === 0) return undefined;
+    return url.href;
   } catch {
     return undefined;
   }
 }
 
-export interface ResourceTileProps {
+function hasVisibleChildren(node: ReactNode): boolean {
+  for (const child of Children.toArray(node)) {
+    if (isValidElement<{ children?: ReactNode }>(child) && child.type === Fragment) {
+      if (hasVisibleChildren(child.props.children)) return true;
+      continue;
+    }
+    return true;
+  }
+  return false;
+}
+
+interface ResourceTileBaseProps {
   name: string;
   host: string;
   href: string;
@@ -25,13 +46,26 @@ export interface ResourceTileProps {
   expiringLabel?: string;
   expiringTitle?: string;
   rolesLabel?: string;
-  pinned?: boolean;
-  pinLabel?: string;
-  pinTitle?: string;
-  onTogglePin?: () => void;
   onOpen?: MouseEventHandler<HTMLAnchorElement>;
   className?: string;
+  pinButtonRef?: Ref<HTMLButtonElement>;
 }
+
+type ResourceTilePinProps =
+  | {
+      onTogglePin: () => void;
+      pinLabel: string;
+      pinTitle?: string;
+      pinned?: boolean;
+    }
+  | {
+      onTogglePin?: undefined;
+      pinLabel?: undefined;
+      pinTitle?: undefined;
+      pinned?: undefined;
+    };
+
+export type ResourceTileProps = ResourceTileBaseProps & ResourceTilePinProps;
 
 export function ResourceTile({
   name,
@@ -49,10 +83,13 @@ export function ResourceTile({
   onTogglePin,
   onOpen,
   className,
+  pinButtonRef,
 }: ResourceTileProps) {
   const tileClass = className ? `lt ${className}` : "lt";
   const safeHref = safeTileHref(href);
   const hasMeta = Boolean(expiringLabel || rolesLabel);
+  const trimmedPinLabel = pinLabel?.trim();
+  const showPin = Boolean(onTogglePin && trimmedPinLabel);
 
   return (
     <div className={tileClass}>
@@ -85,13 +122,14 @@ export function ResourceTile({
           ) : null}
         </div>
       </a>
-      {onTogglePin ? (
+      {showPin && onTogglePin && trimmedPinLabel ? (
         <button
+          ref={pinButtonRef}
           type="button"
           className={pinned ? "lt-pin pinned" : "lt-pin"}
           aria-pressed={pinned}
-          aria-label={pinLabel}
-          title={pinTitle ?? pinLabel}
+          aria-label={trimmedPinLabel}
+          title={pinTitle?.trim() || trimmedPinLabel}
           onClick={onTogglePin}
         >
           <PinIcon size={12} filled={pinned} />
@@ -137,7 +175,7 @@ export function ResourceTiles({
     );
   }
 
-  if (Children.toArray(children).length === 0 && empty) {
+  if (!hasVisibleChildren(children) && empty) {
     return <>{empty}</>;
   }
 

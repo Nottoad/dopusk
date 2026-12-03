@@ -99,7 +99,7 @@ export const kit = {
   "kit.tiles.toggleSkeleton": "Show skeleton",
   "kit.tiles.toggleEmpty": "Show empty state",
   "kit.tiles.grpPinned": "Pinned",
-  "kit.tiles.grpPinnedNote": "saved in this browser",
+  "kit.tiles.grpPinnedNote": "pinned to top in this preview",
   "kit.tiles.grpApps": "Applications",
   "kit.tiles.grpAppsNote": "catalog links",
   "kit.tiles.grpGitlab": "GitLab",
@@ -118,6 +118,7 @@ export const kit = {
     "None of your active access items have links. View grants and expiry dates in My access.",
   "kit.tiles.emptyAction": "Open My access",
   "kit.tiles.footerCount": "{count} resources with links",
+  "kit.tiles.footerLoading": "Loading resources",
   "kit.tiles.footerNote": "Icons: Home, External link, Pin (default and pinned).",
 
   "kit.dialog.revokeTitle": "Revoke 3 access items from Elena Sokolova?",
