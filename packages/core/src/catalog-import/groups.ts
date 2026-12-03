@@ -166,6 +166,7 @@ async function summarizeMemberships(
     .where("member.system_id", "=", systemId)
     .where("member.kind", "=", "membership")
     .where("member.parent_external_id", "in", [...candidates])
+    .where(sql<boolean>`member.attrs ->> 'state' is distinct from 'pending'`)
     .execute();
   const memberLevels = new Map<string, Map<string, string>>();
   for (const row of rows) {
@@ -236,12 +237,13 @@ function groupImportLevelRef(
   level: string | undefined,
   maxLevel: string | undefined,
 ): Json | undefined {
-  if (level === undefined) return undefined;
-  return validateExternalRef(options.schemas, systemCode, {
+  if (level === undefined && maxLevel === undefined) return undefined;
+  const ref = validateExternalRef(options.schemas, systemCode, {
     object: path,
-    level,
+    level: level ?? maxLevel,
     ...(maxLevel === undefined ? {} : { maxLevel }),
   });
+  return level === undefined ? undefined : ref;
 }
 
 function readRoles(attrs: Json): GroupRoles {
@@ -345,6 +347,7 @@ async function loadMemberCounts(db: ImportDb, systemId: string): Promise<Map<str
     .select((eb) => ["parent_external_id", eb.fn.countAll<string>().as("cnt")])
     .where("system_id", "=", systemId)
     .where("kind", "=", "membership")
+    .where(sql<boolean>`attrs ->> 'state' is distinct from 'pending'`)
     .groupBy("parent_external_id")
     .execute();
   return new Map(rows.map((row) => [row.parent_external_id, Number(row.cnt)]));
@@ -413,7 +416,10 @@ export async function previewGroupImport(
   const visible = new Set([...groups.keys()].filter(isAllowed));
   const candidates = new Set(
     [...groups].flatMap(([path, group]) =>
-      visible.has(path) && !excluded.has(path) && !isForbiddenGroup(forbidden, path, group.attrs)
+      visible.has(path) &&
+      !excluded.has(path) &&
+      !schema.groupImportExcluded?.(path) &&
+      !isForbiddenGroup(forbidden, path, group.attrs)
         ? [path]
         : [],
     ),
@@ -495,13 +501,15 @@ export async function applyGroupImport(
     const requiresLevel = schema.groupImportRequiresAccessLevel;
     const isGitLab = schema.type === "gitlab";
     if (isGitLab) {
-      const invalid = Object.entries(input.accessLevels ?? {}).find(
-        ([, level]) => !gitlabImportAccessLevelSchema.safeParse(level).success,
-      );
-      if (invalid) {
-        throw new AppError("validation", "Invalid GitLab import access level", {
-          issues: [{ path: `accessLevels.${invalid[0]}`, message: "Choose a GitLab access level" }],
-        });
+      for (const field of ["accessLevels", "maxAccessLevels"] as const) {
+        const invalid = Object.entries(input[field] ?? {}).find(
+          ([, level]) => !gitlabImportAccessLevelSchema.safeParse(level).success,
+        );
+        if (invalid) {
+          throw new AppError("validation", "Invalid GitLab import access level", {
+            issues: [{ path: `${field}.${invalid[0]}`, message: "Choose a GitLab access level" }],
+          });
+        }
       }
     }
 
@@ -519,6 +527,7 @@ export async function applyGroupImport(
         selected.has(path) &&
         isAllowed(path) &&
         !excluded.has(path) &&
+        !schema.groupImportExcluded?.(path) &&
         !isForbiddenGroup(forbidden, path, group.attrs)
           ? [path]
           : [],
@@ -543,12 +552,11 @@ export async function applyGroupImport(
       }
       const suppliedLevel = input.accessLevels?.[path];
       const summary = summaries?.get(path);
-      const maxLevel = isGitLab
-        ? (input.maxAccessLevels?.[path] ??
-          (suppliedLevel === undefined && summary?.maxLevel !== summary?.level
-            ? (summary?.maxLevel ?? undefined)
-            : undefined))
-        : undefined;
+      const maxLevel =
+        input.maxAccessLevels?.[path] ??
+        (isGitLab && suppliedLevel === undefined && summary?.maxLevel !== summary?.level
+          ? (summary?.maxLevel ?? undefined)
+          : undefined);
       const externalRef = requiresLevel
         ? groupImportLevelRef(
             options,

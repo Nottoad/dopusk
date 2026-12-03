@@ -45,7 +45,7 @@ Keep `systems[].reconcileCeiling: observe` (the default) in configuration and le
 Open **Import groups and memberships** (`/admin/import`):
 
 1. **Import groups** from the latest snapshot. Imported entitlements start as drafts (`isRequestable: false`, `reconcileMode: off`) without modifying target systems. Groups carrying forbidden roles are excluded automatically.
-2. **Import memberships** for each imported entitlement, which switches `reconcileMode` from `off` to `observe`. Active grants are created with origin `import` (using `No expiry` when the class or item is perpetual, otherwise the configured default duration). Active external accounts with an email match existing people or automatically create an active `person` record and link the account; members matched to an already `disabled` `person` in `dopusk` are skipped without linking or creating a grant (remaining as `extra` drift). Accounts that are `disabled` in the source system, need an email to import membership, or require a direct grant outside the catalog item's GitLab level range are listed under **Unlinked accounts** for manual review.
+2. **Import memberships** for each imported entitlement, which switches `reconcileMode` from `off` to `observe`. Active grants are created with origin `import` (using `No expiry` when the class or item is perpetual, otherwise the configured default duration). Import uses existing person links even when the snapshot has no email. For unlinked accounts with an email, it matches an existing person or creates an active `person` record and links the account. Members matched to a disabled person in `dopusk` are skipped and remain as `extra` drift. The **Unlinked accounts** list includes accounts disabled in the source system, unlinked accounts without an email, and members whose level falls outside the catalog item's allowed range.
 
 3. **Prepare the catalog:** assign resource owners, verify duration and approval settings, and open selected items for requests (**Open for requests** in **Catalog management**).
 
@@ -58,6 +58,10 @@ Use `connection.scope.groupTrees` to discover a group and its subgroups in each 
 Membership import processes parents before their descendants. A direct membership covered by an active grant at the same or a higher level on an ancestor is counted as covered, including when that grant was imported in the same batch. Existing direct grants are retained.
 
 [GitLab group trees in Russian](ru/ADOPTION.md)
+
+For GitHub, the import API accepts organization and team objects from the configured snapshot scope. Use `connection.import.excludeTeams` to skip specified teams and `connection.import.excludeAccounts` to skip specified members. Team memberships retain their observed `member` or `maintainer` level when allowed by the catalog item. Pending invitations are out of the membership import.
+
+For GitHub Enterprise Cloud with organization-level SAML SSO, the GitHub App reads linked SAML identities with its **Members: read** permission. If the SAML `nameId` is an email address, the snapshot can link the GitHub account to a person with a unique matching email. [GitHub's documentation on external identities](https://docs.github.com/en/enterprise-cloud@latest/organizations/managing-membership-in-your-organization/exporting-member-information-for-your-organization)
 
 ### Step 3: Observe Drift
 

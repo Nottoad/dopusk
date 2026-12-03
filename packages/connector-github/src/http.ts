@@ -43,6 +43,10 @@ export class GitHubHttp {
     return new URL(path, this.base);
   }
 
+  graphqlUrl(): URL {
+    return this.url(this.base.pathname.endsWith("/api/v3/") ? "../graphql" : "graphql");
+  }
+
   async request<T>(
     url: URL,
     token: string,

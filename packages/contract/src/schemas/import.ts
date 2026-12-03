@@ -52,7 +52,7 @@ export const importGroupsApplyBodySchema = z.object({
   system: z.string().min(1),
   paths: z.array(z.string().min(1)).min(1),
   accessLevels: z.record(z.string().min(1), importAccessLevelSchema).optional(),
-  maxAccessLevels: z.record(z.string().min(1), gitlabImportAccessLevelSchema).optional(),
+  maxAccessLevels: z.record(z.string().min(1), importAccessLevelSchema).optional(),
 });
 export type ImportGroupsApplyBody = z.infer<typeof importGroupsApplyBodySchema>;
 

@@ -57,6 +57,7 @@ export function createPostgresConnectorSchema(
       })
       .meta({ linkedMemberImportScope: personal ? [...roles] : [] }),
     supportsGroupImport: personal,
+    memberImportRequiresLoginRole: personal,
     membershipProtectedAccounts: [
       ...parsed.data.protectedAccounts,
       ...roles,

@@ -46,9 +46,8 @@ export function createGitHubConnector(
     }
     if (
       ref.kind === "repo" ||
-      ref.org !== org ||
-      (ref.kind === "org" && !(operation === "read" ? includeOrg : manageOrg)) ||
-      (ref.kind === "team" && teamSlugs && !teamSlugs.has(ref.slug))
+      schema.inScope?.(context.connection, object) !== true ||
+      (ref.kind === "org" && operation === "write" && !manageOrg)
     ) {
       throw new ConnectorError("permanent", "system_denied", "GitHub object is outside scope");
     }
@@ -127,12 +126,19 @@ export function createGitHubConnector(
           attrs: team.html_url ? { webUrl: team.html_url } : {},
         });
       }
-      const accounts = (await directory.orgMembers()).map(
+      const members = await directory.orgMembers();
+      const emails = members.length > 0 ? await directory.samlEmails() : undefined;
+      const accounts = members.map(
         ({ account, attrs }): ExternalObject => ({
           kind: "account",
           externalId: account.externalId,
           name: account.login ?? account.externalId,
-          attrs: { login: account.login, role: attrs.level, enabled: true },
+          attrs: {
+            login: account.login,
+            role: attrs.level,
+            enabled: true,
+            email: emails?.get(account.externalId),
+          },
         }),
       );
       return [...groups, ...accounts];

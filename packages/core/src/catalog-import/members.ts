@@ -59,14 +59,13 @@ export interface MemberImportOptions {
 // Account lists of the system's `connection.import`; an account is matched by login or external id.
 interface ImportRules {
   connection: SystemConfig["connection"] | undefined;
+  schema: ConnectorSchema | undefined;
   forbiddenGroups: ReadonlySet<string>;
   excluded: ReadonlySet<string>;
   service: ReadonlySet<string>;
   legacy: ReadonlySet<string>;
   external: ReadonlySet<string>;
-  usernamePrefix: string | null;
   linkedAccountsOnly: boolean;
-  linkedLoginAllowed?: (login: string) => boolean;
   materializeImportedGrants: boolean;
 }
 
@@ -170,11 +169,17 @@ function importRules(accesses: LoadedAccesses, config: AppConfig): ImportRules {
   const connection = system?.type === accesses.connectorType ? system.connection : undefined;
   const schema = getConnectorSchema(accesses.connectorType, connection);
   const linkedScope = linkedMemberImportScope(schema);
+  const hasObjectScope = schema?.supportsGroupImport && schema.inScope;
   if (
-    linkedScope &&
+    (linkedScope || hasObjectScope || schema?.groupImportExcluded) &&
     accesses.rows.some((row) => {
       const object = externalObject(row);
-      return object === null || !linkedScope.has(object);
+      return (
+        object === null ||
+        linkedScope?.has(object) === false ||
+        schema?.inScope?.(connection, object) === false ||
+        schema?.groupImportExcluded?.(object) === true
+      );
     })
   ) {
     throw new AppError("validation", "Access item is outside the configured member import scope", {
@@ -185,7 +190,6 @@ function importRules(accesses: LoadedAccesses, config: AppConfig): ImportRules {
   }
   const raw: unknown = system?.connection.import;
   const record = isPlainRecord(raw) ? raw : {};
-  const scope = system?.type === "gitlab" ? system.connection.scope : null;
   const list = (key: string) => {
     const values = record[key];
     return new Set(
@@ -196,25 +200,20 @@ function importRules(accesses: LoadedAccesses, config: AppConfig): ImportRules {
     );
   };
   const excluded = list("excludeAccounts");
-  const importLoginAllowed = schema?.importLoginAllowed;
-  if (linkedScope && !importLoginAllowed) {
+  if (linkedScope && !schema?.importLoginAllowed) {
     for (const name of schema?.membershipProtectedAccounts ?? []) {
       excluded.add(normalizeIdentifier(name));
     }
   }
   return {
     connection,
+    schema,
     forbiddenGroups: forbiddenGroupNames(system?.connection),
     excluded,
     service: list("serviceAccounts"),
     legacy: list("legacyAccounts"),
     external: list("externalAccounts"),
-    usernamePrefix: isPlainRecord(scope) ? nonEmpty(scope.usernamePrefix) : null,
     linkedAccountsOnly: linkedScope !== undefined,
-    linkedLoginAllowed:
-      linkedScope && importLoginAllowed
-        ? (login) => importLoginAllowed(connection, login)
-        : undefined,
     materializeImportedGrants: schema?.materializeImportedGrants === true,
   };
 }
@@ -435,6 +434,7 @@ async function loadPlans(
           .where("member.system_id", "=", systemId)
           .where("member.kind", "=", "membership")
           .where("member.parent_external_id", "in", objects)
+          .where(sql<boolean>`member.attrs ->> 'state' is distinct from 'pending'`)
           .orderBy("member.external_id", "asc")
           .execute();
   const memberIds = [...new Set(memberRows.map((row) => row.external_id))];
@@ -486,16 +486,17 @@ async function loadPlans(
       if (
         attrs.bot === true ||
         listed(rules.excluded, login, member.external_id) ||
-        rules.linkedLoginAllowed?.(member.external_id) === false ||
         (rules.linkedAccountsOnly &&
           (attrs.tokenAccount === true ||
             account?.disabled_at != null ||
-            (connectorType === "postgres" &&
+            (rules.schema?.memberImportRequiresLoginRole &&
               (attrs.canLogin !== true ||
                 !isPlainRecord(member.member_attrs) ||
                 member.member_attrs.canLogin !== true)))) ||
-        (rules.usernamePrefix !== null &&
-          (login === null || !login.startsWith(rules.usernamePrefix)))
+        rules.schema?.importLoginAllowed?.(
+          rules.connection,
+          rules.linkedAccountsOnly ? member.external_id : login,
+        ) === false
       ) {
         skipped += 1;
         continue;
@@ -516,16 +517,15 @@ async function loadPlans(
         orphan("external_member");
         continue;
       }
-      if (attrs.enabled === false) {
+      if (attrs.enabled === false || account?.disabled_at != null) {
         orphan("disabled");
         continue;
       }
-      const missingIdentity = rules.linkedAccountsOnly ? personId === null : email === null;
-      if (missingIdentity && (!hierarchy || personId === null)) {
+      if (personId === null && (rules.linkedAccountsOnly || email === null)) {
         orphan(rules.materializeImportedGrants ? "unlinked_account" : "no_email");
         continue;
       }
-      if (!missingIdentity && personId !== null && openPairs.has(`${personId}:${row.id}`)) {
+      if (personId !== null && openPairs.has(`${personId}:${row.id}`)) {
         skipped += 1;
         continue;
       }
@@ -559,7 +559,7 @@ async function loadPlans(
         team: nonEmpty(attrs.team),
         accountId: account?.id ?? null,
         level: policy !== undefined ? actualLevel : null,
-        orphanReason: missingIdentity ? "no_email" : levelAllowed ? undefined : "level_not_allowed",
+        orphanReason: levelAllowed ? undefined : "level_not_allowed",
       });
     }
 
