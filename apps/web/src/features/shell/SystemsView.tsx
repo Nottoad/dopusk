@@ -19,8 +19,6 @@ import { createColumnHelper, tableFeatures, useTable } from "@tanstack/react-tab
 import { useMemo, useState } from "react";
 import { ApiError, getErrorDisplay } from "../../lib/errors";
 import { useI18n } from "../../lib/i18n";
-import { TableMeta } from "../lists/TableMeta";
-import "../lists/row-link.css";
 import {
   adminSystemsQueryOptions,
   checkSystemConnectionMutationOptions,
@@ -28,6 +26,7 @@ import {
   refreshSystemSnapshotMutationOptions,
   systemKeys,
 } from "../../services";
+import { TableMeta } from "../lists/TableMeta";
 import {
   type ConnectionCheckOutcome,
   ConnectionCheckStatus,

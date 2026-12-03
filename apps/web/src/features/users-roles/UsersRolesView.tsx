@@ -31,7 +31,6 @@ import { ActionHint } from "../lists/ActionHint";
 import { formatCountWithMore, ShowMoreButton } from "../lists/ShowMoreButton";
 import { TableMeta } from "../lists/TableMeta";
 import { useInfiniteList } from "../lists/useInfiniteList";
-import "../lists/row-link.css";
 import { BlockErrorState, LostConnectionBanner, NoAccessState } from "../shell/StateScreens";
 import { type AdminRoleChange, ProtectedAccountsNote } from "./ProtectedAccountsNote";
 import {
