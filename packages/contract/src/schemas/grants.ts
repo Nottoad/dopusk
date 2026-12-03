@@ -45,6 +45,9 @@ const myGrantSchema = z.object({
   pendingExtensionItemId: positiveIdSchema.optional(),
   pendingExtensionRequestId: positiveIdSchema.optional(),
   canExtend: z.boolean(),
+  canChangeLevel: z.boolean(),
+  pendingLevelItemId: positiveIdSchema.optional(),
+  pendingLevelRequestId: positiveIdSchema.optional(),
 });
 export type MyGrant = z.infer<typeof myGrantSchema>;
 
@@ -69,6 +72,7 @@ export const revokeGrantResponseSchema = z.object({
   id: positiveIdSchema,
   status: grantStatusSchema,
   revokeReason: revokeReasonSchema,
+  requestId: positiveIdSchema.optional(),
 });
 export type RevokeGrantResponse = z.infer<typeof revokeGrantResponseSchema>;
 
@@ -77,3 +81,9 @@ export const extendGrantBodySchema = z.object({
   justification: z.string().optional(),
 });
 export type ExtendGrantBody = z.infer<typeof extendGrantBodySchema>;
+
+export const changeGrantLevelBodySchema = z.object({
+  level: accessLevelSchema,
+  justification: z.string().optional(),
+});
+export type ChangeGrantLevelBody = z.infer<typeof changeGrantLevelBodySchema>;

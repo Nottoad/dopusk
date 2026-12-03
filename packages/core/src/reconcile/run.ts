@@ -284,7 +284,23 @@ async function observeDrift(
       .execute(),
     trx
       .selectFrom("access_grant")
-      .select(["id", "person_id", "entitlement_id", "status", "level"])
+      .select((eb) => [
+        "id",
+        "person_id",
+        "entitlement_id",
+        "status",
+        "level",
+        eb
+          .exists(
+            eb
+              .selectFrom("request_item")
+              .select("id")
+              .whereRef("request_item.grant_id", "=", "access_grant.id")
+              .where("request_item.kind", "=", "level")
+              .where("request_item.status", "=", "approved"),
+          )
+          .as("changing_level"),
+      ])
       .where("entitlement_id", "in", entitlementIds)
       .where("status", "in", ["pending", "active", "revoking"])
       .execute(),
@@ -336,7 +352,7 @@ async function observeDrift(
   const activeGrantsByEntitlement = new Map<string, typeof grantRows>();
   for (const grant of grantRows) {
     const key = pairKey(grant.person_id, grant.entitlement_id);
-    if (grant.status !== "active") {
+    if (grant.status !== "active" || grant.changing_level) {
       inFlightPairs.add(key);
       continue;
     }

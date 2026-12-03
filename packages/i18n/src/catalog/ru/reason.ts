@@ -180,6 +180,8 @@ export const reason = {
   "reason.auth.account_linked": "Учётная запись уже привязана к\u00a0сотруднику",
   "reason.auth.email_mismatch": "Почта учётной записи не\u00a0совпадает с\u00a0почтой сотрудника",
   "reason.auth.person_has_account": "У\u00a0сотрудника уже есть учётная запись в\u00a0этой системе",
+  "reason.auth.level_change_pending": "Заявка на\u00a0изменение уровня уже рассматривается",
+  "reason.auth.level_unchanged": "Выберите другой уровень доступа",
   "reason.auth.extension_pending": "Продление уже на\u00a0рассмотрении",
   "reason.auth.not_retryable":
     "Повторить можно только доступ, который не\u00a0удалось выдать или отозвать",

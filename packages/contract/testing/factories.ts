@@ -467,6 +467,7 @@ export function createMyGrant(overrides: Partial<MyGrant> = {}): MyGrant {
     approvedBy: [createSecondPersonSummary()],
     origin: "request",
     canExtend: true,
+    canChangeLevel: false,
     ...overrides,
   };
 }

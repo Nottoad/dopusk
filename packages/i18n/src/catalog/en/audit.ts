@@ -100,6 +100,7 @@ export const audit = {
   "audit.action.decisionRecorded": "Decision recorded",
   "audit.action.grantActivated": "Access granted",
   "audit.action.grantClosed": "Item closed",
+  "audit.action.grantLevelChanged": "Access level changed",
   "audit.action.grantExtended": "Access extended",
   "audit.action.grantFailed": "Access not granted",
   "audit.action.grantRetried": "Access sync retried",

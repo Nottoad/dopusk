@@ -21,6 +21,8 @@ Open the account menu in the header and choose **My sessions** to see your devic
 
 ![My access](screens/02-my-access.png)
 
+For access with multiple levels, request another level on the active grant. Increases and downgrades requested by regular holders go through approval. The current level stays in place until the target system confirms the change. The request history shows the result.
+
 ## Requesting access
 
 Open **Catalog** (`/catalog`) to browse requestable access items across connected systems. Click an item's name to open its access card (properties, owners, and holders if visibility allows).
@@ -70,3 +72,5 @@ Open a person's page (`/people/:id`) to view their details, the resources they o
 If you own a system or specific access item, **Approvals** and **My resources** appear in your navigation. Open **Approvals** (`/approvals`) to approve or reject pending items (rejection requires a comment). You can never approve your own request or a request where you are the recipient; privileged access is approved by administrators only.
 
 ![Approvals queue](screens/08-approvals.png)
+
+Owners can revoke or lower a holder's access immediately. If the holder is a co-owner of the resource, an administrator or a third owner must approve the change. Administrators can act directly. Owners can also revoke or lower their own access immediately.

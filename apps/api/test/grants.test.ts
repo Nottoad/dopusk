@@ -1,6 +1,13 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { type AppConfig, loadConfig } from "@dopusk/config";
-import { errorEnvelopeSchema, taskAcceptedSchema, taskResponseSchema } from "@dopusk/contract";
+import {
+  errorEnvelopeSchema,
+  itemDecisionResponseSchema,
+  requestDetailSchema,
+  revokeGrantResponseSchema,
+  taskAcceptedSchema,
+  taskResponseSchema,
+} from "@dopusk/contract";
 import { type Actor, AUDIT_ACTION, AUDIT_OBJECT_TYPE } from "@dopusk/core";
 import {
   createApiBoss,
@@ -170,6 +177,191 @@ describe("Grants HTTP API (/api/grants/:id/retry, /api/grants/:id/close)", () =>
     await boss?.stop().catch(() => {});
     await testDb?.stop();
   });
+
+  async function seedManagedGrant(code: string, holderIsOwner: boolean) {
+    const system = await db
+      .insertInto("target_system")
+      .values({
+        code,
+        name: "Managed Access",
+        connector_type: "gitlab",
+        mark: 0,
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    const entitlement = await db
+      .insertInto("entitlement")
+      .values({
+        system_id: system.id,
+        code,
+        name: "Managed Access",
+        external_ref: JSON.stringify({
+          object: "group:managed-access",
+          level: "developer",
+          maxLevel: "maintainer",
+        }),
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    await db
+      .insertInto("system_owner")
+      .values({ system_id: system.id, person_id: ownerId })
+      .execute();
+    if (holderIsOwner) {
+      await db
+        .insertInto("entitlement_owner")
+        .values({ entitlement_id: entitlement.id, person_id: userId })
+        .execute();
+    }
+    const grant = await db
+      .insertInto("access_grant")
+      .values({
+        person_id: userId,
+        entitlement_id: entitlement.id,
+        origin: "import",
+        status: "active",
+        level: "developer",
+        valid_from: clock.now(),
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    return { ...grant, systemId: system.id };
+  }
+
+  function post(path: string, body: Record<string, unknown>, actor: Actor) {
+    currentActor = actor;
+    return app.handle(
+      new Request(`http://localhost/api/${path}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      }),
+    );
+  }
+
+  it.each([
+    { code: "level-owner", caller: "owner", peer: false, level: "reporter", status: "approved" },
+    { code: "level-peer", caller: "owner", peer: true, level: "reporter", status: "pending" },
+    { code: "level-admin", caller: "admin", peer: true, level: "reporter", status: "approved" },
+    { code: "level-holder", caller: "user", peer: false, level: "reporter", status: "pending" },
+    {
+      code: "level-holder-owner",
+      caller: "user",
+      peer: true,
+      level: "reporter",
+      status: "approved",
+    },
+    { code: "level-raise", caller: "admin", peer: false, level: "maintainer", status: "pending" },
+  ] as const)(
+    "applies the level-change approval policy for $code",
+    async ({ code, caller, peer, level, status }) => {
+      const grant = await seedManagedGrant(code, peer);
+      const response = await post(
+        `grants/${grant.id}/level`,
+        { level, justification: "Adjust access" },
+        actors[caller],
+      );
+      expect(response.status).toBe(201);
+      const request = requestDetailSchema.parse(await response.json());
+      const item = request.items[0];
+      expect(item).toMatchObject({ kind: "level", status, level, currentLevel: "developer" });
+      expect(request.beneficiary.id).toBe(Number(userId));
+      expect(
+        await db
+          .selectFrom("access_grant")
+          .select("level")
+          .where("id", "=", grant.id)
+          .executeTakeFirst(),
+      ).toEqual({ level: "developer" });
+      const jobs = await db
+        .selectFrom("outbox_task")
+        .select("idempotency_key")
+        .where("grant_id", "=", grant.id)
+        .execute();
+      expect(jobs).toHaveLength(status === "approved" ? 1 : 0);
+      if (status === "pending") {
+        const own = await post(
+          `request-items/${item?.id}/decision`,
+          { decision: "approved" },
+          actors[caller],
+        );
+        expect(own.status).toBe(403);
+        expect(errorEnvelopeSchema.parse(await own.json()).details?.reason).toBe("own_request");
+      }
+    },
+  );
+
+  it.each([
+    { code: "revoke-owner", caller: "owner", peer: false, queuedForApproval: false },
+    { code: "revoke-peer", caller: "owner", peer: true, queuedForApproval: true },
+    { code: "revoke-admin", caller: "admin", peer: true, queuedForApproval: false },
+    { code: "revoke-holder-owner", caller: "user", peer: true, queuedForApproval: false },
+  ] as const)(
+    "applies the revocation approval policy for $code",
+    async ({ code, caller, peer, queuedForApproval }) => {
+      const grant = await seedManagedGrant(code, peer);
+      const response = await post(
+        `grants/${grant.id}/revoke`,
+        { comment: "Adjust access" },
+        actors[caller],
+      );
+      expect(response.status).toBe(200);
+      const result = revokeGrantResponseSchema.parse(await response.json());
+      expect(result.status).toBe(queuedForApproval ? "active" : "revoking");
+      if (queuedForApproval) {
+        expect(result.requestId).toBeDefined();
+        const item = await db
+          .selectFrom("request_item")
+          .select(["id", "kind", "status"])
+          .where("request_id", "=", String(result.requestId))
+          .executeTakeFirstOrThrow();
+        expect(item).toMatchObject({ kind: "revocation", status: "pending" });
+
+        const path = `request-items/${item.id}/decision`;
+        for (const actor of [actors.owner, actors.user]) {
+          const denied = await post(path, { decision: "approved" }, actor);
+          expect(denied.status).toBe(403);
+          expect(errorEnvelopeSchema.parse(await denied.json()).details?.reason).toBe(
+            "own_request",
+          );
+        }
+        const third = await db
+          .insertInto("person")
+          .values({ login: "grants.third.owner", full_name: "Third Owner" })
+          .returning("id")
+          .executeTakeFirstOrThrow();
+        await db
+          .insertInto("system_owner")
+          .values({ system_id: grant.systemId, person_id: third.id })
+          .execute();
+        const approved = await post(
+          path,
+          { decision: "approved" },
+          {
+            kind: "user",
+            userId: "grants-third-owner",
+            personId: Number(third.id),
+            login: "grants.third.owner",
+            role: "user",
+            locale: "en",
+          },
+        );
+        expect(approved.status).toBe(200);
+        expect(itemDecisionResponseSchema.parse(await approved.json()).item.status).toBe(
+          "provisioned",
+        );
+        expect(
+          await db
+            .selectFrom("access_grant")
+            .select("status")
+            .where("id", "=", grant.id)
+            .executeTakeFirst(),
+        ).toEqual({ status: "revoking" });
+      } else {
+        expect(result.requestId).toBeUndefined();
+      }
+    },
+  );
 
   async function seedFailedRequestGrant() {
     return db.transaction().execute(async (trx) => {

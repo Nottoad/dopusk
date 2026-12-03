@@ -51,6 +51,7 @@ export const AUDIT_ACTION_KEYS: Readonly<Record<AuditAction, TranslationKey>> = 
   [AUDIT_ACTION.GRANT_ACTIVATED]: "audit.action.grantActivated",
   [AUDIT_ACTION.GRANT_CLOSED]: "audit.action.grantClosed",
   [AUDIT_ACTION.GRANT_EXTENDED]: "audit.action.grantExtended",
+  [AUDIT_ACTION.GRANT_LEVEL_CHANGED]: "audit.action.grantLevelChanged",
   [AUDIT_ACTION.GRANT_FAILED]: "audit.action.grantFailed",
   [AUDIT_ACTION.GRANT_RETRIED]: "audit.action.grantRetried",
   [AUDIT_ACTION.GRANT_REVOKED]: "audit.action.grantRevoked",
@@ -595,8 +596,17 @@ export function formatAuditRowBriefDetails(
     parts.push(t("audit.detail.reasonInline", { reason }));
   }
 
-  const beforeVal = details.before !== undefined ? details.before : details.previousExpiry;
-  const afterVal = details.after !== undefined ? details.after : details.newExpiry;
+  const isLevelChange = event.action === AUDIT_ACTION.GRANT_LEVEL_CHANGED;
+  const beforeVal = isLevelChange
+    ? details.previousLevel
+    : details.before !== undefined
+      ? details.before
+      : details.previousExpiry;
+  const afterVal = isLevelChange
+    ? details.level
+    : details.after !== undefined
+      ? details.after
+      : details.newExpiry;
   if (beforeVal !== undefined && afterVal !== undefined) {
     if (detailRecord(beforeVal) || detailRecord(afterVal)) {
       parts.push(...formatAuditFields(beforeVal, afterVal, locale, t));

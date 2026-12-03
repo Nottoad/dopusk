@@ -118,6 +118,7 @@ export {
   failSyncGrant,
   type GrantMutationOptions,
   listMyGrants,
+  requestGrantLevelChange,
   retryGrant,
   revokeGrant,
 } from "./grants";

@@ -61,6 +61,15 @@ export type RequestNotifier = (
   event: RequestNotifierEvent,
 ) => Promise<unknown>;
 
+export type AwaitingApprovalEvent = Extract<
+  RequestNotifierEvent,
+  { event: "request.awaiting_approval" }
+>;
+export type AwaitingApprovalNotifier = (
+  trx: Transaction<DB>,
+  event: AwaitingApprovalEvent,
+) => Promise<unknown>;
+
 interface NotifiableItem {
   id: string;
   entitlementName: string;
@@ -75,7 +84,7 @@ function expiryOf(item: NotifiableItem): string | null {
 // The channel gets one message per item; each pool gets an email about its own items.
 export async function notifyAwaitingApproval(
   trx: Transaction<DB>,
-  notify: RequestNotifier,
+  notify: AwaitingApprovalNotifier,
   request: { id: string; requesterName: string },
   items: readonly NotifiableItem[],
   clock?: Clock,

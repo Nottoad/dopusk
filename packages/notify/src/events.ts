@@ -6,6 +6,7 @@ export const NOTIFICATION_EVENTS = [
   "item.approved",
   "item.rejected",
   "grant.active",
+  "grant.level_change_failed",
   "grant.failed",
   "revoke.failed",
   "grant.expiry_reminder",
@@ -34,6 +35,7 @@ export const NOTIFICATION_EVENTS = [
   "item.cancelled_retired",
   "extension.cancelled_retired",
   "extension.cancelled_grant_revoked",
+  "item.cancelled_grant_revoked",
   "request.submitted",
 ] as const;
 
@@ -73,6 +75,11 @@ export const notificationPayloadSchemas = {
     resource: nonEmptyString,
     recipientName: nonEmptyString,
     expiresAt: isoString.nullable().optional(),
+  }),
+  "grant.level_change_failed": z.object({
+    requestId: idString,
+    resource: nonEmptyString,
+    reasonCode: nonEmptyString,
   }),
   "grant.failed": z.object({
     requestId: idString,
@@ -239,6 +246,11 @@ export const notificationPayloadSchemas = {
     resource: nonEmptyString,
     retiredAt: isoString,
     expiresAt: isoString,
+  }),
+  "item.cancelled_grant_revoked": z.object({
+    requestId: idString,
+    resource: nonEmptyString,
+    cancelledAt: isoString,
   }),
   "extension.cancelled_grant_revoked": z.object({
     requestId: idString,

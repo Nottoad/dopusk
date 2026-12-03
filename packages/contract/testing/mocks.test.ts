@@ -101,6 +101,7 @@ const RESPONSE_SCHEMAS: Record<RouteKey, { status: number; schema?: z.ZodType }>
   "requestItems.decision": { status: 200, schema: itemDecisionResponseSchema },
   "grants.mine": { status: 200, schema: grantsMineResponseSchema },
   "grants.revoke": { status: 200, schema: revokeGrantResponseSchema },
+  "grants.changeLevel": { status: 201, schema: requestDetailSchema },
   "grants.extend": { status: 201, schema: requestDetailSchema },
   "grants.retry": { status: 202, schema: taskAcceptedSchema },
   "grants.close": { status: 202, schema: taskAcceptedSchema },

@@ -146,6 +146,19 @@ function renderByEvent<K extends NotificationEventName>(
         link: buildUiLink(baseUrl, "/"),
       };
     }
+    case "grant.level_change_failed": {
+      const p = payload as NotificationPayloadMap["grant.level_change_failed"];
+      return {
+        title: translate(locale, "notify.grant.level_change_failed.title", {
+          resource: p.resource,
+        }),
+        body: renderBody(locale, "notify.grant.level_change_failed.body", {
+          reason: getReasonText(locale, "connector", p.reasonCode),
+        }),
+        linkLabel: translate(locale, "notify.link.openRequest"),
+        link: buildUiLink(baseUrl, `/requests/${p.requestId}`),
+      };
+    }
     case "grant.failed": {
       const p = payload as NotificationPayloadMap["grant.failed"];
       return {
@@ -507,6 +520,19 @@ function renderByEvent<K extends NotificationEventName>(
         body: renderBody(locale, "notify.extension.cancelled_retired.body", {
           date: formatDate(p.retiredAt, locale, "long"),
           expires: formatDate(p.expiresAt, locale, "long"),
+        }),
+        linkLabel: translate(locale, "notify.link.openRequest"),
+        link: buildUiLink(baseUrl, `/requests/${p.requestId}`),
+      };
+    }
+    case "item.cancelled_grant_revoked": {
+      const p = payload as NotificationPayloadMap["item.cancelled_grant_revoked"];
+      return {
+        title: translate(locale, "notify.item.cancelled_grant_revoked.title", {
+          resource: p.resource,
+        }),
+        body: renderBody(locale, "notify.item.cancelled_grant_revoked.body", {
+          reason: getReasonText(locale, "cancel", "grant_revoked"),
         }),
         linkLabel: translate(locale, "notify.link.openRequest"),
         link: buildUiLink(baseUrl, `/requests/${p.requestId}`),

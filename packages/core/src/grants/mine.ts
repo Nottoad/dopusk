@@ -14,6 +14,7 @@ import { DEFAULT_LIST_LIMIT, isoDatetimeSchema, MAX_LIST_LIMIT } from "@dopusk/c
 import type { DopuskDatabase } from "@dopusk/db";
 import { sql } from "kysely";
 import type { Actor } from "../actor";
+import { catalogAccessLevels } from "../catalog/levels";
 import { asApprovalClass, toTerm } from "../catalog/service";
 import type { Clock } from "../clock";
 import { AppError } from "../errors";
@@ -137,6 +138,8 @@ export async function listMyGrants(
       "entitlement.default_term_days",
       "entitlement.max_term_days",
       "entitlement.retired_at",
+      "entitlement.external_ref",
+      "target_system.connector_type",
       eb.ref("target_system.code").as("system_code"),
       eb.ref("target_system.name").as("system_name"),
       eb.ref("target_system.mark").as("system_mark"),
@@ -177,7 +180,7 @@ export async function listMyGrants(
     ? []
     : page.filter((row) => row.status === "active").map((row) => row.id);
 
-  const [settings, approvalRows, extensionRows] = await Promise.all([
+  const [settings, approvalRows, changeRows] = await Promise.all([
     getSettings(db),
     itemIds.length === 0
       ? Promise.resolve([])
@@ -202,10 +205,9 @@ export async function listMyGrants(
       ? Promise.resolve([])
       : db
           .selectFrom("request_item")
-          .select(["id", "request_id", "grant_id"])
+          .select(["id", "request_id", "grant_id", "kind"])
           .where("grant_id", "in", activeGrantIds)
-          .where("kind", "=", "extension")
-          .where("status", "=", "pending")
+          .where("status", "in", ["pending", "approved"])
           .orderBy("id", "asc")
           .execute(),
   ]);
@@ -225,18 +227,20 @@ export async function listMyGrants(
     approversByItem.set(row.request_item_id, list);
   }
 
-  const pendingExtByGrant = new Map<string, { itemId: number; requestId: number }>();
-  for (const row of extensionRows) {
-    if (row.grant_id !== null && !pendingExtByGrant.has(row.grant_id)) {
-      pendingExtByGrant.set(row.grant_id, {
-        itemId: Number(row.id),
-        requestId: Number(row.request_id),
-      });
-    }
-  }
-
+  const openChangeByGrant = new Map(changeRows.map((row) => [row.grant_id, row]));
   const items: MyGrant[] = page.map((row) => {
-    const pendingExt = pendingExtByGrant.get(row.id);
+    const openChange = openChangeByGrant.get(row.id);
+    const pendingExt = openChange?.kind === "extension" ? openChange : undefined;
+    const pendingLevel = openChange?.kind === "level" ? openChange : undefined;
+    const canChangeLevel =
+      row.status === "active" &&
+      row.retired_at === null &&
+      (row.expires_at === null || row.expires_at > now) &&
+      openChange === undefined &&
+      (catalogAccessLevels(row.connector_type, row.external_ref)?.levels.some(
+        (level) => level !== row.level,
+      ) ??
+        false);
     const withinWindow =
       row.expires_at !== null &&
       row.expires_at.getTime() > now.getTime() &&
@@ -244,7 +248,7 @@ export async function listMyGrants(
     const canExtend =
       row.status === "active" &&
       row.retired_at === null &&
-      pendingExt === undefined &&
+      openChange === undefined &&
       withinWindow;
 
     return {
@@ -274,11 +278,18 @@ export async function listMyGrants(
       ...(row.revoked_at !== null ? { revokedAt: row.revoked_at.toISOString() } : {}),
       ...(pendingExt
         ? {
-            pendingExtensionItemId: pendingExt.itemId,
-            pendingExtensionRequestId: pendingExt.requestId,
+            pendingExtensionItemId: Number(pendingExt.id),
+            pendingExtensionRequestId: Number(pendingExt.request_id),
+          }
+        : {}),
+      ...(pendingLevel
+        ? {
+            pendingLevelItemId: Number(pendingLevel.id),
+            pendingLevelRequestId: Number(pendingLevel.request_id),
           }
         : {}),
       canExtend,
+      canChangeLevel,
     };
   });
 
