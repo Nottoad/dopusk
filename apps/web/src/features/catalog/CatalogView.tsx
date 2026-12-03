@@ -53,6 +53,7 @@ import {
   writeStoredGroupMode,
 } from "./grouping";
 import { HoldersPanel } from "./HoldersPanel";
+import { useDraftReconcile } from "./useDraftReconcile";
 
 export interface CatalogViewSearchState {
   q?: string;
@@ -306,39 +307,12 @@ export function CatalogView({
   const canReconcile =
     !picker && (requestAgainIds?.length ? requestAgainRecipientReady : draft.items.length > 0);
 
-  // The draft check loads every page, so it keeps a cache entry apart from the visible list.
-  const { query: reconciliationQuery, items: reconciliationItems } = useInfiniteList({
-    getOptions: (cursor) => {
-      const list = catalogListQueryOptions({ for: activeRecipientId, cursor });
-      return {
-        queryKey: [...list.queryKey, "reconcile"] as const,
-        queryFn: (context) => {
-          if (!list.queryFn) throw new Error("Missing catalog list queryFn");
-          return list.queryFn({ ...context, queryKey: list.queryKey });
-        },
-      };
-    },
-    getItemKey: getCatalogItemKey,
-    enabled: canReconcile,
-    loadAll: true,
-  });
-
-  const catalogItemsById = useMemo(() => {
-    const map = new Map<number, CatalogItem>();
-    if (canReconcile && !reconciliationQuery.isPlaceholderData) {
-      for (const item of reconciliationItems) {
-        map.set(item.id, item);
-      }
-    }
-    return map;
-  }, [canReconcile, reconciliationItems, reconciliationQuery.isPlaceholderData]);
-
-  const catalogReconciledLoaded =
-    canReconcile &&
-    reconciliationQuery.isSuccess &&
-    !reconciliationQuery.isPlaceholderData &&
-    !reconciliationQuery.hasNextPage &&
-    !reconciliationQuery.isFetching;
+  const {
+    catalogItemsById,
+    catalogLoaded: catalogReconciledLoaded,
+    catalogError,
+    retryCatalog,
+  } = useDraftReconcile(activeRecipientId, canReconcile);
 
   const filteredItems = useMemo(() => {
     if (!search.hideOwned) return rawItems;
@@ -1255,14 +1229,12 @@ export function CatalogView({
           requestAgainPending={requestAgainPending}
           catalogItemsById={catalogItemsById}
           catalogLoaded={catalogReconciledLoaded && !requestAgainPending}
-          catalogError={requestAgainRecipientError || (canReconcile && reconciliationQuery.isError)}
+          catalogError={requestAgainRecipientError || catalogError}
           onRetryCatalog={() => {
             if (requestAgainRecipientError) {
               void requestAgainRecipientQuery?.refetch();
-            } else if (reconciliationQuery.isFetchNextPageError) {
-              void reconciliationQuery.fetchNextPage();
             } else {
-              void reconciliationQuery.refetch();
+              void retryCatalog();
             }
           }}
           onChangeRecipientMode={handleChangeRecipientMode}
