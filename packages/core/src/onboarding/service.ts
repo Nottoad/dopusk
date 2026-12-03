@@ -22,6 +22,7 @@ import {
   auditedTransaction,
 } from "../audit";
 import { requireAdmin } from "../auth";
+import { resolveRequestedLevel } from "../catalog/levels";
 import { toTerm } from "../catalog/service";
 import type { Clock } from "../clock";
 import { AppError, type ValidationIssue } from "../errors";
@@ -42,7 +43,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const MAX_PG_BIGINT = 9_223_372_036_854_775_807n;
 const CONNECTOR_ERROR_REASON_SET: ReadonlySet<string> = new Set(connectorErrorReasonSchema.options);
 
-type EntitlementRow = Selectable<Entitlement>;
+type EntitlementRow = Selectable<Entitlement> & { connector_type: string };
 
 export interface OnboardingOptions {
   config: AppConfig;
@@ -359,9 +360,11 @@ export async function createOnboarding(
       ].sort((a, b) => Number(a) - Number(b))) {
         const row = await trx
           .selectFrom("entitlement")
-          .selectAll()
-          .where("id", "=", entitlementId)
-          .forUpdate()
+          .innerJoin("target_system", "target_system.id", "entitlement.system_id")
+          .selectAll("entitlement")
+          .select("target_system.connector_type")
+          .where("entitlement.id", "=", entitlementId)
+          .forUpdate("entitlement")
           .executeTakeFirst();
         if (row) {
           entitlements.set(row.id, row);
@@ -373,6 +376,7 @@ export async function createOnboarding(
         index: number;
         entitlement: EntitlementRow;
         requestedUntil: Date | null;
+        level: string | null;
       }> = [];
       const seen = new Set<string>();
 
@@ -405,7 +409,12 @@ export async function createOnboarding(
           issues.push(term.issue);
           continue;
         }
-        prepared.push({ index, entitlement, requestedUntil: term.until });
+        const level = resolveRequestedLevel(entitlement, item.level);
+        if (level === undefined) {
+          issues.push({ path: `${path}.level`, message: "level_not_allowed" });
+          continue;
+        }
+        prepared.push({ index, entitlement, requestedUntil: term.until, level });
       }
 
       if (issues.length > 0) {
@@ -500,6 +509,7 @@ export async function createOnboarding(
             request_id: request.id,
             entitlement_id: item.entitlement.id,
             requested_until: item.requestedUntil,
+            level: item.level,
           })),
         )
         .returningAll()

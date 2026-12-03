@@ -233,6 +233,7 @@ function toQueueItem(
     kind: string;
     grant_id: string | null;
     requested_until: Date | null;
+    level: string | null;
     entitlement_id: string;
     entitlement_code: string;
     entitlement_name: string;
@@ -271,6 +272,7 @@ function toQueueItem(
     kind: row.kind === "extension" ? "extension" : "grant",
     ...(row.grant_id !== null ? { grantId: Number(row.grant_id) } : {}),
     ...(row.requested_until !== null ? { requestedUntil: row.requested_until.toISOString() } : {}),
+    ...(row.level !== null ? { level: row.level } : {}),
     step,
     stepsTotal,
     isOwn: author.id === String(callerPersonId) || beneficiary.id === String(callerPersonId),
@@ -302,6 +304,7 @@ export async function listPendingApprovals(
       "request_item.kind",
       "request_item.grant_id",
       "request_item.requested_until",
+      "request_item.level",
       "request_item.status",
       eb.ref("request.kind").as("request_kind"),
       eb.ref("request.created_at").as("request_created_at"),
@@ -472,6 +475,7 @@ export async function listDecidedApprovals(
       "request_item.kind",
       "request_item.grant_id",
       "request_item.requested_until",
+      "request_item.level",
       eb.ref("request.kind").as("request_kind"),
       eb.ref("request.created_at").as("request_created_at"),
       "request.justification",
@@ -921,6 +925,7 @@ export async function decideRequestItem(
             status: "pending",
             valid_from: now,
             expires_at: item.requested_until,
+            level: item.level,
           })
           .onConflict((oc) =>
             oc

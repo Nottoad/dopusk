@@ -18,6 +18,7 @@ import {
   auditedTransaction,
 } from "../audit";
 import { requireAdmin, type UserActor } from "../auth";
+import { catalogAccessLevels } from "../catalog/levels";
 import { toTerm } from "../catalog/service";
 import type { Clock } from "../clock";
 import { AppError } from "../errors";
@@ -68,6 +69,7 @@ interface PlannedMember {
   title: string | null;
   team: string | null;
   accountId: string | null;
+  level: string | null;
 }
 
 interface AccountRow {
@@ -111,6 +113,7 @@ interface PeopleContext {
 interface LoadedAccesses {
   systemId: string;
   systemCode: string;
+  connectorType: string;
   rows: AccessRow[];
 }
 
@@ -216,10 +219,10 @@ async function loadAccesses(
   }
   const system = await db
     .selectFrom("target_system")
-    .select("code")
+    .select(["code", "connector_type"])
     .where("id", "=", systemId)
     .executeTakeFirstOrThrow();
-  return { systemId, systemCode: system.code, rows };
+  return { systemId, systemCode: system.code, connectorType: system.connector_type, rows };
 }
 
 function externalObject(row: AccessRow): string | null {
@@ -227,11 +230,6 @@ function externalObject(row: AccessRow): string | null {
   return isPlainRecord(ref) && typeof ref.object === "string" && ref.object.trim() !== ""
     ? ref.object
     : null;
-}
-
-function entitlementLevel(row: AccessRow): string | null {
-  const ref = row.external_ref;
-  return isPlainRecord(ref) ? nonEmpty(ref.level) : null;
 }
 
 function memberLevel(attrs: Json | undefined): string | null {
@@ -242,6 +240,7 @@ async function loadPlans(
   db: ImportDb,
   systemId: string,
   isIdentitySystem: boolean,
+  connectorType: string,
   rows: readonly AccessRow[],
   settings: AdminSettings,
   rules: ImportRules,
@@ -319,7 +318,7 @@ async function loadPlans(
       object !== null && !isForbiddenGroup(rules.forbiddenGroups, object, groupAttrs.get(object))
         ? (membersByObject.get(object) ?? [])
         : [];
-    const expectedLevel = entitlementLevel(row);
+    const policy = catalogAccessLevels(connectorType, row.external_ref);
     const entitlementId = Number(row.id);
     const toImport: PlannedMember[] = [];
     const orphans: ImportMemberOrphan[] = [];
@@ -370,10 +369,10 @@ async function loadPlans(
         ? (nonEmpty(row.external_ref.memberRole) ?? "MEMBER")
         : "MEMBER";
       if (
-        (expectedLevel !== null && actualLevel !== null && actualLevel !== expectedLevel) ||
+        (policy !== undefined && (actualLevel === null || !policy.levels.includes(actualLevel))) ||
         (actualRole !== null && actualRole !== expectedRole)
       ) {
-        orphan("different_level");
+        orphan("level_not_allowed");
         continue;
       }
       const names = [nonEmpty(attrs.firstName), nonEmpty(attrs.lastName)]
@@ -388,6 +387,7 @@ async function loadPlans(
         title: nonEmpty(attrs.title),
         team: nonEmpty(attrs.team),
         accountId: accountByExternalId.get(member.external_id)?.id ?? null,
+        level: policy !== undefined ? actualLevel : null,
       });
     }
 
@@ -661,6 +661,7 @@ export async function previewMemberImport(
     db,
     accesses.systemId,
     accesses.systemCode === options.config.auth.identitySystem,
+    accesses.connectorType,
     accesses.rows,
     await getSettings(db),
     importRules(accesses.systemCode, options.config),
@@ -719,6 +720,7 @@ export async function applyMemberImport(
         trx,
         accesses.systemId,
         accesses.systemCode === options.config.auth.identitySystem,
+        accesses.connectorType,
         accesses.rows,
         await getSettings(trx),
         rules,
@@ -763,6 +765,7 @@ export async function applyMemberImport(
               status: "active",
               valid_from: now,
               expires_at: expiresAt,
+              level: member.level,
             })
             .returning("id")
             .executeTakeFirstOrThrow();
@@ -782,6 +785,7 @@ export async function applyMemberImport(
                 personLogin: person.login,
                 externalId: member.externalId,
                 expiresAt: expiresAt === null ? null : expiresAt.toISOString(),
+                ...(member.level !== null ? { level: member.level } : {}),
                 personCreated: created,
               },
             }),

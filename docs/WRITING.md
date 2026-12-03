@@ -319,7 +319,7 @@ Source: `details.reason` on `forbidden`, `conflict`, and `unauthenticated` respo
 | `object_not_acceptable` | Restore group settings or edit them in the catalog. | Reconciliation |
 | `apply_not_supported` | The system does not support applying catalog settings. | Reconciliation |
 | `missing_not_acceptable` | Only extra access can be accepted | Same |
-| `access_level_mismatch` | The GitLab membership level differs from the catalog access level. | Reconciliation |
+| `level_not_allowed` | This access level is outside the allowed range. | Request, reconciliation |
 | `open_grant_exists` | The person already has this access | Request step 3, reconciliation, retry |
 | `protected_account` | A protected account cannot be changed | Reconciliation |
 | `no_external_account` | The drift item has no account in the system | Same |
@@ -354,6 +354,7 @@ Source: `skipReason` on `GET /api/admin/catalog/import/preview`.
 | `nested_groups` | Indirect members · Observe only | Import · Group warning |
 | `external_members` | External members · Review in Reconciliation | Import · Group warning |
 | `external_member` | External member | Import · Unlinked account reason |
+| `level_not_allowed` | Access level not allowed | Import · Unlinked account reason |
 
 ---
 

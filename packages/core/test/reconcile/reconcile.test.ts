@@ -836,8 +836,10 @@ describe("core reconcile run", () => {
     }
   }, 60_000);
 
-  it("plans no level changes or enforcement tasks for GitLab levels while the ceiling is observe", async () => {
+  it("compares GitLab membership with the grant level while the ceiling is observe", async () => {
     const ownerDb = tdb.ownerDb;
+    await migratePgBoss(tdb.url);
+    await grantAppRolePrivileges(ownerDb);
     const boss: PgBoss = createApiBoss(tdb.appUrl);
     boss.on("error", () => {});
     await boss.start();
@@ -875,7 +877,7 @@ describe("core reconcile run", () => {
         login: string,
         externalId: string,
         level: string,
-        withGrant: boolean,
+        grantLevel?: string,
       ) => {
         const personId = (
           await ownerDb
@@ -918,7 +920,7 @@ describe("core reconcile run", () => {
             seen_at: clock.now(),
           })
           .execute();
-        if (withGrant) {
+        if (grantLevel !== undefined) {
           await ownerDb
             .insertInto("access_grant")
             .values({
@@ -926,6 +928,7 @@ describe("core reconcile run", () => {
               entitlement_id: entitlementId,
               origin: "import",
               status: "active",
+              level: grantLevel,
               valid_from: clock.now(),
             })
             .execute();
@@ -944,9 +947,9 @@ describe("core reconcile run", () => {
         })
         .execute();
 
-      await makeMember("gl.dev", "gl-1", "developer", true);
-      const ownerAccountId = await makeMember("gl.owner", "gl-2", "owner", false);
-      await makeMember("gl.promoted", "gl-3", "maintainer", true);
+      await makeMember("gl.dev", "gl-1", "reporter", "reporter");
+      const ownerAccountId = await makeMember("gl.owner", "gl-2", "owner");
+      await makeMember("gl.promoted", "gl-3", "maintainer", "reporter");
 
       const tasksBefore = await tdb.appDb.selectFrom("outbox_task").select("id").execute();
       const result = await runSystemReconcile(tdb.appDb, gitlabSystemId, {
@@ -971,10 +974,10 @@ describe("core reconcile run", () => {
       expect(drifts).toHaveLength(2);
       expect(drifts.find((row) => row.external_account_id === ownerAccountId)).toMatchObject({
         kind: "extra",
-        details: {},
+        details: { actualLevel: "owner" },
       });
       expect(drifts.find((row) => row.kind === "missing")?.details).toEqual({
-        level: { actual: "maintainer", expected: "developer" },
+        level: { actual: "maintainer", expected: "reporter" },
       });
 
       const tasksAfter = await tdb.appDb.selectFrom("outbox_task").select("id").execute();

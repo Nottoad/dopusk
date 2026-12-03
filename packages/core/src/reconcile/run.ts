@@ -33,6 +33,7 @@ type ReconcileNotifier = (trx: Transaction<DB>, event: ReconcileNotifierEvent) =
 export interface ReconcileDriftDetails extends ObjectDriftDetails {
   readonly level?: { readonly actual: string; readonly expected: string };
   readonly account_missing?: true;
+  readonly actualLevel?: string;
 }
 
 export interface ReconcileRunOptions {
@@ -87,6 +88,7 @@ interface ReconcileTarget {
 interface ExtraObservation {
   readonly entitlementId: string;
   readonly accountId: string;
+  readonly actualLevel?: string;
 }
 
 interface MissingObservation {
@@ -109,6 +111,7 @@ export function parseDriftDetails(raw: Json): ReconcileDriftDetails {
     typeof level.expected === "string"
       ? { level: { actual: level.actual, expected: level.expected } }
       : {}),
+    ...(typeof raw.actualLevel === "string" ? { actualLevel: raw.actualLevel } : {}),
     ...(raw.account_missing === true ? { account_missing: true as const } : {}),
     ...(raw.group_missing === true ? { group_missing: true as const } : {}),
     ...(isPlainRecord(roles) && Array.isArray(roles.missing) && Array.isArray(roles.extra)
@@ -261,7 +264,7 @@ async function observeDrift(
       .execute(),
     trx
       .selectFrom("access_grant")
-      .select(["id", "person_id", "entitlement_id", "status"])
+      .select(["id", "person_id", "entitlement_id", "status", "level"])
       .where("entitlement_id", "in", entitlementIds)
       .where("status", "in", ["pending", "active", "revoking"])
       .execute(),
@@ -310,7 +313,7 @@ async function observeDrift(
 
   const inFlightPairs = new Set<string>();
   const activePairs = new Set<string>();
-  const activeGrantsByEntitlement = new Map<string, { id: string; personId: string }[]>();
+  const activeGrantsByEntitlement = new Map<string, typeof grantRows>();
   for (const grant of grantRows) {
     const key = pairKey(grant.person_id, grant.entitlement_id);
     if (grant.status !== "active") {
@@ -319,7 +322,7 @@ async function observeDrift(
     }
     activePairs.add(key);
     const grants = activeGrantsByEntitlement.get(grant.entitlement_id) ?? [];
-    grants.push({ id: grant.id, personId: grant.person_id });
+    grants.push(grant);
     activeGrantsByEntitlement.set(grant.entitlement_id, grants);
   }
 
@@ -331,7 +334,7 @@ async function observeDrift(
     const groupMissing = target.object === null || !groups.has(target.object);
 
     if (members) {
-      for (const [externalId] of members) {
+      for (const [externalId, attrs] of members) {
         const account = accountByExternalId.get(externalId);
         if (
           !account ||
@@ -348,12 +351,13 @@ async function observeDrift(
         extra.set(extraKey(target.id, account.id), {
           entitlementId: target.id,
           accountId: account.id,
+          actualLevel: stringAttribute(attrs, "level"),
         });
       }
     }
 
     for (const grant of activeGrantsByEntitlement.get(target.id) ?? []) {
-      const account = accountByPersonId.get(grant.personId);
+      const account = accountByPersonId.get(grant.person_id);
       if (
         account &&
         isProtectedAccount(account, snapshotEmails.get(account.external_id), protectedSet)
@@ -365,7 +369,7 @@ async function observeDrift(
         options.accountDirectory !== "derived" &&
           (account === undefined || !snapshotAccounts.has(account.external_id)),
         account === undefined ? undefined : members?.get(account.external_id),
-        target.expectedLevel,
+        grant.level ?? target.expectedLevel,
       );
       if (details === undefined) {
         continue;
@@ -449,8 +453,18 @@ async function applyObservations(
   for (const drift of openDrifts) {
     if (drift.kind === "extra") {
       const accountId = drift.external_account_id;
-      if (accountId !== null && input.extra.has(extraKey(drift.entitlement_id, accountId))) {
-        stillOpenExtra.add(extraKey(drift.entitlement_id, accountId));
+      const key = accountId === null ? undefined : extraKey(drift.entitlement_id, accountId);
+      const observed = key === undefined ? undefined : input.extra.get(key);
+      if (key !== undefined && observed !== undefined) {
+        stillOpenExtra.add(key);
+        if (parseDriftDetails(drift.details).actualLevel !== observed.actualLevel) {
+          await trx
+            .updateTable("drift_event")
+            .set({ details: JSON.stringify({ actualLevel: observed.actualLevel }) })
+            .where("id", "=", drift.id)
+            .where("resolved_at", "is", null)
+            .execute();
+        }
         continue;
       }
       await closeDisappeared(drift.id);
@@ -508,7 +522,7 @@ async function applyObservations(
       external_account_id: observation.accountId,
       grant_id: null,
       detected_at: input.now,
-      details: "{}",
+      details: JSON.stringify({ actualLevel: observation.actualLevel }),
     });
     counts.newExtraFound += 1;
   }

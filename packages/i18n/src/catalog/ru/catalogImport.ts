@@ -84,7 +84,7 @@ export const catalogImport = {
   "catalogImport.warning.nested_groups": "Непрямые участники · Только наблюдение",
   "catalogImport.warning.external_members": "Внешние участники · Проверьте в разделе «Сверка»",
   "catalogImport.orphanReason.external_member": "Внешний участник",
-  "catalogImport.orphanReason.different_level": "Другой уровень доступа",
+  "catalogImport.orphanReason.level_not_allowed": "Недопустимый уровень доступа",
   "catalogImport.step2.noSelectionTitle": "Ресурсы не\u00a0выбраны",
   "catalogImport.step2.noSelectionBody":
     "Выберите группы на\u00a0шаге 1, чтобы посмотреть и\u00a0импортировать участников.",

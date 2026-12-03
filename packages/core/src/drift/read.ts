@@ -262,6 +262,7 @@ function mapDriftRow(row: DriftRow, callerPersonId: number | null, config: AppCo
   const person = toPersonSummary(row);
   const parsedDetails = parseDriftDetails(row.details);
   const kind = driftKindSchema.parse(row.kind);
+  const actualLevel = parsedDetails.actualLevel ?? parsedDetails.level?.actual;
   const object = kind === "object" ? parseObjectDetails(row.details) : undefined;
   const lastError = toLastError(row.last_error);
 
@@ -278,6 +279,7 @@ function mapDriftRow(row: DriftRow, callerPersonId: number | null, config: AppCo
     ...(account !== undefined ? { account } : {}),
     ...(person !== undefined ? { person } : {}),
     ...(row.grant_id !== null ? { grantId: Number(row.grant_id) } : {}),
+    ...(actualLevel !== undefined ? { actualLevel } : {}),
     ...(parsedDetails.level !== undefined ? { level: parsedDetails.level } : {}),
     ...(object !== undefined ? { object } : {}),
     ...(lastError !== undefined ? { lastError } : {}),

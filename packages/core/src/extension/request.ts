@@ -150,6 +150,7 @@ export async function requestExtension(
           entitlement_id: grant.entitlement_id,
           kind: "extension",
           grant_id: grant.id,
+          level: grant.level,
           requested_until: until,
         })
         .returningAll()

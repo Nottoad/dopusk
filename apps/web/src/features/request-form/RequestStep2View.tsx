@@ -9,6 +9,7 @@ import {
   PanelFooter,
   PanelHeader,
   PillGroup,
+  SelectField,
   SkeletonRows,
   SystemMark,
   Tag,
@@ -38,6 +39,7 @@ import {
   toLocalIsoDate,
   useRequestDraft,
 } from "../catalog/draftStore";
+import { accessLevelLabel } from "./accessLevel";
 import { RequestStepHeader } from "./RequestStepHeader";
 
 export interface RequestStep2ViewProps {
@@ -101,6 +103,7 @@ export interface RequestDurationsPanelProps {
   hideSelfOwnerWarning?: boolean;
   emptyContent?: ReactNode;
   footerNote?: string;
+  renderAccessLevel?: (item: DraftCatalogItem) => ReactNode;
   onUpdateDuration: (
     entitlementId: number,
     patch: Partial<Pick<DraftCatalogItem, "durationMode" | "durationDays" | "requestedUntilDate">>,
@@ -122,6 +125,7 @@ export function RequestDurationsPanel({
   hideSelfOwnerWarning = false,
   emptyContent,
   footerNote,
+  renderAccessLevel,
   onUpdateDuration,
   onBlurDate,
   onApplyToAll,
@@ -238,6 +242,8 @@ export function RequestDurationsPanel({
                         </Button>
                       ) : null}
                     </div>
+
+                    {renderAccessLevel?.(item)}
 
                     {perpetual ? (
                       <div className="col" style={{ gap: 4 }}>
@@ -474,6 +480,13 @@ export function RequestStep2View({ onBackToCatalog, onProceedToReview }: Request
         document.getElementById(`item-duration-${firstInvalidId}`)?.focus();
         return;
       }
+      updateDraft((prev) => ({
+        ...prev,
+        items: prev.items.map((item) => ({
+          ...item,
+          level: item.level ?? catalogItemsById.get(item.entitlementId)?.defaultLevel,
+        })),
+      }));
       onProceedToReview();
     },
   });
@@ -506,6 +519,56 @@ export function RequestStep2View({ onBackToCatalog, onProceedToReview }: Request
         return next;
       });
     }
+  };
+
+  const renderAccessLevel = (item: DraftCatalogItem) => {
+    const access = catalogItemsById.get(item.entitlementId);
+    if (!access?.levels || !access.defaultLevel) return null;
+    const value = item.level ?? access.defaultLevel;
+    const options = access.levels.map((level) => ({
+      value: level,
+      label: accessLevelLabel(level, t),
+    }));
+    const label = t("common.accessLevel");
+    const error = access.levels.includes(value) ? undefined : t("reason.auth.level_not_allowed");
+    const onValueChange = (level: string) => {
+      updateDraft((prev) => ({
+        ...prev,
+        items: prev.items.map((entry) =>
+          entry.entitlementId === item.entitlementId ? { ...entry, level } : entry,
+        ),
+      }));
+    };
+    if (options.length === 1 && !error) {
+      return (
+        <span className="sm mu">
+          {t("common.accessLevelValue", { level: accessLevelLabel(value, t) })}
+        </span>
+      );
+    }
+    if (options.length < 5) {
+      return (
+        <div className="col gap-1">
+          <span className="lab">{label}</span>
+          <PillGroup label={label} options={options} value={value} onValueChange={onValueChange} />
+          {error ? (
+            <span className="hint err-tx" role="alert">
+              {error}
+            </span>
+          ) : null}
+        </div>
+      );
+    }
+    return (
+      <SelectField
+        id={`item-level-${item.entitlementId}`}
+        label={label}
+        options={options}
+        value={value}
+        onValueChange={onValueChange}
+        error={error}
+      />
+    );
   };
 
   const applyFirstExpiryToAll = (sourceItem: DraftCatalogItem) => {
@@ -676,6 +739,7 @@ export function RequestStep2View({ onBackToCatalog, onProceedToReview }: Request
             itemErrors={itemErrors}
             currentUserId={me.person.id}
             recipientId={recipientPerson?.id}
+            renderAccessLevel={renderAccessLevel}
             onUpdateDuration={updateItemDuration}
             onBlurDate={(item) => {
               const err = validateItemDurations([item])[item.entitlementId];

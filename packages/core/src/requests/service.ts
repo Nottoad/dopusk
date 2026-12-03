@@ -23,6 +23,7 @@ import {
   flushTransactionAuditLogs,
 } from "../audit";
 import { recalculateRequestStatuses } from "../catalog";
+import { resolveRequestedLevel } from "../catalog/levels";
 import { toTerm } from "../catalog/service";
 import type { Clock } from "../clock";
 import { AppError, type ValidationIssue } from "../errors";
@@ -63,7 +64,7 @@ const AUTO_CANCEL_ACTOR: Actor = { kind: "system", login: "system" };
 const AUTO_CANCEL_SCHEDULE_NAME = "requests.auto_cancel";
 const DEFAULT_AUTO_CANCEL_CRON = "0 * * * *";
 
-type EntitlementRow = Selectable<Entitlement>;
+type EntitlementRow = Selectable<Entitlement> & { connector_type: string };
 type ItemRow = Selectable<RequestItem>;
 type RecordAudit = AuditedTransactionContext["audit"];
 
@@ -71,6 +72,7 @@ interface PreparedItem {
   index: number;
   entitlement: EntitlementRow;
   requestedUntil: Date | null;
+  level: string | null;
 }
 
 interface ItemConflict {
@@ -219,9 +221,11 @@ export async function createRequest(
       ].sort((a, b) => Number(a) - Number(b))) {
         const row = await trx
           .selectFrom("entitlement")
-          .selectAll()
-          .where("id", "=", entitlementId)
-          .forUpdate()
+          .innerJoin("target_system", "target_system.id", "entitlement.system_id")
+          .selectAll("entitlement")
+          .select("target_system.connector_type")
+          .where("entitlement.id", "=", entitlementId)
+          .forUpdate("entitlement")
           .executeTakeFirst();
         if (row) {
           entitlements.set(row.id, row);
@@ -256,7 +260,12 @@ export async function createRequest(
           issues.push(term.issue);
           continue;
         }
-        prepared.push({ index, entitlement, requestedUntil: term.until });
+        const level = resolveRequestedLevel(entitlement, item.level);
+        if (level === undefined) {
+          issues.push({ path: `${path}.level`, message: "level_not_allowed" });
+          continue;
+        }
+        prepared.push({ index, entitlement, requestedUntil: term.until, level });
       }
       const privileged = prepared.some((item) => item.entitlement.approval_class === "privileged");
       if (justification === "" && (settings.justification === "always" || privileged)) {
@@ -346,6 +355,7 @@ export async function createRequest(
             request_id: request.id,
             entitlement_id: item.entitlement.id,
             requested_until: item.requestedUntil,
+            level: item.level,
           })),
         )
         .returningAll()

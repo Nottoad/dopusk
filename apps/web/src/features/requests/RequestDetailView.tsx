@@ -48,6 +48,7 @@ import {
   OnboardingNowAccountRow,
   OnboardingStepsPanel,
 } from "../onboarding/OnboardingRequestSection";
+import { accessLevelLabel } from "../request-form/accessLevel";
 import { BlockErrorState, LostConnectionBanner } from "../shell/StateScreens";
 import { useJobPoll } from "../tasks/useJobPoll";
 import { ItemStageTimeline } from "./ItemStageTimeline";
@@ -1105,6 +1106,16 @@ export function RequestDetailView({ requestId }: RequestDetailViewProps) {
                           <span>{item.entitlement.system.name}</span>
                           <span aria-hidden="true">·</span>
                           <span className="mono">{item.entitlement.code}</span>
+                          {item.level !== undefined ? (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span>
+                                {t("common.accessLevelValue", {
+                                  level: accessLevelLabel(item.level, t),
+                                })}
+                              </span>
+                            </>
+                          ) : null}
                         </div>
                         <div
                           className={

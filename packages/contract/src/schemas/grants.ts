@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  accessLevelSchema,
   approvalClassSchema,
   connectorErrorReasonSchema,
   createListQuerySchema,
@@ -33,6 +34,7 @@ const myGrantSchema = z.object({
   }),
   system: systemSummaryRefSchema,
   status: grantStatusSchema,
+  level: accessLevelSchema.optional(),
   validFrom: isoDatetimeSchema,
   expiresAt: isoDatetimeSchema.optional(),
   approvedBy: z.array(personSummarySchema),

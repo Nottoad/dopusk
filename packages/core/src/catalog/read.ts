@@ -23,6 +23,7 @@ import { canReadRequest } from "../requests/read";
 import { getSettings } from "../settings";
 import { applyStateOf } from "./apply-state";
 import { externalObject } from "./external-ref";
+import { catalogAccessLevels } from "./levels";
 import { isResourceOwner, ownersByEntitlement } from "./owners";
 import {
   asApprovalClass,
@@ -60,13 +61,15 @@ interface SummaryRow {
   is_requestable: boolean;
   reconcile_mode: string;
   retired_at: Date | null;
+  external_ref: Selectable<Entitlement>["external_ref"];
+  connector_type: string;
   system_code: string;
   system_name: string;
   system_mark: number;
   system_icon_at: Date | null;
 }
 
-type AdminRow = SummaryRow & Pick<Selectable<Entitlement>, "external_ref" | "revision">;
+type AdminRow = SummaryRow & Pick<Selectable<Entitlement>, "revision">;
 
 const SUMMARY_COLUMNS = [
   "entitlement.id",
@@ -83,17 +86,15 @@ const SUMMARY_COLUMNS = [
   "entitlement.is_requestable",
   "entitlement.reconcile_mode",
   "entitlement.retired_at",
+  "entitlement.external_ref",
+  "target_system.connector_type",
   "target_system.code as system_code",
   "target_system.name as system_name",
   "target_system.mark as system_mark",
   "target_system.icon_at as system_icon_at",
 ] as const;
 
-const ADMIN_COLUMNS = [
-  ...SUMMARY_COLUMNS,
-  "entitlement.external_ref",
-  "entitlement.revision",
-] as const;
+const ADMIN_COLUMNS = [...SUMMARY_COLUMNS, "entitlement.revision"] as const;
 
 const LATEST_APPLY_STATUS = sql<string>`SELECT t.status FROM outbox_task t
   WHERE t.entitlement_id = ${sql.ref("entitlement.id")} AND t.operation = 'apply_entitlement'
@@ -376,6 +377,7 @@ function toCatalogItem(
     ...(row.details !== null ? { details: row.details } : {}),
     owners: [...owners],
     term: toTerm(row, settings),
+    ...catalogAccessLevels(row.connector_type, row.external_ref),
     approvalClass,
     approvalsRequired: resolveApprovalsRequired(
       asApprovals(row.approvals_required),

@@ -84,7 +84,7 @@ export const catalogImport = {
   "catalogImport.warning.nested_groups": "Indirect members · Observe only",
   "catalogImport.warning.external_members": "External members · Review in Reconciliation",
   "catalogImport.orphanReason.external_member": "External member",
-  "catalogImport.orphanReason.different_level": "Different access level",
+  "catalogImport.orphanReason.level_not_allowed": "Access level not allowed",
   "catalogImport.step2.noSelectionTitle": "No resources selected",
   "catalogImport.step2.noSelectionBody":
     "Select groups in step 1 to preview and import memberships.",

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  accessLevelSchema,
   connectorErrorReasonSchema,
   createListQuerySchema,
   createListResponseSchema,
@@ -49,6 +50,7 @@ const driftItemSchema = z.object({
     .optional(),
   person: personSummarySchema.optional(),
   grantId: positiveIdSchema.optional(),
+  actualLevel: accessLevelSchema.optional(),
   level: z
     .object({
       actual: z.string(),
