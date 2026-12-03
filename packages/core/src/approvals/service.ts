@@ -1306,7 +1306,10 @@ export async function decideRequestItem(
               ? { noApprover: nextApprovers.approvers.noApprover }
               : {}),
             ...(nextApprovers.approvers.escalationReason !== undefined
-              ? { escalationReason: nextApprovers.approvers.escalationReason }
+              ? {
+                  escalationReason: nextApprovers.approvers.escalationReason,
+                  escalation: nextApprovers.approvers.escalationReason,
+                }
               : {}),
           };
         }
