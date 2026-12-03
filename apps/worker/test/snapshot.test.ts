@@ -945,13 +945,20 @@ describe("worker snapshot, check_connection, and favicon handlers", () => {
   }, 30_000);
 
   it("passes config.outbox retry settings to scheduled refresh_snapshot jobs", async () => {
+    const systemCode = "retry-settings";
+    const retrySystem = await tdb.ownerDb
+      .insertInto("target_system")
+      .values({ code: systemCode, name: "Retry Settings", connector_type: "fake", mark: 0 })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+
     const config = loadConfig(
       {
         DOPUSK_ENV: "test",
         DOPUSK_APP_BASE_URL: "https://dopusk.example.com",
         DOPUSK_AUTH_ISSUER: "https://idp.example.com/realms/main",
         DOPUSK_AUTH_CLIENT_ID: "dopusk-web",
-        DOPUSK_AUTH_IDENTITY_SYSTEM: "fake-sys",
+        DOPUSK_AUTH_IDENTITY_SYSTEM: systemCode,
         DOPUSK_DATABASE_URL: tdb.appUrl,
         FAKE_SECRET: "fake-connector-secret-999",
       },
@@ -963,14 +970,14 @@ describe("worker snapshot, check_connection, and favicon handlers", () => {
           "auth:",
           "  issuer: https://idp.example.com/realms/main",
           "  clientId: dopusk-web",
-          "  identitySystem: fake-sys",
+          `  identitySystem: ${systemCode}`,
           "outbox:",
           "  retryLimit: 4",
           "  retryDelay: 7s",
           "  retryDelayMax: 25s",
           "systems:",
-          "  - code: fake-sys",
-          "    name: Fake System",
+          `  - code: ${systemCode}`,
+          "    name: Retry Settings",
           "    type: fake",
           "    connection:",
           `      baseUrl: http://127.0.0.1:${fakeServer.port}`,
@@ -996,18 +1003,19 @@ describe("worker snapshot, check_connection, and favicon handlers", () => {
       `SELECT j.retry_limit, j.retry_delay, j.retry_delay_max
        FROM pgboss.job j
        JOIN outbox_task t ON t.id::text = j.data->>'taskId'
-       WHERE t.operation = 'refresh_snapshot'
+       WHERE j.name = 'refresh_snapshot'
+         AND t.operation = 'refresh_snapshot'
          AND t.system_id = $1
-         AND t.status = 'queued'
-       ORDER BY t.id DESC
-       LIMIT 1`,
-      [systemId],
+         AND t.status = 'queued'`,
+      [retrySystem.id],
     );
 
-    expect(jobRow.rows[0]).toEqual({
-      retry_limit: 4,
-      retry_delay: 7,
-      retry_delay_max: 25,
-    });
+    expect(jobRow.rows).toEqual([
+      {
+        retry_limit: 4,
+        retry_delay: 7,
+        retry_delay_max: 25,
+      },
+    ]);
   });
 });
