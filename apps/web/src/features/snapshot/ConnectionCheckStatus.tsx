@@ -73,9 +73,16 @@ export function ConnectionCheckStatus({
   }));
 
   if (compact) {
-    return [label, summary, permissions, warnings.map((warning) => warning.text).join(", ")]
-      .filter(Boolean)
-      .join(" · ");
+    return (
+      <>
+        {[label, summary, permissions].filter(Boolean).join(" · ")}
+        {warnings.map(({ code, text }) => (
+          <span key={code} className="cut block" title={text}>
+            {text}
+          </span>
+        ))}
+      </>
+    );
   }
 
   return (
