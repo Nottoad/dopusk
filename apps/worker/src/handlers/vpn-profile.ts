@@ -2,6 +2,7 @@ import { createHash, generateKeyPairSync, randomBytes } from "node:crypto";
 import type { AppConfig } from "@dopusk/config";
 import { renderProfileQrPng } from "@dopusk/connector-vpn";
 import {
+  createOutbox,
   issueVpnProfile,
   type OutboxRegistry,
   recoverUndeliveredVpnProfile,
@@ -10,12 +11,14 @@ import {
   type WorkerLogger,
 } from "@dopusk/core";
 import { createSecretEmailSender, type Notifier, type VpnProfileEmail } from "@dopusk/notify";
+import type { PgBoss } from "pg-boss";
 import { type SystemConnectorDeps, toTaskError } from "./common";
 
 type ProfileSender = (message: VpnProfileEmail, signal: AbortSignal) => Promise<void>;
 
 interface VpnProfileHandlerDeps extends SystemConnectorDeps {
   config: AppConfig;
+  boss: PgBoss;
   notifier: Notifier;
   logger?: WorkerLogger;
   sendProfile?: ProfileSender;
@@ -43,6 +46,8 @@ export function registerVpnProfileHandler(
   let sender = deps.sendProfile;
   const options: VpnProfileOptions = {
     systems: deps.config.systems,
+    identitySystem: deps.config.auth.identitySystem,
+    outbox: createOutbox({ boss: deps.boss, outboxConfig: deps.config.outbox }),
     logger: deps.logger,
     secretValues: deps.secretValues,
     generateKeys,

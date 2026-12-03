@@ -230,6 +230,13 @@ import {
   unbanUserBodySchema,
   userSessionsResponseSchema,
 } from "./schemas/users";
+import {
+  sendVpnProfileBodySchema,
+  type VpnDevicesResponse,
+  type VpnGrantDevicesResponse,
+  vpnDevicesResponseSchema,
+  vpnGrantDevicesResponseSchema,
+} from "./schemas/vpn";
 
 interface HandlerBaseContext {
   request: Request;
@@ -365,6 +372,16 @@ export interface ContractHandlers {
   >;
   "grants.retry": RouteHandler<HandlerBaseContext & { params: { id: number } }, TaskAccepted>;
   "grants.close": RouteHandler<HandlerBaseContext & { params: { id: number } }, TaskAccepted>;
+  "vpn.sendProfile": RouteHandler<HandlerBaseContext & { params: { id: number } }, TaskAccepted>;
+  "vpn.grantDevices": RouteHandler<
+    HandlerBaseContext & { params: { id: number } },
+    VpnGrantDevicesResponse
+  >;
+  "vpn.personDevices": RouteHandler<
+    HandlerBaseContext & { params: { id: number } },
+    VpnDevicesResponse
+  >;
+  "vpn.revokeDevice": RouteHandler<HandlerBaseContext & { params: { id: number } }, TaskAccepted>;
 
   "people.list": RouteHandler<HandlerBaseContext & { query: PeopleListQuery }, PeopleListResponse>;
   "adminPeople.update": RouteHandler<
@@ -852,6 +869,43 @@ function registerRoutes(
         response: withErrors(202, taskAcceptedSchema),
       },
     )
+    .post(
+      "/grants/:id/vpn-profile",
+      async ({ request, headers, params, status }) =>
+        status(202, await getHandler("vpn.sendProfile")({ request, headers, params })),
+      {
+        params: grantIdParamsSchema,
+        parse: [
+          async ({ request }) => {
+            const text = await request.text();
+            if (text === "") return {};
+            const body: unknown = JSON.parse(text);
+            return body;
+          },
+          "json",
+        ],
+        body: sendVpnProfileBodySchema,
+        response: withErrors(202, taskAcceptedSchema),
+      },
+    )
+    .get(
+      "/grants/:id/devices",
+      ({ request, headers, params }) =>
+        getHandler("vpn.grantDevices")({ request, headers, params }),
+      { params: grantIdParamsSchema, response: withErrors(200, vpnGrantDevicesResponseSchema) },
+    )
+    .get(
+      "/people/:id/vpn-devices",
+      ({ request, headers, params }) =>
+        getHandler("vpn.personDevices")({ request, headers, params }),
+      { params: personIdParamsSchema, response: withErrors(200, vpnDevicesResponseSchema) },
+    )
+    .delete(
+      "/vpn/devices/:id",
+      async ({ request, headers, params, status }) =>
+        status(202, await getHandler("vpn.revokeDevice")({ request, headers, params })),
+      { params: grantIdParamsSchema, response: withErrors(202, taskAcceptedSchema) },
+    )
     .get(
       "/people",
       ({ request, headers, query }) => getHandler("people.list")({ request, headers, query }),
@@ -1229,6 +1283,9 @@ export function generateOpenApiDocument(): OpenApiDocument {
   const generated = toOpenAPISchema(app, undefined, undefined, {
     zod: (schema: z.ZodType) => z.toJSONSchema(schema, { unrepresentable: "any" }),
   });
+  const vpnProfileBody = generated.paths["/api/grants/{id}/vpn-profile"]?.post?.requestBody;
+  // The generator marks optional body schemas as required.
+  if (vpnProfileBody && "content" in vpnProfileBody) vpnProfileBody.required = false;
 
   return {
     openapi: "3.1.0",

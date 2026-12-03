@@ -179,6 +179,7 @@ export function createContractMocks(options: ContractMockOptions = {}): Contract
 
   const taskPolls = new Map<number, number>();
   const checkTaskIds = new Set<number>();
+  const vpnProfileTaskIds = new Set<number>();
   let nextTaskId = 901;
   let profileLocale: "ru" | "en" = "en";
   let profileTheme: "light" | "dark" | "system" = "system";
@@ -203,6 +204,7 @@ export function createContractMocks(options: ContractMockOptions = {}): Contract
   const resetTaskPolls = (): void => {
     taskPolls.clear();
     checkTaskIds.clear();
+    vpnProfileTaskIds.clear();
     nextTaskId = 901;
   };
 
@@ -293,6 +295,12 @@ export function createContractMocks(options: ContractMockOptions = {}): Contract
           id,
           status,
           ...(checkTaskIds.has(id) ? { operation: "check_connection" } : {}),
+          ...(vpnProfileTaskIds.has(id)
+            ? {
+                operation: "issue_vpn_profile",
+                ...(status === "done" ? { result: { deviceId: String(id) } } : {}),
+              }
+            : {}),
         }),
       );
     }),
@@ -738,6 +746,31 @@ export function createContractMocks(options: ContractMockOptions = {}): Contract
       if (err) return err;
       return HttpResponse.json(createTaskAccepted({ taskId: allocateTaskId() }), { status: 202 });
     }),
+
+    "vpn.sendProfile": http.post(url("vpn.sendProfile"), () => {
+      const err = maybeScenarioError("vpn.sendProfile");
+      if (err) return err;
+      const taskId = allocateTaskId();
+      vpnProfileTaskIds.add(taskId);
+      return HttpResponse.json(createTaskAccepted({ taskId }), { status: 202 });
+    }),
+
+    "vpn.grantDevices": http.get(
+      url("vpn.grantDevices"),
+      () => maybeScenarioError("vpn.grantDevices") ?? HttpResponse.json({ items: [] }),
+    ),
+
+    "vpn.personDevices": http.get(
+      url("vpn.personDevices"),
+      () => maybeScenarioError("vpn.personDevices") ?? HttpResponse.json({ items: [] }),
+    ),
+
+    "vpn.revokeDevice": http.delete(
+      url("vpn.revokeDevice"),
+      () =>
+        maybeScenarioError("vpn.revokeDevice") ??
+        HttpResponse.json(createTaskAccepted({ taskId: allocateTaskId() }), { status: 202 }),
+    ),
 
     "people.list": http.get(url("people.list"), () => {
       const err = maybeScenarioError("people.list");

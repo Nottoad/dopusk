@@ -21,7 +21,9 @@ import type { Clock } from "../clock";
 import { readActiveGrantDevices } from "../grants/devices";
 import {
   type OutboxHandlerContext,
+  type OutboxService,
   type OutboxTaskFor,
+  outboxIdempotencyKey,
   RetryOutboxRecovery,
   TaskError,
 } from "../outbox";
@@ -49,6 +51,8 @@ export interface VpnProfileDelivery {
 
 export interface VpnProfileOptions {
   systems: AppConfig["systems"];
+  identitySystem: string;
+  outbox: OutboxService;
   secretValues?: readonly string[];
   logger?: AuditLogger;
   generateKeys: () => ProfileKeys;
@@ -126,6 +130,31 @@ function findDevice(trx: Transaction<DB>, task: ProfileTask) {
     .where("name", "=", deviceName(task))
     .where("revoked_at", "is", null)
     .executeTakeFirst();
+}
+
+async function queueKeycloakInvitation(
+  trx: Transaction<DB>,
+  personId: string,
+  options: VpnProfileOptions,
+) {
+  const account = await trx
+    .selectFrom("external_account")
+    .innerJoin("target_system", "target_system.id", "external_account.system_id")
+    .select("external_account.system_id")
+    .where("external_account.person_id", "=", personId)
+    .where("external_account.disabled_at", "is", null)
+    .where("target_system.code", "=", options.identitySystem)
+    .where("target_system.connector_type", "=", "keycloak")
+    .executeTakeFirst();
+  if (!account) return;
+
+  await options.outbox.enqueue(trx, {
+    operation: "ensure_account",
+    personId,
+    systemId: account.system_id,
+    idempotencyKey: `${outboxIdempotencyKey.ensureAccount(personId, account.system_id)}:vpn:invite`,
+    payload: { resendEmail: true, onlyBeforeFirstLogin: true },
+  });
 }
 
 async function loadAccount(
@@ -394,6 +423,7 @@ export async function issueVpnProfile(
         .set({ delivered_at: clock.now() })
         .where("id", "=", id)
         .execute();
+      if (!auth) await queueKeycloakInvitation(trx, person.id, options);
       await audit(
         trx,
         { kind: "system", login: "worker" },

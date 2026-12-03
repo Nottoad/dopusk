@@ -334,6 +334,7 @@ export function createWorker(deps: WorkerDeps): WorkerRuntime {
     });
     registerVpnProfileHandler(registry, {
       config: deps.config,
+      boss,
       notifier,
       resolveConnector,
       secretValues,

@@ -14,6 +14,7 @@ import { createResourceCardDevHandlers } from "./resourceCardHandlers";
 import { sessionDevHandlers } from "./sessionHandlers";
 import { setupDevHandlers } from "./setup";
 import { usersStatefulHandlers } from "./users";
+import { vpnDevHandlers } from "./vpn";
 
 const catalogAdminMock = createCatalogAdminMock();
 
@@ -33,6 +34,7 @@ export const browserMockHandlers = [
   ...sessionDevHandlers,
   ...setupDevHandlers,
   ...usersStatefulHandlers,
+  ...vpnDevHandlers,
   ...getMockController().handlers, // last: answers what the sections above left unanswered
 ];
 

@@ -68,6 +68,14 @@ class Gateway extends FakeConnector {
   }
 }
 
+class Identity extends FakeConnector {
+  readonly invitations: string[] = [];
+
+  async resendUpdatePasswordEmail(account: ConnectorAccount): Promise<void> {
+    this.invitations.push(account.externalId);
+  }
+}
+
 interface Delivery {
   readonly keys: [string, string];
   readonly activePskMatches: boolean;
@@ -80,7 +88,9 @@ describe("VPN profile worker", () => {
   let worker: ReturnType<typeof createWorker>;
   let entitlementId: string;
   let systemId: string;
+  let identityId: string;
   const gateway = new Gateway({ capabilities: ["devices"] });
+  const identity = new Identity();
   const accountNames = new Map<string, string>();
   const deliveries = new Map<string, Delivery[]>();
   const failures = new Map<string, TaskError["kind"]>();
@@ -117,6 +127,11 @@ describe("VPN profile worker", () => {
       .returning("id")
       .executeTakeFirstOrThrow();
     systemId = id;
+    ({ id: identityId } = await tdb.appDb
+      .insertInto("target_system")
+      .values({ code: "identity", name: "Identity", connector_type: "keycloak", mark: 0 })
+      .returning("id")
+      .executeTakeFirstOrThrow());
     const entitlement = await tdb.appDb
       .insertInto("entitlement")
       .values({
@@ -145,13 +160,21 @@ describe("VPN profile worker", () => {
         DOPUSK_APP_BASE_URL: "https://dopusk.example.test",
         DOPUSK_AUTH_ISSUER: "https://idp.example.test/realms/main",
         DOPUSK_AUTH_CLIENT_ID: "dopusk",
-        DOPUSK_AUTH_IDENTITY_SYSTEM: "gateway",
+        DOPUSK_AUTH_IDENTITY_SYSTEM: "identity",
         VPN_AGENT_KEY: "test fixture",
+        IDENTITY_CLIENT_SECRET: "test fixture",
       },
       {
         profile: "worker",
         yaml: JSON.stringify({
           systems: [
+            {
+              code: "identity",
+              name: "Identity",
+              type: "keycloak",
+              connection: { baseUrl: "https://idp.example.test", realm: "main" },
+              secrets: { clientSecret: "IDENTITY_CLIENT_SECRET" },
+            },
             {
               code: "gateway",
               name: "Gateway",
@@ -185,7 +208,7 @@ describe("VPN profile worker", () => {
       config,
       db: tdb.appDb,
       clock,
-      resolveConnector: () => gateway,
+      resolveConnector: (code) => (code === "identity" ? identity : gateway),
       sendVpnProfile: sendProfile,
       schedules: [],
       port: 0,
@@ -208,7 +231,13 @@ describe("VPN profile worker", () => {
     await tdb?.stop();
   }, 60_000);
 
-  async function issue(login: string, status = "pending", grantStatus = "active", retryLimit = 1) {
+  async function issue(
+    login: string,
+    status = "pending",
+    grantStatus = "active",
+    retryLimit = 1,
+    identityAccount?: { signedIn: boolean },
+  ) {
     const { id: personId } = await tdb.appDb
       .insertInto("person")
       .values({
@@ -220,6 +249,30 @@ describe("VPN profile worker", () => {
       })
       .returning("id")
       .executeTakeFirstOrThrow();
+    if (identityAccount) {
+      await tdb.appDb
+        .insertInto("external_account")
+        .values({
+          person_id: personId,
+          system_id: identityId,
+          external_id: login,
+          login,
+        })
+        .execute();
+      if (identityAccount.signedIn) {
+        await tdb.appDb
+          .insertInto("auth_user")
+          .values({
+            id: login,
+            name: login,
+            email: recipient(login),
+            email_verified: true,
+            person_id: personId,
+            locale: "en",
+          })
+          .execute();
+      }
+    }
     const account = accountNames.get(login);
     if (account) {
       await tdb.appDb
@@ -252,7 +305,7 @@ describe("VPN profile worker", () => {
       }),
     );
     expect(task.grantId).toBe(grantId);
-    return { grantId, taskId: task.id };
+    return { grantId, taskId: task.id, personId };
   }
 
   async function awaitTask(taskId: string) {
@@ -360,6 +413,38 @@ describe("VPN profile worker", () => {
     const [device] = await devices(grantId);
     expect(device?.delivered_at).toEqual(clock.now());
     expect(gateway.applied.get(account)).toEqual([[device?.public_key ?? "missing"]]);
+  });
+
+  it("repeats the Keycloak invitation after profile delivery only before first sign-in", async () => {
+    const newLogin = "profile-onboarding";
+    const existingLogin = "profile-already-signed-in";
+    const newcomer = await issue(newLogin, "pending", "active", 1, { signedIn: false });
+    const existing = await issue(existingLogin, "active", "active", 1, { signedIn: true });
+    expect((await awaitTask(newcomer.taskId)).status).toBe("done");
+    expect((await awaitTask(existing.taskId)).status).toBe("done");
+    const invites = await tdb.appDb
+      .selectFrom("outbox_task")
+      .select(["id", "person_id"])
+      .where("person_id", "in", [newcomer.personId, existing.personId])
+      .where("operation", "=", "ensure_account")
+      .execute();
+    expect(invites.map(({ person_id }) => person_id)).toEqual([newcomer.personId]);
+    const invite = invites[0];
+    if (!invite) throw new Error("Missing Keycloak invitation task");
+    expect((await awaitTask(invite.id)).status).toBe("done");
+    expect(identity.invitations).toEqual([newLogin]);
+
+    const lateInvite = await tdb.appDb.transaction().execute((trx) =>
+      enqueueOutboxTask(trx, apiBoss, {
+        operation: "ensure_account",
+        personId: existing.personId,
+        systemId: identityId,
+        inviteOnly: true,
+        payload: { resendEmail: true, onlyBeforeFirstLogin: true },
+      }),
+    );
+    expect((await awaitTask(lateInvite.id)).result).toEqual({ result: "skipped" });
+    expect(identity.invitations).toEqual([newLogin]);
   });
 
   it("keeps the private key and PSK out of database columns, logs, and audit", async () => {
