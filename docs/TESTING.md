@@ -36,6 +36,7 @@ Goal — finish the MVP quickly rather than chase coverage. Test only what is ex
   - GitHub membership behavior — test: owner team grants are idempotent, role mismatches for regular members are rejected, snapshots tolerate missing team metadata and unknown invitation roles, and organization mutations reject billing managers.
   - SSH CA — test with OpenSSH in testcontainers: `ssh-keygen` decodes the issued certificate and `sshd` accepts a valid certificate, while refusing an unauthorized principal, an expired certificate, and a certificate from another CA. Public-key parsing rejects private and unsupported keys without echoing their contents. An invalid or mismatched CA key prevents signing.
 - **Frontend.** Vitest — only for non-trivial logic (role-based navigation in the app shell) and for the browser mocks shipped in the static demo: every GET route answers each demo persona with data that passes the contract's zod schema. No visual snapshots, no axe, no per-page test suites.
+- **Telemetry receiver.** Wrangler's local Workers and D1 harness covers report validation, byte limits, rate limiting, daily upserts, persisted fields, and scheduled aggregation and retention. The suite uses Node's built-in test runner and runs without Internet access or a Cloudflare account.
 - **E2E.** Three Playwright scenarios in [`apps/web/e2e/`](../apps/web/e2e/):
   1. request → approval → grant;
   2. revocation on expiry;
@@ -57,7 +58,8 @@ Goal — finish the MVP quickly rather than chase coverage. Test only what is ex
 bun run check          # Biome, layer boundaries, i18n checks, and web token lint
 bun run neutral:check  # verify no installation-specific names, addresses, or paths
 bun run typecheck      # TypeScript checks across workspaces
-bun run test           # backend and package suites (Docker required for testcontainers)
+bun run test           # backend, package, and telemetry suites (Docker required for testcontainers)
+bun run test:telemetry # local Worker and D1 integration suite
 bun run test:web       # Vitest suite for apps/web
 bun run e2e            # three Playwright scenarios against the local stand
 ```

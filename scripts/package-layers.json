@@ -23,7 +23,8 @@
     "@dopusk/web",
     "@dopusk/cli",
     "@dopusk/site",
-    "@dopusk/mcp"
+    "@dopusk/mcp",
+    "@dopusk/telemetry"
   ],
   "testOnly": ["@dopusk/testing"],
   "schemaOnlyFromConnectors": ["@dopusk/core", "@dopusk/api"]
