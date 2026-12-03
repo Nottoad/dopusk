@@ -8,120 +8,64 @@
     "/api/auth/*": {
       "get": {
         "responses": {
-          "501": {
-            "description": "Response for status 501",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
+          "default": {
+            "description": "Better Auth response"
           }
         },
         "operationId": "allApiAuth*"
       },
       "post": {
         "responses": {
-          "501": {
-            "description": "Response for status 501",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
+          "default": {
+            "description": "Better Auth response"
           }
         },
         "operationId": "allApiAuth*"
       },
       "put": {
         "responses": {
-          "501": {
-            "description": "Response for status 501",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
+          "default": {
+            "description": "Better Auth response"
           }
         },
         "operationId": "allApiAuth*"
       },
       "delete": {
         "responses": {
-          "501": {
-            "description": "Response for status 501",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
+          "default": {
+            "description": "Better Auth response"
           }
         },
         "operationId": "allApiAuth*"
       },
       "patch": {
         "responses": {
-          "501": {
-            "description": "Response for status 501",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
+          "default": {
+            "description": "Better Auth response"
           }
         },
         "operationId": "allApiAuth*"
       },
       "head": {
         "responses": {
-          "501": {
-            "description": "Response for status 501",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
+          "default": {
+            "description": "Better Auth response"
           }
         },
         "operationId": "allApiAuth*"
       },
       "options": {
         "responses": {
-          "501": {
-            "description": "Response for status 501",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
+          "default": {
+            "description": "Better Auth response"
           }
         },
         "operationId": "allApiAuth*"
       },
       "trace": {
         "responses": {
-          "501": {
-            "description": "Response for status 501",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
+          "default": {
+            "description": "Better Auth response"
           }
         },
         "operationId": "allApiAuth*"
@@ -270,16 +214,6 @@
           },
           "500": {
             "description": "Response for status 500",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "Response for status 501",
             "content": {
               "application/json": {
                 "schema": {
@@ -586,16 +520,6 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "Response for status 501",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
           }
         },
         "operationId": "patchApiMe"
@@ -721,16 +645,6 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "Response for status 501",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
           }
         },
         "operationId": "getApiMeSessions"
@@ -821,16 +735,6 @@
           },
           "500": {
             "description": "Response for status 500",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "Response for status 501",
             "content": {
               "application/json": {
                 "schema": {
@@ -939,16 +843,6 @@
           },
           "500": {
             "description": "Response for status 500",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "Response for status 501",
             "content": {
               "application/json": {
                 "schema": {
@@ -1112,16 +1006,6 @@
           },
           "500": {
             "description": "Response for status 500",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "Response for status 501",
             "content": {
               "application/json": {
                 "schema": {
@@ -1423,16 +1307,6 @@
           },
           "500": {
             "description": "Response for status 500",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "Response for status 501",
             "content": {
               "application/json": {
                 "schema": {
@@ -1747,16 +1621,6 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "Response for status 501",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
           }
         },
         "operationId": "getApiCatalogById"
@@ -1958,16 +1822,6 @@
           },
           "500": {
             "description": "Response for status 500",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "Response for status 501",
             "content": {
               "application/json": {
                 "schema": {
@@ -2357,16 +2211,6 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "Response for status 501",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
           }
         },
         "operationId": "getApiAdminCatalog"
@@ -2712,16 +2556,6 @@
           },
           "500": {
             "description": "Response for status 500",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "Response for status 501",
             "content": {
               "application/json": {
                 "schema": {
@@ -3402,16 +3236,6 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "Response for status 501",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
           }
         },
         "operationId": "patchApiAdminEntitlementsById"
@@ -3516,16 +3340,6 @@
           },
           "500": {
             "description": "Response for status 500",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "Response for status 501",
             "content": {
               "application/json": {
                 "schema": {
@@ -4202,16 +4016,6 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "Response for status 501",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
           }
         },
         "operationId": "postApiAdminEntitlements"
@@ -4613,16 +4417,6 @@
           },
           "500": {
             "description": "Response for status 500",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "Response for status 501",
             "content": {
               "application/json": {
                 "schema": {
@@ -5032,16 +4826,6 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "Response for status 501",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
           }
         },
         "operationId": "postApiAdminEntitlementsByIdRestore"
@@ -5144,16 +4928,6 @@
           },
           "500": {
             "description": "Response for status 500",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "Response for status 501",
             "content": {
               "application/json": {
                 "schema": {
@@ -5355,16 +5129,6 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "Response for status 501",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
           }
         },
         "operationId": "putApiAdminEntitlementsByIdOwners"
@@ -5557,16 +5321,6 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "Response for status 501",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
           }
         },
         "operationId": "putApiAdminSystemsByCodeOwners"
@@ -5687,16 +5441,6 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "Response for status 501",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
           }
         },
         "operationId": "getApiSystems"
@@ -5778,16 +5522,6 @@
           },
           "500": {
             "description": "Response for status 500",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "Response for status 501",
             "content": {
               "application/json": {
                 "schema": {
@@ -6881,16 +6615,6 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "Response for status 501",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
           }
         },
         "operationId": "postApiRequests"
@@ -7219,16 +6943,6 @@
           },
           "500": {
             "description": "Response for status 500",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "Response for status 501",
             "content": {
               "application/json": {
                 "schema": {
@@ -8196,16 +7910,6 @@
           },
           "500": {
             "description": "Response for status 500",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "Response for status 501",
             "content": {
               "application/json": {
                 "schema": {
@@ -9221,16 +8925,6 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "Response for status 501",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
           }
         },
         "operationId": "postApiRequestsByIdCancel"
@@ -10073,16 +9767,6 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "Response for status 501",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
           }
         },
         "operationId": "postApiRequest-itemsByIdCancel"
@@ -10603,16 +10287,6 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "Response for status 501",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
           }
         },
         "operationId": "getApiApprovals"
@@ -10943,16 +10617,6 @@
           },
           "500": {
             "description": "Response for status 500",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "Response for status 501",
             "content": {
               "application/json": {
                 "schema": {
@@ -11836,16 +11500,6 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "Response for status 501",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
           }
         },
         "operationId": "postApiRequest-itemsByIdDecision"
@@ -12160,16 +11814,6 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "Response for status 501",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
           }
         },
         "operationId": "getApiGrantsMine"
@@ -12330,16 +11974,6 @@
           },
           "500": {
             "description": "Response for status 500",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "Response for status 501",
             "content": {
               "application/json": {
                 "schema": {
@@ -13373,16 +13007,6 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "Response for status 501",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
           }
         },
         "operationId": "postApiGrantsByIdExtend"
@@ -13492,16 +13116,6 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "Response for status 501",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
           }
         },
         "operationId": "postApiGrantsByIdRetry"
@@ -13604,16 +13218,6 @@
           },
           "500": {
             "description": "Response for status 500",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "Response for status 501",
             "content": {
               "application/json": {
                 "schema": {
@@ -13813,16 +13417,6 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "Response for status 501",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
           }
         },
         "operationId": "getApiPeople"
@@ -14012,16 +13606,6 @@
           },
           "500": {
             "description": "Response for status 500",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "Response for status 501",
             "content": {
               "application/json": {
                 "schema": {
@@ -14776,16 +14360,6 @@
           },
           "500": {
             "description": "Response for status 500",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "Response for status 501",
             "content": {
               "application/json": {
                 "schema": {
@@ -15918,16 +15492,6 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "Response for status 501",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
           }
         },
         "operationId": "postApiOnboarding"
@@ -16054,16 +15618,6 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "Response for status 501",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
           }
         },
         "operationId": "getApiOnboardingCheck"
@@ -16166,16 +15720,6 @@
           },
           "500": {
             "description": "Response for status 500",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "Response for status 501",
             "content": {
               "application/json": {
                 "schema": {
@@ -16312,16 +15856,6 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "Response for status 501",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
           }
         },
         "operationId": "postApiPeopleByIdReactivate"
@@ -16424,16 +15958,6 @@
           },
           "500": {
             "description": "Response for status 500",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "Response for status 501",
             "content": {
               "application/json": {
                 "schema": {
@@ -17455,16 +16979,6 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "Response for status 501",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
           }
         },
         "operationId": "postApiPeopleByIdOffboard"
@@ -17570,16 +17084,6 @@
           },
           "500": {
             "description": "Response for status 500",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "Response for status 501",
             "content": {
               "application/json": {
                 "schema": {
@@ -17793,16 +17297,6 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "Response for status 501",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
           }
         },
         "operationId": "getApiAdminUsers"
@@ -17929,16 +17423,6 @@
           },
           "500": {
             "description": "Response for status 500",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "Response for status 501",
             "content": {
               "application/json": {
                 "schema": {
@@ -18111,16 +17595,6 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "Response for status 501",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
           }
         },
         "operationId": "postApiAdminUsersByIdGrant-admin"
@@ -18279,16 +17753,6 @@
           },
           "500": {
             "description": "Response for status 500",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "Response for status 501",
             "content": {
               "application/json": {
                 "schema": {
@@ -18508,16 +17972,6 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "Response for status 501",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
           }
         },
         "operationId": "postApiAdminUsersByIdBan"
@@ -18724,16 +18178,6 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "Response for status 501",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
           }
         },
         "operationId": "postApiAdminUsersByIdUnban"
@@ -18835,16 +18279,6 @@
           },
           "500": {
             "description": "Response for status 500",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "Response for status 501",
             "content": {
               "application/json": {
                 "schema": {
@@ -19156,16 +18590,6 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "Response for status 501",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
           }
         },
         "operationId": "getApiAdminSystems"
@@ -19274,16 +18698,6 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "Response for status 501",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
           }
         },
         "operationId": "postApiAdminSystemsByCodeRefresh"
@@ -19385,16 +18799,6 @@
           },
           "500": {
             "description": "Response for status 500",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "Response for status 501",
             "content": {
               "application/json": {
                 "schema": {
@@ -19592,16 +18996,6 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "Response for status 501",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
           }
         },
         "operationId": "getApiAdminSystemsByCodeObjects"
@@ -19750,16 +19144,6 @@
           },
           "500": {
             "description": "Response for status 500",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "Response for status 501",
             "content": {
               "application/json": {
                 "schema": {
@@ -19979,16 +19363,6 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "Response for status 501",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
           }
         },
         "operationId": "postApiAdminCatalogImportApply"
@@ -20186,16 +19560,6 @@
           },
           "500": {
             "description": "Response for status 500",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "Response for status 501",
             "content": {
               "application/json": {
                 "schema": {
@@ -20436,16 +19800,6 @@
           },
           "500": {
             "description": "Response for status 500",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "Response for status 501",
             "content": {
               "application/json": {
                 "schema": {
@@ -20797,16 +20151,6 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "Response for status 501",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
           }
         },
         "operationId": "getApiDrift"
@@ -21016,16 +20360,6 @@
           },
           "500": {
             "description": "Response for status 500",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "Response for status 501",
             "content": {
               "application/json": {
                 "schema": {
@@ -21268,16 +20602,6 @@
           },
           "500": {
             "description": "Response for status 500",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "Response for status 501",
             "content": {
               "application/json": {
                 "schema": {
@@ -21583,16 +20907,6 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "Response for status 501",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
           }
         },
         "operationId": "postApiDriftByIdAccept"
@@ -21695,16 +21009,6 @@
           },
           "500": {
             "description": "Response for status 500",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "Response for status 501",
             "content": {
               "application/json": {
                 "schema": {
@@ -21924,16 +21228,6 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "Response for status 501",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
           }
         },
         "operationId": "postApiExternal-accountsByIdLink"
@@ -22096,16 +21390,6 @@
           },
           "500": {
             "description": "Response for status 500",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "Response for status 501",
             "content": {
               "application/json": {
                 "schema": {
@@ -22457,16 +21741,6 @@
           },
           "500": {
             "description": "Response for status 500",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "Response for status 501",
             "content": {
               "application/json": {
                 "schema": {
@@ -23205,16 +22479,6 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "Response for status 501",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
           }
         },
         "operationId": "putApiAdminSettings"
@@ -23400,16 +22664,6 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "Response for status 501",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
           }
         },
         "operationId": "getApiAdminSetup"
@@ -23520,16 +22774,6 @@
           },
           "500": {
             "description": "Response for status 500",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "Response for status 501",
             "content": {
               "application/json": {
                 "schema": {
@@ -23907,16 +23151,6 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "Response for status 501",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
           }
         },
         "operationId": "getApiAudit"
@@ -24243,16 +23477,6 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "Response for status 501",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
           }
         },
         "operationId": "getApiMetricsReport"
@@ -24273,7 +23497,6 @@
               "not_found",
               "conflict",
               "validation",
-              "not_implemented",
               "internal"
             ]
           },

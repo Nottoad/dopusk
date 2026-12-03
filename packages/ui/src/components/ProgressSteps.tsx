@@ -36,7 +36,7 @@ export function ProgressSteps({ steps, ariaLabel }: ProgressStepsProps) {
               </span>
               {!isLast ? <span className={lineDone ? "ln d" : "ln"} aria-hidden="true" /> : null}
             </div>
-            <div className="col" style={{ gap: 4 }}>
+            <div className="col gap-ui-4">
               <span className={step.state === "current" ? "b" : undefined}>{step.label}</span>
               {step.caption ? <span className="sm mu">{step.caption}</span> : null}
             </div>

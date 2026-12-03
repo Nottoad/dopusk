@@ -9,12 +9,12 @@ import { ManualClock, type StartedPostgres, startPostgres } from "@dopusk/testin
 import { sql } from "kysely";
 import { z } from "zod";
 import {
-  createApp,
   createListQuerySchema,
   createListResponseSchema,
   errorEnvelopeSchema,
   listQuerySchema,
 } from "../src/index";
+import { createTestApp } from "./app";
 import { createIdleBoss } from "./boss";
 import { blockOutboundNetwork } from "./offline";
 
@@ -101,7 +101,7 @@ describe("API scaffold", () => {
     }, 60_000);
 
     it("returns 200 on /healthz and transitions /readyz from 503 (unmigrated) to 200 (migrated) to 503 (missing migration and unreachable) under the app role", async () => {
-      const app = createApp({
+      const app = createTestApp({
         boss: createIdleBoss(),
         config: makeTestConfig(),
         db: appDb,
@@ -155,7 +155,7 @@ describe("API scaffold", () => {
       locale: "ru",
     };
 
-    const app = createApp({
+    const app = createTestApp({
       boss: createIdleBoss(),
       config: makeTestConfig(),
       db: fakeDb,
@@ -171,9 +171,6 @@ describe("API scaffold", () => {
           })
           .get("/boom-app", () => {
             throw new AppError("internal", "DROP TABLE person", { sql: "SELECT 1" });
-          })
-          .get("/stub", () => {
-            throw new AppError("not_implemented", "Endpoint is not implemented yet");
           })
           .get("/forbidden", () => {
             throw new AppError("forbidden", "Cannot approve own request", {
@@ -232,13 +229,6 @@ describe("API scaffold", () => {
         message: "Internal server error",
       });
       expect(logged.length).toBeGreaterThanOrEqual(2);
-
-      const stubRes = await app.handle(new Request("http://localhost/api/stub"));
-      expect(stubRes.status).toBe(501);
-      expect(errorEnvelopeSchema.parse(await stubRes.json())).toEqual({
-        code: "not_implemented",
-        message: "Endpoint is not implemented yet",
-      });
 
       const forbiddenRes = await app.handle(new Request("http://localhost/api/forbidden"));
       expect(forbiddenRes.status).toBe(403);
@@ -318,7 +308,7 @@ describe("API scaffold", () => {
       role: "user",
       locale: "ru",
     };
-    const app = createApp({
+    const app = createTestApp({
       boss: createIdleBoss(),
       config: makeTestConfig(),
       db: fakeDb,
@@ -491,7 +481,7 @@ describe("API scaffold", () => {
       locale: "ru",
     };
 
-    const app = createApp({
+    const app = createTestApp({
       boss: createIdleBoss(),
       config: makeTestConfig(),
       db: fakeDb,

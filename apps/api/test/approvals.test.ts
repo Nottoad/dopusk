@@ -18,7 +18,8 @@ import { createTestDatabase, ManualClock, type TestDatabase } from "@dopusk/test
 import { sql } from "kysely";
 import type { PgBoss } from "pg-boss";
 import { createApprovalHandlers } from "../src/approvals";
-import { type ApiApp, createApp } from "../src/index";
+import type { ApiApp } from "../src/index";
+import { createTestApp } from "./app";
 import { blockOutboundNetwork } from "./offline";
 
 blockOutboundNetwork();
@@ -195,7 +196,7 @@ describe("Approvals HTTP API (/api/approvals, /api/request-items/:id/decision)",
       bossReady,
     });
 
-    app = createApp({
+    app = createTestApp({
       config,
       db,
       clock,

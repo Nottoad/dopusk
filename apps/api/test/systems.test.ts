@@ -5,7 +5,8 @@ import type { Actor } from "@dopusk/core";
 import { type DopuskDatabase, grantAppRolePrivileges, syncTargetSystems } from "@dopusk/db";
 import { createTestDatabase, ManualClock, type TestDatabase } from "@dopusk/testing";
 import { sql } from "kysely";
-import { type ApiApp, createApp } from "../src/index";
+import type { ApiApp } from "../src/index";
+import { createTestApp } from "./app";
 import { createIdleBoss } from "./boss";
 import { blockOutboundNetwork } from "./offline";
 
@@ -91,7 +92,7 @@ describe("Systems list and favicon (/api/systems)", () => {
       SET icon = ${Buffer.from(PNG_BYTES)}, icon_type = 'image/png', icon_at = ${clock.now()}
       WHERE code = 'gitlab'
     `.execute(db);
-    app = createApp({
+    app = createTestApp({
       boss: createIdleBoss(),
       config: makeTestConfig(),
       db,

@@ -134,7 +134,7 @@ export function HistoryTab({ entitlementId }: HistoryTabProps) {
                     <i className={getMarkerClass(ev)} />
                   </div>
                   <div className="tx">
-                    <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+                    <div className="row gap-ui-8 flex-wrap">
                       <span className="b">{resolveAuditActionLabel(ev.action, t)}</span>
                       {targetLogin ? <span className="mono">{targetLogin}</span> : null}
                     </div>

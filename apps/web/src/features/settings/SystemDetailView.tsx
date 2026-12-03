@@ -565,7 +565,7 @@ export function SystemDetailView({ code }: SystemDetailViewProps) {
               subtitle={t("systemDetail.owners.subtitle", { system: system.name })}
             />
             <PanelBody pad>
-              <div className="col" style={{ gap: 16 }}>
+              <div className="col gap-ui-16">
                 {currentOwners.length > 0 ? (
                   <div className="acts">
                     {currentOwners.map((owner) => (
@@ -591,7 +591,7 @@ export function SystemDetailView({ code }: SystemDetailViewProps) {
 
                 {ownersError ? <p className="hint err-tx">{ownersError}</p> : null}
 
-                <div ref={searchWrapRef} className="col relative" style={{ gap: 4 }}>
+                <div ref={searchWrapRef} className="col relative gap-ui-4">
                   <label htmlFor={searchInputId} className="lab">
                     {t("systemDetail.owners.addLabel")}
                   </label>
@@ -650,7 +650,7 @@ export function SystemDetailView({ code }: SystemDetailViewProps) {
                               onMouseDown={(e) => e.preventDefault()}
                               onClick={() => handleAddOwner(person)}
                             >
-                              <span className="row min-w-0 flex-1" style={{ gap: 8 }}>
+                              <span className="row min-w-0 flex-1 gap-ui-8">
                                 <Avatar seed={person.login} size={24} />
                                 <span className="cut" title={person.fullName}>
                                   {person.fullName}
@@ -698,8 +698,8 @@ export function SystemDetailView({ code }: SystemDetailViewProps) {
               ) : (
                 entitlements.map((item) => (
                   <div key={item.id} className="li flex-wrap sm:flex-nowrap justify-between">
-                    <div className="col w-full sm:w-auto sm:flex-1 min-w-0" style={{ gap: 4 }}>
-                      <div className="row" style={{ gap: 8 }}>
+                    <div className="col w-full sm:w-auto sm:flex-1 min-w-0 gap-ui-4">
+                      <div className="row gap-ui-8">
                         <span className="b cut" title={item.name}>
                           {item.name}
                         </span>
@@ -711,7 +711,7 @@ export function SystemDetailView({ code }: SystemDetailViewProps) {
                         {item.externalObject}
                       </span>
                     </div>
-                    <div className="row w-full sm:w-auto sm:max-w-xs" style={{ gap: 8 }}>
+                    <div className="row w-full sm:w-auto sm:max-w-xs gap-ui-8">
                       {item.owners.length > 0 ? (
                         <span className="sm mu">
                           {item.owners.map((o) => o.fullName).join(", ")}
@@ -733,11 +733,11 @@ export function SystemDetailView({ code }: SystemDetailViewProps) {
         <aside className="stack">
           <Panel>
             <PanelHeader title={t("systemDetail.connection.title")} />
-            <dl className="panel-b pad col" style={{ gap: 16, margin: 0 }}>
-              <div className="col" style={{ gap: 4 }}>
+            <dl className="panel-b pad col gap-ui-16 m-0">
+              <div className="col gap-ui-4">
                 <dt className="sm mu">{t("systemDetail.connection.type")}</dt>
-                <dd style={{ margin: 0 }}>
-                  <span className="row" style={{ gap: 8 }}>
+                <dd className="m-0">
+                  <span className="row gap-ui-8">
                     <SystemMark
                       name={system.name}
                       code={system.code}
@@ -758,15 +758,15 @@ export function SystemDetailView({ code }: SystemDetailViewProps) {
               {connectionParams.map((param) => {
                 const label = param.labelKey ? t(param.labelKey) : param.key;
                 return (
-                  <div key={param.key} className="col" style={{ gap: 4 }}>
+                  <div key={param.key} className="col gap-ui-4">
                     <dt
                       className={param.labelKey ? "sm mu" : "mono mu"}
                       style={param.labelKey ? undefined : WRAP_STYLE}
                     >
                       {label}
                     </dt>
-                    <dd style={{ margin: 0 }}>
-                      <span className="row" style={{ gap: 8 }}>
+                    <dd className="m-0">
+                      <span className="row gap-ui-8">
                         <span className="mono13 min-w-0 flex-1" style={WRAP_STYLE}>
                           {HTTP_URL_RE.test(param.value) ? (
                             <a
@@ -794,9 +794,9 @@ export function SystemDetailView({ code }: SystemDetailViewProps) {
                   </div>
                 );
               })}
-              <div className="col" style={{ gap: 4 }}>
+              <div className="col gap-ui-4">
                 <dt className="sm mu">{t("systemDetail.connection.ceiling")}</dt>
-                <dd style={{ margin: 0 }}>
+                <dd className="m-0">
                   {modeLabel(system.reconcileCeiling)}
                   {system.effectiveCeiling !== system.reconcileCeiling
                     ? ` · ${t("systems.effectiveCeiling", {
@@ -805,9 +805,9 @@ export function SystemDetailView({ code }: SystemDetailViewProps) {
                     : ""}
                 </dd>
               </div>
-              <div className="col" style={{ gap: 4 }}>
+              <div className="col gap-ui-4">
                 <dt className="sm mu">{t("systemDetail.connection.snapshot")}</dt>
-                <dd style={{ margin: 0 }}>
+                <dd className="m-0">
                   <SnapshotData
                     snapshotAt={system.snapshotAt}
                     snapshotMissing={system.snapshotMissing}
@@ -818,9 +818,9 @@ export function SystemDetailView({ code }: SystemDetailViewProps) {
                   />
                 </dd>
               </div>
-              <div className="col" style={{ gap: 4 }}>
+              <div className="col gap-ui-4">
                 <dt className="sm mu">{t("systemDetail.connection.check")}</dt>
-                <dd style={{ margin: 0 }}>{renderCheckStatus()}</dd>
+                <dd className="m-0">{renderCheckStatus()}</dd>
               </div>
             </dl>
             <PanelFooter note={t("systemDetail.connection.footerNote")} />

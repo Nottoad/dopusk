@@ -4,7 +4,6 @@ export const ERROR_CODES = [
   "not_found",
   "conflict",
   "validation",
-  "not_implemented",
   "internal",
 ] as const;
 

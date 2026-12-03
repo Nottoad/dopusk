@@ -40,7 +40,7 @@
     width: 25%;
   }
 
-  @container app (max-width: 767px) {
+  @variant app-mobile {
     .people-card-table td[data-label]::before {
       content: attr(data-label) ": ";
       color: var(--muted);

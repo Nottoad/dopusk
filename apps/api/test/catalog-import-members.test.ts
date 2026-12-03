@@ -17,7 +17,8 @@ import {
 import { type DopuskDatabase, syncTargetSystems } from "@dopusk/db";
 import { createTestDatabase, ManualClock, type TestDatabase } from "@dopusk/testing";
 import { createCatalogImportMembersHandlers } from "../src/catalog-import/members";
-import { type ApiApp, createApp } from "../src/index";
+import type { ApiApp } from "../src/index";
+import { createTestApp } from "./app";
 import { createIdleBoss } from "./boss";
 import { blockOutboundNetwork } from "./offline";
 
@@ -209,7 +210,7 @@ describe("Catalog member import HTTP API (/api/admin/catalog/import/members/*)",
     await insertAccess(gitlabSystemId, "gitlab", "project:demo");
 
     // An idle boss and no connector secrets: the import only reads the snapshot and writes the DB.
-    app = createApp({
+    app = createTestApp({
       boss: createIdleBoss(),
       config,
       db,
@@ -853,7 +854,7 @@ describe("Catalog member import HTTP API: email-matched person with open grant",
 
     const resolveActor = async (request: Request): Promise<Actor | null> =>
       request.headers.get("x-test-actor") === "admin" ? adminActor : null;
-    app = createApp({
+    app = createTestApp({
       boss: createIdleBoss(),
       config,
       db,
@@ -1062,7 +1063,7 @@ describe("Catalog member import HTTP API: GitLab access level filtering", () => 
 
     const resolveActor = async (request: Request): Promise<Actor | null> =>
       request.headers.get("x-test-actor") === "admin" ? adminActor : null;
-    app = createApp({
+    app = createTestApp({
       boss: createIdleBoss(),
       config,
       db,

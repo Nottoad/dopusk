@@ -4,7 +4,6 @@ import {
   Button,
   CheckIcon,
   CheckSquareIcon,
-  ChevronDownIcon,
   CountBadge,
   FileTextIcon,
   FolderIcon,
@@ -408,7 +407,7 @@ export function AppShell({ productName, children }: AppShellProps) {
 
   const renderNavItems = (onNavigate?: () => void) =>
     navGroups.map((group) => (
-      <div key={group.id} className="col" style={{ gap: 4 }}>
+      <div key={group.id} className="col gap-ui-4">
         {group.labelKey ? <div className="nav-grp">{t(group.labelKey)}</div> : null}
         {group.items.map((item) => {
           const active = isNavItemActive(pathname, item.to);
@@ -467,11 +466,7 @@ export function AppShell({ productName, children }: AppShellProps) {
   const renderSideFoot = () => (
     <>
       {localeSaveFailed ? (
-        <div
-          className="row sm mu"
-          role="status"
-          style={{ gap: 8, paddingInline: 12, flexWrap: "wrap" }}
-        >
+        <div className="row sm mu gap-ui-8 px-ui-12 flex-wrap" role="status">
           <span>{t("shell.localeSaveFailed")}</span>
           <Button variant="tertiary" size="sm" onClick={() => localePreference?.retry()}>
             {t("shell.localeSaveRetry")}
@@ -519,7 +514,7 @@ export function AppShell({ productName, children }: AppShellProps) {
         </Button>
       </div>
       {me?.role === "admin" && productName === "dopusk" ? (
-        <div className="sm mu">
+        <div className="side-foot-project sm mu">
           {t("shell.projectName")}{" "}
           <a
             href="https://github.com/Nottoad/dopusk"
@@ -544,11 +539,11 @@ export function AppShell({ productName, children }: AppShellProps) {
           {me ? (
             renderNavItems()
           ) : (
-            <div className="col" style={{ gap: 12 }}>
-              <Skeleton width="80%" height={8} />
-              <Skeleton width="65%" height={8} />
-              <Skeleton width="75%" height={8} />
-              <Skeleton width="60%" height={8} />
+            <div className="col gap-ui-12">
+              <Skeleton className="w-4/5" />
+              <Skeleton className="w-13/20" />
+              <Skeleton className="w-3/4" />
+              <Skeleton className="w-3/5" />
             </div>
           )}
         </nav>
@@ -595,7 +590,7 @@ export function AppShell({ productName, children }: AppShellProps) {
             ) : null}
           </div>
 
-          <div className="row" style={{ gap: 8 }}>
+          <div className="row gap-ui-8">
             <div className="tb-d">
               {me ? (
                 <PopoverMenu
@@ -604,8 +599,6 @@ export function AppShell({ productName, children }: AppShellProps) {
                     <>
                       <Avatar seed={me.person.login} size={24} />
                       <span className="b">{me.person.fullName}</span>
-                      <span className="tb-role">{roleLabel}</span>
-                      <ChevronDownIcon />
                     </>
                   }
                   header={
@@ -673,9 +666,9 @@ export function AppShell({ productName, children }: AppShellProps) {
         footer={
           me ? (
             <>
-              <div className="row" style={{ gap: 12 }}>
+              <div className="row gap-ui-12">
                 <Avatar seed={me.person.login} size={32} />
-                <div className="col" style={{ minWidth: 0 }}>
+                <div className="col min-w-0">
                   <span className="b cut" title={me.person.fullName}>
                     {me.person.fullName}
                   </span>
@@ -698,7 +691,7 @@ export function AppShell({ productName, children }: AppShellProps) {
           )
         }
       >
-        <nav className="col" style={{ gap: 4 }} aria-label={t("nav.primaryAria")}>
+        <nav className="col gap-ui-4" aria-label={t("nav.primaryAria")}>
           {renderNavItems(() => setDrawerOpen(false))}
         </nav>
       </SlideDrawer>
@@ -710,7 +703,7 @@ export function AppShell({ productName, children }: AppShellProps) {
         onOpenChange={setMobileSearchOpen}
         title={t("shell.searchAria")}
       >
-        <div className="row" style={{ gap: 8 }}>
+        <div className="row gap-ui-8">
           <div className="fld">
             <SearchIcon />
             <input

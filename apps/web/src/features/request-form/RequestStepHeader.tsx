@@ -45,9 +45,9 @@ export function RequestStepHeader({ step }: RequestStepHeaderProps) {
         title={t("requestForm.title")}
         who={
           <>
-            <div className="d-only row flex-wrap" style={{ gap: 16 }} aria-live="polite">
+            <div className="d-only row flex-wrap gap-ui-16" aria-live="polite">
               {steps.map((item) => (
-                <span key={item.num} className="row" style={{ gap: 8 }}>
+                <span key={item.num} className="row gap-ui-8">
                   <span
                     className={
                       item.state === "done"

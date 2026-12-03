@@ -95,7 +95,7 @@ export function LoginView({ productName, returnTo, reason, expired = false }: Lo
               {isDefaultProduct ? (
                 <Wordmark height={28} label={productName} />
               ) : (
-                <span className="row" style={{ gap: 8 }}>
+                <span className="row gap-ui-8">
                   <SignMark size={24} />
                   <span>{productName}</span>
                 </span>
@@ -103,12 +103,12 @@ export function LoginView({ productName, returnTo, reason, expired = false }: Lo
             </h1>
 
             {deniedReason ? (
-              <div className="col" style={{ gap: 4 }}>
+              <div className="col gap-ui-4">
                 <p className="h2">{t("auth.deniedTitle")}</p>
                 <p className="hint err-tx">{getReasonText(locale, "auth", deniedReason)}</p>
               </div>
             ) : sessionExpired ? (
-              <div className="col" style={{ gap: 4 }}>
+              <div className="col gap-ui-4">
                 <p className="h2">{t("auth.sessionExpiredTitle")}</p>
                 <p className="mu">{t("auth.sessionExpiredBody")}</p>
               </div>
@@ -117,7 +117,7 @@ export function LoginView({ productName, returnTo, reason, expired = false }: Lo
             )}
 
             {hasSignInError ? (
-              <div className="col" style={{ gap: 4 }}>
+              <div className="col gap-ui-4">
                 <p className="b">{t("auth.errorTitle")}</p>
                 <p className="hint err-tx">{t("auth.errorBody")}</p>
               </div>

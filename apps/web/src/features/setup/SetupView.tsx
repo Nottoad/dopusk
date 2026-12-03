@@ -145,7 +145,7 @@ export function SetupView({ step, onStepChange }: SetupViewProps) {
           title={t("setup.title")}
           lead={t("setup.lead")}
           who={
-            <div style={{ flex: "1 1 100%", color: "var(--ink)" }}>
+            <div className="grow shrink basis-full text-ink">
               <div className="setup-steps d-only">
                 <SetupSteps
                   steps={progressSteps}

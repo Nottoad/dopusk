@@ -83,7 +83,7 @@ export function DriftTab({ entitlementId, isAdmin }: DriftTabProps) {
           if (person) {
             return (
               <div className="cell-cut">
-                <div className="row" style={{ gap: 8, minWidth: 0 }}>
+                <div className="row gap-ui-8 min-w-0">
                   <Avatar seed={person.login} size={24} />
                   <div className="col flex-1 min-w-0">
                     <Link
@@ -104,7 +104,7 @@ export function DriftTab({ entitlementId, isAdmin }: DriftTabProps) {
           const accountLabel = account?.login ?? account?.externalId ?? "";
           return (
             <div className="cell-cut">
-              <div className="col" style={{ gap: 4 }}>
+              <div className="col gap-ui-4">
                 <span className="mono cut" title={accountLabel || undefined}>
                   {accountLabel}
                 </span>

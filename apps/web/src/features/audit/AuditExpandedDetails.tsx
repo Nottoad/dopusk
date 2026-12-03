@@ -94,12 +94,12 @@ export function AuditExpandedDetails({ event, onShowRelated }: AuditExpandedDeta
             {event.actorKind === "system" ? (
               <span>{t("audit.detail.performedByAuto", { login: event.actorLogin })}</span>
             ) : event.actorKind === "agent" ? (
-              <span className="row" style={{ gap: 8 }}>
+              <span className="row gap-ui-8">
                 <Avatar seed={event.actorLogin} kind="service" size={24} />
                 <span>{t("audit.detail.performedByAgent", { login: event.actorLogin })}</span>
               </span>
             ) : (
-              <span className="row" style={{ gap: 8 }}>
+              <span className="row gap-ui-8">
                 <Avatar seed={event.actorLogin} kind="person" size={24} />
                 <span className="mono13">{event.actorLogin}</span>
               </span>
@@ -208,7 +208,7 @@ export function AuditExpandedDetails({ event, onShowRelated }: AuditExpandedDeta
         {event.correlationId ? (
           <div>
             <dt>{t("audit.detail.eventChain")}</dt>
-            <dd className="row" style={{ gap: 12, flexWrap: "wrap", minWidth: 0 }}>
+            <dd className="row gap-ui-12 flex-wrap min-w-0">
               <span className="mono cut" title={event.correlationId}>
                 {event.correlationId}
               </span>

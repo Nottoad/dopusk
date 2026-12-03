@@ -29,8 +29,9 @@ export function TextField({
   return (
     <BaseField.Root
       invalid={invalid}
-      className={["col", className ?? ""].filter(Boolean).join(" ")}
-      style={{ gap: 4 }}
+      className={["gap-ui-4", ["col", className ?? ""].filter(Boolean).join(" ")]
+        .filter(Boolean)
+        .join(" ")}
     >
       <BaseField.Label className="lab" htmlFor={id}>
         {label}

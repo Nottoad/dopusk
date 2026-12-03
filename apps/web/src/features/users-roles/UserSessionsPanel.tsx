@@ -99,9 +99,9 @@ export function UserSessionsPanel({ userId, user, onClose }: UserSessionsPanelPr
         }}
         title={t("users.sessions.title")}
         subtitle={
-          <div className="col" style={{ gap: 4 }}>
+          <div className="col gap-ui-4">
             {user ? (
-              <div className="col" style={{ minWidth: 0 }}>
+              <div className="col min-w-0">
                 <span className="b cut" title={user.name}>
                   {user.name}
                 </span>
@@ -155,8 +155,8 @@ export function UserSessionsPanel({ userId, user, onClose }: UserSessionsPanelPr
 
               return (
                 <div key={session.id} className="li">
-                  <div className="col" style={{ minWidth: 0, flex: "1 1 0", gap: 4 }}>
-                    <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+                  <div className="col min-w-0 flex-fill gap-ui-4">
+                    <div className="row gap-ui-8 flex-wrap">
                       <span className="mono b">{formatDateTime(session.createdAt, locale)}</span>
                       <span className="sm mu mono">
                         {t("users.sessions.expires", {

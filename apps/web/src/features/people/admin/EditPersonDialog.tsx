@@ -158,8 +158,7 @@ export function EditPersonDialog({ open, person, isOwnPage, onOpenChange }: Edit
     >
       <form
         noValidate
-        className="col"
-        style={{ gap: 16 }}
+        className="col gap-ui-16"
         onSubmit={(e) => {
           e.preventDefault();
           e.stopPropagation();

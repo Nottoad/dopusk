@@ -139,7 +139,7 @@ function AdminFailureGuidance({
     reason === "mail_not_configured";
 
   return (
-    <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+    <div className="row gap-ui-8 flex-wrap">
       {actionText ? <span className="sm mu">{actionText}</span> : null}
       {showCatalogLink ? (
         <Link to={"/admin/catalog" as "/"} className="sm">
@@ -868,7 +868,7 @@ export function RequestDetailView({ requestId }: RequestDetailViewProps) {
                       (item.grantId ? grantTaskErrors[item.grantId] : undefined);
 
                     return (
-                      <div key={`now-${item.id}`} className="li" style={{ flexWrap: "wrap" }}>
+                      <div key={`now-${item.id}`} className="li flex-wrap">
                         <SystemMark
                           name={item.entitlement.system.name}
                           code={item.entitlement.system.code}
@@ -876,15 +876,15 @@ export function RequestDetailView({ requestId }: RequestDetailViewProps) {
                           iconAt={item.entitlement.system.iconAt}
                           size={32}
                         />
-                        <div className="col flex-1 min-w-0" style={{ gap: 4 }}>
-                          <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+                        <div className="col flex-1 min-w-0 gap-ui-4">
+                          <div className="row gap-ui-8 flex-wrap">
                             <span className="b">
                               {t("requests.nowNotGranted", { resource: item.entitlement.name })}
                             </span>
                             <Tag tone="err">{t("status.notGranted")}</Tag>
                           </div>
                           {isAdmin ? (
-                            <div className="col" style={{ gap: 4 }}>
+                            <div className="col gap-ui-4">
                               <span className="sm mu">
                                 {[detailReason.short, failedAttempts].filter(Boolean).join(" · ")}
                               </span>
@@ -927,7 +927,7 @@ export function RequestDetailView({ requestId }: RequestDetailViewProps) {
                       .filter(Boolean)
                       .join(" · ");
                     return (
-                      <div key={`now-${item.id}`} className="li" style={{ flexWrap: "wrap" }}>
+                      <div key={`now-${item.id}`} className="li flex-wrap">
                         <SystemMark
                           name={item.entitlement.system.name}
                           code={item.entitlement.system.code}
@@ -935,7 +935,7 @@ export function RequestDetailView({ requestId }: RequestDetailViewProps) {
                           iconAt={item.entitlement.system.iconAt}
                           size={32}
                         />
-                        <div className="col flex-1 min-w-0" style={{ gap: 4 }}>
+                        <div className="col flex-1 min-w-0 gap-ui-4">
                           <span className="b">
                             {t("requests.nowIsGranting", {
                               resource: item.entitlement.name,
@@ -961,8 +961,8 @@ export function RequestDetailView({ requestId }: RequestDetailViewProps) {
                   const inlineError = itemActionErrors[item.id];
 
                   return (
-                    <div key={`now-${item.id}`} className="li" style={{ flexWrap: "wrap" }}>
-                      <div className="row" style={{ gap: 4 }}>
+                    <div key={`now-${item.id}`} className="li flex-wrap">
+                      <div className="row gap-ui-4">
                         {approverPeople.length > 0 ? (
                           approverPeople
                             .slice(0, 2)
@@ -979,8 +979,8 @@ export function RequestDetailView({ requestId }: RequestDetailViewProps) {
                           </span>
                         )}
                       </div>
-                      <div className="col flex-1 min-w-0" style={{ gap: 4 }}>
-                        <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+                      <div className="col flex-1 min-w-0 gap-ui-4">
+                        <div className="row gap-ui-8 flex-wrap">
                           <span className="b">
                             {t("requests.nowAwaitsDecision", { resource: item.entitlement.name })}
                           </span>
@@ -1088,8 +1088,8 @@ export function RequestDetailView({ requestId }: RequestDetailViewProps) {
                         size={32}
                       />
 
-                      <div className="col flex-1 min-w-0" style={{ gap: 4 }}>
-                        <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+                      <div className="col flex-1 min-w-0 gap-ui-4">
+                        <div className="row gap-ui-8 flex-wrap">
                           <span className="b cut" title={item.entitlement.name}>
                             {item.entitlement.name}
                           </span>
@@ -1249,7 +1249,7 @@ export function RequestDetailView({ requestId }: RequestDetailViewProps) {
             <PanelBody>
               <ActivityLog entries={visibleActivity} />
               {activityEntries.length > 8 && !showAllActivity ? (
-                <div style={{ padding: 16 }}>
+                <div className="p-ui-16">
                   <Button variant="tertiary" size="sm" onClick={() => setShowAllActivity(true)}>
                     {formatActivityShowMoreLabel(activityEntries.length - 8, locale, t)}
                   </Button>
@@ -1271,7 +1271,7 @@ export function RequestDetailView({ requestId }: RequestDetailViewProps) {
                 <div>
                   <dt>{t("requests.colRequestedBy")}</dt>
                   <dd>
-                    <span className="row" style={{ gap: 8, minWidth: 0 }}>
+                    <span className="row gap-ui-8 min-w-0">
                       <Avatar
                         seed={detail.author.login}
                         kind={getAvatarKind(detail.author)}
@@ -1294,7 +1294,7 @@ export function RequestDetailView({ requestId }: RequestDetailViewProps) {
                     {isSelfRequest ? (
                       <span className="mu">{t("requests.forThemselves")}</span>
                     ) : (
-                      <span className="row" style={{ gap: 8, minWidth: 0 }}>
+                      <span className="row gap-ui-8 min-w-0">
                         <Avatar
                           seed={detail.beneficiary.login}
                           kind={getAvatarKind(detail.beneficiary)}

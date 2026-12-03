@@ -1,6 +1,6 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import {
   ConfirmDialog,
   EmptyState,
@@ -273,6 +273,11 @@ describe("@dopusk/web kit and lint", () => {
         code: "export const InlineNum = () => <div style={{ gap: 14, width: 123 }} />;",
       },
       {
+        name: "inline style on-scale size and proportional width",
+        file: join(badWebDir, "InlineScale.tsx"),
+        code: 'export const InlineScale = () => <div style={{ gap: 16, width: "100%" }} />;',
+      },
+      {
         name: "inline style raw color",
         file: join(badWebDir, "InlineColor.tsx"),
         code: 'export const InlineColor = () => <div style={{ color: "#123456" }} />;',
@@ -282,9 +287,20 @@ describe("@dopusk/web kit and lint", () => {
         file: join(badUiDir, "extra.css"),
         code: ".foo { padding: 14px; }\n",
       },
+      {
+        name: "component CSS fractional px",
+        file: join(badUiDir, "styles", "components", "RawSize.css"),
+        code: ".foo { padding: .5px; }",
+      },
+      {
+        name: "component CSS literal hex",
+        file: join(badUiDir, "styles", "components", "RawColor.css"),
+        code: "* { color: #123456; }",
+      },
     ];
 
     for (const c of badCases) {
+      mkdirSync(dirname(c.file), { recursive: true });
       writeFileSync(c.file, `${c.code}\n`, "utf8");
     }
 
@@ -306,7 +322,7 @@ describe("@dopusk/web kit and lint", () => {
       join(goodWebDir, "Good.tsx"),
       [
         "export function Good() {",
-        '  return <div className="bg-card text-ink border-line p-4 rounded-md" style={{ gap: 16 }} />;',
+        '  return <div className="bg-card text-ink border-line p-4 rounded-md" />;',
         "}",
         "",
       ].join("\n"),
@@ -318,7 +334,11 @@ describe("@dopusk/web kit and lint", () => {
       "utf8",
     );
     mkdirSync(join(goodUiDir, "components"), { recursive: true });
-    writeFileSync(join(goodUiDir, "components", "panel.css"), ".foo { padding: 14px; }\n", "utf8");
+    writeFileSync(
+      join(goodUiDir, "components", "panel.css"),
+      ".foo { padding: var(--spacing); }\n",
+      "utf8",
+    );
     expect(runTokenLint(goodRoot)).toEqual([]);
   });
 });

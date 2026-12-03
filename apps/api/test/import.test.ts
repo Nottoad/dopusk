@@ -7,7 +7,7 @@ import {
 import { type Actor, applySystemSnapshot } from "@dopusk/core";
 import { syncTargetSystems } from "@dopusk/db";
 import { createTestDatabase, ManualClock } from "@dopusk/testing";
-import { createApp } from "../src/index";
+import { createTestApp } from "./app";
 import { createIdleBoss } from "./boss";
 import { blockOutboundNetwork } from "./offline";
 
@@ -99,7 +99,7 @@ systems:
       clock,
     });
 
-    const app = createApp({
+    const app = createTestApp({
       db,
       config,
       clock,

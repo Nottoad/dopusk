@@ -8,7 +8,7 @@ import {
   AUDIT_OBJECT_TYPE,
   createOutbox,
   createRequest,
-  decideRequestItem,
+  decideRequestItemWithExtension,
   retryGrant,
 } from "@dopusk/core";
 import {
@@ -92,10 +92,10 @@ async function waitUntil(
 
 class ControllableRevokeConnector extends FakeConnector {
   failRevokeWith: ConnectorError | undefined;
-  revokeCalls = 0;
+  readonly revokedObjects: string[] = [];
 
   override async revoke(account: { externalId: string; login?: string }, ref: { object: string }) {
-    this.revokeCalls += 1;
+    this.revokedObjects.push(ref.object);
     if (this.failRevokeWith) {
       throw this.failRevokeWith;
     }
@@ -201,6 +201,7 @@ describe("worker expiry schedule and revoke_grant flow", () => {
             external_ref: JSON.stringify({ object }),
             approval_class: "standard",
             term_policy: "perpetual",
+            reconcile_mode: "enforce",
           })
           .returning("id")
           .executeTakeFirstOrThrow()
@@ -243,6 +244,7 @@ describe("worker expiry schedule and revoke_grant flow", () => {
       pollingIntervalSeconds: 0.5,
       localConcurrency: 8,
       logger: obs.logger,
+      faviconFetch: async () => new Response(null, { status: 404 }),
     });
     await worker.start();
   }, 120_000);
@@ -394,7 +396,7 @@ describe("worker expiry schedule and revoke_grant flow", () => {
     if (!firstItem) {
       throw new Error("Expected request item");
     }
-    await decideRequestItem(
+    await decideRequestItemWithExtension(
       tdb.appDb,
       adminActor,
       firstItem.id,
@@ -404,6 +406,7 @@ describe("worker expiry schedule and revoke_grant flow", () => {
         outbox,
         notify: (trx, ev) => notifier.notify(trx, ev),
       },
+      (trx, event) => notifier.notify(trx, event),
     );
 
     await waitUntil(async () => {
@@ -418,6 +421,114 @@ describe("worker expiry schedule and revoke_grant flow", () => {
     }, 10_000);
     expect(connector.memberships.get("/wr-alpha")?.has("u-wr-holder")).toBe(true);
   }, 30_000);
+
+  it.each(["observe", "enforce", "off"] as const)(
+    "expires a grant in %s mode",
+    async (mode) => {
+      await clearOpenGrantsFor([alphaEntId, perpetualEntId]);
+      const path = `/wr-expiry-${mode}`;
+      const entitlement = await tdb.appDb
+        .insertInto("entitlement")
+        .values({
+          system_id: systemId,
+          code: `wr-expiry-${mode}`,
+          name: `Expiry ${mode}`,
+          external_ref: JSON.stringify({ object: path }),
+          reconcile_mode: mode,
+        })
+        .returning("id")
+        .executeTakeFirstOrThrow();
+      connector.groups.set(path, `Expiry ${mode}`);
+      connector.memberships.set(path, new Map([["u-wr-holder", {}]]));
+      const now = clock.now();
+      const grant = await tdb.appDb
+        .insertInto("access_grant")
+        .values({
+          person_id: holderId,
+          entitlement_id: entitlement.id,
+          origin: "import",
+          status: "active",
+          valid_from: new Date(now.getTime() - 60_000),
+          expires_at: now,
+        })
+        .returning("id")
+        .executeTakeFirstOrThrow();
+
+      const jobId = await worker.boss.send(EXPIRY_SCHEDULE, {});
+      expect(jobId).not.toBeNull();
+      await waitUntil(async () => {
+        const job = await worker.boss.getJobById(EXPIRY_SCHEDULE, jobId ?? "");
+        return job?.state === "completed";
+      });
+
+      const revokeTasks = await tdb.appDb
+        .selectFrom("outbox_task")
+        .select("id")
+        .where("operation", "=", "sync_grant")
+        .where("grant_id", "=", grant.id)
+        .execute();
+      expect(revokeTasks).toHaveLength(mode === "enforce" ? 1 : 0);
+      await waitUntil(async () => {
+        const row = await tdb.appDb
+          .selectFrom("access_grant")
+          .select("status")
+          .where("id", "=", grant.id)
+          .executeTakeFirst();
+        return row?.status === "revoked";
+      });
+      expect(connector.revokedObjects.filter((object) => object === path)).toHaveLength(
+        mode === "enforce" ? 1 : 0,
+      );
+      expect(connector.memberships.get(path)?.has("u-wr-holder")).toBe(mode !== "enforce");
+
+      const revoked = await tdb.appDb
+        .selectFrom("access_grant")
+        .select(["revoke_reason", "revoked_at"])
+        .where("id", "=", grant.id)
+        .executeTakeFirstOrThrow();
+      expect(revoked).toEqual({ revoke_reason: "expired", revoked_at: now });
+
+      if (mode !== "enforce") {
+        const audit = await tdb.appDb
+          .selectFrom("audit_event")
+          .select("details")
+          .where("object_type", "=", AUDIT_OBJECT_TYPE.ACCESS_GRANT)
+          .where("object_id", "=", grant.id)
+          .where("action", "=", AUDIT_ACTION.GRANT_REVOKED)
+          .executeTakeFirstOrThrow();
+        expect(audit.details).toMatchObject({
+          status: "revoked",
+          reason: "expired",
+          effectiveMode: mode,
+        });
+      }
+
+      if (mode === "observe") {
+        const outbox = createOutbox({ boss: apiBoss, outboxConfig: config.outbox });
+        const snapshot = await tdb.appDb
+          .transaction()
+          .execute((trx) =>
+            outbox.enqueue(trx, { operation: "refresh_snapshot", systemId, requestedBy: null }),
+          );
+        await waitUntil(async () => {
+          const task = await tdb.appDb
+            .selectFrom("outbox_task")
+            .select("status")
+            .where("id", "=", snapshot.id)
+            .executeTakeFirst();
+          return task?.status === "done";
+        });
+        const drift = await tdb.appDb
+          .selectFrom("drift_event")
+          .select("kind")
+          .where("entitlement_id", "=", entitlement.id)
+          .where("resolved_at", "is", null)
+          .executeTakeFirstOrThrow();
+        expect(drift.kind).toBe("extra");
+      }
+    },
+    30_000,
+  );
 
   it("keeps expired grant in revoking when target system is unavailable, grows expired_grants_unrevoked metric, and recovers on retry", async () => {
     await clearOpenGrantsFor([alphaEntId]);
@@ -496,6 +607,7 @@ describe("worker expiry schedule and revoke_grant flow", () => {
           code: `wr-bulk-${i}`,
           name: `WR Bulk ${i}`,
           external_ref: JSON.stringify({ object: `/wr-bulk/${i}` }),
+          reconcile_mode: "enforce",
         })
         .returning("id")
         .executeTakeFirstOrThrow();
@@ -547,6 +659,7 @@ describe("worker expiry schedule and revoke_grant flow", () => {
         code: "wr-cron-ent",
         name: "WR Cron Ent",
         external_ref: JSON.stringify({ object: "/wr-cron" }),
+        reconcile_mode: "enforce",
       })
       .returning("id")
       .executeTakeFirstOrThrow();

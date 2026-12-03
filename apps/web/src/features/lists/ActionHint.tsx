@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState } from "react";
+import { type CSSProperties, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 export function ActionHint({ text, align = "start" }: { text: string; align?: "start" | "end" }) {
@@ -85,7 +85,12 @@ export function ActionHint({ text, align = "start" }: { text: string; align?: "s
           ref={popup}
           role="tooltip"
           hidden={!open}
-          style={{ left: position.left, top: position.top }}
+          style={
+            {
+              "--hint-left": `${position.left}px`,
+              "--hint-top": `${position.top}px`,
+            } as CSSProperties
+          }
           onMouseLeave={(event) => {
             if (
               !(

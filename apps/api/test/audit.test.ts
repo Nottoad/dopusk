@@ -7,6 +7,7 @@ import { type DopuskDatabase, syncTargetSystems } from "@dopusk/db";
 import { initObservability, type ObservabilityRuntime } from "@dopusk/observability";
 import { createTestDatabase, ManualClock, type TestDatabase } from "@dopusk/testing";
 import { createApiAuth, createApp } from "../src/index";
+import { createTestApp } from "./app";
 import { createIdleBoss } from "./boss";
 import { blockOutboundNetwork } from "./offline";
 
@@ -399,7 +400,7 @@ describe("GET /api/audit and admin sign-in audit event", () => {
     }
 
     let currentActor: Actor | null = null;
-    const app = createApp({
+    const app = createTestApp({
       boss: createIdleBoss(),
       config: makeTestConfig(),
       db,

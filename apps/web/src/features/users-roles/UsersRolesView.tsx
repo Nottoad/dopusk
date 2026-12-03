@@ -173,7 +173,7 @@ export function UsersRolesView({
         const user = row.original;
         return (
           <div className="cell-cut">
-            <div className="row" style={{ gap: 12, minWidth: 0 }}>
+            <div className="row gap-ui-12 min-w-0">
               <Avatar
                 seed={user.person?.login ?? user.id}
                 kind={avatarKindForUser(user)}
@@ -207,7 +207,7 @@ export function UsersRolesView({
         }
         return (
           <div className="cell-cut">
-            <div className="col" style={{ minWidth: 0 }}>
+            <div className="col min-w-0">
               <span className="cut" title={person.fullName}>
                 {person.fullName}
               </span>
@@ -227,7 +227,7 @@ export function UsersRolesView({
         const own = isOwnUser(user);
         const lastAdmin = user.role === "admin" && isOnlyOneAdmin;
         return (
-          <div className="row" style={{ gap: 4, alignItems: "center" }}>
+          <div className="row gap-ui-4 items-center">
             {user.role === "admin" ? (
               <Tag>{t("users.role.admin")}</Tag>
             ) : (
@@ -250,7 +250,7 @@ export function UsersRolesView({
         if (user.banned) {
           return (
             <div className="cell-cut">
-              <div className="col" style={{ gap: 4, alignItems: "flex-start", minWidth: 0 }}>
+              <div className="col gap-ui-4 items-start min-w-0">
                 <StatusBadge label={t("users.status.blocked")} tone="err" shape="cross" />
                 {user.banReason ? (
                   <span className="sm mu cut" title={user.banReason}>

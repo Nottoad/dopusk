@@ -8,7 +8,7 @@ import {
   submitAccessRequest,
 } from "./helpers";
 
-test("Scenario 2: grant expiry passes via clock shift, member is removed from Keycloak group and grant is revoked", async ({
+test("Scenario 2: expiry in observe closes the grant and preserves Keycloak membership", async ({
   browser,
 }) => {
   const employee = await createKeycloakUser("s2");
@@ -47,13 +47,6 @@ test("Scenario 2: grant expiry passes via clock shift, member is removed from Ke
     shiftStandClock("+35d");
 
     await expect
-      .poll(async () => await getKeycloakGroupMemberUsernames("/dev-team/backend"), {
-        timeout: 120_000,
-        intervals: [2000],
-      })
-      .not.toContain(employee.username);
-
-    await expect
       .poll(
         async () => {
           const res = await employeePage.request.get("/api/grants/mine?history=true");
@@ -69,11 +62,13 @@ test("Scenario 2: grant expiry passes via clock shift, member is removed from Ke
           return match ? `${match.status}:${match.revokeReason ?? ""}` : undefined;
         },
         {
-          timeout: 30_000,
+          timeout: 120_000,
           intervals: [1000],
         },
       )
       .toBe("revoked:expired");
+
+    expect(await getKeycloakGroupMemberUsernames("/dev-team/backend")).toContain(employee.username);
 
     await employeePage.goto("/?tab=history");
     const historyRow = employeePage

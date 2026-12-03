@@ -83,9 +83,9 @@ function RequestListTable({
         cell: ({ row }) => {
           const req = row.original;
           return (
-            <div className="row" style={{ gap: 12 }}>
+            <div className="row gap-ui-12">
               <RequestAnchor request={req} tab={tab} t={t} />
-              <div className="col" style={{ minWidth: 0 }}>
+              <div className="col min-w-0">
                 <Link to="/requests/$id" params={{ id: String(req.id) }} className="nom b row-link">
                   {formatRequestNumberPrefix(locale)}
                   <span className="mono13">{formatRequestNumber(req.id)}</span>
@@ -112,7 +112,7 @@ function RequestListTable({
           if (tab === "forMe") {
             return (
               <div className="cell-cut">
-                <div className="row" style={{ gap: 8, minWidth: 0 }}>
+                <div className="row gap-ui-8 min-w-0">
                   <Avatar seed={req.author.login} kind={getAvatarKind(req.author)} size={24} />
                   <span className="cut" title={req.author.fullName}>
                     {req.author.fullName}
@@ -127,7 +127,7 @@ function RequestListTable({
             }
             return (
               <div className="cell-cut">
-                <div className="row" style={{ gap: 8, minWidth: 0 }}>
+                <div className="row gap-ui-8 min-w-0">
                   <Avatar
                     seed={req.beneficiary.login}
                     kind={getAvatarKind(req.beneficiary)}
@@ -142,7 +142,7 @@ function RequestListTable({
           }
           return (
             <div className="cell-cut">
-              <div className="row" style={{ gap: 8, minWidth: 0 }}>
+              <div className="row gap-ui-8 min-w-0">
                 <Avatar seed={req.author.login} kind={getAvatarKind(req.author)} size={24} />
                 <span
                   className="cut"

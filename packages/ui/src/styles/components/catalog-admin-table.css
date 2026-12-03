@@ -7,14 +7,14 @@
 
   /* A readable part of the name stays when the table is at its narrowest. */
   .catalog-admin-name {
-    min-width: 48px;
+    min-width: var(--size-48);
   }
 
   .catalog-admin-ext-line {
     display: none;
   }
 
-  @container app (max-width: 1399px) {
+  @variant app-compact-admin-table {
     .tbl.tbl-catalog-admin:not(:has(.col-p-low)) .catalog-admin-ext {
       display: none;
     }
@@ -24,7 +24,7 @@
     }
   }
 
-  @container tbl (max-width: 1040px) {
+  @variant table-hide-secondary {
     .tbl.tbl-catalog-admin:has(.tbl-meta) .catalog-admin-ext {
       display: none;
     }
@@ -38,7 +38,7 @@
     }
   }
 
-  @container app (max-width: 767px) {
+  @variant app-mobile {
     .tbl.tbl-catalog-admin:has(.col-p-low):not(:has(.tbl-meta)) .catalog-admin-ext-line {
       display: none;
     }
@@ -47,6 +47,6 @@
 
 @layer utilities {
   .catalog-admin-name.min-w-0 {
-    min-width: 48px;
+    min-width: var(--size-48);
   }
 }

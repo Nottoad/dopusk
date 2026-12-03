@@ -219,6 +219,7 @@ describe("sync_grant enqueues ensure_account for a missing account", () => {
 
   function syncDeps(): SyncGrantDeps {
     return {
+      reconcileConfig: { systems: [] },
       resolveConnector: () => new AccountCreatingConnector({ groups: { "/alpha": "Alpha" } }),
       outbox: createOutbox({ boss }),
       notify: async () => {},

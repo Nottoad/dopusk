@@ -4,29 +4,29 @@
     display: flex;
     flex-direction: column;
     background: var(--card);
-    border: 1px solid var(--line);
-    border-radius: 12px;
+    border: var(--line-thin) solid var(--line);
+    border-radius: var(--radius-md);
   }
 
   .panel > :first-child {
-    border-top-left-radius: 11px;
-    border-top-right-radius: 11px;
+    border-top-left-radius: var(--size-11);
+    border-top-right-radius: var(--size-11);
   }
 
   .panel > :last-child {
-    border-bottom-left-radius: 11px;
-    border-bottom-right-radius: 11px;
+    border-bottom-left-radius: var(--size-11);
+    border-bottom-right-radius: var(--size-11);
   }
 
   .panel-h {
     flex: none;
-    min-height: 44px;
-    padding: 0 16px;
+    min-height: var(--size-44);
+    padding: 0 var(--size-16);
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0 8px;
-    border-bottom: 1px solid var(--line);
+    gap: 0 var(--size-8);
+    border-bottom: var(--line-thin) solid var(--line);
   }
 
   .panel-h:last-child {
@@ -44,13 +44,13 @@
   }
 
   .panel-h .tab {
-    height: 44px;
+    height: var(--size-44);
   }
 
   .panel-h.tools {
-    min-height: 52px;
-    padding: 8px 16px;
-    gap: 8px;
+    min-height: var(--size-52);
+    padding: var(--size-8) var(--size-16);
+    gap: var(--size-8);
   }
 
   .panel-b {
@@ -62,18 +62,18 @@
   }
 
   .panel-b.pad {
-    padding: 16px;
+    padding: var(--size-16);
   }
 
   .grp {
-    min-height: 36px;
-    padding: 12px 16px 8px;
+    min-height: var(--size-36);
+    padding: var(--size-12) var(--size-16) var(--size-8);
     display: flex;
     align-items: baseline;
-    gap: 8px;
-    border-top: 1px solid var(--line);
-    font-size: 12px;
-    line-height: 16px;
+    gap: var(--size-8);
+    border-top: var(--line-thin) solid var(--line);
+    font-size: var(--size-12);
+    line-height: var(--size-16);
   }
 
   .grp.first {
@@ -99,57 +99,57 @@
   }
 
   .grp.req {
-    padding: 12px 16px;
+    padding: var(--size-12) var(--size-16);
     flex-direction: column;
     align-items: stretch;
-    gap: 4px;
+    gap: var(--size-4);
     background: var(--sunken);
   }
 
   .grp.req .gr-top {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--size-8);
     min-width: 0;
   }
 
   .grp.req .gr-note {
-    padding-left: 32px;
-    font-size: 13px;
-    line-height: 20px;
+    padding-left: var(--size-32);
+    font-size: var(--size-13);
+    line-height: var(--size-20);
     color: var(--ink2);
   }
 
   .panel > .panel-f {
     flex: none;
-    min-height: 44px;
+    min-height: var(--size-44);
     max-width: none;
-    padding: 12px 16px;
+    padding: var(--size-12) var(--size-16);
     display: block;
     align-content: center;
-    border-top: 1px solid var(--line);
-    font-size: 12px;
-    line-height: 16px;
+    border-top: var(--line-thin) solid var(--line);
+    font-size: var(--size-12);
+    line-height: var(--size-16);
     color: var(--muted);
   }
 
   .panel > .panel-f.ctl {
-    padding: 0 16px;
+    padding: 0 var(--size-16);
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     align-content: normal;
     justify-content: space-between;
-    gap: 8px 16px;
+    gap: var(--size-8) var(--size-16);
   }
 
   .panel-f .pf-txt {
     flex: 1 1 0;
     min-width: 0;
-    padding: 12px 0;
+    padding: var(--size-12) 0;
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: var(--size-4);
   }
 
   .panel-f .pf-txt > :first-child {
@@ -158,15 +158,15 @@
 
   .panel > .panel-f.frm,
   .panel-b.btns {
-    padding: 12px 16px;
+    padding: var(--size-12) var(--size-16);
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     align-content: normal;
-    gap: 8px;
+    gap: var(--size-8);
   }
 
-  @container app (max-width: 767px) {
+  @variant app-mobile {
     .panel-h.tools > .fld {
       flex: 1 1 100%;
       max-width: none;
@@ -186,16 +186,16 @@
     }
 
     .panel-h {
-      min-height: 48px;
+      min-height: var(--size-48);
     }
 
     .panel-h:not(.tools):not(:has(.tabs)) {
-      padding-top: 12px;
-      padding-bottom: 11px;
+      padding-top: var(--size-12);
+      padding-bottom: var(--size-11);
     }
 
     .panel-h.tools {
-      min-height: 60px;
+      min-height: var(--size-60);
     }
 
     .panel-f .pf-txt {
@@ -214,7 +214,7 @@
     .panel-f .pf-txt > :last-child {
       order: 3;
       flex: 1 1 100%;
-      padding-bottom: 12px;
+      padding-bottom: var(--size-12);
     }
   }
 }

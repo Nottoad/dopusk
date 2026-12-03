@@ -175,7 +175,7 @@ export function PeopleDirectoryView({
         cell: ({ row }) => {
           const person = row.original;
           return (
-            <div className="row" style={{ gap: 12, minWidth: 0 }}>
+            <div className="row gap-ui-12 min-w-0">
               <Avatar
                 seed={person.login}
                 kind={mapPersonAvatarKind(person.kind)}

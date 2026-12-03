@@ -413,10 +413,10 @@ export function SetupSignInStep({ onNext, onConfirm, open = false }: SetupSignIn
         error={dialogError}
         onConfirm={confirmSave}
       >
-        <div className="col" style={{ gap: 12 }}>
+        <div className="col gap-ui-12">
           {warnings.length > 0 ? (
             <Banner tone="warn">
-              <div className="col" style={{ gap: 4 }}>
+              <div className="col gap-ui-4">
                 {warnings.map((warning) => (
                   <span key={warning.key}>{warningText(warning)}</span>
                 ))}

@@ -5,7 +5,8 @@ import { type AppConfig, loadConfig } from "@dopusk/config";
 import { errorEnvelopeSchema as publishedEnvelopeSchema } from "@dopusk/contract";
 import type { Actor } from "@dopusk/core";
 import { createKysely, createServicePool, type DopuskDatabase } from "@dopusk/db";
-import { createApp, errorEnvelopeSchema } from "../src/index";
+import { errorEnvelopeSchema } from "../src/index";
+import { createTestApp } from "./app";
 import { createIdleBoss } from "./boss";
 import { blockOutboundNetwork } from "./offline";
 
@@ -54,7 +55,7 @@ describe("cross-origin unsafe requests to /api are refused", () => {
     body?: string,
   ): Promise<Response> {
     const fakeDb = createFakeDb();
-    const app = createApp({
+    const app = createTestApp({
       boss: createIdleBoss(),
       config: makeTestConfig(),
       db: fakeDb,

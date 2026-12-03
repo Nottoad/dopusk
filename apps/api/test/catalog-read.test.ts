@@ -23,7 +23,8 @@ import {
 import { createTestDatabase, ManualClock, type TestDatabase } from "@dopusk/testing";
 import { sql, type Transaction } from "kysely";
 import type { PgBoss } from "pg-boss";
-import { type ApiApp, createApp } from "../src/index";
+import type { ApiApp } from "../src/index";
+import { createTestApp } from "./app";
 import { blockOutboundNetwork } from "./offline";
 
 blockOutboundNetwork();
@@ -332,7 +333,7 @@ describe("Catalog reading, access cards and owners", () => {
     await applyTask(ids.epsilon ?? 0, "failed");
 
     boss = createApiBoss(testDb.appUrl);
-    app = createApp({
+    app = createTestApp({
       config,
       db,
       clock,
