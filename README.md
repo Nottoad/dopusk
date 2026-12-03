@@ -104,6 +104,8 @@ dopusk publishes regular CalVer releases (`YYYY.M.MICRO`). Find published versio
 
 ## Quick start
 
+[Open in Codespaces](https://codespaces.new/Nottoad/dopusk?quickstart=1) to run the latest release with sample data. Once the panel opens, follow the sign-in and request steps below using the [forwarded addresses](docs/INSTALL.md#try-it-in-github-codespaces).
+
 The local stand runs PostgreSQL, a Keycloak fixture realm, Mailpit, a GitLab stub, `api` and `worker` in Docker Compose. The steps below take you from a clone to an access that dopusk requested, approved and granted.
 
 **Before you start**
