@@ -5,7 +5,6 @@ import {
   type ApprovalClass,
   catalogTagsInputSchema,
   type ImportGroupPreviewItem,
-  type ImportGroupSkipReason,
   type ImportMemberOrphan,
   type OwnerPerson,
   type PersonDirectoryItem,
@@ -27,6 +26,7 @@ import {
 } from "@dopusk/contract/testing";
 import { type HttpHandler, HttpResponse, http } from "msw";
 import { canonicalCatalogTags } from "../features/catalog/catalogTags";
+import { gitLabImportSnapshotGroups, type SnapshotImportGroupDef } from "./catalogImportHandlers";
 import { readTagFilter, tagCounts, tagValidationError } from "./catalogTags";
 import { getMockScenario } from "./controller";
 import { demoPersonId } from "./demoPeople";
@@ -1213,18 +1213,6 @@ export function createCatalogAdminMock(): CatalogAdminMockController {
   };
 }
 
-interface SnapshotImportGroupDef {
-  path: string;
-  name: string;
-  roles: string[];
-  members: number;
-  excluded?: boolean;
-  skipReason?: ImportGroupSkipReason;
-  approvalClass?: ApprovalClass;
-  perpetual?: boolean;
-  defaultDays?: number;
-}
-
 const SSH_OBJECTS: readonly SnapshotObject[] = ["web-prod.deploy", "web-prod.audit"].map(
   (principal) => ({
     kind: "group",
@@ -1309,34 +1297,7 @@ const IMPORT_SNAPSHOT_GROUPS: Record<string, readonly SnapshotImportGroupDef[]> 
       excluded: true,
     },
   ],
-  gitlab: [
-    {
-      path: "group:engineering/core",
-      name: "Core Repository",
-      roles: ["maintainer"],
-      members: 4,
-      approvalClass: "privileged",
-      perpetual: false,
-      defaultDays: 30,
-    },
-    {
-      path: "group:engineering/frontend",
-      name: "Frontend Engineering",
-      roles: ["developer"],
-      members: 6,
-      approvalClass: "standard",
-      perpetual: true,
-    },
-    {
-      path: "project:platform/infra",
-      name: "Platform Infrastructure",
-      roles: ["developer"],
-      members: 2,
-      approvalClass: "privileged",
-      perpetual: false,
-      defaultDays: 30,
-    },
-  ],
+  gitlab: gitLabImportSnapshotGroups,
 };
 
 function slugFromGroupPath(path: string): string {
@@ -1414,13 +1375,20 @@ function createCatalogImportHandlers(ctx: {
         const exists = current.some(
           (e) => !e.retired && e.system.code === systemCode && e.externalObject === def.path,
         );
+        const {
+          excluded,
+          approvalClass: _approvalClass,
+          perpetual: _perpetual,
+          defaultDays: _defaultDays,
+          ...preview
+        } = def;
+        const state = excluded ? "excluded" : exists ? "exists" : "new";
         return {
-          path: def.path,
-          name: def.name,
-          state: def.excluded ? "excluded" : exists ? "exists" : "new",
-          roles: def.roles,
-          members: def.members,
-          ...(def.skipReason ? { skipReason: def.skipReason } : {}),
+          ...preview,
+          state,
+          ...(preview.recommended === undefined
+            ? {}
+            : { recommended: state === "new" && preview.recommended }),
         };
       });
       return HttpResponse.json({
