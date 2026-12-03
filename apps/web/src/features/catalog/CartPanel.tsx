@@ -41,6 +41,7 @@ export interface CartPanelProps {
   requestForOthersClosed: boolean;
   recipientResetNotice: boolean;
   draft: RequestDraft;
+  requestAgainPending: boolean;
   catalogItemsById: ReadonlyMap<number, CatalogItem>;
   catalogLoaded: boolean;
   catalogError: boolean;
@@ -61,6 +62,7 @@ export function CartPanel({
   requestForOthersClosed,
   recipientResetNotice,
   draft,
+  requestAgainPending,
   catalogItemsById,
   catalogLoaded,
   catalogError,
@@ -92,6 +94,7 @@ export function CartPanel({
   const sendableCount = itemStatuses.filter((entry) => entry.status.kind === "ok").length;
   const excludedCount = draft.items.length - sendableCount;
   const needsRecipientSelection = draft.recipientMode === "other" && draft.recipient === null;
+  const availabilityPending = !catalogLoaded && (requestAgainPending || draft.items.length > 0);
 
   const itemsCountLabel = selectPlural(draft.items.length, locale, {
     one: `${draft.items.length}\u00a0${t("catalog.summaryUnitOne")}`,
@@ -227,7 +230,7 @@ export function CartPanel({
               </span>
             </div>
           ) : null}
-          {draft.items.length > 0 && !catalogLoaded ? (
+          {availabilityPending ? (
             catalogError ? (
               <div className="row gap-ui-8">
                 <span className="hint err-tx">{t("common.availabilityCheckFailed")}</span>
@@ -245,7 +248,7 @@ export function CartPanel({
             size="md"
             className="w-full"
             onClick={handleProceedClick}
-            disabled={draft.items.length > 0 && !catalogLoaded}
+            disabled={availabilityPending}
           >
             {t("cart.nextStep")}
           </Button>
@@ -256,11 +259,13 @@ export function CartPanel({
       }
     >
       {draft.items.length === 0 ? (
-        <EmptyState
-          variant="inline"
-          title={t("cart.emptyTitle")}
-          description={t("cart.emptyBody")}
-        />
+        !requestAgainPending && (
+          <EmptyState
+            variant="inline"
+            title={t("cart.emptyTitle")}
+            description={t("cart.emptyBody")}
+          />
+        )
       ) : (
         <div className="pnl-rows">
           {itemStatuses.map(({ item, status }) => {
