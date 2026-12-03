@@ -76,6 +76,11 @@ export const catalogAdmin = {
   "catalogAdmin.form.sectionApproval": "Approval and duration",
   "catalogAdmin.form.sectionKeycloak": "Keycloak group",
   "catalogAdmin.form.sectionExternal": "External object",
+  "catalogAdmin.form.sectionSsh": "SSH principal",
+  "catalogAdmin.form.sshHostGroup": "Host group",
+  "catalogAdmin.form.sshLocalLogin": "Local login",
+  "catalogAdmin.form.sshPrincipalFile": "Add this principal to {path} on hosts in the group.",
+  "catalogAdmin.form.sshPrincipalLocked": "The principal is fixed while access grants are active.",
   "catalogAdmin.form.sectionOwners": "Owners",
   "catalogAdmin.form.sectionOwnersSub": "all are equal: any of them can approve",
   "catalogAdmin.form.sectionReconcile": "Reconciliation",
@@ -169,6 +174,9 @@ export const catalogAdmin = {
   "catalogAdmin.err.detailsCharacters":
     "Remove unsupported characters from the detailed description.",
   "catalogAdmin.err.objectRequired": "Enter an object path",
+  "catalogAdmin.err.sshPrincipal":
+    "Enter a host group and a local login using lowercase letters, digits and hyphens. The login may also contain underscores.",
+  "catalogAdmin.err.sshLoginForbidden": "This local login is excluded by the SSH system settings.",
   "catalogAdmin.err.defaultDaysPositive": "Default duration must be a positive number of days",
   "catalogAdmin.err.maxDaysPositive": "Maximum must be a positive number of days",
   "catalogAdmin.err.defaultGtMax": "Default duration must not exceed maximum",

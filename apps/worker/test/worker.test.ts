@@ -260,6 +260,57 @@ describe("worker runtime", () => {
     expect((keycloakCaught as ConfigError).message).toContain("systems.0.secrets.extraEnv");
   });
 
+  it.each(["observe", "enforce", "shared key"])(
+    "rejects an unsafe SSH CA configuration: %s",
+    async (invalidSetting) => {
+      const makePublicKey = async () => {
+        const pair = await crypto.subtle.generateKey("Ed25519", true, ["sign", "verify"]);
+        const raw = Buffer.from(await crypto.subtle.exportKey("raw", pair.publicKey));
+        const prefix = Buffer.from("0000000b7373682d6564323535313900000020", "hex");
+        return `ssh-ed25519 ${Buffer.concat([prefix, raw]).toString("base64")}`;
+      };
+      const [firstCa, secondCa] = await Promise.all([makePublicKey(), makePublicKey()]);
+      const sharedKey = invalidSetting === "shared key";
+      const systems = [
+        {
+          code: "ssh-prod",
+          name: "Production servers",
+          type: "ssh-ca",
+          reconcileCeiling: sharedKey ? "off" : invalidSetting,
+          connection: { caPublicKey: firstCa },
+          secrets: { caPrivateKeyEnv: "SSH_TEST_CA" },
+        },
+        {
+          code: "ssh-stage",
+          name: "Staging servers",
+          type: "ssh-ca",
+          reconcileCeiling: "off",
+          connection: {
+            caPublicKey: secondCa,
+            additionalTrustedKeys: sharedKey ? [`${firstCa} rotation key`] : [],
+          },
+          secrets: { caPrivateKeyEnv: "SSH_TEST_CA" },
+        },
+      ];
+      const config = loadConfig(
+        {
+          DOPUSK_ENV: "test",
+          DOPUSK_APP_BASE_URL: "https://dopusk.example.com",
+          DOPUSK_AUTH_ISSUER: "https://idp.example.com/realms/main",
+          DOPUSK_AUTH_CLIENT_ID: "dopusk-web",
+          DOPUSK_AUTH_IDENTITY_SYSTEM: "ssh-prod",
+          DOPUSK_DATABASE_URL: tdb.appUrl,
+          SSH_TEST_CA: "unused-test-ca-value",
+        },
+        { profile: "worker", yaml: JSON.stringify({ systems }) },
+      );
+      const clock = new ManualClock("2026-06-01T15:00:00.000Z");
+      expect(() => createWorker({ config, db: tdb.appDb, clock })).toThrow(
+        sharedKey ? "systems.1.connection.additionalTrustedKeys.0" : "systems.0.reconcileCeiling",
+      );
+    },
+  );
+
   it("stops worker startup when notify.routes references an unknown event name", () => {
     const config = loadConfig(
       {

@@ -58,6 +58,9 @@ test("CA check requires matching Ed25519 credentials and accepts PKCS#8", async 
   expect(await makeConnector(otherCa.privateKey).check()).toMatchObject({
     credentialsRejected: true,
   });
+  expect(await makeConnector("invalid").check()).toMatchObject({ credentialsRejected: true });
+  const withoutSecret = createSshCaConnector({ connection, secrets: {} }, systemClock);
+  expect(await withoutSecret.check()).toMatchObject({ credentialsRejected: true });
   await expect(makeConnector(otherCa.privateKey).issueSshCertificate(input)).rejects.toBeInstanceOf(
     ConnectorSecretRejectedError,
   );

@@ -1,3 +1,4 @@
+import { SSH_CA_CONNECTOR_TYPE, sshCaConnectionSchema } from "@dopusk/connector-ssh-ca/schema";
 import type {
   AdminCatalogItem,
   AdminSystemSummary,
@@ -61,6 +62,11 @@ import { useJobPoll } from "../tasks/useJobPoll";
 const SECRET_KEY_RE = /secret|token|password|credential|private|apikey|api_key/i;
 const HTTP_URL_RE = /^https?:\/\/\S+$/i;
 const WRAP_STYLE = { whiteSpace: "normal", overflowWrap: "anywhere" } as const;
+const SSH_CA_FILE = "/etc/ssh/dopusk_user_ca.pub";
+const SSHD_DROP_IN = "/etc/ssh/sshd_config.d/40-dopusk.conf";
+const SSH_PRINCIPALS_DIRECTORY = "/etc/ssh/auth_principals";
+const SSHD_CONFIG = `TrustedUserCAKeys ${SSH_CA_FILE}\nAuthorizedPrincipalsFile ${SSH_PRINCIPALS_DIRECTORY}/%u`;
+const SSH_CA_KEY_FIELDS = ["caPublicKey", "additionalTrustedKeys"];
 
 interface ConnectionParam {
   key: string;
@@ -72,6 +78,7 @@ const CONNECTOR_LABEL_KEYS: ReadonlyMap<string, TranslationKey> = new Map([
   ["keycloak", "systemDetail.connection.connectorKeycloak"],
   ["gitlab", "systemDetail.connection.connectorGitlab"],
   ["google-workspace", "systemDetail.connection.connectorGoogleWorkspace"],
+  [SSH_CA_CONNECTOR_TYPE, "systemDetail.connection.connectorSshCa"],
 ]);
 
 const PARAM_LABEL_KEYS: ReadonlyMap<string, TranslationKey> = new Map([
@@ -489,7 +496,11 @@ export function SystemDetailView({ code }: SystemDetailViewProps) {
   const isChecking = Boolean(checkTaskId) || checkMutation.isPending || checkPoll.isPolling;
   const isRefreshing = Boolean(refreshTaskId) || refreshMutation.isPending || refreshPoll.isPolling;
   const connectorLabelKey = CONNECTOR_LABEL_KEYS.get(system.type) ?? null;
-  const connectionParams = listConnectionParams(system.connection);
+  const isSshCa = system.type === SSH_CA_CONNECTOR_TYPE;
+  const sshCa = isSshCa ? sshCaConnectionSchema.safeParse(system.connection) : undefined;
+  const connectionParams = listConnectionParams(system.connection).filter(
+    ({ key }) => !isSshCa || !SSH_CA_KEY_FIELDS.includes(key),
+  );
 
   const copyValue = (value: string) => {
     void navigator.clipboard
@@ -733,6 +744,45 @@ export function SystemDetailView({ code }: SystemDetailViewProps) {
               )}
             </PanelBody>
           </Panel>
+          {sshCa?.success ? (
+            <Panel>
+              <PanelHeader
+                title={t("systemDetail.ssh.title")}
+                subtitle={t("systemDetail.ssh.description")}
+              />
+              <PanelBody pad>
+                <div className="col gap-ui-16">
+                  {[
+                    {
+                      path: SSH_CA_FILE,
+                      contents: [
+                        ...new Set([sshCa.data.caPublicKey, ...sshCa.data.additionalTrustedKeys]),
+                      ].join("\n"),
+                    },
+                    { path: SSHD_DROP_IN, contents: SSHD_CONFIG },
+                  ].map(({ path, contents }) => (
+                    <div className="col gap-ui-4 min-w-0" key={path}>
+                      <div className="row justify-between gap-ui-8">
+                        <code className="sm mu wrap-anywhere">{path}</code>
+                        <Button
+                          variant="tertiary"
+                          size="sm"
+                          aria-label={t("systemDetail.connection.copyAria", { label: path })}
+                          onClick={() => copyValue(`${contents}\n`)}
+                        >
+                          {t("systemDetail.connection.copy")}
+                        </Button>
+                      </div>
+                      <pre className="mono13 m-0 whitespace-pre-wrap wrap-anywhere">{contents}</pre>
+                    </div>
+                  ))}
+                  <p className="hint m-0">
+                    {t("systemDetail.ssh.principals", { directory: SSH_PRINCIPALS_DIRECTORY })}
+                  </p>
+                </div>
+              </PanelBody>
+            </Panel>
+          ) : null}
         </div>
 
         <aside className="stack">

@@ -387,7 +387,7 @@ helm upgrade --install dopusk oci://ghcr.io/nottoad/charts/dopusk --version <cha
 ssh-keygen -t ed25519 -N '' -f dopusk_user_ca
 ```
 
-Добавьте систему в конфигурацию приложения. Вставьте содержимое `dopusk_user_ca.pub` в `caPublicKey`.
+Добавьте систему в `systems` в Helm values или конфигурации приложения. Вставьте содержимое `dopusk_user_ca.pub` в `caPublicKey`. При установке через Helm положите закрытый ключ в Secret `secrets.worker.existingSecret` под именем из `caPrivateKeyEnv`.
 
 ```yaml
 systems:
@@ -646,7 +646,7 @@ kubectl -n dopusk exec deploy/dopusk-api -- dopusk admin reactivate <login>
 | `auth.sessionLifetime` | `12h` | Время жизни сессии |
 | `systems[].code` | — | Код системы, уникальный среди систем |
 | `systems[].name` | — | Имя системы в панели |
-| `systems[].type` | — | Коннектор: `keycloak`, `gitlab` или `google-workspace` |
+| `systems[].type` | — | Коннектор: `keycloak`, `gitlab`, `google-workspace` или [`ssh-ca`](#подключение-центра-сертификации-ssh) |
 | `systems[].connection` | — | Адрес и настройки системы, без секретов. Keycloak и GitLab принимают `protectedAccounts` (логины, почты или внешние ID, защищённые от отключения и повторного письма с паролем; членство в обычных группах продолжает сверяться). Keycloak: `baseUrl`, `realm`, `clientId` служебного клиента, `forbiddenRoles` (`realm`, `clients`) с ролями, которые коннектор никогда не назначает, сверх встроенного списка запретов (составные роли, которые их содержат, распознаются по снимку, см. раздел 2), `personAttributes` (`title`, `team`) с атрибутами пользователя, которые копируются в должность и команду сотрудника, `actionLifespanSeconds` (время жизни ссылки письма «set password» в секундах, по умолчанию `86400`), `nameFormat` (`lastFirst` по умолчанию или `firstLast`), `import` (`excludeGroups`, `excludeAccounts`, `serviceAccounts`, `legacyAccounts`, `externalAccounts`). GitLab: `baseUrl`, `oidcProvider` (имя identity provider в учётных записях GitLab; обязательно, когда `createAccounts` — `true`), `createAccounts` (`true` — создавать недостающие учётные записи GitLab), `scope` (`groups`, `projects`, `usernamePrefix`), `import` (`excludeGroups`, `excludeAccounts`, `serviceAccounts`, `legacyAccounts`, `externalAccounts`) |
 | `systems[].secrets` | — | Имена переменных, которые держат секреты: Keycloak `clientSecretEnv`, GitLab `tokenEnv`, Google Workspace `serviceAccountKeyEnv` |
 | `systems[].secretExpiresAt` | — | День истечения секретов; предупреждения за 30 и 7 дней |

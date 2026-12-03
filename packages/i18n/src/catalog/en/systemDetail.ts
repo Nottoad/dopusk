@@ -44,6 +44,11 @@ export const systemDetail = {
   "systemDetail.connection.param.groupDomain": "Group domain",
   "systemDetail.connection.param.forbiddenGroups": "Excluded groups",
   "systemDetail.connection.connectorGitlab": "GitLab",
+  "systemDetail.connection.connectorSshCa": "SSH certificate authority",
+  "systemDetail.ssh.title": "Server setup",
+  "systemDetail.ssh.description": "Apply these files to the hosts in this trust zone.",
+  "systemDetail.ssh.principals":
+    "On hosts in each group, add the catalog principal to the file named after its local login in {directory}.",
   "systemDetail.connection.copy": "Copy",
   "systemDetail.connection.copyAria": "Copy {label}",
   "systemDetail.connection.copied": "Copied",

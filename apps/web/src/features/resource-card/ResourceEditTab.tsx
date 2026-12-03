@@ -1,3 +1,4 @@
+import { SSH_CA_CONNECTOR_TYPE } from "@dopusk/connector-ssh-ca/schema";
 import {
   type AdminEntitlementDetail,
   type ApprovalClass,
@@ -55,6 +56,14 @@ import {
 import { CatalogDetailsField } from "../catalog-admin/CatalogDetailsField";
 import { KeycloakGroupSection } from "../catalog-admin/KeycloakGroupSection";
 import { OwnerPicker } from "../catalog-admin/OwnerPicker";
+import { SshCatalogFields } from "../catalog-admin/SshCatalogFields";
+import {
+  buildSshPrincipal,
+  getSshCatalogError,
+  type SshCatalogDraft,
+  splitSshPrincipal,
+  sshCatalogFieldsSchema,
+} from "../catalog-admin/sshCatalogModel";
 import { BlockErrorState } from "../shell/StateScreens";
 import { SnapshotData } from "../snapshot/SnapshotData";
 import { useJobPoll } from "../tasks/useJobPoll";
@@ -77,6 +86,7 @@ interface EditFormValues {
   defaultTermDays: string;
   maxTermDays: string;
   externalObject: string;
+  ssh: SshCatalogDraft;
   realmRoles: string[];
   clientRoles: Record<string, string[]>;
   gitlabLevel: string;
@@ -105,6 +115,7 @@ function buildEditValues(detail: AdminEntitlementDetail | undefined): EditFormVa
       defaultTermDays: "30",
       maxTermDays: "90",
       externalObject: "",
+      ssh: splitSshPrincipal(""),
       realmRoles: [],
       clientRoles: {},
       gitlabLevel: "developer",
@@ -132,6 +143,7 @@ function buildEditValues(detail: AdminEntitlementDetail | undefined): EditFormVa
     defaultTermDays: String(detail.defaultTermDays ?? detail.term.defaultDays ?? 30),
     maxTermDays: String(detail.maxTermDays ?? detail.term.maxDays ?? 90),
     externalObject: detail.externalRef.object || detail.externalObject,
+    ssh: splitSshPrincipal(detail.externalRef.object || detail.externalObject),
     realmRoles: kcRoles.realmRoles,
     clientRoles: kcRoles.clientRoles,
     gitlabLevel: level,
@@ -162,6 +174,11 @@ export function ResourceEditTab({
   const selectedSystem = systems.find((s) => s.code === detail?.system.code);
   const systemCode = detail?.system.code ?? "";
   const systemType = selectedSystem?.type ?? systemCode;
+  const isSshCa = systemType === SSH_CA_CONNECTOR_TYPE;
+  const sshConnection = isSshCa ? selectedSystem?.connection : undefined;
+  const reconcileModes: readonly ReconcileMode[] = isSshCa
+    ? ["off"]
+    : ["off", "observe", "enforce"];
   const membershipFields = getMembershipFields(systemType);
   const systemCeiling = detail?.ceiling ?? selectedSystem?.effectiveCeiling ?? "observe";
 
@@ -207,7 +224,11 @@ export function ResourceEditTab({
           termPolicy: termPolicySchema,
           defaultTermDays: z.string(),
           maxTermDays: z.string(),
-          externalObject: z.string().trim().min(1, t("catalogAdmin.err.objectRequired")),
+          externalObject: z
+            .string()
+            .trim()
+            .min(isSshCa ? 0 : 1, t("catalogAdmin.err.objectRequired")),
+          ssh: sshCatalogFieldsSchema,
           realmRoles: z.array(z.string()),
           clientRoles: z.record(z.string(), z.array(z.string())),
           gitlabLevel: z.string(),
@@ -215,6 +236,10 @@ export function ResourceEditTab({
           reconcileMode: reconcileModeSchema,
         })
         .superRefine((val, ctx) => {
+          if (isSshCa) {
+            const error = getSshCatalogError(val.ssh, sshConnection);
+            if (error) ctx.addIssue({ code: "custom", path: ["ssh"], message: t(error) });
+          }
           if (val.termPolicy === "fixed") {
             const defNum = Number(val.defaultTermDays);
             const maxNum = Number(val.maxTermDays);
@@ -247,12 +272,15 @@ export function ResourceEditTab({
             }
           }
         }),
-    [t],
+    [isSshCa, sshConnection, t],
   );
 
   const initialValues = useMemo(() => buildEditValues(detail), [detail]);
 
   const buildExternalRef = (values: EditFormValues): ExternalRef => {
+    if (isSshCa) {
+      return { object: buildSshPrincipal(values.ssh) };
+    }
     if (membershipFields) {
       return membershipFields.externalRef(values.externalObject, values.memberRole);
     }
@@ -284,12 +312,9 @@ export function ResourceEditTab({
     setConflictError(false);
 
     const externalRef = buildExternalRef(values);
+    const reconcileMode = isSshCa ? "off" : values.reconcileMode;
 
-    if (
-      values.reconcileMode === "enforce" &&
-      !flags.enforce &&
-      detail.reconcileMode !== "enforce"
-    ) {
+    if (reconcileMode === "enforce" && !flags.enforce && detail.reconcileMode !== "enforce") {
       setPendingConfirm({ kind: "enforce" });
       return;
     }
@@ -331,7 +356,7 @@ export function ResourceEditTab({
           maxTermDays: values.termPolicy === "fixed" ? maxTermDays : null,
           approvalsRequired: approvalsRequired ?? null,
           isRequestable: values.isRequestable,
-          reconcileMode: values.reconcileMode,
+          reconcileMode,
           revision: detail.revision,
           ...(flags.removeRoles ? { confirm: true } : {}),
         },
@@ -766,9 +791,11 @@ export function ResourceEditTab({
       <Panel>
         <PanelHeader
           title={
-            systemType === "keycloak"
-              ? t("catalogAdmin.form.sectionKeycloak")
-              : t(membershipFields?.title ?? "catalogAdmin.form.sectionExternal")
+            isSshCa
+              ? t("catalogAdmin.form.sectionSsh")
+              : systemType === "keycloak"
+                ? t("catalogAdmin.form.sectionKeycloak")
+                : t(membershipFields?.title ?? "catalogAdmin.form.sectionExternal")
           }
           actions={
             <SnapshotData
@@ -789,7 +816,20 @@ export function ResourceEditTab({
           }
         />
         <PanelBody pad>
-          {systemType === "keycloak" ? (
+          {isSshCa ? (
+            <form.Field name="ssh">
+              {(field) => (
+                <SshCatalogFields
+                  value={field.state.value}
+                  connection={sshConnection}
+                  error={serverFieldErrors.externalObject ?? field.state.meta.errors[0]?.toString()}
+                  readOnly={activeGrantsCount > 0}
+                  onBlur={field.handleBlur}
+                  onChange={field.handleChange}
+                />
+              )}
+            </form.Field>
+          ) : systemType === "keycloak" ? (
             <form.Subscribe
               selector={(s) => ({
                 externalObject: s.values.externalObject,
@@ -945,16 +985,15 @@ export function ResourceEditTab({
                 <span className="lab">{t("catalogAdmin.form.reconcileMode")}</span>
                 <PillGroup
                   label={t("catalogAdmin.form.reconcileMode")}
-                  value={field.state.value}
+                  value={isSshCa ? "off" : field.state.value}
                   onValueChange={(nextMode) => {
                     field.handleChange(nextMode);
                     setConfirmFlags((prev) => ({ ...prev, enforce: false }));
                   }}
-                  options={[
-                    { value: "off", label: t("catalogAdmin.mode.off") },
-                    { value: "observe", label: t("catalogAdmin.mode.observe") },
-                    { value: "enforce", label: t("catalogAdmin.mode.enforce") },
-                  ]}
+                  options={reconcileModes.map((value) => ({
+                    value,
+                    label: getModeLabel(value, t),
+                  }))}
                 />
                 <span className="hint">
                   {t("catalogAdmin.form.systemCeiling", {
@@ -962,10 +1001,10 @@ export function ResourceEditTab({
                     mode: getModeLabel(systemCeiling, t),
                   })}
                 </span>
-                {field.state.value === "observe" ? (
+                {!isSshCa && field.state.value === "observe" ? (
                   <span className="hint">{t("resourceCard.sidebar.modeHint.observe")}</span>
                 ) : null}
-                {field.state.value === "enforce" ? (
+                {!isSshCa && field.state.value === "enforce" ? (
                   <span className="hint">{t("catalogAdmin.form.enforceHint")}</span>
                 ) : null}
               </div>
