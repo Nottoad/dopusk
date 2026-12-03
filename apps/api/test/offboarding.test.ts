@@ -16,7 +16,8 @@ import {
 } from "@dopusk/db";
 import { createTestDatabase, ManualClock, type TestDatabase } from "@dopusk/testing";
 import type { PgBoss } from "pg-boss";
-import { type ApiApp, createApp } from "../src/index";
+import type { ApiApp } from "../src/index";
+import { createTestApp } from "./app";
 import { blockOutboundNetwork } from "./offline";
 
 blockOutboundNetwork();
@@ -210,7 +211,7 @@ describe("Offboarding HTTP API (/api/people/:id/offboard, /retry, GET /api/peopl
     await seedUser("target", "off.target", "Off Target", "user");
 
     boss = createApiBoss(testDb.url);
-    app = createApp({
+    app = createTestApp({
       config,
       db,
       clock,

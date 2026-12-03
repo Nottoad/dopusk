@@ -11,7 +11,8 @@ import {
 import { createTestDatabase, ManualClock, type TestDatabase } from "@dopusk/testing";
 import { sql } from "kysely";
 import type { PgBoss } from "pg-boss";
-import { type ApiApp, createApp } from "../src/index";
+import type { ApiApp } from "../src/index";
+import { createTestApp } from "./app";
 import { blockOutboundNetwork } from "./offline";
 
 blockOutboundNetwork();
@@ -150,7 +151,7 @@ describe("API outbox retry config wiring", () => {
     boss.on("error", () => {});
     await boss.start();
 
-    app = createApp({
+    app = createTestApp({
       config,
       db,
       clock,

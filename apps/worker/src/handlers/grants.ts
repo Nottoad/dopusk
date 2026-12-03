@@ -240,6 +240,7 @@ export function registerGrantHandlers(
         resolveConnector: (systemCode) =>
           wrapGrantConnector(systemCode, deps.resolveConnector(systemCode)),
         outbox,
+        reconcileConfig: deps.config,
         notify: (trx, event) => notifier.notify(trx, event),
         supportsAccountCreation: (systemCode, connector) =>
           supportsAccountCreationForSystem(deps.config, systemCode, connector),

@@ -19,7 +19,8 @@ import {
 import { createTestDatabase, ManualClock, type TestDatabase } from "@dopusk/testing";
 import { sql, type Transaction } from "kysely";
 import type { PgBoss } from "pg-boss";
-import { type ApiApp, createApp } from "../src/index";
+import type { ApiApp } from "../src/index";
+import { createTestApp } from "./app";
 import { blockOutboundNetwork } from "./offline";
 
 blockOutboundNetwork();
@@ -175,7 +176,7 @@ describe("Admin catalog HTTP API (/api/admin/entitlements)", () => {
 
     boss = createApiBoss(testDb.appUrl);
 
-    app = createApp({
+    app = createTestApp({
       config,
       db,
       clock,
@@ -1191,7 +1192,7 @@ describe("Admin catalog HTTP API (/api/admin/entitlements)", () => {
       throw new Error("DB down");
     };
 
-    const downApp = createApp({
+    const downApp = createTestApp({
       config: makeTestConfig(),
       db,
       clock,

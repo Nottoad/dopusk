@@ -48,7 +48,7 @@ export function PersonSearch({ label, placeholder, excludeIds, onSelect }: Perso
   };
 
   return (
-    <div style={{ position: "relative", width: "100%" }}>
+    <div className="relative w-full">
       <div className="fld c">
         <SearchIcon />
         <input
@@ -89,9 +89,7 @@ export function PersonSearch({ label, placeholder, excludeIds, onSelect }: Perso
           {peopleQuery.isLoading ? (
             <SkeletonRows rows={2} />
           ) : suggestions.length === 0 ? (
-            <p className="sm mu" style={{ padding: 8 }}>
-              {t("shell.searchNoResults")}
-            </p>
+            <p className="sm mu p-ui-8">{t("shell.searchNoResults")}</p>
           ) : (
             suggestions.map((person, idx) => (
               <button
@@ -100,14 +98,13 @@ export function PersonSearch({ label, placeholder, excludeIds, onSelect }: Perso
                 role="option"
                 aria-selected={idx === activeIndex}
                 data-highlighted={idx === activeIndex ? "" : undefined}
-                className="menu-item"
-                style={{ border: 0, width: "100%", justifyContent: "space-between" }}
+                className="menu-item border-0 w-full justify-between"
                 onMouseDown={(e) => {
                   e.preventDefault();
                   select(person);
                 }}
               >
-                <span className="row" style={{ gap: 8, minWidth: 0 }}>
+                <span className="row gap-ui-8 min-w-0">
                   <Avatar seed={person.login} size={24} />
                   <span className="cut" title={person.fullName}>
                     {person.fullName}

@@ -552,7 +552,7 @@ export function ResourceEditTab({
       <Panel>
         <PanelHeader title={t("catalogAdmin.form.sectionProperties")} />
         <PanelBody pad>
-          <div className="col" style={{ gap: 16 }}>
+          <div className="col gap-ui-16">
             <TextField
               id="resource-edit-system"
               label={t("catalogAdmin.form.system")}
@@ -627,10 +627,10 @@ export function ResourceEditTab({
       <Panel>
         <PanelHeader title={t("catalogAdmin.form.sectionApproval")} />
         <PanelBody pad>
-          <div className="col" style={{ gap: 16 }}>
+          <div className="col gap-ui-16">
             <form.Field name="approvalClass">
               {(field) => (
-                <div className="col" style={{ gap: 4 }}>
+                <div className="col gap-ui-4">
                   <span className="lab">{t("catalogAdmin.form.approvalClass")}</span>
                   <PillGroup
                     label={t("catalogAdmin.form.approvalClass")}
@@ -649,7 +649,7 @@ export function ResourceEditTab({
               {(approvalClass) => (
                 <form.Field name="approvalsChoice">
                   {(field) => (
-                    <div className="col" style={{ gap: 4 }}>
+                    <div className="col gap-ui-4">
                       <span className="lab">{t("catalogAdmin.form.approvalsCount")}</span>
                       <PillGroup
                         label={t("catalogAdmin.form.approvalsCount")}
@@ -679,10 +679,10 @@ export function ResourceEditTab({
               })}
             >
               {({ termPolicy, approvalClass }) => (
-                <div className="col" style={{ gap: 12 }}>
+                <div className="col gap-ui-12">
                   <form.Field name="termPolicy">
                     {(field) => (
-                      <div className="col" style={{ gap: 4 }}>
+                      <div className="col gap-ui-4">
                         <span className="lab">{t("catalogAdmin.form.termPolicy")}</span>
                         <PillGroup
                           label={t("catalogAdmin.form.termPolicy")}
@@ -706,7 +706,7 @@ export function ResourceEditTab({
                   </form.Field>
 
                   {termPolicy === "fixed" ? (
-                    <div className="col" style={{ gap: 12 }}>
+                    <div className="col gap-ui-12">
                       <form.Field name="defaultTermDays">
                         {(field) => {
                           const err =
@@ -829,7 +829,7 @@ export function ResourceEditTab({
               )}
             </form.Subscribe>
           ) : (
-            <div className="col" style={{ gap: 16 }}>
+            <div className="col gap-ui-16">
               <form.Field name="externalObject">
                 {(field) => {
                   const err =
@@ -907,7 +907,7 @@ export function ResourceEditTab({
         <PanelBody pad>
           <form.Field name="reconcileMode">
             {(field) => (
-              <div className="col" style={{ gap: 8 }}>
+              <div className="col gap-ui-8">
                 <span className="lab">{t("catalogAdmin.form.reconcileMode")}</span>
                 <PillGroup
                   label={t("catalogAdmin.form.reconcileMode")}

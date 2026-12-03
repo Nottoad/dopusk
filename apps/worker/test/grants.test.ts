@@ -8,7 +8,7 @@ import {
   AUDIT_OBJECT_TYPE,
   closeGrant,
   createOutbox,
-  decideRequestItem,
+  decideRequestItemWithExtension,
   enqueueOutboxTask,
   retryGrant,
 } from "@dopusk/core";
@@ -335,12 +335,13 @@ describe("worker sync_grant integration", () => {
       return { reqId: req.id, itemId: item.id };
     });
 
-    await decideRequestItem(
+    await decideRequestItemWithExtension(
       tdb.appDb,
       approverActor,
       Number(itemId),
       { decision: "approved" },
       decisionOptions(),
+      async () => {},
     );
     const grantRow = await tdb.appDb
       .selectFrom("access_grant")
@@ -567,12 +568,13 @@ describe("worker sync_grant integration", () => {
       return { reqId: req.id, itemId: item.id };
     });
 
-    await decideRequestItem(
+    await decideRequestItemWithExtension(
       tdb.appDb,
       approverActor,
       Number(itemId),
       { decision: "approved" },
       decisionOptions(),
+      async () => {},
     );
     const createdGrant = await tdb.appDb
       .selectFrom("access_grant")
@@ -870,20 +872,22 @@ describe("worker sync_grant integration", () => {
         return { reqId: req.id, grantItemId: item1.id, rejectItemId: item2.id };
       });
 
-    await decideRequestItem(
+    await decideRequestItemWithExtension(
       tdb.appDb,
       approverActor,
       Number(rejectItemId),
       { decision: "rejected", comment: "Not required for this role" },
       decisionOptions(),
+      async () => {},
     );
 
-    await decideRequestItem(
+    await decideRequestItemWithExtension(
       tdb.appDb,
       approverActor,
       Number(grantItemId),
       { decision: "approved" },
       decisionOptions(),
+      async () => {},
     );
 
     await waitUntil(async () => {

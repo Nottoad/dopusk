@@ -20,8 +20,9 @@ import {
 import { createTestDatabase, ManualClock, type TestDatabase } from "@dopusk/testing";
 import { sql } from "kysely";
 import type { PgBoss } from "pg-boss";
-import { type ApiApp, createApp } from "../src/index";
+import type { ApiApp } from "../src/index";
 import { createPeopleReadHandlers } from "../src/people";
+import { createTestApp } from "./app";
 import { blockOutboundNetwork } from "./offline";
 
 blockOutboundNetwork();
@@ -463,7 +464,7 @@ describe("People directory, person cards and access holders API", () => {
       actors[request.headers.get("x-test-actor") ?? ""] ?? null;
 
     boss = createApiBoss(testDb.appUrl);
-    app = createApp({
+    app = createTestApp({
       config,
       db,
       clock,

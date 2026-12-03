@@ -29,6 +29,7 @@ import {
   type OutboxTaskFor,
   TaskError,
 } from "../outbox";
+import { type ExpiryReconcileConfig, getGrantExpiryMode, transitionExpiredGrant } from "./expiry";
 import {
   type GrantNotifier,
   notifyDriftRegrantFailed,
@@ -63,6 +64,7 @@ export interface SyncGrantDeps {
   resolveConnector: (systemCode: string) => Connector;
   outbox: OutboxService;
   notify: GrantNotifier;
+  reconcileConfig: ExpiryReconcileConfig;
   supportsAccountCreation?: (systemCode: string, connector: Connector) => boolean;
   onSecretRejected?: (systemCode: string, error: unknown) => Promise<void>;
   onApprovalToGrantingDuration?: (durationSeconds: number, systemCode: string) => void;
@@ -154,6 +156,7 @@ async function loadSyncTarget(trx: Transaction<DB>, grantId: string) {
         "entitlement.system_id",
         "entitlement.code",
         "entitlement.name",
+        "entitlement.reconcile_mode",
         "entitlement.external_ref",
         eb.ref("target_system.code").as("system_code"),
         eb.ref("target_system.name").as("system_name"),
@@ -327,6 +330,22 @@ export async function executeSyncGrant(
             grant.expires_at.getTime() <= now.getTime()
           ? "expired"
           : undefined;
+    const expiryMode =
+      withdrawReason === "expired" ||
+      (grant.status === "revoking" && grant.revoke_reason === "expired")
+        ? getGrantExpiryMode(entitlement, deps.reconcileConfig)
+        : undefined;
+    if (expiryMode !== undefined && expiryMode !== "enforce") {
+      const options = { clock: ctx.clock, now, secretValues, notify: deps.notify };
+      await transitionExpiredGrant(trx, loaded, expiryMode, options);
+      if (grant.status === "pending") {
+        await cancelUndeliveredItems(trx, [grant.id], "term_passed", {
+          now,
+          record: (input) => audit(trx, SYSTEM_ACTOR, input, options),
+        });
+      }
+      return { status: "revoked", result: "noop" };
+    }
     if (withdrawReason !== undefined) {
       return withdrawBeforeGranting(trx, loaded, withdrawReason, {
         clock: ctx.clock,

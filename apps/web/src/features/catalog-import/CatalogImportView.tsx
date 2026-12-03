@@ -184,7 +184,7 @@ export function CatalogImportView({ search, onSearchChange }: CatalogImportViewP
           title={t("catalogImport.title")}
           lead={t("catalogImport.lead")}
           who={
-            <div style={{ flex: "1 1 100%", color: "var(--ink)" }}>
+            <div className="grow shrink basis-full text-ink">
               <ProgressSteps steps={progressSteps} ariaLabel={t("catalogImport.stepsAria")} />
             </div>
           }

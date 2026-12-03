@@ -132,14 +132,14 @@ export function CartPanel({
       subtitle={t("cart.subtitle")}
       closeLabel={t("common.close")}
       headerExtra={
-        <div className="col" style={{ gap: 12 }}>
+        <div className="col gap-ui-12">
           {recipientResetNotice ? (
             <p className="hint err-tx">{t("cart.recipientResetNotice")}</p>
           ) : null}
 
           {requestForOthersAllowed ? (
             <>
-              <div className="col" style={{ gap: 4 }}>
+              <div className="col gap-ui-4">
                 <span className="lab">{t("cart.requestForLabel")}</span>
                 <PillGroup
                   label={t("cart.requestForLabel")}
@@ -157,9 +157,9 @@ export function CartPanel({
 
               {draft.recipientMode === "other" ? (
                 draft.recipient ? (
-                  <div className="col" style={{ gap: 4 }}>
-                    <div className="sunk row justify-between" style={{ gap: 8, padding: 12 }}>
-                      <div className="row min-w-0 flex-1" style={{ gap: 8 }}>
+                  <div className="col gap-ui-4">
+                    <div className="sunk row justify-between gap-ui-8 p-ui-12">
+                      <div className="row min-w-0 flex-1 gap-ui-8">
                         <Avatar
                           seed={draft.recipient.login}
                           kind={draft.recipient.kind === "guest" ? "external" : "person"}
@@ -207,7 +207,7 @@ export function CartPanel({
               ) : null}
             </>
           ) : (
-            <div className="row" style={{ gap: 4 }}>
+            <div className="row gap-ui-4">
               <span className="b">
                 {t("cart.requestForMeLine", { person: currentUser.fullName })}
               </span>
@@ -217,9 +217,9 @@ export function CartPanel({
         </div>
       }
       footer={
-        <div className="col" style={{ gap: 12 }}>
+        <div className="col gap-ui-12">
           {draft.items.length > 0 ? (
-            <div className="row justify-between" style={{ gap: 8 }}>
+            <div className="row justify-between gap-ui-8">
               <span className="sm b">
                 {catalogLoaded && excludedCount > 0
                   ? t("cart.summaryWillSend", {
@@ -232,7 +232,7 @@ export function CartPanel({
           ) : null}
           {availabilityPending ? (
             catalogError ? (
-              <div className="row" style={{ gap: 8 }}>
+              <div className="row gap-ui-8">
                 <span className="hint err-tx">{t("common.availabilityCheckFailed")}</span>
                 <Button variant="tertiary" size="sm" onClick={onRetryCatalog}>
                   {t("common.retry")}
@@ -279,8 +279,8 @@ export function CartPanel({
                   iconAt={item.system.iconAt}
                   size={32}
                 />
-                <div className="col min-w-0 flex-1" style={{ gap: 4 }}>
-                  <div className="row flex-wrap" style={{ gap: 8 }}>
+                <div className="col min-w-0 flex-1 gap-ui-4">
+                  <div className="row flex-wrap gap-ui-8">
                     <span
                       className={isExcluded ? "b cut line-through text-muted" : "b cut"}
                       title={item.name}

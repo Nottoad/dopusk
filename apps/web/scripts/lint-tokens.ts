@@ -3,7 +3,6 @@ import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ALLOWED_ARBITRARY_TW = new Set<string>();
-const ALLOWED_SPACING_SCALE = new Set([0, 4, 8, 12, 16, 24, 32, 48]);
 
 const ARBITRARY_TW_TOKEN_RE =
   /(?:^|[\s"'`])((?:[a-z0-9-]+:)*(?:[a-z][a-z0-9-]*-\[[^\]]+\]|\[[a-z-]+:[^\]]+\]))(?=$|[\s"'`])/g;
@@ -29,10 +28,8 @@ const STYLE_NAMED_COLOR_RE = new RegExp(
   `\\b(?:color|background|backgroundColor|borderColor|outlineColor|fill|stroke)\\s*:\\s*["'\`](?:${NAMED_COLOR_LIST})["'\`]`,
   "gi",
 );
-const STYLE_SPACING_NUM_RE =
-  /\b(gap|rowGap|columnGap|padding|paddingTop|paddingRight|paddingBottom|paddingLeft|paddingInline|paddingBlock|margin|marginTop|marginRight|marginBottom|marginLeft|marginInline|marginBlock)\s*:\s*(-?\d+(?:\.\d+)?)\b/g;
-const STYLE_DIM_NUM_RE =
-  /\b(width|minWidth|maxWidth|height|minHeight|maxHeight|fontSize|lineHeight|borderRadius|borderWidth|borderTopWidth|borderRightWidth|borderBottomWidth|borderLeftWidth|top|right|bottom|left|inset|flexBasis|outlineWidth|outlineOffset|letterSpacing)\s*:\s*(-?\d+(?:\.\d+)?)\b/g;
+const STYLE_SIZE_PROP_RE =
+  /(?:^|[{,])\s*["']?(gap|rowGap|columnGap|padding\w*|margin\w*|width|minWidth|maxWidth|height|minHeight|maxHeight|blockSize|minBlockSize|maxBlockSize|inlineSize|minInlineSize|maxInlineSize|fontSize|lineHeight|border(?:\w*(?:Width|Radius)|Top|Right|Bottom|Left|Block(?:Start|End)?|Inline(?:Start|End)?)?|top|right|bottom|left|inset\w*|flex|flexBasis|outlineWidth|outlineOffset|letterSpacing)["']?\s*(?=[:,}])/g;
 
 function collectFiles(dir: string): string[] {
   if (!existsSync(dir)) return [];
@@ -65,10 +62,10 @@ function lineNumberAt(source: string, offset: number): number {
 
 function collectInlineStyleBlocks(source: string): Array<{ start: number; body: string }> {
   const blocks: Array<{ start: number; body: string }> = [];
-  const markerRe = /\bstyle\s*=\s*\{\{/g;
+  const markerRe = /\bstyle\s*=\s*\{/g;
   for (const match of source.matchAll(markerRe)) {
     const openStart = (match.index ?? 0) + match[0].length;
-    let depth = 2;
+    let depth = 1;
     let quote: string | null = null;
     let i = openStart;
     while (i < source.length && depth > 0) {
@@ -86,7 +83,7 @@ function collectInlineStyleBlocks(source: string): Array<{ start: number; body: 
       } else if (ch === "}") {
         depth -= 1;
         if (depth === 0) {
-          blocks.push({ start: openStart, body: source.slice(openStart, i - 1) });
+          blocks.push({ start: openStart, body: source.slice(openStart, i) });
           break;
         }
       }
@@ -98,14 +95,20 @@ function collectInlineStyleBlocks(source: string): Array<{ start: number; body: 
 
 export function checkWebTokensSource(source: string, relPath: string): string[] {
   const errors: string[] = [];
-  const lines = source.split(/\r?\n/);
   const isCss = relPath.endsWith(".css");
+  const content = isCss
+    ? source.replace(/\/\*[\s\S]*?\*\//g, (comment) => comment.replace(/[^\r\n]/g, " "))
+    : source;
+  const lines = content.split(/\r?\n/);
 
   for (let idx = 0; idx < lines.length; idx += 1) {
     const line = lines[idx] ?? "";
     const lineNo = idx + 1;
     const trimmed = line.trim();
-    if (trimmed.startsWith("//") || trimmed.startsWith("/*") || trimmed.startsWith("*")) {
+    if (
+      !isCss &&
+      (trimmed.startsWith("//") || trimmed.startsWith("/*") || trimmed.startsWith("*"))
+    ) {
       continue;
     }
 
@@ -129,8 +132,7 @@ export function checkWebTokensSource(source: string, relPath: string): string[] 
       }
     }
 
-    // Allow data:image/png;base64 data URIs on lines without color literals
-    if (!line.includes("data:image/") && RAW_COLOR_RE.test(line)) {
+    if (RAW_COLOR_RE.test(line.replace(/data:image\/[^"'\x60\s)]*/g, ""))) {
       errors.push(`${relPath}:${lineNo}: raw color literal outside tokens is forbidden`);
     }
   }
@@ -145,27 +147,11 @@ export function checkWebTokensSource(source: string, relPath: string): string[] 
         const lineNo = lineNumberAt(source, block.start + (m.index ?? 0));
         errors.push(`${relPath}:${lineNo}: raw color literal in inline style is forbidden`);
       }
-      for (const m of block.body.matchAll(STYLE_SPACING_NUM_RE)) {
-        const prop = m[1];
-        const rawNum = m[2];
-        if (!prop || rawNum === undefined) continue;
-        if (!ALLOWED_SPACING_SCALE.has(Number(rawNum))) {
-          const lineNo = lineNumberAt(source, block.start + (m.index ?? 0));
-          errors.push(
-            `${relPath}:${lineNo}: off-scale numeric size in inline style (${prop}: ${rawNum}) is forbidden`,
-          );
-        }
-      }
-      for (const m of block.body.matchAll(STYLE_DIM_NUM_RE)) {
-        const prop = m[1];
-        const rawNum = m[2];
-        if (!prop || rawNum === undefined) continue;
-        if (Number(rawNum) !== 0) {
-          const lineNo = lineNumberAt(source, block.start + (m.index ?? 0));
-          errors.push(
-            `${relPath}:${lineNo}: raw numeric size in inline style (${prop}: ${rawNum}) is forbidden`,
-          );
-        }
+      for (const m of block.body.matchAll(STYLE_SIZE_PROP_RE)) {
+        const property = m[1];
+        if (!property) continue;
+        const lineNo = lineNumberAt(source, block.start + (m.index ?? 0) + m[0].indexOf(property));
+        errors.push(`${relPath}:${lineNo}: use a class for inline size (${property})`);
       }
     }
   }
@@ -186,8 +172,7 @@ export function runTokenLint(
   for (const dir of dirs) {
     for (const file of collectFiles(dir)) {
       const rel = relative(rootDir, file).replaceAll("\\", "/");
-      // Same exemption as tokens.css: component classes carry the design system's raw sizes.
-      if (ignoredRel.has(rel) || rel.startsWith("packages/ui/src/styles/components/")) continue;
+      if (ignoredRel.has(rel)) continue;
       const content = readFileSync(file, "utf8");
       errors.push(...checkWebTokensSource(content, rel));
     }

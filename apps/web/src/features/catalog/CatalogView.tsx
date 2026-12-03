@@ -495,7 +495,7 @@ export function CatalogView({
         const role = parseAccessCode(item.code).role;
         return (
           <div className="cell-cut">
-            <div className="col min-w-0" style={{ gap: 4 }}>
+            <div className="col min-w-0 gap-ui-4">
               <div className="row flex-wrap gap-2">
                 <Link
                   to={"/catalog/$id" as "/"}
@@ -942,7 +942,7 @@ export function CatalogView({
                 const inPicker = picker.selectedIds.has(item.id);
                 const role = parseAccessCode(item.code).role;
                 return (
-                  <div key={item.id} className="li" style={{ flexWrap: "wrap" }}>
+                  <div key={item.id} className="li flex-wrap">
                     <SystemMark
                       name={item.system.name}
                       code={item.system.code}
@@ -950,7 +950,7 @@ export function CatalogView({
                       iconAt={item.system.iconAt}
                       size={32}
                     />
-                    <div className="col min-w-0 flex-1" style={{ gap: 4 }}>
+                    <div className="col min-w-0 flex-1 gap-ui-4">
                       <div className="row flex-wrap gap-2">
                         <span className="b cut" title={item.name}>
                           {item.name}
@@ -1027,7 +1027,7 @@ export function CatalogView({
               </div>
               {systemsCount > 0 ? (
                 <div className="row flex-wrap gap-2">
-                  <div className="row" style={{ gap: 4 }}>
+                  <div className="row gap-ui-4">
                     {systems.slice(0, 5).map((sys) => (
                       <SystemMark
                         key={sys.code}
@@ -1079,7 +1079,7 @@ export function CatalogView({
 
       {showDraftBar ? (
         <Panel className="d-only">
-          <div className="panel-b pad row flex-wrap justify-between" style={{ gap: 12 }}>
+          <div className="panel-b pad row flex-wrap justify-between gap-ui-12">
             <span className="b">{draftCountText}</span>
             <div className="acts">
               <Button

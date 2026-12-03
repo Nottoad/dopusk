@@ -26,7 +26,7 @@ export function NoApproverTable({ items }: NoApproverTableProps) {
         const subtitle = `${entitlement.system.name} · ${entitlement.code}`;
         return (
           <div className="cell-cut">
-            <div className="row" style={{ gap: 12, minWidth: 0 }}>
+            <div className="row gap-ui-12 min-w-0">
               <SystemMark
                 name={entitlement.system.name}
                 code={entitlement.system.code}
@@ -35,7 +35,7 @@ export function NoApproverTable({ items }: NoApproverTableProps) {
                 size={32}
               />
               <div className="col flex-1 min-w-0">
-                <div className="row" style={{ gap: 8, minWidth: 0 }}>
+                <div className="row gap-ui-8 min-w-0">
                   <span className="b cut" title={entitlement.name}>
                     {entitlement.name}
                   </span>
@@ -43,7 +43,7 @@ export function NoApproverTable({ items }: NoApproverTableProps) {
                     <Tag>{t("common.privileged")}</Tag>
                   ) : null}
                 </div>
-                <div className="row sm mu" style={{ gap: 8, minWidth: 0 }}>
+                <div className="row sm mu gap-ui-8 min-w-0">
                   <span className="cut" title={subtitle}>
                     {subtitle}
                   </span>
@@ -71,7 +71,7 @@ export function NoApproverTable({ items }: NoApproverTableProps) {
         if (isSelf) {
           return (
             <div className="cell-cut">
-              <div className="row" style={{ gap: 8, minWidth: 0 }}>
+              <div className="row gap-ui-8 min-w-0">
                 <Avatar
                   seed={item.author.login}
                   kind={mapPersonKindToAvatar(item.author.kind)}
@@ -86,8 +86,8 @@ export function NoApproverTable({ items }: NoApproverTableProps) {
         }
         return (
           <div className="cell-cut">
-            <div className="row flex-wrap" style={{ columnGap: 8, rowGap: 4, minWidth: 0 }}>
-              <span className="row" style={{ gap: 8, minWidth: 0 }}>
+            <div className="row flex-wrap gap-x-ui-8 gap-y-ui-4 min-w-0">
+              <span className="row gap-ui-8 min-w-0">
                 <Avatar
                   seed={item.author.login}
                   kind={mapPersonKindToAvatar(item.author.kind)}
@@ -98,7 +98,7 @@ export function NoApproverTable({ items }: NoApproverTableProps) {
                 </span>
               </span>
               <span className="mu">{t("approvals.requestedForConnector")}</span>
-              <span className="row" style={{ gap: 8, minWidth: 0 }}>
+              <span className="row gap-ui-8 min-w-0">
                 <Avatar
                   seed={item.beneficiary.login}
                   kind={mapPersonKindToAvatar(item.beneficiary.kind)}

@@ -464,7 +464,7 @@ function GroupsStepInner({
           const item = row.original;
           return (
             <div className="cell-cut">
-              <div className="col" style={{ minWidth: 0 }}>
+              <div className="col min-w-0">
                 <span className="b cut" title={item.name}>
                   {item.name}
                 </span>
@@ -485,7 +485,7 @@ function GroupsStepInner({
             return <div className="cell-wrap">{renderGroupState(item.state, t)}</div>;
           }
           return (
-            <div className="col cell-wrap" style={{ gap: 4 }}>
+            <div className="col cell-wrap gap-ui-4">
               {renderGroupState(item.state, t)}
               {renderGroupSkipReason(item.skipReason, t)}
             </div>
@@ -607,7 +607,7 @@ function GroupsStepInner({
         />
 
         <PanelHeader tools>
-          <div className="row" style={{ gap: 8 }}>
+          <div className="row gap-ui-8">
             {selectedSystem ? (
               <SystemMark
                 name={selectedSystem.name}
@@ -617,7 +617,7 @@ function GroupsStepInner({
                 size={24}
               />
             ) : null}
-            <div className="fld c" style={{ width: "auto" }}>
+            <div className="fld c w-auto">
               <select
                 id="catalog-import-system"
                 aria-label={t("catalogAdmin.filterSystemAria")}
@@ -702,7 +702,7 @@ function GroupsStepInner({
                 system: selectedSystem?.name ?? selectedSystemCode,
               })}
               action={
-                <div className="col" style={{ gap: 12 }}>
+                <div className="col gap-ui-12">
                   <Button
                     variant="secondary"
                     size="sm"

@@ -1,20 +1,20 @@
 @layer components {
   .jr {
     display: grid;
-    grid-template-columns: 120px 16px minmax(0, 1fr);
-    column-gap: 12px;
-    padding: 0 16px;
+    grid-template-columns: var(--size-120) var(--size-16) minmax(0, 1fr);
+    column-gap: var(--size-12);
+    padding: 0 var(--size-16);
   }
 
   .jr.n {
-    grid-template-columns: 16px minmax(0, 1fr);
+    grid-template-columns: var(--size-16) minmax(0, 1fr);
   }
 
   .jr .tm {
-    padding: 12px 0;
+    padding: var(--size-12) 0;
     font-family: var(--fm);
-    font-size: 12px;
-    line-height: 20px;
+    font-size: var(--size-12);
+    line-height: var(--size-20);
     color: var(--muted);
     white-space: nowrap;
   }
@@ -28,12 +28,12 @@
   .jr .mk::before,
   .jr .mk::after {
     content: "";
-    width: 1px;
+    width: var(--size-1);
     background: var(--line);
   }
 
   .jr .mk::before {
-    height: 18px;
+    height: var(--size-18);
   }
 
   .jr .mk::after {
@@ -48,10 +48,10 @@
 
   .jr .mk i {
     flex: none;
-    width: 8px;
-    height: 8px;
-    border-radius: 2px;
-    border: 1px solid var(--field);
+    width: var(--size-8);
+    height: var(--size-8);
+    border-radius: var(--size-2);
+    border: var(--line-thin) solid var(--field);
     background: var(--card);
   }
 
@@ -66,18 +66,18 @@
   }
 
   .jr .tx {
-    padding: 12px 0;
+    padding: var(--size-12) 0;
     display: flex;
     flex-direction: column;
   }
 
   .xp {
-    padding: 0 16px 16px 48px;
+    padding: 0 var(--size-16) var(--size-16) var(--size-48);
   }
 
-  @container app (max-width: 767px) {
+  @variant app-mobile {
     .jr {
-      grid-template-columns: 16px minmax(0, 1fr);
+      grid-template-columns: var(--size-16) minmax(0, 1fr);
     }
 
     .jr .tm {
@@ -85,11 +85,11 @@
     }
 
     .jr .mk::before {
-      height: 20px;
+      height: var(--size-20);
     }
 
     .xp {
-      padding: 0 16px 16px;
+      padding: 0 var(--size-16) var(--size-16);
     }
   }
 }

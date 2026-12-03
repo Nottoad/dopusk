@@ -18,7 +18,7 @@ import {
   createOnboardingApprovalHook,
   createOutbox,
   createOutboxRegistry,
-  decideRequestItem,
+  decideRequestItemWithExtension,
   resolveOnboardingAccountStep,
   retryOnboardingAccount,
 } from "@dopusk/core";
@@ -401,7 +401,7 @@ describe("worker onboarding end-to-end", () => {
     expect(connector.accountsByLogin.has("alex.worker")).toBe(false);
 
     // Step 1 of 2 on item3 does NOT create account.
-    await decideRequestItem(
+    await decideRequestItemWithExtension(
       db,
       admin2,
       item3.id,
@@ -412,11 +412,12 @@ describe("worker onboarding end-to-end", () => {
         notify: (trx, event) => notifier.notify(trx, event),
         onOnboardingFirstItemApproved,
       },
+      (trx, event) => notifier.notify(trx, event),
     );
     expect(connector.accountsByLogin.has("alex.worker")).toBe(false);
 
     // Approve item1 (1 of 3 fully approved) -> creates account, sends email, activates person & grant 1.
-    await decideRequestItem(
+    await decideRequestItemWithExtension(
       db,
       admin2,
       item1.id,
@@ -427,6 +428,7 @@ describe("worker onboarding end-to-end", () => {
         notify: (trx, event) => notifier.notify(trx, event),
         onOnboardingFirstItemApproved,
       },
+      (trx, event) => notifier.notify(trx, event),
     );
 
     await waitUntil(async () => {
@@ -461,7 +463,7 @@ describe("worker onboarding end-to-end", () => {
     expect(reqMid.status).toBe("pending");
 
     // Approve item2 and step 2 of item3 later -> grants appear without a second ensure_account.
-    await decideRequestItem(
+    await decideRequestItemWithExtension(
       db,
       admin2,
       item2.id,
@@ -472,8 +474,9 @@ describe("worker onboarding end-to-end", () => {
         notify: (trx, event) => notifier.notify(trx, event),
         onOnboardingFirstItemApproved,
       },
+      (trx, event) => notifier.notify(trx, event),
     );
-    await decideRequestItem(
+    await decideRequestItemWithExtension(
       db,
       admin3,
       item3.id,
@@ -484,6 +487,7 @@ describe("worker onboarding end-to-end", () => {
         notify: (trx, event) => notifier.notify(trx, event),
         onOnboardingFirstItemApproved,
       },
+      (trx, event) => notifier.notify(trx, event),
     );
 
     await waitUntil(async () => {
@@ -556,7 +560,7 @@ describe("worker onboarding end-to-end", () => {
           ...(task.operation === "sync_grant" ? { retryDelaySeconds: 60 } : {}),
         }),
     };
-    await decideRequestItem(
+    await decideRequestItemWithExtension(
       db,
       admin2,
       item.id,
@@ -567,6 +571,7 @@ describe("worker onboarding end-to-end", () => {
         notify: (trx, event) => notifier.notify(trx, event),
         onOnboardingFirstItemApproved,
       },
+      (trx, event) => notifier.notify(trx, event),
     );
 
     await waitUntil(async () => {

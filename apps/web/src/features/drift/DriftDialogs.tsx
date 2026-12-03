@@ -281,7 +281,7 @@ export function LinkPersonDialog({ item, onOpenChange }: LinkPersonDialogProps) 
       }
     >
       {!accountEmail ? (
-        <div className="col" style={{ gap: 12 }}>
+        <div className="col gap-ui-12">
           <p className="sm mu">{t("drift.link.noEmailBody", { system: systemName })}</p>
           <div className="dialog-actions">
             <Link to={"/onboarding" as "/"} className="btn s">
@@ -295,7 +295,7 @@ export function LinkPersonDialog({ item, onOpenChange }: LinkPersonDialogProps) 
       ) : peopleQuery.isLoading ? (
         <SkeletonRows rows={2} />
       ) : peopleQuery.isError ? (
-        <div className="col" style={{ gap: 12 }}>
+        <div className="col gap-ui-12">
           <p className="b">{t("state.loadErrorTitle")}</p>
           <p className="sm err-tx">{getErrorDisplay(peopleQuery.error, locale).description}</p>
           <div className="dialog-actions">
@@ -314,7 +314,7 @@ export function LinkPersonDialog({ item, onOpenChange }: LinkPersonDialogProps) 
           </div>
         </div>
       ) : matchingPeople.length === 0 ? (
-        <div className="col" style={{ gap: 12 }}>
+        <div className="col gap-ui-12">
           <p className="b">{t("drift.link.noMatchesTitle")}</p>
           <p className="sm mu">
             {t("drift.link.noMatchesBody", { email: accountEmail, system: systemName })}
@@ -340,7 +340,7 @@ export function LinkPersonDialog({ item, onOpenChange }: LinkPersonDialogProps) 
             {(field) => {
               const fieldError = field.state.meta.errors[0];
               return (
-                <div className="col" style={{ gap: 8 }}>
+                <div className="col gap-ui-8">
                   <span className="lab">{t("drift.link.fieldLabel")}</span>
                   <div className="col" role="radiogroup" aria-label={t("drift.link.fieldLabel")}>
                     {matchingPeople.map((person) => {
@@ -348,19 +348,19 @@ export function LinkPersonDialog({ item, onOpenChange }: LinkPersonDialogProps) 
                       return (
                         <label
                           key={person.id}
-                          className={selected ? "opt sunk" : "opt"}
-                          style={{ padding: 8 }}
+                          className={selected ? "opt sunk p-ui-8" : "opt p-ui-8"}
                         >
                           <input
                             type="radio"
                             name="linkPersonId"
-                            className={selected ? "rd on" : "rd"}
-                            style={{ appearance: "none", margin: 0 }}
+                            className={
+                              selected ? "rd on appearance-none m-0" : "rd appearance-none m-0"
+                            }
                             checked={selected}
                             onChange={() => field.handleChange(person.id)}
                           />
                           <Avatar seed={person.login} size={24} />
-                          <span className="col" style={{ minWidth: 0 }}>
+                          <span className="col min-w-0">
                             <span className="b cut" title={person.fullName}>
                               {person.fullName}
                             </span>

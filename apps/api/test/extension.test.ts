@@ -25,7 +25,8 @@ import {
 import { createTestDatabase, ManualClock, type TestDatabase } from "@dopusk/testing";
 import type { PgBoss } from "pg-boss";
 import { createExtensionHandlers } from "../src/extension";
-import { type ApiApp, createApp } from "../src/index";
+import type { ApiApp } from "../src/index";
+import { createTestApp } from "./app";
 import { blockOutboundNetwork } from "./offline";
 
 blockOutboundNetwork();
@@ -200,7 +201,7 @@ describe("Extension HTTP API (/api/grants/:id/extend, decision on an extension i
     const resolveActor = async (request: Request): Promise<Actor | null> =>
       actors[request.headers.get("x-test-actor") ?? ""] ?? null;
 
-    app = createApp({
+    app = createTestApp({
       config,
       db,
       clock,

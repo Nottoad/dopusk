@@ -704,8 +704,8 @@ export function SettingsView() {
 
     return (
       <div className="li flex-wrap items-start justify-between">
-        <div className="col" style={{ flex: "1 1 55%", minWidth: "55%", gap: 8 }}>
-          <div className="row" style={{ gap: 8 }}>
+        <div className="col gap-ui-8 setting-option-label">
+          <div className="row gap-ui-8">
             {modifiedFields.has(`${prefix}.perpetualDefault`) ||
             modifiedFields.has(`${prefix}.defaultDays`) ||
             modifiedFields.has(`${prefix}.maxDays`) ||
@@ -722,7 +722,7 @@ export function SettingsView() {
           {reminderMeta}
         </div>
 
-        <div className="col setting-ctl" style={{ gap: 12 }}>
+        <div className="col setting-ctl gap-ui-12">
           <form.Field name={`${prefix}.perpetualDefault`}>
             {(field) => (
               <Checkbox
@@ -1166,7 +1166,7 @@ export function SettingsView() {
                           : undefined,
                       )}
                     >
-                      <div className="col w-full" style={{ gap: 4 }}>
+                      <div className="col w-full gap-ui-4">
                         <div className={autoErr ? "fld c bad" : "fld c"}>
                           <input
                             id={fieldElementId("autoCancelDays")}
@@ -1269,7 +1269,7 @@ export function SettingsView() {
                 <dt>{t("settings.config.channels")}</dt>
                 <dd>
                   {config && config.notifyChannels.length > 0 ? (
-                    <div className="col" style={{ gap: 4 }}>
+                    <div className="col gap-ui-4">
                       {config.notifyChannels.map((ch) => (
                         <span key={ch.name}>
                           {ch.name} <span className="sm mu mono">({ch.adapter})</span>
@@ -1286,9 +1286,9 @@ export function SettingsView() {
                 <dt>{t("settings.config.systems")}</dt>
                 <dd>
                   {config && config.systems.length > 0 ? (
-                    <ul className="col" style={{ gap: 8, listStyle: "none" }}>
+                    <ul className="col gap-ui-8 list-none">
                       {config.systems.map((sys) => (
-                        <li key={sys.code} className="row" style={{ gap: 8 }}>
+                        <li key={sys.code} className="row gap-ui-8">
                           <SystemMark
                             name={sys.name}
                             code={sys.code}

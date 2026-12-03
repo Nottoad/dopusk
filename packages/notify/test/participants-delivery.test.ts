@@ -4,7 +4,7 @@ import {
   createOutboxRegistry,
   createRequest,
   createWorkerRunner,
-  decideRequestItem,
+  decideRequestItemWithExtension,
   enqueueOutboxTask,
   type WorkerLogger,
 } from "@dopusk/core";
@@ -199,12 +199,13 @@ describe("@dopusk/notify email delivery to request participants", () => {
 
       // The decision goes to the author and the recipient, not to the other approvers.
       const approvedItem = forFriend.items[0]?.id ?? 0;
-      await decideRequestItem(
+      await decideRequestItemWithExtension(
         tdb.appDb,
         owner,
         approvedItem,
         { decision: "approved" },
         { clock, outbox, notify },
+        notify,
       );
       await delivered();
       expect(summaries()).toEqual([
@@ -223,12 +224,13 @@ describe("@dopusk/notify email delivery to request participants", () => {
         },
         requestOptions,
       );
-      await decideRequestItem(
+      await decideRequestItemWithExtension(
         tdb.appDb,
         admin,
         forSelf.items[0]?.id ?? 0,
         { decision: "rejected", comment: "Not needed for this project" },
         { clock, outbox, notify },
+        notify,
       );
       await delivered();
       expect(summaries()).toEqual([

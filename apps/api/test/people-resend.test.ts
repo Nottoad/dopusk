@@ -11,8 +11,8 @@ import {
 } from "@dopusk/db";
 import { createTestDatabase, ManualClock, type TestDatabase } from "@dopusk/testing";
 import { sql } from "kysely";
-import { createApp } from "../src/index";
 import { createPeopleHandlers } from "../src/people";
+import { createTestApp } from "./app";
 import { createIdleBoss } from "./boss";
 import { blockOutboundNetwork } from "./offline";
 
@@ -183,7 +183,7 @@ describe("POST /api/people/:id/resend-invite", () => {
       const key = request.headers.get("x-test-actor");
       return key ? (actorMap[key] ?? null) : null;
     };
-    return createApp({
+    return createTestApp({
       boss: createIdleBoss(),
       config: makeTestConfig(),
       db,

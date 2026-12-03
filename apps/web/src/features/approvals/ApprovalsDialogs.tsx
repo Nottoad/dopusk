@@ -247,13 +247,13 @@ export function BulkDecisionDialog({
   };
 
   const renderGroupList = (groupItems: readonly ApprovalQueueItem[], showStep = false) => (
-    <div className="sunk col" style={{ padding: 12, gap: 8 }}>
+    <div className="sunk col p-ui-12 gap-ui-8">
       {groupItems.map((entry) => (
-        <div key={entry.itemId} className="row" style={{ justifyContent: "space-between", gap: 8 }}>
+        <div key={entry.itemId} className="row justify-between gap-ui-8">
           <span className="b cut" title={entry.entitlement.name}>
             {entry.entitlement.name}
           </span>
-          <span className="row sm mu" style={{ gap: 8, flexShrink: 0 }}>
+          <span className="row sm mu gap-ui-8 shrink-0">
             {showStep && entry.stepsTotal === 2 ? (
               <span>{t("status.approvalStep", { step: entry.step, total: entry.stepsTotal })}</span>
             ) : null}
@@ -284,10 +284,10 @@ export function BulkDecisionDialog({
       onConfirm={handleConfirm}
     >
       {isResultStage ? (
-        <div className="col" style={{ gap: 8 }}>
+        <div className="col gap-ui-8">
           {result.failures.map(({ item, reason }) => (
-            <div key={item.itemId} className="sunk col" style={{ padding: 12, gap: 4 }}>
-              <div className="row" style={{ justifyContent: "space-between", gap: 8 }}>
+            <div key={item.itemId} className="sunk col p-ui-12 gap-ui-4">
+              <div className="row justify-between gap-ui-8">
                 <span className="b cut" title={item.entitlement.name}>
                   {item.entitlement.name}
                 </span>
@@ -300,9 +300,9 @@ export function BulkDecisionDialog({
           ))}
         </div>
       ) : (
-        <div className="col" style={{ gap: 12 }}>
+        <div className="col gap-ui-12">
           {standardItems.length > 0 ? (
-            <div className="col" style={{ gap: 8 }}>
+            <div className="col gap-ui-8">
               {privilegedItems.length > 0 ? (
                 <span className="lab">
                   {t("approvals.bulkStandardGroup", { count: standardItems.length })}
@@ -313,8 +313,8 @@ export function BulkDecisionDialog({
           ) : null}
 
           {privilegedItems.length > 0 ? (
-            <div className="col" style={{ gap: 8 }}>
-              <div className="row" style={{ gap: 8 }}>
+            <div className="col gap-ui-8">
+              <div className="row gap-ui-8">
                 <span className="lab">
                   {t("approvals.bulkPrivilegedGroup", { count: privilegedItems.length })}
                 </span>

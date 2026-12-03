@@ -106,9 +106,7 @@ export function HelpPanel({ title, children }: HelpPanelProps) {
         <h2 className="h2">{title}</h2>
       </div>
       <PanelBody pad>
-        <div className="col" style={{ gap: 8 }}>
-          {children}
-        </div>
+        <div className="col gap-ui-8">{children}</div>
       </PanelBody>
     </Panel>
   );

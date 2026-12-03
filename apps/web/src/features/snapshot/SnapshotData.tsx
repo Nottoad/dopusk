@@ -43,8 +43,8 @@ export function SnapshotData({
   const hasSecondRow = Boolean((isRefreshing && !onRefresh) || errorText || errorCode || onRefresh);
 
   return (
-    <div className="col" style={{ gap: 4, alignItems: "flex-start" }}>
-      <div className="row" style={{ gap: 8, flexWrap: "nowrap" }}>
+    <div className="col gap-ui-4 items-start">
+      <div className="row gap-ui-8 flex-nowrap">
         {hasSnapshot ? (
           <span className={isStale ? "sm st warn whitespace-nowrap" : "sm mu whitespace-nowrap"}>
             {t("common.dataAsOf", { time: formattedTime })}
@@ -57,7 +57,7 @@ export function SnapshotData({
       </div>
 
       {hasSecondRow ? (
-        <div className="row" style={{ gap: 8, flexWrap: "nowrap" }}>
+        <div className="row gap-ui-8 flex-nowrap">
           {isRefreshing && !onRefresh ? (
             <StatusBadge label={t("common.sending")} tone="now" shape="progress" />
           ) : null}

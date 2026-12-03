@@ -24,7 +24,7 @@ export function SetupStatusPanel() {
             onRetry={() => void setupQuery.refetch()}
           />
         ) : (
-          <div className="col" style={{ gap: 8 }}>
+          <div className="col gap-ui-8">
             <span>
               {state.completedAt && state.completedBy
                 ? t("setup.panel.finished", {

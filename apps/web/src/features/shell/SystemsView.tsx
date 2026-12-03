@@ -177,7 +177,7 @@ export function SystemsView({ queryText = "", onQueryChange }: SystemsViewProps)
         const conn = formatSafeConnection(sys.connection);
         return (
           <div className="cell-cut">
-            <div className="row" style={{ gap: 12, minWidth: 0 }}>
+            <div className="row gap-ui-12 min-w-0">
               <SystemMark
                 name={sys.name}
                 code={sys.code}

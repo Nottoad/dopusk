@@ -25,7 +25,8 @@ import { createNotifier } from "@dopusk/notify";
 import { createTestDatabase, ManualClock, type TestDatabase } from "@dopusk/testing";
 import { sql } from "kysely";
 import type { PgBoss } from "pg-boss";
-import { type ApiApp, createApp } from "../src/index";
+import type { ApiApp } from "../src/index";
+import { createTestApp } from "./app";
 import { blockOutboundNetwork } from "./offline";
 
 blockOutboundNetwork();
@@ -189,7 +190,7 @@ describe("Onboarding HTTP API (/api/onboarding)", () => {
       return key ? (actors[key] ?? null) : null;
     };
 
-    app = createApp({
+    app = createTestApp({
       config,
       db,
       clock,

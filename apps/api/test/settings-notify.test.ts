@@ -11,8 +11,8 @@ import {
 import { createNotifier } from "@dopusk/notify";
 import { createTestDatabase, ManualClock, type TestDatabase } from "@dopusk/testing";
 import { sql } from "kysely";
-import { createApp } from "../src/index";
 import { createSettingsHandlers } from "../src/settings";
+import { createTestApp } from "./app";
 import { createIdleBoss } from "./boss";
 import { blockOutboundNetwork } from "./offline";
 
@@ -119,7 +119,7 @@ describe("PUT /api/admin/settings notifies admins", () => {
   function createSettingsTestApp(notify: SettingsChangedNotifier) {
     const resolveActor = async (request: Request) =>
       request.headers.get("x-test-actor") === "admin" ? adminActor : null;
-    return createApp({
+    return createTestApp({
       boss: createIdleBoss(),
       config: makeTestConfig(),
       db,

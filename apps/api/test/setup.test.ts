@@ -11,7 +11,7 @@ import type { Actor } from "@dopusk/core";
 import { type DopuskDatabase, syncTargetSystems } from "@dopusk/db";
 import { createTestDatabase, ManualClock, type TestDatabase } from "@dopusk/testing";
 import type { PgBoss } from "pg-boss";
-import { createApp } from "../src/index";
+import { createTestApp } from "./app";
 import { createTestBoss, prepareTestQueue } from "./boss";
 import { blockOutboundNetwork } from "./offline";
 
@@ -67,7 +67,7 @@ describe("Initial setup HTTP API (/api/admin/setup)", () => {
   let boss: PgBoss;
   const clock = new ManualClock("2026-06-20T09:00:00.000Z");
 
-  let app: ReturnType<typeof createApp>;
+  let app: ReturnType<typeof createTestApp>;
   const actors: Record<string, Actor> = {};
   const personIds: Record<string, string> = {};
   const systemIds: Record<string, string> = {};
@@ -230,7 +230,7 @@ describe("Initial setup HTTP API (/api/admin/setup)", () => {
     await seedActor("admin.two", "admin");
     await seedActor("regular", "user");
 
-    app = createApp({
+    app = createTestApp({
       boss,
       config,
       db,

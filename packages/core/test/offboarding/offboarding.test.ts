@@ -17,7 +17,7 @@ import {
   AUDIT_OBJECT_TYPE,
   createOutbox,
   DISABLE_ACCOUNT_PRIORITY,
-  decideRequestItem,
+  decideRequestItemWithExtension,
   executeSyncGrant,
   failSyncGrant,
   listAdminCatalog,
@@ -641,7 +641,7 @@ systems:
         .returning("id")
         .executeTakeFirstOrThrow();
 
-      const approvalPromise = decideRequestItem(
+      const approvalPromise = decideRequestItemWithExtension(
         db,
         adminActor,
         Number(item.id),
@@ -651,6 +651,7 @@ systems:
           outbox,
           notify: async () => {},
         },
+        async () => {},
       );
       const offboardPromise = offboardPerson(
         db,
@@ -861,12 +862,13 @@ systems:
         .returning("id")
         .executeTakeFirstOrThrow();
 
-      await decideRequestItem(
+      await decideRequestItemWithExtension(
         db,
         adminActor,
         Number(item.id),
         { decision: "approved" },
         { clock, outbox, notify: async () => {} },
+        async () => {},
       );
 
       const grantRow = await db
@@ -942,6 +944,7 @@ systems:
         syncTask,
         {
           resolveConnector: () => connector,
+          reconcileConfig: minimalConfig,
           outbox,
           notify: async () => {},
         },
@@ -1092,6 +1095,7 @@ systems:
           },
           syncTask,
           {
+            reconcileConfig: minimalConfig,
             resolveConnector: () => new FakeConnector({ groups: { "/devs": "KC Developers" } }),
             supportsAccountCreation: () => true,
             outbox,
@@ -1516,7 +1520,12 @@ systems:
           retryLimit: 3,
         },
         { id: task.id, operation: "sync_grant", grantId: grant.id } as OutboxTaskFor<"sync_grant">,
-        { resolveConnector: () => connector, outbox, notify: async () => {} },
+        {
+          resolveConnector: () => connector,
+          outbox,
+          notify: async () => {},
+          reconcileConfig: minimalConfig,
+        },
       );
     }
 
@@ -1678,7 +1687,12 @@ systems:
               retryLimit: 3,
             },
             { id: task.id, operation: "sync_grant", grantId } as OutboxTaskFor<"sync_grant">,
-            { resolveConnector: () => connector, outbox, notify: async () => {} },
+            {
+              resolveConnector: () => connector,
+              outbox,
+              notify: async () => {},
+              reconcileConfig: minimalConfig,
+            },
           );
           lastTaskId = task.id;
         }

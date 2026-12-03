@@ -24,7 +24,7 @@ const MARKER_CLASS: Record<ActivityMarkerTone, string | undefined> = {
 
 export function ActivityLog({ entries, narrow = false }: ActivityLogProps) {
   return (
-    <div style={{ paddingTop: 4, paddingBottom: 4 }}>
+    <div className="py-ui-4">
       {entries.map((entry) => (
         <div
           key={entry.id}
@@ -36,7 +36,7 @@ export function ActivityLog({ entries, narrow = false }: ActivityLogProps) {
           <span className="mk" aria-hidden="true">
             <i className={MARKER_CLASS[entry.marker]} />
           </span>
-          <div className="tx" style={{ gap: 4 }}>
+          <div className="tx gap-ui-4">
             <div>{entry.title}</div>
             {entry.subtitle || (entry.timeLabel && narrow) ? (
               <div className="sm mu">

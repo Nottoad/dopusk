@@ -30,16 +30,12 @@ export function TableCheckbox({
       indeterminate={indeterminate}
       onCheckedChange={onCheckedChange}
       disabled={disabled}
-      className={className}
-      style={{
-        display: "inline-flex",
-        alignItems: "center",
-        justifyContent: "center",
-        flex: "none",
-        background: "transparent",
-        border: 0,
-        padding: 0,
-      }}
+      className={[
+        "inline-flex items-center justify-center flex-none bg-transparent border-0 p-0",
+        className,
+      ]
+        .filter(Boolean)
+        .join(" ")}
     >
       <span className={active ? "cb on" : "cb"}>
         <BaseCheckbox.Indicator keepMounted={indeterminate}>
