@@ -190,6 +190,64 @@ After importing: open the drafts in **Catalog management**, assign owners and du
 
 To open many imported items at once, use the **Not open for requests** filter in **Catalog management**, tick the rows (or the header checkbox for all of them) and click **Open for requests (N)**. The dialog names how many of the selected items have no owner, because requests for them go to admins. Each item is updated on its own: if one was changed meanwhile and its revision is stale, that row is reported and stays selected while the others are opened. The initial setup summary links to the same filtered list.
 
+## Tailscale and Headscale
+
+1. Add the target to dopusk and supply its worker credential. For Tailscale,
+   create a dedicated OAuth client with `policy_file` to update policy and
+   `users` to suspend users. Add `devices:core:read` and
+   `devices:posture_attributes`, the prerequisites for `policy_file`
+   listed in the [Tailscale scope reference](https://tailscale.com/docs/reference/trust-credentials).
+   For Headscale, use version 0.29.5 or later, set `policy.mode: database`,
+   and create a dedicated API key with an expiry using
+   `headscale apikeys create --expiration 90d`. The key has server-wide
+   admin privileges. See [installation and secret settings](INSTALL.md#connecting-tailscale-and-headscale).
+2. Declare each managed group in the HuJSON policy, for example
+   `"groups": {"group:staff": []}`. Reference `group:staff` in the
+   administrator-maintained `grants` or `acls`. Set
+   `connection.scope.groups: [staff]` and use
+   `externalRef: { object: "group:staff", level: "member" }` in the catalog.
+   The connector changes membership only in the listed groups. Use
+   `protectedAccounts` to protect service or emergency accounts from offboarding.
+3. Keep policy tests that verify intended reachability and deny unintended
+   access. If the control plane rejects a proposed change, inspect the
+   failed job and the policy tests, correct the policy or the requested
+   access, and retry. A rejected update leaves the previous policy in effect.
+4. In **Systems**, run **Test connection**, review warnings, and refresh the
+   snapshot. In **Import**, review groups and their direct members. Check
+   **Unlinked accounts** before importing members. Set
+   `connection.import.excludeAccounts` for addresses to skip. Tailscale uses
+   the normalized login address. Headscale also recognizes `<name>@` for a
+   local user. Automatic account derivation requires the person's email.
+
+### Policies owned by GitOps or Terraform
+
+Keep the system ceiling at `observe` and use the connector for snapshots,
+import, and drift review. Leave catalog items closed for requests and handle
+membership changes in the policy repository. The ceiling applies to
+reconciliation and expiry. Explicit grants, revokes, and account offboarding
+have their own paths.
+
+For Tailscale observation, give the OAuth client `policy_file:read`,
+`users:read`, `devices:core:read`, and `devices:posture_attributes:read`.
+**Test connection** reports the missing write permissions while reads remain
+available. When Tailscale
+marks the policy as externally managed, the connector refuses policy writes.
+Headscale file mode also blocks policy writes. Its API key retains full server
+privileges, including the ability to expire nodes and pre-auth keys.
+
+### Managing membership through the identity provider
+
+Use an existing identity-provider group as the dopusk access item when the
+identity provider should own membership. For Tailscale, enable
+[Google Workspace group sync](https://tailscale.com/docs/integrations/google-sync)
+or [Microsoft Entra ID SCIM](https://tailscale.com/docs/integrations/identity/entra/entra-id-scim)
+and reference the synced group in the tailnet policy. Membership changes take
+effect after synchronization. For Headscale, expose the group in the OIDC
+`groups` claim and list it in
+[`oidc.allowed_groups`](https://headscale.net/stable/ref/oidc/#authorize-users-with-filters).
+Headscale checks this filter at sign-in. For urgent revocation, expire existing
+nodes and pre-auth keys in Headscale.
+
 ## Onboarding and offboarding
 
 ### Onboarding
@@ -210,6 +268,12 @@ Open a person's page (`/people/:id`) and click **Offboard person**:
 4. For accidental offboarding, see [First administrator and emergency CLI](#first-administrator-and-emergency-cli).
 
 For PostgreSQL, offboarding keeps the role and its audit identity, switches it to `NOLOGIN`, and ends its sessions. To allow dopusk to disable an adopted role, a database administrator must give the connector `ADMIN OPTION` on that role.
+
+For Tailscale, offboarding suspends the user. For Headscale, it expires the
+user's personal nodes and pre-auth keys and keeps the user record. Manage
+tagged devices separately, and block sign-in in the identity provider to
+prevent a Headscale user from registering again. See the
+[mistaken offboarding runbook](runbooks/mistaken-offboarding.md) for recovery.
 
 ## Reconciliation and drift
 

@@ -62,6 +62,8 @@ Chart создаёт для `worker` отдельный ServiceAccount с име
 | | `DOPUSK_KEYCLOAK_CLIENT_SECRET` | `worker` | Секрет служебного клиента Keycloak |
 | | `GITLAB_ADMIN_TOKEN` | `worker` | Токен выделенной учётной записи администратора GitLab |
 | | `DOPUSK_GOOGLE_WORKSPACE_KEY` | `worker` | JSON служебной учётной записи Google Workspace, если настроен коннектор |
+| | `DOPUSK_TAILSCALE_OAUTH_CLIENT_SECRET` | `worker` | Секрет OAuth-клиента настроенного tailnet Tailscale |
+| | `DOPUSK_HEADSCALE_API_KEY` | `worker` | Ключ API настроенного сервера Headscale |
 | | `DOPUSK_NOTIFY_WEBHOOK_URL` | `worker` | Входящий webhook мессенджера или webhook-канала; только когда канал в `notify.channels` называет эту переменную. Без каналов Secret не нуждается в webhook |
 | | `DOPUSK_SMTP_USER` | `worker` | Пример имени переменной логина SMTP-релея. Используется, если почта включена и `notify.email.smtp.userEnv` указывает на эту переменную |
 | | `DOPUSK_SMTP_PASSWORD` | `worker` | Пароль учётной записи SMTP-релея. Используется с `notify.email.enabled`, одним из полей SMTP `user` или `userEnv` и `secrets.worker.smtp.enabled` |
@@ -445,6 +447,49 @@ AuthorizedPrincipalsFile /etc/ssh/auth_principals/%u
 ```
 
 Поместите `caPublicKey` и все `additionalTrustedKeys` в `/etc/ssh/dopusk_user_ca.pub`, по одному ключу на строку. Для каждой локальной учётной записи создайте файл разрешённых имён (principals) с владельцем `root:root` и режимом `0644`. Например, на машинах группы `web-prod` запишите `web-prod.deploy` в `/etc/ssh/auth_principals/deploy`. Создавайте локальные учётные записи и управляйте правилами `sudo` через конфигурацию инфраструктуры. Перед перезагрузкой конфигурации `sshd` проверьте синтаксис через `sshd -t` и наличие обеих настроек в выводе `sshd -T`. Порядок ротации ключей описан в [ADR-0008](../adr/0008-ssh-certificate-authority.md).
+
+## Подключение Tailscale и Headscale
+
+Создайте учётные данные и объявите группы по
+[инструкции администратора](ADMIN.md#tailscale-и-headscale). Добавьте
+нужные записи в `systems`.
+
+```yaml
+systems:
+  - code: tailscale
+    name: Tailscale
+    type: tailscale
+    connection:
+      tailnet: "-"
+      oauthClientId: example-client
+      scope:
+        groups: [staff]
+    secrets:
+      oauthClientSecretEnv: DOPUSK_TAILSCALE_OAUTH_CLIENT_SECRET
+    reconcileCeiling: observe
+  - code: headscale
+    name: Headscale
+    type: headscale
+    connection:
+      baseUrl: https://headscale.example.com
+      scope:
+        groups: [staff]
+    secrets:
+      apiKeyEnv: DOPUSK_HEADSCALE_API_KEY
+    reconcileCeiling: observe
+```
+
+`tailnet: "-"` выбирает tailnet OAuth-клиента. Разрешите `worker` исходящие
+HTTPS-подключения к `api.tailscale.com` и к настроенному адресу Headscale по
+необходимости. Для Headscale используйте HTTPS, а для локальной проверки
+допускается HTTP на loopback.
+
+При установке через Helm сохраните секреты в `secrets.worker.existingSecret`.
+Имя ключа совпадает с именем переменной из `systems[].secrets`. Если
+используется другой Secret или имя ключа, задайте переопределение в
+`secrets.worker.connectorKeys`. При запуске без Helm задайте переменные в
+окружении `worker`. Выполните штатный шаг миграции для регистрации систем,
+затем проверьте связь и обновите снимок каждой системы в панели.
 
 ## Публикация панели
 

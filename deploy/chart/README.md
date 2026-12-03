@@ -54,7 +54,7 @@ Default language, sign-in registration mode, allowed email domains and the exten
 | `auth.sessionSecretEnv` | `DOPUSK_AUTH_SECRET` | Name of the variable that holds the session secret |
 | `auth.identitySystem` | `keycloak` | Code of the system whose accounts carry the sign-in identifier |
 | `auth.sessionLifetime` | `12h` | Lifetime of a session |
-| `systems` | `[]` | Connected systems: `code`, `name`, `type` (`keycloak`, `gitlab`), `connection` (address and settings, no secrets), `secrets` (names of the variables that hold the secrets), `secretExpiresAt`, `mark`, `reconcileCeiling` (`off`, `observe`, `enforce`); see `docs/INSTALL.md` |
+| `systems` | `[]` | Connected systems: `code`, `name`, `type` (see [values schema](values.schema.json)), `connection` (address and non-secret settings), `secrets` (names of the variables that hold the secrets), `secretExpiresAt`, `mark`, `reconcileCeiling` (`off`, `observe`, `enforce`); see [installation guide](../../docs/INSTALL.md) |
 | `lifecycle.expiryEvery` | `5m` | How often grants past their expiry are revoked |
 | `snapshot.interval` | `15m` | How often the snapshot of the external systems refreshes |
 | `outbox.retryLimit` | `10` | Maximum number of attempts |

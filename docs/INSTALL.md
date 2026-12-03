@@ -69,6 +69,8 @@ The chart creates a dedicated ServiceAccount for `worker`, named after the worke
 | | `DOPUSK_KEYCLOAK_CLIENT_SECRET` | `worker` | Secret of the Keycloak service client |
 | | `GITLAB_ADMIN_TOKEN` | `worker` | Token of the dedicated GitLab administrator account |
 | | `DOPUSK_GOOGLE_WORKSPACE_KEY` | `worker` | Service account JSON for the Google Workspace connector, if configured |
+| | `DOPUSK_TAILSCALE_OAUTH_CLIENT_SECRET` | `worker` | OAuth client secret for the configured Tailscale tailnet |
+| | `DOPUSK_HEADSCALE_API_KEY` | `worker` | API key for the configured Headscale server |
 | | `DOPUSK_NOTIFY_WEBHOOK_URL` | `worker` | Incoming webhook of a messenger or webhook channel; only when a channel in `notify.channels` names this variable. Without channels the Secret needs no webhook |
 | | `DOPUSK_SMTP_USER` | `worker` | Example variable name for the SMTP relay account when `notify.email.smtp.userEnv` is set and email is enabled |
 | | `DOPUSK_SMTP_PASSWORD` | `worker` | Password of the SMTP relay account. Used with `notify.email.enabled`, either SMTP `user` or `userEnv`, and `secrets.worker.smtp.enabled` |
@@ -490,6 +492,48 @@ AuthorizedPrincipalsFile /etc/ssh/auth_principals/%u
 ```
 
 Put `caPublicKey` and any `additionalTrustedKeys` into `/etc/ssh/dopusk_user_ca.pub`, one key per line. Create one principals file per local account, owned by `root:root` with mode `0644`. For example, on hosts in `web-prod`, put `web-prod.deploy` in `/etc/ssh/auth_principals/deploy`. Provision local accounts and their `sudo` rules with your infrastructure tooling. Before reloading `sshd`, validate its syntax with `sshd -t` and confirm both settings in `sshd -T`. For rotation sequencing, see [ADR-0008](adr/0008-ssh-certificate-authority.md).
+
+## Connecting Tailscale and Headscale
+
+Follow [the administrator setup](ADMIN.md#tailscale-and-headscale) to create the
+credentials and declare the groups. Add the relevant entries to `systems`.
+
+```yaml
+systems:
+  - code: tailscale
+    name: Tailscale
+    type: tailscale
+    connection:
+      tailnet: "-"
+      oauthClientId: example-client
+      scope:
+        groups: [staff]
+    secrets:
+      oauthClientSecretEnv: DOPUSK_TAILSCALE_OAUTH_CLIENT_SECRET
+    reconcileCeiling: observe
+  - code: headscale
+    name: Headscale
+    type: headscale
+    connection:
+      baseUrl: https://headscale.example.com
+      scope:
+        groups: [staff]
+    secrets:
+      apiKeyEnv: DOPUSK_HEADSCALE_API_KEY
+    reconcileCeiling: observe
+```
+
+`tailnet: "-"` uses the tailnet associated with the Tailscale OAuth client.
+Give the worker HTTPS egress to `api.tailscale.com` and the configured
+Headscale URL as applicable. Use HTTPS for Headscale. An HTTP loopback
+address is allowed for local verification.
+
+With Helm, store each credential in `secrets.worker.existingSecret` under
+the key named by its environment variable in `systems[].secrets`. Use
+`secrets.worker.connectorKeys` if a credential has a different Secret or key
+name. When running without Helm, set the variables in the worker's
+environment. Run the normal migration step to register the systems, then
+check each connection and refresh its snapshot in the panel.
 
 ## Exposing the panel
 
