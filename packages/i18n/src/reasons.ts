@@ -23,6 +23,7 @@ export const WRITING_REASON_CODES = {
     "roles_view",
     "clients_view",
     "users_view",
+    "delegated_admin",
   ],
   checkWarning: [
     "server_error",
@@ -36,6 +37,8 @@ export const WRITING_REASON_CODES = {
     "fine_grained_permissions_disabled",
     "admin_permissions_disabled",
     "token_details_unavailable",
+    "delegated_admin_unsafe",
+    "nested_groups",
   ],
   connector: [
     "account_missing",
@@ -98,6 +101,8 @@ export const WRITING_REASON_CODES = {
     "item_not_pending",
     "no_pending_step",
     "snapshot_missing",
+    "group_membership_unverified",
+    "nested_groups",
     "external_object_taken",
     "external_object_locked",
     "confirmation_required",
