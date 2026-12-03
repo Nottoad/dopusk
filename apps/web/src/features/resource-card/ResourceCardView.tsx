@@ -256,7 +256,7 @@ export function ResourceCardView({ entitlementId, tab, onTabChange }: ResourceCa
     }
     if (detail.mine) {
       return (
-        <Link to={"/" as "/"} className="btn s">
+        <Link to="/access" className="btn s">
           {t("resourceCard.action.alreadyGranted")}
         </Link>
       );

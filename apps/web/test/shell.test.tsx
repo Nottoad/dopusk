@@ -218,6 +218,20 @@ describe("@dopusk/web shell, role navigation, sign-in, and systems", () => {
     expect(adminSystemsRequests).toBe(0);
   });
 
+  it("links to My access from forbidden and unknown pages", async () => {
+    mockMe(createMeResponse({ role: "user", owns: [], adminCount: undefined }));
+    const destinations = [];
+
+    for (const path of ["/admin/systems", "/missing-section"]) {
+      renderShellApp(path);
+      const action = await screen.findByRole("link", { name: "Go to My access" });
+      destinations.push(action.getAttribute("href"));
+      cleanup();
+    }
+
+    expect(destinations).toEqual(["/access", "/access"]);
+  });
+
   it("displays distinct messages for each sign-in denied reason without navigation", async () => {
     const cases: Array<[string, string]> = [
       ["person_disabled", "Account is disabled. Contact an admin."],

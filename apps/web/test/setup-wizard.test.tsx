@@ -122,6 +122,10 @@ describe("initial setup: navigation and auto-open", () => {
     await waitFor(() => expect(within(nav).getByText("Initial setup")).toBeDefined());
     expect(within(nav).getByText("2")).toBeDefined();
 
+    fireEvent.click(screen.getByRole("link", { name: "Not now" }));
+    await screen.findByRole("heading", { name: "My access" });
+    expect(router.state.location.pathname).toBe("/access");
+
     await router.navigate({ to: "/" });
     await screen.findByRole("heading", { name: "My access" });
     expect(router.state.location.pathname).toBe("/");
