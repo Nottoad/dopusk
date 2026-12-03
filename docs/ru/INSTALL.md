@@ -379,6 +379,46 @@ helm upgrade --install dopusk oci://ghcr.io/nottoad/charts/dopusk --version <cha
 - Администраторов двое.
 - С включённой почтой: `worker` в состоянии Ready, и тестовая заявка даёт письмо «Заявка подана» ([Почта](#почта)).
 
+## Подключение центра сертификации SSH
+
+Создайте отдельную пару ключей Ed25519 для каждой зоны доверия и сохраните закрытый ключ в хранилище секретов инсталляции. Передайте полное значение незашифрованного ключа OpenSSH или PKCS#8 PEM только в окружение `worker`.
+
+```bash
+ssh-keygen -t ed25519 -N '' -f dopusk_user_ca
+```
+
+Добавьте систему в конфигурацию приложения. Вставьте содержимое `dopusk_user_ca.pub` в `caPublicKey`.
+
+```yaml
+systems:
+  - code: ssh-prod
+    name: Production servers
+    type: ssh-ca
+    reconcileCeiling: "off"
+    connection:
+      caPublicKey: "<содержимое dopusk_user_ca.pub>"
+      additionalTrustedKeys: []
+      certTtl: 8h
+      hostGroups:
+        web-prod: [deploy, audit]
+    secrets:
+      caPrivateKeyEnv: DOPUSK_SSH_PROD_CA_KEY
+```
+
+Срок действия сертификата задан в целых часах, по умолчанию `8h`, максимум `24h`. У каждой SSH-системы свой набор открытых ключей, включая ключи ротации в `additionalTrustedKeys`. Значение `forbiddenLogins` по умолчанию — `[root]`.
+
+Выполните обычный шаг миграции, чтобы зарегистрировать систему. Откройте её в разделе **«Системы»**, нажмите **«Проверить связь»** и обновите снимок. Проверка сверяет закрытый ключ Ed25519 в окружении `worker` с `caPublicKey`. Импортируйте снимок в каталог, чтобы создать черновик для каждой пары «группа машин × локальный логин» из `hostGroups`. В примере это `web-prod.deploy` и `web-prod.audit`. Состав групп задаётся в конфигурации инфраструктуры.
+
+Для настройки OpenSSH используйте блок **«Настройка серверов»** на странице системы. На каждой машине зоны доверия создайте файл в `/etc/ssh/sshd_config.d/`, если `sshd` загружает файлы из этого каталога.
+
+```text
+# /etc/ssh/sshd_config.d/40-dopusk.conf
+TrustedUserCAKeys /etc/ssh/dopusk_user_ca.pub
+AuthorizedPrincipalsFile /etc/ssh/auth_principals/%u
+```
+
+Поместите `caPublicKey` и все `additionalTrustedKeys` в `/etc/ssh/dopusk_user_ca.pub`, по одному ключу на строку. Для каждой локальной учётной записи создайте файл разрешённых имён (principals) с владельцем `root:root` и режимом `0644`. Например, на машинах группы `web-prod` запишите `web-prod.deploy` в `/etc/ssh/auth_principals/deploy`. Создавайте локальные учётные записи и управляйте правилами `sudo` через конфигурацию инфраструктуры. Перед перезагрузкой конфигурации `sshd` проверьте синтаксис через `sshd -t` и наличие обеих настроек в выводе `sshd -T`. Порядок ротации ключей описан в [ADR-0008](../adr/0008-ssh-certificate-authority.md).
+
 ## Публикация панели
 
 Chart публикует Service `api` (`service.port`, по умолчанию 80). Встроены два способа, оба выключены по умолчанию и не зависят друг от друга: включите тот, что есть в кластере, или ни один, если инсталляция приносит свой объект.

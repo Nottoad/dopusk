@@ -64,8 +64,42 @@ test("CA check requires matching Ed25519 credentials and accepts PKCS#8", async 
 
   expect(sshCaConnectionSchema.safeParse({ ...connection, certTtl: "24h" }).success).toBe(true);
   expect(sshCaConnectionSchema.safeParse({ ...connection, certTtl: "25h" }).success).toBe(false);
+});
+
+test("SSH catalog imports configured group and login pairs without host membership", async () => {
+  const ca = await generateCa();
+  const connection = {
+    caPublicKey: ca.publicKey,
+    hostGroups: { "web-prod": ["deploy", "audit"], "db-prod": ["audit"] },
+  };
+  const config = sshCaConnectionSchema.safeParse(connection);
+  expect(config.success).toBe(true);
+  if (!config.success) return;
+
+  const connector = createSshCaConnector({ connection, secrets: {} }, systemClock);
+  expect(connector.describe().supportsGroupImport).toBe(true);
+  expect((await connector.listObjects()).map(({ kind, externalId }) => [kind, externalId])).toEqual(
+    [
+      ["group", "web-prod.deploy"],
+      ["group", "web-prod.audit"],
+      ["group", "db-prod.audit"],
+    ],
+  );
+  expect(await connector.listMembers("web-prod.deploy")).toEqual([]);
+
+  const { externalRef } = createSshCaConnectorSchema(connection);
+  expect(externalRef.safeParse({ object: "web-prod.deploy" }).success).toBe(true);
+  for (const object of [
+    "web-prod.root",
+    "web prod.deploy",
+    "web*.deploy",
+    "web-prod.",
+    ".deploy",
+  ]) {
+    expect(externalRef.safeParse({ object }).success).toBe(false);
+  }
   expect(
-    createSshCaConnectorSchema(connection).externalRef.safeParse({ object: "web-prod.root" })
+    sshCaConnectionSchema.safeParse({ ...connection, hostGroups: { "web-prod": ["root"] } })
       .success,
   ).toBe(false);
 });

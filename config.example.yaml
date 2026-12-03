@@ -82,6 +82,20 @@ systems:
   #     urlEnv: DOPUSK_PG_DEV_URL
   #   reconcileCeiling: observe
 
+  # Optional SSH CA. Supply an Ed25519 key pair before enabling it.
+  # - code: ssh-prod
+  #   name: Production servers
+  #   type: ssh-ca
+  #   connection:
+  #     caPublicKey: "<contents of dopusk_user_ca.pub>"
+  #     additionalTrustedKeys: []
+  #     certTtl: 8h
+  #     hostGroups:
+  #       web-prod: [deploy, audit]
+  #   secrets:
+  #     caPrivateKeyEnv: DOPUSK_SSH_PROD_CA_KEY
+  #   reconcileCeiling: "off"
+
   # GitHub App connection for organization and team membership.
   # - code: github
   #   name: GitHub

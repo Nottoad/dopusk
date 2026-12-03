@@ -5,7 +5,12 @@ import {
   type IssueSshCertificateInput,
   issueSshCertificate,
 } from "./certificate";
-import { createSshCaConnectorSchema, type SshCaExternalRef, sshCaConnectionSchema } from "./schema";
+import {
+  configuredSshPrincipals,
+  createSshCaConnectorSchema,
+  type SshCaExternalRef,
+  sshCaConnectionSchema,
+} from "./schema";
 import { createSshCaSigner, type SshCaSigner } from "./signer";
 
 export type { IssuedSshCertificate, IssueSshCertificateInput } from "./certificate";
@@ -41,7 +46,12 @@ export function createSshCaConnector(context: ConnectorContext, clock: ClockLike
       }
     },
     async listObjects() {
-      return [];
+      return configuredSshPrincipals(config).map((principal) => ({
+        kind: "group",
+        externalId: principal,
+        name: principal,
+        attrs: {},
+      }));
     },
     async listMembers() {
       return [];
