@@ -127,13 +127,13 @@ describe("initial setup: navigation and auto-open", () => {
     expect(router.state.location.pathname).toBe("/");
   });
 
-  it("never redirects a deep link such as /?extend=7", async () => {
+  it("opens legacy extension links in My access without opening the wizard", async () => {
     mockAdminWithSetupOpen(2);
     const router = renderApp("/?extend=7");
 
     await screen.findByRole("heading", { name: "My access" });
     await waitFor(() => expect(screen.getByText("Initial setup")).toBeDefined());
-    expect(router.state.location.pathname).toBe("/");
+    expect(router.state.location.href).toBe("/access?extend=7");
     expect(window.sessionStorage.getItem(SETUP_DEFERRED_STORAGE_KEY)).toBeNull();
   });
 });
