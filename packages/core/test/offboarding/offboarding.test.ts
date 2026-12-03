@@ -944,6 +944,7 @@ systems:
         syncTask,
         {
           resolveConnector: () => connector,
+          reconcileConfig: minimalConfig,
           outbox,
           notify: async () => {},
         },
@@ -1094,6 +1095,7 @@ systems:
           },
           syncTask,
           {
+            reconcileConfig: minimalConfig,
             resolveConnector: () => new FakeConnector({ groups: { "/devs": "KC Developers" } }),
             supportsAccountCreation: () => true,
             outbox,
@@ -1518,7 +1520,12 @@ systems:
           retryLimit: 3,
         },
         { id: task.id, operation: "sync_grant", grantId: grant.id } as OutboxTaskFor<"sync_grant">,
-        { resolveConnector: () => connector, outbox, notify: async () => {} },
+        {
+          resolveConnector: () => connector,
+          outbox,
+          notify: async () => {},
+          reconcileConfig: minimalConfig,
+        },
       );
     }
 
@@ -1680,7 +1687,12 @@ systems:
               retryLimit: 3,
             },
             { id: task.id, operation: "sync_grant", grantId } as OutboxTaskFor<"sync_grant">,
-            { resolveConnector: () => connector, outbox, notify: async () => {} },
+            {
+              resolveConnector: () => connector,
+              outbox,
+              notify: async () => {},
+              reconcileConfig: minimalConfig,
+            },
           );
           lastTaskId = task.id;
         }

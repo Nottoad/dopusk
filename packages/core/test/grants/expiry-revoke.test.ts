@@ -14,6 +14,7 @@ describe("core grants expiry, early revoke, and mine", () => {
   let tdb: TestDatabase;
   let boss: PgBoss;
   const clock = new ManualClock("2026-09-01T10:00:00.000Z");
+  const enforceConfig = { systems: [{ code: "exp-sys", reconcileCeiling: "enforce" }] } as const;
 
   let systemId: string;
   let otherSystemId: string;
@@ -118,6 +119,7 @@ describe("core grants expiry, early revoke, and mine", () => {
         .values({
           system_id: systemId,
           code: "exp-ent",
+          reconcile_mode: "enforce",
           name: "Expiry Ent",
           external_ref: JSON.stringify({ object: "/exp" }),
           term_policy: "fixed",
@@ -231,8 +233,8 @@ describe("core grants expiry, early revoke, and mine", () => {
     expect(await countExpiredUnrevokedGrants(tdb.appDb, clock)).toBe(1);
 
     const [runA, runB] = await Promise.all([
-      expireGrants(tdb.appDb, { clock, outbox }),
-      expireGrants(tdb.appDb, { clock, outbox }),
+      expireGrants(tdb.appDb, { clock, outbox, reconcileConfig: enforceConfig }),
+      expireGrants(tdb.appDb, { clock, outbox, reconcileConfig: enforceConfig }),
     ]);
     expect(runA.transitioned + runB.transitioned).toBe(1);
 
@@ -280,48 +282,74 @@ describe("core grants expiry, early revoke, and mine", () => {
     expect(await countExpiredUnrevokedGrants(tdb.appDb, clock)).toBe(1);
   });
 
-  it("does not expire a grant before its exact expiry timestamp", async () => {
-    await clearOpenGrants([entId, sysOwnedEntId, otherEntId]);
-    const outbox = createOutbox({ boss });
-    const t0 = new Date("2026-09-02T10:00:00.000Z");
-    const expiresAt = new Date(t0.getTime() + 5 * 60 * 1000);
-    const localClock = new ManualClock(t0.toISOString());
+  it.each([
+    ["enforce", undefined, "enforce", "revoking", 1],
+    ["global off", "off", "enforce", "revoked", 0],
+    ["system observe", undefined, "observe", "revoked", 0],
+  ] as const)(
+    "expires a grant at its exact expiry timestamp with %s",
+    async (_case, reconcileCeiling, systemCeiling, expectedStatus, expectedTasks) => {
+      await clearOpenGrants([entId, sysOwnedEntId, otherEntId]);
+      const outbox = createOutbox({ boss });
+      const t0 = new Date("2026-09-02T10:00:00.000Z");
+      const expiresAt = new Date(t0.getTime() + 5 * 60 * 1000);
+      const localClock = new ManualClock(t0.toISOString());
 
-    const soonGrant = await tdb.appDb
-      .insertInto("access_grant")
-      .values({
-        person_id: holderPersonId,
-        entitlement_id: entId,
-        origin: "import",
-        status: "active",
-        valid_from: t0,
-        expires_at: expiresAt,
-      })
-      .returning("id")
-      .executeTakeFirstOrThrow();
+      const soonGrant = await tdb.appDb
+        .insertInto("access_grant")
+        .values({
+          person_id: holderPersonId,
+          entitlement_id: entId,
+          origin: "import",
+          status: "active",
+          valid_from: t0,
+          expires_at: expiresAt,
+        })
+        .returning("id")
+        .executeTakeFirstOrThrow();
 
-    localClock.set(new Date(expiresAt.getTime() - 1));
-    const beforeRes = await expireGrants(tdb.appDb, { clock: localClock, outbox });
-    expect(beforeRes.transitioned).toBe(0);
+      const reconcileConfig = {
+        reconcileCeiling,
+        systems: [{ code: "exp-sys", reconcileCeiling: systemCeiling }],
+      };
+      localClock.set(new Date(expiresAt.getTime() - 1));
+      const beforeRes = await expireGrants(tdb.appDb, {
+        clock: localClock,
+        outbox,
+        reconcileConfig,
+      });
+      expect(beforeRes.transitioned).toBe(0);
 
-    const beforeRow = await tdb.appDb
-      .selectFrom("access_grant")
-      .select("status")
-      .where("id", "=", soonGrant.id)
-      .executeTakeFirstOrThrow();
-    expect(beforeRow.status).toBe("active");
+      const beforeRow = await tdb.appDb
+        .selectFrom("access_grant")
+        .select("status")
+        .where("id", "=", soonGrant.id)
+        .executeTakeFirstOrThrow();
+      expect(beforeRow.status).toBe("active");
 
-    localClock.set(expiresAt);
-    const atExpiryRes = await expireGrants(tdb.appDb, { clock: localClock, outbox });
-    expect(atExpiryRes.transitioned).toBe(1);
+      localClock.set(expiresAt);
+      const atExpiryRes = await expireGrants(tdb.appDb, {
+        clock: localClock,
+        outbox,
+        reconcileConfig,
+      });
+      expect(atExpiryRes.transitioned).toBe(1);
 
-    const afterRow = await tdb.appDb
-      .selectFrom("access_grant")
-      .select(["status", "revoke_reason"])
-      .where("id", "=", soonGrant.id)
-      .executeTakeFirstOrThrow();
-    expect(afterRow).toEqual({ status: "revoking", revoke_reason: "expired" });
-  });
+      const afterRow = await tdb.appDb
+        .selectFrom("access_grant")
+        .select(["status", "revoke_reason"])
+        .where("id", "=", soonGrant.id)
+        .executeTakeFirstOrThrow();
+      const tasks = await tdb.appDb
+        .selectFrom("outbox_task")
+        .select("id")
+        .where("grant_id", "=", soonGrant.id)
+        .where("operation", "=", "sync_grant")
+        .execute();
+      expect(tasks).toHaveLength(expectedTasks);
+      expect(afterRow).toEqual({ status: expectedStatus, revoke_reason: "expired" });
+    },
+  );
 
   it("transitions 100 simultaneously expired grants in one run", async () => {
     const outbox = createOutbox({ boss });
@@ -334,6 +362,7 @@ describe("core grants expiry, early revoke, and mine", () => {
         .values({
           system_id: systemId,
           code: `bulk-exp-${i}`,
+          reconcile_mode: "enforce",
           name: `Bulk Exp ${i}`,
           external_ref: JSON.stringify({ object: `/bulk-exp/${i}` }),
         })
@@ -356,7 +385,7 @@ describe("core grants expiry, early revoke, and mine", () => {
       )
       .execute();
 
-    const result = await expireGrants(tdb.appDb, { clock, outbox });
+    const result = await expireGrants(tdb.appDb, { clock, outbox, reconcileConfig: enforceConfig });
     expect(result.transitioned).toBe(100);
 
     const revokingRows = await tdb.appDb
