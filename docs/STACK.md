@@ -32,7 +32,7 @@ Version selection rules:
 | Email | nodemailer **10.6.1** | SMTP delivery for participant emails; `packages/notify` / `worker` only |
 | QR codes | qr **0.7.2** | Zero-dependency, MIT OR Apache-2.0, npm provenance attestation; WireGuard and AmneziaWG profile QR codes are delivered only by email (PNG via `node:zlib` in `worker`, `qr/decode.js` in tests; [ADR-0009](adr/0009-vpn-module.md)) |
 | Testing | `bun test` + `@types/bun` **1.4.5**; `testcontainers` and `@testcontainers/postgresql` **12.2.2**; Vitest **5.1.2** + happy-dom **21.0.4** + `@testing-library/react` **16.3.3** + `@testing-library/dom` **10.4.2** + `msw` **3.0.8**; Playwright **1.65.1** | Test scope per [docs/TESTING.md](TESTING.md) ("Tests — minimum") |
-| Telemetry receiver | Wrangler **4.168.0** | Cloudflare Worker deployment, D1 migrations, generated runtime types, and local integration tests via Wrangler's harness and the existing Node pin |
+| Site and telemetry receiver | Wrangler **4.168.0** | Cloudflare Static Assets deployment for the site, and Cloudflare Worker deployment, D1 migrations, generated runtime types, and local integration tests for the receiver |
 | Linting and commits | Biome **2.6.9**, lefthook **2.2.4**, commitlint **21.3.0** | Conventional Commits + DCO `Signed-off-by` |
 
 ---

@@ -46,7 +46,7 @@ The change log is the list of GitHub Releases: no `CHANGELOG.md`, no release com
    - tags the verified image digest with the version (and `latest` from `main`) without rebuilding it, then checks the digest;
    - packages the chart from the same commit, pushes it to `oci://ghcr.io/nottoad/charts` and attests its provenance;
    - publishes the GitHub Release with the notes, the digests and the verification commands. A release from `main` is marked Latest; a fix of a past series is not;
-   - the published release starts **Site**, which builds dopusk.dev from the tag and deploys it to GitHub Pages; a fix of a past series leaves the site alone.
+   - the published release starts **Site**, which builds dopusk.dev from the tag and deploys it to Cloudflare. A fix of a past series leaves the site alone.
 
 Release runs are serialized; cancelling a run that waits for approval is safe.
 
@@ -102,7 +102,7 @@ Supported series: the latest release. A fix to a past series is the maintainer's
 
 ## The site
 
-**Site** (`.github/workflows/site.yml`) builds and checks dopusk.dev on every pull request and publishes it to GitHub Pages in three cases:
+**Site** (`.github/workflows/site.yml`) builds and checks dopusk.dev on every pull request and publishes the checked build using Wrangler in three cases:
 
 - a release from `main` is published: the site is built from the tag. A fix of a past series leaves the site alone;
 - a push to `main` changes one of the files the site is built from; the `paths` filter of the workflow lists them (see [apps/site/README.md](../apps/site/README.md)). Other pushes to `main` do not start the workflow;
@@ -110,9 +110,18 @@ Supported series: the latest release. A fix to a past series is the maintainer's
 
 So dopusk.dev is the latest release plus the site changes merged into `main` since, and it may show copy for changes that are not released yet.
 
+Cloudflare Workers Static Assets serves the landing pages, demo and custom 404 directly from the build. The site uses the same Wrangler-based deployment as telemetry, with an [assets-only configuration](../apps/site/wrangler.jsonc).
+
 - A new build input joins the `paths` filter in the same pull request.
-- Back to the site of a release: **Run workflow** from its tag. The run uses the workflow file of that tag, so a tag cut without the manual trigger cannot be run.
+- Back to the site of a release: **Run workflow** from a tag that contains the Cloudflare deployment. The run uses the workflow file of that tag.
 - A failed deploy does not touch the release: **Re-run failed jobs** of the Site run.
+
+### One-time Cloudflare setup
+
+1. In the account with the active `dopusk.dev` zone, create a Worker named `dopusk-site`. Creating the Worker requires Workers product-level Admin. See [Workers roles and permissions](https://developers.cloudflare.com/workers/authorization/workers/).
+2. In GitHub, configure the shared `cloudflare` environment to allow deployment from the `main` branch and `v*` tags. Set `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` as environment secrets for that account. The token needs Workers Editor access to `dopusk-site` and must retain the [telemetry deployment permissions](../apps/telemetry/README.md#deployment) if it is shared with that workflow. The site deploy updates the existing Worker. The maintainer attaches the domain separately in Cloudflare.
+3. Run **Site** from `main` and wait for the first successful Cloudflare deploy. In the Cloudflare dashboard, remove the old GitHub Pages DNS records for `dopusk.dev` and open **Workers & Pages → dopusk-site → Settings → Domains & Routes → Add → Custom Domain**. Enter `dopusk.dev`. Cloudflare creates the DNS record and issues the certificate. The maintainer needs Workers Routes Write for the zone to attach the domain. See [Custom Domains](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/).
+4. Verify that `/`, `/ru/` and `/demo/` load over HTTPS and that an unknown path serves the site's 404 page with HTTP status 404. Disable GitHub Pages after verification.
 
 ## One-time setup
 
@@ -120,7 +129,7 @@ The maintainer configures this in the organization and repository settings:
 
 - **Release app.** An organization GitHub App with one repository permission, Contents: Read and write, and no webhook, installed on this repository only. In the `release` environment, set the variable `RELEASE_APP_CLIENT_ID` to the **Client ID** from the app's settings before running the updated workflow. The app's private key goes to the secret `RELEASE_APP_PRIVATE_KEY`.
 - **`release` environment.** Required reviewer: the maintainer. Deployment branches: `main` and `release/*`.
-- **`github-pages` environment.** Deployment branches and tags: branch `main` (push and manual runs) and tag `v*` (release runs). No required reviewers: a release is already approved, and a push to `main` is a merged pull request.
+- **`cloudflare` environment.** See [One-time Cloudflare setup](#one-time-cloudflare-setup).
 - **Tag rulesets.**
   - Creation of `v*`: bypass for the release app only, with no administrator bypass, so a release tag has one path.
   - Update, deletion and non-fast-forward of `v*`: no bypass.
