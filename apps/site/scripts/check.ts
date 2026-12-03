@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { REPO_URL, SITE_URL } from "../src/render.ts";
@@ -17,7 +18,6 @@ const REPO_FILE_RE = new RegExp(`^${REPO_URL}/(blob|tree)/main/([^#?]+)(?:#(.+))
 const RESOURCE_ATTRS: Record<string, string[]> = {
   img: ["src", "srcset"],
   source: ["src", "srcset"],
-  script: ["src"],
   iframe: ["src"],
   video: ["src", "poster"],
   audio: ["src"],
@@ -61,19 +61,30 @@ function distFile(path: string): string {
 async function scanPage(
   page: string,
   html: string,
-): Promise<{ ids: Set<string>; refs: Ref[]; jsonLdErrors: string[]; seoErrors: string[] }> {
+): Promise<{ ids: Set<string>; refs: Ref[]; errors: string[] }> {
   const ids = new Set<string>();
   const refs: Ref[] = [];
-  const jsonLdErrors: string[] = [];
-  const seoErrors: string[] = [];
+  const errors: string[] = [];
+  const policies: string[] = [];
+  const themeScripts: string[] = [];
   let h1Count = 0;
-  let inJsonLd = false;
-  let jsonLdBuffer = "";
+  let inHead = false;
+  let stylesheetSeen = false;
+  let inScript = false;
+  let scriptBody = "";
 
   const add = (url: string | null, resource: boolean) => {
     if (url) refs.push({ page, url: url.trim(), resource });
   };
   await new HTMLRewriter()
+    .on("head", {
+      element(el) {
+        inHead = true;
+        el.onEndTag(() => {
+          inHead = false;
+        });
+      },
+    })
     .on("*", {
       element(el) {
         const id = el.getAttribute("id");
@@ -81,48 +92,64 @@ async function scanPage(
         const tag = el.tagName.toLowerCase();
         if (tag === "h1") h1Count += 1;
         if (tag === "script") {
-          const type = el.getAttribute("type")?.trim().toLowerCase() ?? "";
+          const type = el.getAttribute("type");
           const src = el.getAttribute("src");
-          if (type === "application/ld+json" && !src) {
-            inJsonLd = true;
-            jsonLdBuffer = "";
+          const jsonLd = type?.trim().toLowerCase() === "application/ld+json";
+          if (src !== null || (!jsonLd && (type !== null || el.hasAttribute("nomodule")))) {
+            errors.push(`dist/${page}: expected an inline theme script or JSON-LD`);
+          } else {
+            if (!jsonLd && (!inHead || policies.length !== 1 || stylesheetSeen)) {
+              errors.push(
+                `dist/${page}: the theme script must be in <head> after CSP and before CSS`,
+              );
+            }
+            inScript = true;
+            scriptBody = "";
             el.onEndTag(() => {
-              inJsonLd = false;
+              inScript = false;
+              if (!jsonLd) {
+                themeScripts.push(scriptBody);
+                return;
+              }
               try {
-                const parsed: unknown = JSON.parse(jsonLdBuffer);
+                const parsed: unknown = JSON.parse(scriptBody);
                 if (
                   typeof parsed !== "object" ||
                   parsed === null ||
                   !("@context" in parsed) ||
                   !("@type" in parsed)
                 ) {
-                  jsonLdErrors.push(`dist/${page}: JSON-LD must define @context and @type`);
+                  errors.push(`dist/${page}: JSON-LD must define @context and @type`);
                 }
               } catch (err) {
                 const msg = err instanceof Error ? err.message : String(err);
-                jsonLdErrors.push(`dist/${page}: invalid JSON-LD (${msg})`);
+                errors.push(`dist/${page}: invalid JSON-LD (${msg})`);
               }
             });
-          } else {
-            refs.push({ page, url: "<script>", resource: true });
           }
         }
         if (tag === "img") {
           if (!el.getAttribute("alt")?.trim()) {
-            seoErrors.push(`dist/${page}: <img> missing non-empty alt`);
+            errors.push(`dist/${page}: <img> missing non-empty alt`);
           }
           const w = Number(el.getAttribute("width"));
           const h = Number(el.getAttribute("height"));
           if (!Number.isInteger(w) || w <= 0 || !Number.isInteger(h) || h <= 0) {
-            seoErrors.push(`dist/${page}: <img> missing positive integer width/height`);
+            errors.push(`dist/${page}: <img> missing positive integer width/height`);
           }
         }
         if (tag === "a") add(el.getAttribute("href"), false);
+        if (tag === "style") stylesheetSeen = true;
         if (tag === "link") {
           const rel = el.getAttribute("rel") ?? "";
+          if (/\bstylesheet\b/i.test(rel)) stylesheetSeen = true;
           add(el.getAttribute("href"), !/\b(?:canonical|alternate)\b/.test(rel));
         }
         if (tag === "meta") {
+          if (el.getAttribute("http-equiv")?.toLowerCase() === "content-security-policy") {
+            if (!inHead) errors.push(`dist/${page}: the CSP must be in <head>`);
+            policies.push(el.getAttribute("content") ?? "");
+          }
           const key = el.getAttribute("property") ?? el.getAttribute("name") ?? "";
           if (/^(?:og:url|og:image|twitter:image)$/.test(key)) {
             add(el.getAttribute("content"), true);
@@ -137,15 +164,34 @@ async function scanPage(
         }
       },
       text(chunk) {
-        if (inJsonLd) jsonLdBuffer += chunk.text;
+        if (inScript) scriptBody += chunk.text;
       },
     })
     .transform(new Response(html))
     .text();
   if (h1Count !== 1) {
-    seoErrors.push(`dist/${page}: expected 1 <h1>, found ${h1Count}`);
+    errors.push(`dist/${page}: expected 1 <h1>, found ${h1Count}`);
   }
-  return { ids, refs, jsonLdErrors, seoErrors };
+  const [policy] = policies;
+  const scriptDirectives = policy
+    ?.split(";")
+    .map((directive) => directive.trim())
+    .filter((directive) => /^script-src(?:-elem|-attr)?(?:\s|$)/i.test(directive));
+  const [scriptDirective = ""] = scriptDirectives ?? [];
+  const allowedHash = /^script-src\s+'sha256-([A-Za-z0-9+/]{43}=)'$/.exec(scriptDirective)?.[1];
+  if (policies.length !== 1 || scriptDirectives?.length !== 1 || !allowedHash) {
+    errors.push(`dist/${page}: the CSP must allow exactly one SHA-256 script hash`);
+  }
+  const [themeScript] = themeScripts;
+  if (themeScripts.length !== 1 || !themeScript?.trim()) {
+    errors.push(`dist/${page}: expected exactly one executable inline theme script`);
+  } else if (
+    allowedHash &&
+    createHash("sha256").update(themeScript).digest("base64") !== allowedHash
+  ) {
+    errors.push(`dist/${page}: the CSP hash does not match the inline theme script`);
+  }
+  return { ids, refs, errors };
 }
 
 function isFile(path: string): boolean {
@@ -218,17 +264,14 @@ async function main(): Promise<string[]> {
     .map((f) => relative(distDir, f).replaceAll("\\", "/"))
     .filter((f) => !f.startsWith(`${DEMO_DIR}/`));
   for (const file of files.filter((f) => f.endsWith(".js") || f.endsWith(".mjs"))) {
-    errors.push(`dist/${file}: the site ships no script`);
+    errors.push(`dist/${file}: the site permits only the inline theme script`);
   }
 
-  const pages = new Map<
-    string,
-    { ids: Set<string>; refs: Ref[]; jsonLdErrors: string[]; seoErrors: string[] }
-  >();
+  const pages = new Map<string, Awaited<ReturnType<typeof scanPage>>>();
   for (const page of files.filter((f) => f.endsWith(".html"))) {
     const scanned = await scanPage(page, readFileSync(join(distDir, page), "utf8"));
     pages.set(page, scanned);
-    errors.push(...scanned.jsonLdErrors, ...scanned.seoErrors);
+    errors.push(...scanned.errors);
   }
 
   const sitemap = readFileSync(join(distDir, "sitemap.xml"), "utf8");
@@ -257,10 +300,6 @@ async function main(): Promise<string[]> {
   ]) {
     checked += 1;
     const where = `dist/${ref.page}`;
-    if (ref.url === "<script>") {
-      errors.push(`${where}: <script> element; the page CSP forbids scripts`);
-      continue;
-    }
     if (ref.url.startsWith("#")) {
       if (!pages.get(ref.page)?.ids.has(ref.url.slice(1))) {
         errors.push(`${where}: anchor ${ref.url} has no element with that id`);
@@ -301,7 +340,9 @@ async function main(): Promise<string[]> {
   }
 
   if (errors.length === 0) {
-    console.log(`site:check: ${pages.size} pages, ${checked} links and resources checked`);
+    console.log(
+      `site:check: ${pages.size} page CSP hashes and ${checked} links and resources checked`,
+    );
   }
   return errors;
 }
