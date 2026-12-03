@@ -64,9 +64,7 @@ class StubApplyConnector implements Connector<KeycloakExternalRef> {
     "sample-app:sample-writer",
   ]);
   readonly ensureCalls: KeycloakExternalRef[] = [];
-  readonly membership = new FakeConnector({
-    accounts: [{ externalId: "apply-member", login: "apply.member" }],
-  });
+  readonly membership = new FakeConnector();
   nextError: ConnectorError | null = null;
 
   constructor(schema: ConnectorSchema<KeycloakExternalRef>) {
@@ -861,8 +859,82 @@ describe("worker apply_entitlement handler", () => {
     expect(glResult.result).toEqual({ result: "skipped" });
   }, 20_000);
 
+  for (const reason of ["system_ceiling", "global_ceiling"] as const) {
+    it(`skips queued automatic apply under ${reason} and permits manual enforcement`, async () => {
+      await worker.stop();
+      const observedConfig =
+        reason === "system_ceiling"
+          ? {
+              ...config,
+              systems: config.systems.map((system) =>
+                system.code === "keycloak-main"
+                  ? { ...system, reconcileCeiling: "observe" as const }
+                  : system,
+              ),
+            }
+          : { ...config, reconcileCeiling: "observe" as const };
+      try {
+        await startApplyWorker(observedConfig);
+        const entitlement = await addKeycloakGroup(reason.replaceAll("_", "-"));
+        await refreshKeycloak();
+        expect(await applyTasks(entitlement.id)).toEqual([]);
+        const drift = await objectDrift(entitlement.id);
+        const task = await tdb.appDb.transaction().execute((trx) =>
+          enqueueOutboxTask(trx, apiBoss, {
+            operation: "apply_entitlement",
+            entitlementId: entitlement.id,
+            revision: entitlement.revision,
+            requestedBy: null,
+          }),
+        );
+        expect(await waitForTaskDoneOrFailed(tdb, task.id)).toMatchObject({
+          status: "done",
+          result: { result: "skipped", reason },
+        });
+        expect(kcConnector.groups.has(entitlement.object)).toBe(false);
+        expect(
+          await getEntitlementDetail(tdb.appDb, adminActor, Number(entitlement.id), catalogOptions),
+        ).toMatchObject({ applyState: "not_needed" });
+        expect(await objectDrift(entitlement.id)).toMatchObject({
+          last_error: null,
+          resolution: null,
+        });
+        const skipped = await tdb.appDb
+          .selectFrom("audit_event")
+          .select("details")
+          .where("action", "=", AUDIT_ACTION.DRIFT_ENFORCE_SKIPPED)
+          .where("object_type", "=", AUDIT_OBJECT_TYPE.DRIFT_EVENT)
+          .where("object_id", "=", drift.id)
+          .executeTakeFirstOrThrow();
+        expect(skipped.details).toMatchObject({
+          operation: "apply_entitlement",
+          effectiveMode: "observe",
+          skipReason: reason,
+        });
+
+        kcConnector.groups.set(entitlement.object, {
+          realmRoles: new Set(["app-viewer"]),
+          clientRoles: new Set(),
+        });
+        const manual = await enforceDrift(tdb.appDb, adminActor, Number(drift.id), {
+          ...catalogOptions,
+          config: observedConfig,
+        });
+        expect(await waitForTaskDoneOrFailed(tdb, String(manual.taskId))).toMatchObject({
+          status: "done",
+          result: { result: "already" },
+        });
+        expect(await objectDrift(entitlement.id)).toMatchObject({ resolution: "disappeared" });
+      } finally {
+        await worker.stop();
+        await startApplyWorker(config);
+      }
+    }, 30_000);
+  }
+
   it("recreates a deleted group before re-granting membership from the next snapshot", async () => {
     const entitlement = await addKeycloakGroup("recreate-group");
+    kcConnector.membership.accounts.set("apply-member", "apply.member");
     const person = await tdb.appDb
       .insertInto("person")
       .values({ login: "apply.member", full_name: "Apply Member", status: "active" })
@@ -991,72 +1063,4 @@ describe("worker apply_entitlement handler", () => {
       .executeTakeFirstOrThrow();
     expect(resolved.details).toMatchObject({ result: "changed" });
   }, 30_000);
-
-  for (const reason of ["system_ceiling", "global_ceiling"] as const) {
-    it(`skips queued automatic apply under ${reason} and permits manual enforcement`, async () => {
-      await worker.stop();
-      const observedConfig =
-        reason === "system_ceiling"
-          ? {
-              ...config,
-              systems: config.systems.map((system) =>
-                system.code === "keycloak-main"
-                  ? { ...system, reconcileCeiling: "observe" as const }
-                  : system,
-              ),
-            }
-          : { ...config, reconcileCeiling: "observe" as const };
-      await startApplyWorker(observedConfig);
-      const entitlement = await addKeycloakGroup(reason.replaceAll("_", "-"));
-      await refreshKeycloak();
-      expect(await applyTasks(entitlement.id)).toEqual([]);
-      const drift = await objectDrift(entitlement.id);
-      const task = await tdb.appDb.transaction().execute((trx) =>
-        enqueueOutboxTask(trx, apiBoss, {
-          operation: "apply_entitlement",
-          entitlementId: entitlement.id,
-          revision: entitlement.revision,
-          requestedBy: null,
-        }),
-      );
-      expect(await waitForTaskDoneOrFailed(tdb, task.id)).toMatchObject({
-        status: "done",
-        result: { result: "skipped", reason },
-      });
-      expect(kcConnector.groups.has(entitlement.object)).toBe(false);
-      expect(
-        await getEntitlementDetail(tdb.appDb, adminActor, Number(entitlement.id), catalogOptions),
-      ).toMatchObject({ applyState: "not_needed" });
-      expect(await objectDrift(entitlement.id)).toMatchObject({
-        last_error: null,
-        resolution: null,
-      });
-      const skipped = await tdb.appDb
-        .selectFrom("audit_event")
-        .select("details")
-        .where("action", "=", AUDIT_ACTION.DRIFT_ENFORCE_SKIPPED)
-        .where("object_type", "=", AUDIT_OBJECT_TYPE.DRIFT_EVENT)
-        .where("object_id", "=", drift.id)
-        .executeTakeFirstOrThrow();
-      expect(skipped.details).toMatchObject({
-        operation: "apply_entitlement",
-        effectiveMode: "observe",
-        skipReason: reason,
-      });
-
-      kcConnector.groups.set(entitlement.object, {
-        realmRoles: new Set(["app-viewer"]),
-        clientRoles: new Set(),
-      });
-      const manual = await enforceDrift(tdb.appDb, adminActor, Number(drift.id), {
-        ...catalogOptions,
-        config: observedConfig,
-      });
-      expect(await waitForTaskDoneOrFailed(tdb, String(manual.taskId))).toMatchObject({
-        status: "done",
-        result: { result: "already" },
-      });
-      expect(await objectDrift(entitlement.id)).toMatchObject({ resolution: "disappeared" });
-    }, 30_000);
-  }
 });
