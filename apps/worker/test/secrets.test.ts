@@ -168,6 +168,7 @@ describe("worker secret expiry schedule", () => {
         KC_IDP_SECRET: idpSecret,
         KC_SEC_SECRET: secondarySecret,
         GITLAB_MAIN_TOKEN: gitlabToken,
+        GITHUB_APP_PRIVATE_KEY: "github-test-key",
       },
       {
         profile: "worker",
@@ -206,6 +207,14 @@ systems:
       baseUrl: ${gitlabStub.url}
     secrets:
       tokenEnv: GITLAB_MAIN_TOKEN
+  - code: github-app
+    name: GitHub
+    type: github
+    connection:
+      org: example
+      clientId: Iv1.example
+    secrets:
+      privateKeyEnv: GITHUB_APP_PRIVATE_KEY
 notify:
   channels:
     - name: ops
@@ -286,6 +295,15 @@ notify:
         'dopusk_secret_expiry_date_missing{system="keycloak-secondary",credential="client_secret"}',
       ),
     ).toMatch(/ 1$/);
+    expect(
+      metricLine(
+        metrics,
+        'dopusk_connector_secret_rejected_total{system="github-app",credential="app_private_key"}',
+      ),
+    ).toMatch(/ 0$/);
+    expect(
+      metricLine(metrics, 'dopusk_secret_expiry_date_missing{system="github-app"'),
+    ).toBeUndefined();
     expect(await notificationRows("secret.expiring")).toHaveLength(0);
   });
 

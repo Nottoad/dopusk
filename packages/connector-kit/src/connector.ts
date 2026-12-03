@@ -24,6 +24,7 @@ export interface ConnectorSchema<TRef extends ExternalRef = ExternalRef> {
   readonly accountDirectory?: "external" | "derived";
   readonly credentialLabel?: string;
   readonly credentialName?: string;
+  readonly credentialExpires?: boolean;
   readonly supportsCredentialExpiryLookup?: boolean;
   readonly supportsGroupImport?: boolean;
   readonly requiresDirectMembershipForEnforce?: boolean;

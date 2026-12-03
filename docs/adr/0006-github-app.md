@@ -25,8 +25,10 @@ connection to a GitHub user and inherits that user's organization access.
    `privateKeyEnv`. The worker signs an RS256 JWT with WebCrypto and requests an
    installation token limited to **Members: read** for reads. The worker requests
    a separate **Members: write** token for membership changes. It caches both in
-   memory and refreshes them before expiry. Rotate the key by replacing the worker secret,
-   restarting the worker, checking the connection and retiring the previous key.
+   memory and refreshes them before expiry. The private key has no expiry date.
+   The worker monitors key rejection and excludes the key from expiry checks.
+   Rotate the key by replacing the worker secret, restarting the worker,
+   checking the connection and retiring the previous key.
    [Signing GitHub App JWTs](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-json-web-token-jwt-for-a-github-app)
 3. **Scoped direct snapshots.** The connector reads organization members, including
    owners, and direct members of the configured teams. Omit `scope.teams` to

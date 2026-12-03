@@ -171,6 +171,9 @@ async function checkSecretExpiries(
   const secretValues = deps.secretValues ?? [];
 
   for (const system of deps.config.systems) {
+    if (getConnectorSchema(system.type)?.credentialExpires === false) {
+      continue;
+    }
     const credential = credentialOf(system);
     const attributes = { system: system.code, credential: credential.label };
     const expiresAt = await resolveExpiry(deps, system, logger, secretValues, options.notify);
