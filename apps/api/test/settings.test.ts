@@ -156,7 +156,10 @@ describe("Settings HTTP API (/api/admin/settings and /api/settings/effective)", 
     if (!keycloak) throw new Error("Missing Keycloak test system");
     const app = createSettingsTestApp(
       { admin: adminActor },
-      { ...config, systems: [keycloak, { ...keycloak, code: "constructor", name: "Construction" }] },
+      {
+        ...config,
+        systems: [keycloak, { ...keycloak, code: "constructor", name: "Construction" }],
+      },
     );
     const request = (path: string, method = "GET", body?: unknown) =>
       app.handle(
