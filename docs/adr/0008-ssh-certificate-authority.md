@@ -1,0 +1,65 @@
+# ADR-0008: SSH Access Through a Built-In Certificate Authority
+
+- **Status:** Accepted
+- **Date:** 2026-12-03
+
+## Context
+
+Teams need approved, time-bound, auditable SSH access to servers without managing static user keys on hosts, installing host agents, or deploying a separate certificate authority service. Under the boundary in [ADOPTION.md](../ADOPTION.md), `dopusk` owns approvals, durations, revocation, and audit history, while infrastructure-as-code (IaC) owns host inventory, local Unix accounts, and `sudo` rules.
+
+In `dopusk`, only `worker` receives connector secrets, PostgreSQL stores no secrets, and `api` never signs or calls external target APIs directly ([ARCHITECTURE.md](../ARCHITECTURE.md)). Two architectural constraints require an explicit decision for SSH:
+
+1. `dopusk` normally stays out of the sign-in path of target systems, so an outage does not block already-granted access. Short-lived SSH certificates trade that guarantee after certificate expiry for bounded revocation delay without host agents or mandatory revocation lists.
+2. Directory connectors add no database tables or outbox operations, whereas SSH certificate issuance needs an issuance job and an immutable record linking host log serial numbers to grants and approvals.
+
+## Decision
+
+1. **Built-in Ed25519 CA in `worker`.** Each `ssh-ca` target system represents one trust zone (for example, `ssh-prod` or `ssh-stage`) with its own Ed25519 CA key pair. Configuration validation rejects duplicate `caPublicKey` values across systems so principals from one zone cannot open hosts in another. The CA private key is injected into `worker` alone through `systems[].secrets.caPrivateKeyEnv` using the existing secret-resolution and log-redaction path. It accepts unencrypted OpenSSH (`openssh-key-v1`) or PKCS#8 PEM keys and rejects encrypted keys so no second passphrase secret is introduced. `check()` derives the public key from `caPrivateKeyEnv`, verifies it against `caPublicKey`, refuses to sign on mismatch, and signals `secret.rejected`. Because a CA holds no remote directory state to reconcile, `reconcileCeiling` must be `"off"`; `observe` and `enforce` are rejected during configuration validation.
+2. **First-party WebCrypto signing without new libraries.** OpenSSH user certificate serialization (format `v01` per `PROTOCOL.certkeys` and `draft-ietf-sshm-cert-03`), user public key parsing, and unencrypted OpenSSH private key decoding are implemented in-package (~150–200 lines) on WebCrypto (`crypto.subtle`), adding no library outside [STACK.md](../STACK.md). User public keys are restricted to an allowlist: `ssh-ed25519`, `ecdsa-sha2-nistp256`, `ecdsa-sha2-nistp384`, `ecdsa-sha2-nistp521`, OpenSSH FIDO/SK Ed25519 and ECDSA P-256 keys (`sk-ssh-ed25519`, `sk-ecdsa-sha2-nistp256`), and `ssh-rsa` of at least 3072 bits, up to 16 KiB. `ssh-dss`, shorter RSA keys, and private keys are rejected in the browser before submission and again on the server without logging or echoing the submitted input. The signer sits behind an internal async interface (`{ publicKey; sign(data): Promise<Uint8Array> }`) so KMS-backed signers can be added later without changing certificate format or stored data.
+3. **Catalog model: host group × local username = principal.** A catalog item's `external_ref.object` has the form `<group>.<login>` (for example, `web-prod.deploy`), where `<group>` matches `^[a-z0-9][a-z0-9-]{0,62}$` and `<login>` matches `^[a-z_][a-z0-9_-]{0,31}$` (non-empty, no whitespace, no wildcards). That exact string is encoded as the certificate principal. `connection.forbiddenLogins` defaults to `["root"]`; privileged Unix accounts use the existing `approval_class: privileged` two-approver rule. Host groups are names, not an inventory: `dopusk` stores no list of hosts, and IaC binds hosts to groups via `AuthorizedPrincipalsFile`. Grants follow the standard request, approval, duration, and revocation lifecycle; `grant` and `revoke` make no network calls, and `ensureAccount` returns a derived account matching the person's login.
+4. **Issuance bounds and transactional audit.** `dopusk` issues one user certificate per `(person, system)` containing the person's selected (by default, all active) principals in that system, avoiding OpenSSH `MaxAuthTries` exhaustion when a person holds multiple grants. `api` validates the request and enqueues `issue_ssh_certificate` through the transactional outbox ("task + poll"); `worker` executes issuance in one database transaction:
+   - locks `person` then grants (`FOR UPDATE`, matching offboarding lock order) and re-verifies that the person and every selected grant are `active` and unexpired;
+   - requires at least one principal in both application code and `CHECK (cardinality(principals) > 0)` (OpenSSH treats an empty principal list as matching any principal);
+   - bounds validity so a certificate never outlives its grant: `validAfter = now - 5m` (clock-skew margin via `Clock`) and `validBefore = min(now + certTtl, min(expires_at of selected grants))`, where `certTtl` defaults to `8h` and is capped at `24h`;
+   - allocates a monotonic `serial` (`key_id = dopusk:<login>:<serial>`), sets `extensions` (default `["permit-pty"]`, with agent, port, and X11 forwarding disabled by default) and optional `sourceAddresses` (`source-address` critical option), signs the certificate, inserts into append-only `ssh_certificate` and `ssh_certificate_grant` tables (`INSERT, SELECT` only for `dopusk_app`), records `audit_event` (`ssh_certificate.issued`), and completes the task.
+
+   Certificates are public artifacts; user private keys never leave the user's machine.
+5. **First-release scope and deferred features.** The first SSH release provides certificate issuance through the web panel (**My access** dialog, certificate history in **People**, and admin lookup by serial) and uses short-lived certificates as the revocation mechanism. Revoking a grant, reaching grant expiry, or offboarding immediately prevents new certificate issuance; an already-issued certificate stays valid only until `validBefore` (at most `certTtl` and never past grant `expires_at`). The client CLI (`dopusk ssh` with OAuth device flow) and Key Revocation Lists (KRL) are deferred to later releases.
+6. **Explicit exceptions to [ARCHITECTURE.md](../ARCHITECTURE.md).**
+   - **Out of the sign-in path:** An already-issued certificate works during a `dopusk` outage until `validBefore`, but starting a new SSH session after certificate expiry requires `api`, `worker`, and PostgreSQL to be available. Mitigations: the `8h` default TTL covers a workday, and installations maintain break-glass access outside `dopusk` through IaC-managed static emergency keys.
+   - **Schema and outbox boundary:** Unlike pure directory connectors, `ssh-ca` adds the `issue_ssh_certificate` outbox operation (nine total) and the append-only `ssh_certificate`, `ssh_certificate_grant`, and `ssh_certificate_serial_seq` schema objects to link every host authentication log entry to its grants and approvals.
+7. **CA rotation and compromise.** Planned rotation is tracked via `secretExpiresAt` (30-day and 7-day reminders) and `additionalTrustedKeys`: add the new CA public key to `additionalTrustedKeys` and roll out `TrustedUserCAKeys` to hosts through IaC; promote the new key to `caPublicKey`, move the previous key to `additionalTrustedKeys`, replace `caPrivateKeyEnv`, and restart `worker` (`check()` confirms the match); remove the retired key from hosts and configuration after `certTtl`. On suspected CA compromise, remove the compromised public key from `TrustedUserCAKeys` on hosts through IaC immediately — which stops every certificate signed by it — and deploy a fresh CA key pair without waiting. Separate CAs per zone limit blast radius.
+
+## One-Time Host Setup
+
+Each host managed by IaC installs one static OpenSSH drop-in, the zone's CA public key file, and one principals file per local Unix account:
+
+```text
+# /etc/ssh/sshd_config.d/40-dopusk.conf
+TrustedUserCAKeys /etc/ssh/dopusk_user_ca.pub
+AuthorizedPrincipalsFile /etc/ssh/auth_principals/%u
+# Only if optional KRL support is enabled later:
+# RevokedKeys /etc/ssh/dopusk_revoked.krl
+```
+
+- `/etc/ssh/dopusk_user_ca.pub` lists `caPublicKey` and any `additionalTrustedKeys`, one key per line, enabling zero-downtime CA rotation (`sshd_config(5)`).
+- `/etc/ssh/auth_principals/<login>` (`root:root`, mode `0644`) lists the `<group>.<login>` principals authorized on that host (for example, `web-prod.deploy`).
+- `AuthorizedPrincipalsFile` is mandatory. Without it, `sshd` checks whether the target Unix username appears directly in the certificate's principals. Because `dopusk` principals always carry a group prefix (`<group>.<login>`), omitting the file fails closed rather than accepting the certificate.
+- Local Unix accounts and `sudo` rules stay in IaC. Operators verify host configuration with `sshd -t` and `sshd -T`, and inspect issued certificates with `ssh-keygen -L -f <cert>`. Host authentication logs record `key_id` (`dopusk:<login>:<serial>`), tying each SSH session directly to the certificate record and its approvals in `dopusk`.
+
+## Rejected Alternatives
+
+- **External SSH CA (Vault SSH, step-ca) or host agents.** Rejected because it requires operating an external CA stack or deploying agents on every server, adding failure modes and credential synchronization outside `dopusk`. Revisit only if an installation already standardizes on an external SSH CA and wants `dopusk` to manage roles there rather than sign locally.
+- **Separate signing process (`dopusk ssh-signer`).** Rejected for the first release because it adds another deployment, queue, `NetworkPolicy`, and operational failure point while `worker` already holds administrative secrets for Keycloak, GitLab, and database targets. Revisit if installations require isolating the CA private key in a process with no outbound access to external system APIs.
+- **KMS-backed signing (Vault Transit, AWS KMS, Cloud KMS).** Rejected for the first release because it introduces per-provider signing code, runtime dependence on KMS availability during issuance, and (for cloud SDKs) extra dependencies. Revisit when installations require HSM-confined CA keys and KMS-side signing audit logs; the internal async signer interface allows adding a KMS backend later without changing certificate format, database schema, or host configuration.
+- **Long-lived certificates matching grant duration with mandatory KRL.** Rejected as the default because an unreadable or corrupt `RevokedKeys` file causes `sshd` to reject key authentication for all users (`sshd_config(5)`), and every host would require a periodic KRL download timer. Revisit as an optional KRL endpoint (`GET /api/ssh/krl/<system>`) for installations that need revocation faster than `certTtl`.
+- **Third-party JavaScript SSH certificate library (`sshpk`).** Rejected because `sshpk` is unmaintained (last release roughly three years old) and absent from [STACK.md](../STACK.md). Roughly 150–200 lines of first-party encoding over WebCrypto avoids an unmaintained cryptographic dependency inside `worker`.
+
+## Consequences
+
+- Target hosts require only a one-time static OpenSSH configuration via IaC, with no host agents and no outbound network path to `dopusk`.
+- Starting a new SSH session after certificate expiry depends on `dopusk` availability (`api`, `worker`, and PostgreSQL); break-glass SSH access remains outside `dopusk` in IaC.
+- Manual revocation and offboarding stop new certificate issuance immediately, while previously issued certificates remain valid until `validBefore` (at most `certTtl` <= `24h`, and never past grant `expires_at`) until optional KRL support is added.
+- A `worker` compromise exposes the CA private key alongside other connector credentials (mitigated by per-zone CAs, short TTL, `root` forbidden by default, forwarding extensions disabled, and immediate host-side key removal on compromise). A compromise of the shared `dopusk_app` database role can fabricate an active grant to obtain a certificate — the same residual risk documented for all connectors in [ARCHITECTURE.md](../ARCHITECTURE.md).
+- Certificate TTL in hours is independent of grant duration (currently in days). When hourly grant durations are added later, `validBefore <= expires_at` enforces tighter bounds with no changes to SSH issuance.
+- Follow-up updates to [ARCHITECTURE.md](../ARCHITECTURE.md) (out-of-the-sign-in-path exception, nine outbox operations, known limitations) and [TESTING.md](../TESTING.md) (canonical SSH test criteria) accompany the `#88` implementation sequence.
