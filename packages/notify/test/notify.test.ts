@@ -19,6 +19,16 @@ const SAMPLE_EXPIRES = "2027-02-25T00:00:00.000Z";
 function makeSampleEvents(): NotifyEventInput[] {
   return [
     {
+      event: "vpn.profile_failed",
+      dedupeKey: "evt-vpn-profile",
+      payload: {
+        entitlementId: "301",
+        resource: "Example VPN",
+        occurredAt: SAMPLE_DATE,
+        reasonCode: "smtp_rejected",
+      },
+    },
+    {
       event: "request.awaiting_approval",
       dedupeKey: "evt-1",
       payload: {

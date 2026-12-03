@@ -191,6 +191,7 @@ describe("core outbox and worker runner", () => {
           priority: 5,
           requestedBy: personId,
         },
+        { operation: "issue_vpn_profile", grantId },
         { operation: "ensure_account", personId, systemId, inviteOnly: true },
         { operation: "disable_account", personId, systemId, priority: 10 },
         { operation: "apply_entitlement", entitlementId, revision: 1 },
@@ -226,6 +227,7 @@ describe("core outbox and worker runner", () => {
       expect(actual.map((row) => row.idempotency_key).sort()).toEqual(
         [
           `sync_grant:${grantId}:pending:perpetual`,
+          `issue_vpn_profile:${grantId}`,
           `ensure_account:${personId}:${systemId}:invite`,
           `disable_account:${personId}:${systemId}`,
           `apply_entitlement:${entitlementId}:1`,
