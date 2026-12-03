@@ -16,11 +16,34 @@ import {
 } from "@dopusk/contract/testing";
 import { HttpResponse, http } from "msw";
 import { getMockScenario } from "./controller";
-import { submitMockGrantLevel } from "./grantLevels";
+import { getMockAccessLevels, submitMockGrantLevel } from "./grantLevels";
+import {
+  kubernetesMockEntitlement,
+  kubernetesMockGrantId,
+  kubernetesMockPrefix,
+} from "./kubernetes";
 import { getMockGrantLevelChange } from "./requestsHandlers";
 import { getMockActor } from "./sessionHandlers";
 
 const INITIAL_ACTIVE_GRANTS: readonly MyGrant[] = [
+  {
+    id: kubernetesMockGrantId,
+    entitlement: {
+      id: kubernetesMockEntitlement.id,
+      code: kubernetesMockEntitlement.code,
+      name: kubernetesMockEntitlement.name,
+      approvalClass: kubernetesMockEntitlement.approvalClass,
+      term: kubernetesMockEntitlement.term,
+    },
+    system: kubernetesMockEntitlement.system,
+    status: "active",
+    level: kubernetesMockEntitlement.externalRef.level,
+    validFrom: MOCK_NOW,
+    approvedBy: [createSecondPersonSummary()],
+    origin: "request",
+    canExtend: false,
+    canChangeLevel: true,
+  },
   {
     id: 101,
     entitlement: {
@@ -306,7 +329,7 @@ const INITIAL_HISTORY_GRANTS: readonly MyGrant[] = [
   }),
 ];
 
-export function createMyAccessMockHandlers(
+export function createMyAccessMock(
   getEntitlement: (id: number) => AdminEntitlementDetail | undefined,
 ) {
   let activeGrants: MyGrant[] = INITIAL_ACTIVE_GRANTS.map((g) => ({ ...g }));
@@ -315,7 +338,7 @@ export function createMyAccessMockHandlers(
   let nextRequestId = 215;
   let nextItemId = 510;
 
-  return [
+  const handlers = [
     http.get("*/api/grants/mine", ({ request }) => {
       if (getMockScenario() !== "default") return undefined;
       const sp = new URL(request.url).searchParams;
@@ -328,11 +351,22 @@ export function createMyAccessMockHandlers(
       const slice = all.slice(offset, offset + limit).map((grant) => {
         if (isHistory) return grant;
         const { level, pending } = getMockGrantLevelChange(grant.id);
+        const currentLevel = level ?? grant.level;
+        const isKubernetes = grant.system.code === kubernetesMockEntitlement.system.code;
+        const entitlement = isKubernetes ? getEntitlement(grant.entitlement.id) : undefined;
+        const hasAlternativeLevel = isKubernetes
+          ? entitlement?.retired === false &&
+            (getMockAccessLevels(entitlement)?.levels.some((option) => option !== currentLevel) ??
+              false)
+          : grant.canChangeLevel;
         return {
           ...grant,
-          level: level ?? grant.level,
+          level: currentLevel,
+          ...(grant.status === "active" && isKubernetes
+            ? { kubernetesUsername: `${kubernetesMockPrefix}demo-${getMockActor().person.id}` }
+            : {}),
           canChangeLevel:
-            grant.canChangeLevel &&
+            hasAlternativeLevel &&
             grant.status === "active" &&
             !pending &&
             grant.pendingExtensionItemId === undefined,
@@ -524,4 +558,14 @@ export function createMyAccessMockHandlers(
       });
     }),
   ];
+
+  return {
+    handlers,
+    getKubernetesGrant() {
+      const grant = activeGrants.find(({ id }) => id === kubernetesMockGrantId);
+      if (!grant) return undefined;
+      const { level } = getMockGrantLevelChange(grant.id);
+      return { ...grant, level: level ?? grant.level };
+    },
+  };
 }

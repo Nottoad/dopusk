@@ -1,6 +1,9 @@
 export const myAccess = {
   // Мои доступы (/)
   "myAccess.title": "Мои доступы",
+  "myAccess.kubernetes.username": "Имя пользователя в\u00a0кластере",
+  "myAccess.kubernetes.whoami":
+    "Проверьте имя пользователя командой {command} в\u00a0контексте кластера.",
   "myAccess.level.action": "Сменить уровень",
   "myAccess.level.title": "Сменить уровень доступа «{resource}»",
   "myAccess.level.forPerson": "Держатель доступа: {name}",

@@ -310,6 +310,17 @@ export function MyAccessView({
                 <span className="sm mu mono cut" title={subtitle}>
                   {subtitle}
                 </span>
+                {grant.status === "active" && grant.kubernetesUsername ? (
+                  <div className="col gap-ui-4 sm mu">
+                    <span className="wrap-anywhere">
+                      {t("myAccess.kubernetes.username")}{" "}
+                      <code className="mono">{grant.kubernetesUsername}</code>
+                    </span>
+                    <span>
+                      {t("myAccess.kubernetes.whoami", { command: "kubectl auth whoami" })}
+                    </span>
+                  </div>
+                ) : null}
               </div>
             </div>
           </div>

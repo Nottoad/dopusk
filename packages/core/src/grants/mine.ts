@@ -1,4 +1,5 @@
 import { systemClock } from "@dopusk/config";
+import { KUBERNETES_CONNECTOR_TYPE } from "@dopusk/connector-kubernetes/schema";
 import type {
   GrantOrigin,
   GrantStatus,
@@ -132,6 +133,13 @@ export async function listMyGrants(
           sql<string>`${sql.ref("entitlement.external_ref")}->>'object'`,
         ),
     )
+    .leftJoin("external_account", (join) =>
+      join
+        .onRef("external_account.system_id", "=", "target_system.id")
+        .onRef("external_account.person_id", "=", "access_grant.person_id")
+        .on("target_system.connector_type", "=", KUBERNETES_CONNECTOR_TYPE)
+        .on("access_grant.status", "=", "active"),
+    )
     .select((eb) => [
       "access_grant.id",
       "access_grant.request_item_id",
@@ -155,6 +163,7 @@ export async function listMyGrants(
       "entitlement.link",
       "external_object.attrs",
       "target_system.connector_type",
+      eb.ref("external_account.external_id").as("kubernetes_username"),
       eb.ref("target_system.code").as("system_code"),
       eb.ref("target_system.name").as("system_name"),
       eb.ref("target_system.mark").as("system_mark"),
@@ -285,6 +294,7 @@ export async function listMyGrants(
       ...(link ? { link } : {}),
       status: row.status as GrantStatus,
       ...(row.level !== null ? { level: row.level } : {}),
+      ...(row.kubernetes_username ? { kubernetesUsername: row.kubernetes_username } : {}),
       ...(revokeErrors.has(row.id) ? { lastRevokeError: revokeErrors.get(row.id) } : {}),
       validFrom: row.valid_from.toISOString(),
       ...(row.expires_at !== null ? { expiresAt: row.expires_at.toISOString() } : {}),

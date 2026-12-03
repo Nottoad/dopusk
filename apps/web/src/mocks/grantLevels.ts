@@ -1,3 +1,4 @@
+import { createKubernetesConnectorSchema } from "@dopusk/connector-kubernetes/schema";
 import {
   type AdminEntitlementDetail,
   changeGrantLevelBodySchema,
@@ -7,10 +8,34 @@ import {
 } from "@dopusk/contract";
 import { createRequestDetail, createRequestItemDetail, MOCK_NOW } from "@dopusk/contract/testing";
 import { HttpResponse } from "msw";
+import { kubernetesMockSystem } from "./kubernetes";
 import { getMockGrantLevelChange, saveCreatedRequest } from "./requestsHandlers";
 import { getMockActor } from "./sessionHandlers";
 
-const LADDER: readonly string[] = gitlabImportAccessLevelSchema.options;
+const kubernetesSchema = createKubernetesConnectorSchema(kubernetesMockSystem.connection);
+
+export function getMockAccessLevels(entitlement: AdminEntitlementDetail | undefined) {
+  if (!entitlement) return undefined;
+  const { object, level: defaultLevel, maxLevel } = entitlement.externalRef;
+  const systemCode = entitlement.system.code;
+  const ladder: readonly string[] | null | undefined =
+    systemCode === kubernetesMockSystem.code
+      ? kubernetesSchema.levels?.(object)
+      : systemCode === "gitlab"
+        ? gitlabImportAccessLevelSchema.options
+        : undefined;
+  if (!ladder || defaultLevel === undefined) return undefined;
+
+  const defaultIndex = ladder.indexOf(defaultLevel);
+  const maxIndex = maxLevel === undefined ? defaultIndex : ladder.indexOf(maxLevel);
+  if (defaultIndex < 0 || maxIndex < defaultIndex) return undefined;
+
+  return {
+    ladder,
+    defaultLevel,
+    levels: maxLevel === undefined ? [defaultLevel] : ladder.slice(0, maxIndex + 1),
+  };
+}
 
 export async function submitMockGrantLevel(
   request: Request,
@@ -45,14 +70,10 @@ export async function submitMockGrantLevel(
   }
   const { level: appliedLevel, pending } = getMockGrantLevelChange(grant.id);
   const currentLevel = appliedLevel ?? grant.level;
-  const defaultLevel = entitlement?.externalRef.level;
-  const maxLevel = entitlement?.externalRef.maxLevel;
-  const targetIndex = LADDER.indexOf(level);
-  const allowed = maxLevel
-    ? targetIndex >= 0 && targetIndex <= LADDER.indexOf(maxLevel)
-    : level === defaultLevel;
-  if (!entitlement || !allowed || level === currentLevel) {
-    const reason = level === currentLevel ? "level_unchanged" : "level_not_allowed";
+  const policy = getMockAccessLevels(entitlement);
+  const allowed = policy?.levels.includes(level);
+  if (!entitlement || !policy || !allowed || level === currentLevel) {
+    const reason = allowed ? "level_unchanged" : "level_not_allowed";
     return HttpResponse.json(
       { code: "validation", message: "Invalid level", details: { reason } },
       { status: 422 },
@@ -77,7 +98,9 @@ export async function submitMockGrantLevel(
       { status: 422 },
     );
   }
-  const downgrade = currentLevel !== undefined && targetIndex < LADDER.indexOf(currentLevel);
+  const downgrade =
+    currentLevel !== undefined &&
+    policy.ladder.indexOf(level) < policy.ladder.indexOf(currentLevel);
   const peer =
     role !== "admin" &&
     isOwner &&

@@ -37,6 +37,7 @@ const myGrantSchema = z.object({
   link: resourceLinkSchema.optional(),
   status: grantStatusSchema,
   level: accessLevelSchema.optional(),
+  kubernetesUsername: z.string().min(1).optional(),
   validFrom: isoDatetimeSchema,
   expiresAt: isoDatetimeSchema.optional(),
   approvedBy: z.array(personSummarySchema),

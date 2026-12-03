@@ -16595,6 +16595,10 @@
                             "type": "string",
                             "minLength": 1
                           },
+                          "kubernetesUsername": {
+                            "type": "string",
+                            "minLength": 1
+                          },
                           "validFrom": {
                             "type": "string",
                             "format": "date-time",

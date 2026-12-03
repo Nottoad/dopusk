@@ -1,3 +1,7 @@
+import {
+  KUBERNETES_CONNECTOR_TYPE,
+  kubernetesConnectionSchema,
+} from "@dopusk/connector-kubernetes/schema";
 import { SSH_CA_CONNECTOR_TYPE, sshCaConnectionSchema } from "@dopusk/connector-ssh-ca/schema";
 import type {
   AdminCatalogItem,
@@ -79,6 +83,7 @@ const CONNECTOR_LABEL_KEYS: ReadonlyMap<string, TranslationKey> = new Map([
   ["keycloak", "systemDetail.connection.connectorKeycloak"],
   ["gitlab", "systemDetail.connection.connectorGitlab"],
   ["google-workspace", "systemDetail.connection.connectorGoogleWorkspace"],
+  [KUBERNETES_CONNECTOR_TYPE, "systemDetail.connection.connectorKubernetes"],
   [SSH_CA_CONNECTOR_TYPE, "systemDetail.connection.connectorSshCa"],
 ]);
 
@@ -109,6 +114,17 @@ const PARAM_LABEL_KEYS: ReadonlyMap<string, TranslationKey> = new Map([
   ["import.externalAccounts", "systemDetail.connection.param.importExternalAccounts"],
 ]);
 
+const KUBERNETES_PARAM_LABEL_KEYS: ReadonlyMap<string, TranslationKey> = new Map([
+  ["server", "systemDetail.connection.param.kubernetesServer"],
+  ["scope.namespaces", "systemDetail.connection.param.kubernetesNamespaces"],
+  ["levels", "systemDetail.connection.param.kubernetesLevels"],
+  ["subject.claim", "systemDetail.connection.param.kubernetesClaim"],
+  ["subject.prefix", "systemDetail.connection.param.kubernetesPrefix"],
+  ["denyNamespaces", "systemDetail.connection.param.kubernetesDeniedNamespaces"],
+  ["protectedSubjects", "systemDetail.connection.param.kubernetesProtectedUsers"],
+  ["caCert", "systemDetail.connection.param.kubernetesCaCert"],
+]);
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -127,16 +143,20 @@ function stringifyParam(raw: unknown): string | null {
   return null;
 }
 
-function listConnectionParams(connection: Record<string, unknown>, path = ""): ConnectionParam[] {
+function listConnectionParams(
+  connection: Record<string, unknown>,
+  labels: ReadonlyMap<string, TranslationKey>,
+  path = "",
+): ConnectionParam[] {
   const params: ConnectionParam[] = [];
   for (const [key, raw] of Object.entries(connection)) {
     if (SECRET_KEY_RE.test(key)) continue;
     const fullKey = path ? `${path}.${key}` : key;
     const value = stringifyParam(raw);
     if (value !== null) {
-      params.push({ key: fullKey, labelKey: PARAM_LABEL_KEYS.get(fullKey) ?? null, value });
+      params.push({ key: fullKey, labelKey: labels.get(fullKey) ?? null, value });
     } else if (isRecord(raw)) {
-      params.push(...listConnectionParams(raw, fullKey));
+      params.push(...listConnectionParams(raw, labels, fullKey));
     }
   }
   return params;
@@ -500,9 +520,14 @@ export function SystemDetailView({ code }: SystemDetailViewProps) {
   const connectorLabelKey = CONNECTOR_LABEL_KEYS.get(system.type) ?? null;
   const isSshCa = system.type === SSH_CA_CONNECTOR_TYPE;
   const sshCa = isSshCa ? sshCaConnectionSchema.safeParse(system.connection) : undefined;
-  const connectionParams = listConnectionParams(system.connection).filter(
-    ({ key }) => !isSshCa || !SSH_CA_KEY_FIELDS.includes(key),
-  );
+  const isKubernetes = system.type === KUBERNETES_CONNECTOR_TYPE;
+  const kubernetes = isKubernetes
+    ? kubernetesConnectionSchema.safeParse(system.connection)
+    : undefined;
+  const connectionParams = listConnectionParams(
+    kubernetes?.success ? kubernetes.data : system.connection,
+    isKubernetes ? KUBERNETES_PARAM_LABEL_KEYS : PARAM_LABEL_KEYS,
+  ).filter(({ key }) => !isSshCa || !SSH_CA_KEY_FIELDS.includes(key));
 
   const copyValue = (value: string) => {
     void navigator.clipboard

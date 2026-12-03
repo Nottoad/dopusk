@@ -23,6 +23,12 @@ Open the account menu in the header and choose **My sessions** to see your devic
 
 For access with multiple levels, request another level on the active grant. Increases and downgrades requested by regular holders go through approval. The current level stays in place until the target system confirms the change. The request history shows the result.
 
+### Sign in to a Kubernetes cluster
+
+1. Get the cluster's kubeconfig and sign-in instructions from your administrator. Use the context for the cluster named on your grant and sign in with the same organization account you use in dopusk.
+2. Run [`kubectl auth whoami`](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_auth/kubectl_auth_whoami/) in that context. Compare the username in the output with **Cluster username** on your active grant in **My access**.
+3. If the usernames differ, check the selected context and the account you signed in with.
+
 ## Requesting access
 
 Open **Catalog** (`/catalog`) to browse requestable access items across connected systems. Click an item's name to open its access card (properties, owners, and holders if visibility allows).

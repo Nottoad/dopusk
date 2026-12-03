@@ -1,6 +1,8 @@
 export const myAccess = {
   // My access (/)
   "myAccess.title": "My access",
+  "myAccess.kubernetes.username": "Cluster username",
+  "myAccess.kubernetes.whoami": "Run {command} in the cluster context to verify your username.",
   "myAccess.level.action": "Change level",
   "myAccess.level.title": "Change access level for {resource}",
   "myAccess.level.forPerson": "Access holder: {name}",

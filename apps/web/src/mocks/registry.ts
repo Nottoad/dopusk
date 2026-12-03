@@ -6,8 +6,9 @@ import { createCatalogMockHandlers } from "./catalogHandlers";
 import { getMockController } from "./controller";
 import { createDemoMockHandlers } from "./demoHandlers";
 import { createDriftDevHandlers } from "./driftHandlers";
+import { kubernetesMockHandlers } from "./kubernetes";
 import { createMetricsMockHandlers } from "./metrics";
-import { createMyAccessMockHandlers } from "./myAccessHandlers";
+import { createMyAccessMock } from "./myAccessHandlers";
 import { devPeopleHandlers } from "./people";
 import { requestsDevHandlers, saveCreatedRequest } from "./requestsHandlers";
 import { createResourceCardDevHandlers } from "./resourceCardHandlers";
@@ -16,20 +17,26 @@ import { setupDevHandlers } from "./setup";
 import { usersStatefulHandlers } from "./users";
 
 const catalogAdminMock = createCatalogAdminMock();
+const myAccessMock = createMyAccessMock(catalogAdminMock.getEntitlement);
 
 // Order matters: a handler returning undefined falls through to the next section sharing its route.
 export const browserMockHandlers = [
   ...approvalsDevHandlers,
   ...createDriftDevHandlers(),
+  ...kubernetesMockHandlers,
   ...catalogAdminMock.handlers,
   ...adminDevHandlers,
   ...devPeopleHandlers,
-  ...createCatalogMockHandlers(catalogAdminMock.getEntitlement, saveCreatedRequest),
+  ...createCatalogMockHandlers(
+    catalogAdminMock.getEntitlement,
+    saveCreatedRequest,
+    myAccessMock.getKubernetesGrant,
+  ),
   ...requestsDevHandlers,
   ...createResourceCardDevHandlers({ getAdminEntitlement: catalogAdminMock.getEntitlement }),
   ...createAuditMockHandlers(),
   ...createMetricsMockHandlers(),
-  ...createMyAccessMockHandlers(catalogAdminMock.getEntitlement),
+  ...myAccessMock.handlers,
   ...sessionDevHandlers,
   ...setupDevHandlers,
   ...usersStatefulHandlers,
