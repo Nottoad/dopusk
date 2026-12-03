@@ -126,6 +126,7 @@ test.each(["updatedAt", "text"])(
       fetch: async (url, init) => {
         requests.push(`${init.method ?? "GET"} ${url.pathname}`);
         if (url.pathname === "/version") return Response.json({ version: "v0.29.8" });
+        if (url.pathname === "/api/v1/policy/check") return Response.json({});
         if (init.method === "PUT") {
           text = JSON.parse(String(init.body)).policy;
           return Response.json({ policy: text, updatedAt: revision });
@@ -144,9 +145,11 @@ test.each(["updatedAt", "text"])(
     expect(requests).toEqual([
       "GET /api/v1/policy",
       "GET /version",
+      "POST /api/v1/policy/check",
       "GET /api/v1/policy",
       "GET /api/v1/policy",
       "GET /version",
+      "POST /api/v1/policy/check",
       "GET /api/v1/policy",
       "PUT /api/v1/policy",
     ]);

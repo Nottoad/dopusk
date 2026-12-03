@@ -14,7 +14,12 @@ import {
   UnknownConnectorTypeError,
 } from "@dopusk/connector-kit";
 import { createPostgresConnector, POSTGRES_CONNECTOR_TYPE } from "@dopusk/connector-postgres";
-import { createTailscaleConnector, TAILSCALE_CONNECTOR_TYPE } from "@dopusk/connector-tailscale";
+import {
+  createHeadscaleConnector,
+  createTailscaleConnector,
+  HEADSCALE_CONNECTOR_TYPE,
+  TAILSCALE_CONNECTOR_TYPE,
+} from "@dopusk/connector-tailscale";
 import type { Clock } from "@dopusk/core";
 
 export function createDefaultConnectorRegistry(clock?: Clock): ConnectorRegistry {
@@ -30,6 +35,8 @@ export function createDefaultConnectorRegistry(clock?: Clock): ConnectorRegistry
         clock ? { now: () => clock.now().getTime() } : undefined,
       ),
     [POSTGRES_CONNECTOR_TYPE]: createPostgresConnector,
+    [HEADSCALE_CONNECTOR_TYPE]: (context: ConnectorContext) =>
+      createHeadscaleConnector(context, clock ? { now: () => clock.now().getTime() } : undefined),
     [TAILSCALE_CONNECTOR_TYPE]: (context: ConnectorContext) =>
       createTailscaleConnector(context, clock ? { now: () => clock.now().getTime() } : undefined),
   };
