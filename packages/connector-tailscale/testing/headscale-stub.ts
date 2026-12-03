@@ -13,7 +13,13 @@ export function createHeadscaleStub({
   file = false,
   concurrentEdit = false,
   rejectPolicy = false,
-  failFirstNodeExpiry = false,
+  failFirstNodeExpiry,
+}: {
+  version?: string;
+  file?: boolean;
+  concurrentEdit?: boolean;
+  rejectPolicy?: boolean;
+  failFirstNodeExpiry?: 404 | 503;
 } = {}) {
   const requests: string[] = [];
   const users = [alice, bob, local];
@@ -38,6 +44,7 @@ export function createHeadscaleStub({
     '"grants":[{"src":["group:staff"],"dst":["tag:internal"],"ip":["tcp:443"]}]}';
   let updatedAt = "2026-12-03T00:00:00.001Z";
   let reads = 0;
+  let nodeExpiryFailure = failFirstNodeExpiry;
   const expiredKeys: string[] = [];
 
   function fetch(url: URL, init: RequestInit): Promise<Response> {
@@ -99,9 +106,10 @@ export function createHeadscaleStub({
     const [, nodeId] = /^POST \/api\/v1\/node\/(\d+)\/expire$/.exec(route) ?? [];
     const node = nodes.find(({ id }) => id === nodeId);
     if (!node) return new Response(null, { status: 404 });
-    if (failFirstNodeExpiry) {
-      failFirstNodeExpiry = false;
-      return new Response(null, { status: 503 });
+    if (nodeExpiryFailure !== undefined) {
+      const status = nodeExpiryFailure;
+      nodeExpiryFailure = undefined;
+      return new Response(null, { status });
     }
     node.expiry = now;
     return Response.json({ node });

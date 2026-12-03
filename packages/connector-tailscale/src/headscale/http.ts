@@ -147,11 +147,14 @@ export function createHeadscaleApi(
     const response = await send(path, "POST", data);
     if (response.status === 404) {
       await response.body?.cancel();
-      return false;
+      throw new ConnectorError(
+        "retryable",
+        "system_unavailable",
+        "Headscale expiry target was not found",
+      );
     }
     await assertResponseOk(response);
     await response.body?.cancel();
-    return true;
   }
 
   return {

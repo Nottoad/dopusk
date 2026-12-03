@@ -138,21 +138,24 @@ describe("Headscale", () => {
     expect(requests).toEqual([]);
   });
 
-  test("expires only the user's unexpired nodes and keys and retries partial offboarding", async () => {
-    const { disableAccount, requests, expiredKeys } = fixture({ failFirstNodeExpiry: true });
-    await expect(disableAccount(account)).rejects.toMatchObject({
-      kind: "retryable",
-      reason: "system_unavailable",
-    });
-    await expect(disableAccount(account)).resolves.toEqual({ result: "changed" });
-    await expect(disableAccount(account)).resolves.toEqual({ result: "already" });
-    expect(expiredKeys).toEqual(["20", "21"]);
-    expect(requests.filter((request) => request.startsWith("POST "))).toEqual([
-      "POST /api/v1/preauthkey/expire",
-      "POST /api/v1/preauthkey/expire",
-      "POST /api/v1/node/10/expire",
-      "POST /api/v1/node/10/expire",
-      "POST /api/v1/node/11/expire",
-    ]);
-  });
+  test.each([404, 503] as const)(
+    "expires only the user's unexpired nodes and keys and retries partial offboarding after HTTP %d",
+    async (status) => {
+      const { disableAccount, requests, expiredKeys } = fixture({ failFirstNodeExpiry: status });
+      await expect(disableAccount(account)).rejects.toMatchObject({
+        kind: "retryable",
+        reason: "system_unavailable",
+      });
+      await expect(disableAccount(account)).resolves.toEqual({ result: "changed" });
+      await expect(disableAccount(account)).resolves.toEqual({ result: "already" });
+      expect(expiredKeys).toEqual(["20", "21"]);
+      expect(requests.filter((request) => request.startsWith("POST "))).toEqual([
+        "POST /api/v1/preauthkey/expire",
+        "POST /api/v1/preauthkey/expire",
+        "POST /api/v1/node/10/expire",
+        "POST /api/v1/node/10/expire",
+        "POST /api/v1/node/11/expire",
+      ]);
+    },
+  );
 });

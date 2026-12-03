@@ -223,7 +223,8 @@ export function createHeadscaleConnector(
       for (const key of keys) {
         if (key.user?.id !== user.id || key.aclTags?.length) continue;
         if (!key.expiration || Date.parse(key.expiration) > keyCutoff) {
-          changed = (await api.expirePreAuthKey(key.id)) || changed;
+          await api.expirePreAuthKey(key.id);
+          changed = true;
         }
       }
       const nodes = await api.listNodes();
@@ -235,7 +236,8 @@ export function createHeadscaleConnector(
           node.expiry === zeroNodeExpiry ||
           Date.parse(node.expiry) > nodeCutoff
         ) {
-          changed = (await api.expireNode(node.id)) || changed;
+          await api.expireNode(node.id);
+          changed = true;
         }
       }
       return { result: changed ? "changed" : "already" };
