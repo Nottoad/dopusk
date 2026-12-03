@@ -12,7 +12,7 @@ Version selection rules:
 
 | Layer | Pin | Notes |
 |---|---|---|
-| Bun | **1.4.5** (`.tool-versions`, `packageManager`, base image `oven/bun:1.4.5-slim`) | Native runtime, no `bun build --compile`; isolated linker; `--env-file` in scripts |
+| Bun | **1.4.5** (`.tool-versions`, `packageManager`, base image `oven/bun:1.4.5-slim`) | Native runtime, no `bun build --compile` except for the standalone `dopusk-vpn-agent` gateway binary ([ADR-0009](adr/0009-vpn-module.md), built with `--no-compile-autoload-dotenv --no-compile-autoload-bunfig`); isolated linker; `--env-file` in scripts |
 | Container image | `linux/amd64` and `linux/arm64`: base image pinned by multi-arch index digest; built via buildx + QEMU (`docker/setup-qemu-action`) | PRs build `arm64` without publishing (`build-arm64` in `image.yml`); layer checks, Trivy, and runtime smoke run on `amd64` |
 | Node | **24.22.3** (`.tool-versions`, CI) | Used by tools with `engines` requirements: Vitest 5, msw, commitlint, kysely-ctl, Playwright |
 | TypeScript | **7.0.2** (`tsgo`) | TanStack Router infers search types from Zod validators |
@@ -30,6 +30,7 @@ Version selection rules:
 | Mail catcher | `axllent/mailpit:v1.34.0` | Local stand and `deploy/compose/full` (pinned by digest) for Keycloak and dopusk emails |
 | Frontend | React **19.3.1**, Vite **8.4.0**, `@vitejs/plugin-react` **6.3.0**, TanStack Router **1.170.46** / Query **5.108.4** / Form **1.33.6** / Table **9.3.1**, `@tanstack/router-plugin` **1.170.0**, `@base-ui/react` **1.9.0**, Tailwind **4.3.5** + `@tailwindcss/vite` **4.3.5** | SPA (no SSR); zero-dependency `@dopusk/i18n` for RU/EN; native `Intl` for dates and numbers; the landing page `apps/site` is static HTML built by the same Vite and Tailwind, without React or client script |
 | Email | nodemailer **10.6.1** | SMTP delivery for participant emails; `packages/notify` / `worker` only |
+| QR codes | qr **0.7.2** | Zero-dependency, MIT OR Apache-2.0, npm provenance attestation; WireGuard and AmneziaWG profile QR codes (SVG in `web`, PNG via `node:zlib` in `worker`, `qr/decode.js` in tests; [ADR-0009](adr/0009-vpn-module.md)) |
 | Testing | `bun test` + `@types/bun` **1.4.5**; `testcontainers` and `@testcontainers/postgresql` **12.2.2**; Vitest **5.1.2** + happy-dom **21.0.4** + `@testing-library/react` **16.3.3** + `@testing-library/dom` **10.4.2** + `msw` **3.0.8**; Playwright **1.65.1** | Test scope per [docs/TESTING.md](TESTING.md) ("Tests — minimum") |
 | Linting and commits | Biome **2.6.9**, lefthook **2.2.4**, commitlint **21.3.0** | Conventional Commits + DCO `Signed-off-by` |
 
@@ -47,5 +48,6 @@ Version selection rules:
 | Forms and tables | TanStack Form / Table | react-hook-form, AG Grid |
 | UI primitives | Base UI + Tailwind CSS | MUI, Chakra |
 | SMTP email | nodemailer | emailjs, `@upyo/smtp`, custom SMTP clients, HTTP mail APIs |
+| QR codes | qr | qrcode, lean-qr, uqr, qrcode-generator, custom QR encoders |
 
 `dopusk` does not use NATS, Valkey, S3, AI agents, or MCP in MVP (an MCP server is planned for later).
