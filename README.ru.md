@@ -29,11 +29,11 @@ Self-hosted управление жизненным циклом доступо�
 [![Открыть в GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/Nottoad/dopusk?quickstart=1)
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screens/readme/hero-dark.png">
-  <img alt="Веб-панель dopusk: заявка на доступ, ожидающая согласования, каталог доступов и отчёт сверки" src="docs/screens/readme/hero-light.png" width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screens/readme/hero-ru-dark.png">
+  <img alt="Веб-панель dopusk: заявка на доступ, ожидающая согласования, каталог доступов и отчёт сверки" src="docs/screens/readme/hero-ru-light.png" width="100%">
 </picture>
 
-<sub>Другие экраны: <a href="docs/screens/">docs/screens/</a> (русский интерфейс). Картинку панели пересобирает <code>bun run screens:readme</code>, циферблат — <code>bun run --cwd apps/site readme-dial</code>.</sub>
+<sub>Скриншоты на русском в <a href="docs/screens/">светлой</a> и <a href="docs/screens/ru/dark/">тёмной</a> темах и на английском в <a href="docs/screens/en/light/">светлой</a> и <a href="docs/screens/en/dark/">тёмной</a> темах. Картинку панели пересобирает <code>bun run screens:readme</code>, циферблат — <code>bun run --cwd apps/site readme-dial</code>.</sub>
 
 </div>
 
