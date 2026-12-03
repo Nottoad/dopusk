@@ -55,7 +55,9 @@ function IssuedCertificate({
   }
 
   function downloadCertificate() {
-    const url = URL.createObjectURL(new Blob([`${result.certificate}\n`], { type: "text/plain" }));
+    const url = URL.createObjectURL(
+      new Blob([`${result.certificate.trimEnd()}\n`], { type: "text/plain" }),
+    );
     const link = document.createElement("a");
     link.href = url;
     link.download = CERTIFICATE_FILENAME;
@@ -145,6 +147,9 @@ export function SshCertificateDialog({
         ? t("ssh.grantSelectionLimit", { count: MAX_GRANTS })
         : undefined;
   const requestError = request.isError ? getErrorDisplay(request.error, locale) : undefined;
+  const requestKeyError = requestError?.fieldErrors.publicKey;
+  const requestNotice =
+    requestError?.description === requestKeyError ? undefined : requestError?.description;
   const error = poll.isTimedOut
     ? t("ssh.waitTimedOut")
     : poll.error
@@ -153,7 +158,7 @@ export function SshCertificateDialog({
         ? getReasonText(locale, "connector", poll.errorCode)
         : poll.isDone && !result
           ? t("ssh.resultUnavailable")
-          : requestError?.description;
+          : requestNotice;
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -190,7 +195,7 @@ export function SshCertificateDialog({
             id={keyId}
             label={t("ssh.publicKey")}
             hint={t("ssh.publicKeyHint")}
-            error={keyError ? t(keyError) : requestError?.fieldErrors.publicKey}
+            error={keyError ? t(keyError) : requestKeyError}
             textareaClassName="mono"
             autoComplete="off"
             spellCheck={false}

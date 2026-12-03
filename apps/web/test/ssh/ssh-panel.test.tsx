@@ -1,7 +1,10 @@
 import type { RequestSshCertificateBody, SshCertificateResult } from "@dopusk/contract";
 import {
+  createErrorEnvelope,
   createMeResponse,
   createMyGrant,
+  createPersonCard,
+  createSecondPersonSummary,
   createSystemSummaryRef,
   createTaskResponse,
   MOCK_NOW,
@@ -10,7 +13,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
-import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
 import { I18nProvider } from "../../src/lib/i18n";
 import { createQueryClient } from "../../src/lib/query";
 import { mockServer } from "../../src/mocks/server";
@@ -25,7 +28,7 @@ const certificate: SshCertificateResult = {
   principals: ["lab.deploy"],
   validAfter: MOCK_NOW,
   validBefore: "2026-11-27T20:40:00Z",
-  certificate: "ssh-ed25519-cert-v01@openssh.com AAAA test",
+  certificate: "Fixture SSH certificate\n",
 };
 
 beforeAll(() => {
@@ -34,6 +37,7 @@ beforeAll(() => {
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   mockServer.resetHandlers();
   window.localStorage.clear();
   window.sessionStorage.clear();
@@ -65,6 +69,7 @@ function sshGrant(id: number, name: string) {
 
 it("selects only eligible SSH access across pages and waits for the certificate", async () => {
   const bodies: RequestSshCertificateBody[] = [];
+  const unsupportedKey = "ssh-dss AAAA test";
   let polls = 0;
   mockServer.use(
     http.get("*/api/grants/mine", ({ request }) => {
@@ -83,7 +88,16 @@ it("selects only eligible SSH access across pages and waits for the certificate"
       });
     }),
     http.post("*/api/ssh/certificates", async ({ request }) => {
-      bodies.push((await request.json()) as RequestSshCertificateBody);
+      const body = (await request.json()) as RequestSshCertificateBody;
+      bodies.push(body);
+      if (body.publicKey === unsupportedKey) {
+        return HttpResponse.json(
+          createErrorEnvelope("validation", {
+            details: { issues: [{ path: "publicKey", message: "ssh_key_unsupported" }] },
+          }),
+          { status: 422 },
+        );
+      }
       return HttpResponse.json({ taskId: 817 }, { status: 202 });
     }),
     http.get("*/api/tasks/817", () => {
@@ -118,16 +132,33 @@ it("selects only eligible SSH access across pages and waits for the certificate"
   expect(await dialog.findByText(/this SSH public key cannot be used/i)).toBeDefined();
   expect(bodies).toHaveLength(0);
 
+  fireEvent.change(key, { target: { value: unsupportedKey } });
+  fireEvent.click(issue);
+  expect(await dialog.findAllByText(/this SSH public key cannot be used/i)).toHaveLength(1);
+
   const publicKey = "ssh-ed25519 AAAA test";
   fireEvent.change(key, { target: { value: publicKey } });
   fireEvent.click(issue);
   expect(await dialog.findByText("Issuing SSH certificate…")).toBeDefined();
-  expect(
-    await dialog.findByDisplayValue(certificate.certificate, {}, { timeout: 5000 }),
-  ).toBeDefined();
-  expect(bodies).toEqual([{ system: "ssh-lab", publicKey, grantIds: [101] }]);
+  const output = await dialog.findByRole<HTMLTextAreaElement>(
+    "textbox",
+    { name: "SSH certificate" },
+    { timeout: 5000 },
+  );
+  expect(output.value).toBe(certificate.certificate);
+  expect(bodies).toEqual([
+    { system: "ssh-lab", publicKey: unsupportedKey, grantIds: [101] },
+    { system: "ssh-lab", publicKey, grantIds: [101] },
+  ]);
   expect(polls).toBe(2);
   expect(dialog.getByText(certificate.principals[0] ?? "")).toBeDefined();
+
+  const createUrl = vi.spyOn(URL, "createObjectURL");
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  fireEvent.click(dialog.getByRole("button", { name: "Download certificate" }));
+  const blob = createUrl.mock.calls[0]?.[0];
+  if (!(blob instanceof Blob)) throw new Error("Missing certificate download");
+  expect(await blob.text()).toBe(certificate.certificate);
 }, 10000);
 
 it.each([
@@ -161,4 +192,18 @@ it.each([
   expect(await screen.findByText(certificate.serial)).toBeDefined();
   expect(filters).toEqual([personFilter]);
   expect(screen.getByText("SHA256:fixture")).toBeDefined();
+});
+
+it("keeps another person's certificate history hidden from non-admins", async () => {
+  const person = { ...createSecondPersonSummary(), createdAt: MOCK_NOW };
+  const loadCertificates = vi.fn(() => HttpResponse.json({ items: [], nextCursor: null }));
+  mockServer.use(
+    http.get("*/api/people/2", () => HttpResponse.json(createPersonCard({ person }))),
+    http.get("*/api/ssh/certificates", loadCertificates),
+  );
+  renderPanel("/people/2", "user");
+
+  await screen.findByRole("heading", { level: 1, name: new RegExp(person.fullName) });
+  expect(screen.queryByRole("heading", { name: "SSH certificates" })).toBeNull();
+  expect(loadCertificates).not.toHaveBeenCalled();
 });
