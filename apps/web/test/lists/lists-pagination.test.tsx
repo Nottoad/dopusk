@@ -457,10 +457,10 @@ describe("@dopusk/web infinite lists pagination (#61)", () => {
     const title = await screen.findByText("About this request");
     const panel = title.closest(".panel");
     if (!(panel instanceof HTMLElement)) throw new Error("Missing request sidebar");
-    const authorValue = within(panel).getByText("Requested by").nextElementSibling;
-    const recipientValue = within(panel).getByText("Recipient").nextElementSibling;
-    expect(authorValue?.firstElementChild?.tagName).toBe("SPAN");
-    expect(recipientValue?.firstElementChild?.tagName).toBe("SPAN");
+    const authorLink = within(panel).getByRole("link", { name: author.fullName });
+    const recipientLink = within(panel).getByRole("link", { name: beneficiary.fullName });
+    expect(authorLink.getAttribute("href")).toBe(`/people/${author.id}`);
+    expect(recipientLink.getAttribute("href")).toBe(`/people/${beneficiary.id}`);
     expect(within(panel).getByText("Not provided")).toBeDefined();
     expect(within(panel).getByText("Sent").nextElementSibling?.classList.contains("mono")).toBe(
       false,

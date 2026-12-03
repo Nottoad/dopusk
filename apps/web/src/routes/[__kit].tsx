@@ -52,6 +52,7 @@ import {
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { z } from "zod";
+import { EntityLink, type EntityLinkViewer, PersonLink } from "../features/links";
 import { useI18n } from "../lib/i18n";
 
 const LazyDataLayerShowcase = import.meta.env.DEV
@@ -87,6 +88,10 @@ interface SampleGrantRow {
 
 const SAMPLE_DATE = new Date("2026-11-27T12:40:05Z");
 const MAX_EXPIRY_DATE = new Date("2027-02-25T00:00:00Z");
+const linkViewer: EntityLinkViewer = {
+  me: { role: "user", person: { id: 1 } },
+  settings: { accessVisibility: "all", requestVisibility: "all" },
+};
 
 const SIZE_SAMPLES = [
   {
@@ -574,6 +579,11 @@ function SummaryShowcase() {
 
 function KitPage() {
   const { t, locale } = useI18n();
+  const linkPerson = {
+    id: 2,
+    login: t("kit.mono.login"),
+    fullName: t("kit.mono.sampleApprover"),
+  };
   const { productName } = Route.useRouteContext();
   const search = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
@@ -1201,6 +1211,23 @@ function KitPage() {
                     );
                   })}
                 </div>
+                <div className="row gap-ui-16 flex-wrap">
+                  <PersonLink
+                    person={linkPerson}
+                    viewer={linkViewer}
+                    avatarSize={24}
+                    variant="who"
+                  />
+                  <PersonLink
+                    person={linkPerson}
+                    viewer={{
+                      ...linkViewer,
+                      settings: { accessVisibility: "admins", requestVisibility: "participants" },
+                    }}
+                    avatarSize={24}
+                    variant="who"
+                  />
+                </div>
               </PanelBody>
             </Panel>
 
@@ -1210,6 +1237,12 @@ function KitPage() {
                 subtitle={t("kit.section.systemsSub")}
               />
               <PanelBody pad>
+                <EntityLink
+                  target={{ kind: "resource", id: 10 }}
+                  label={t("kit.mono.sampleResource")}
+                  viewer={linkViewer}
+                  variant="inline"
+                />
                 <div className="col gap-ui-16">
                   <div className="acts">
                     {Array.from({ length: SYSTEM_GLYPHS }, (_, glyph) => (

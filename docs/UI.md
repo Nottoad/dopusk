@@ -115,6 +115,12 @@ Use the exported components from [`packages/ui/src/index.ts`](../packages/ui/src
 | **Overlays** | `ConfirmDialog`, `FormDialog`, `InfoDialog`, `SidePanel`, `SlideDrawer`, `SearchModal`, `ToastProvider`, `useToast` | `ConfirmDialog` focuses the safe cancel button on open; `"Keep"` vs `"Back"` follows [WRITING.md](WRITING.md) §3.7. `SidePanel` is `560px` wide on desktop, inset `12px`, with a `--card` surface and a dimming backdrop; on mobile it is a `90%` bottom sheet. It closes on `Esc`. `useToast` provides `showSuccess` (`5s` auto-dismiss) and `showConflict` (persistent). |
 | **Graphics & icons** | `StateArt`, `EmptyState`, `Avatar`, `SystemMark`, `SignMark`, `Icons` | `16px` stroke icons (`1.6px` stroke, `square` caps, `12px` status icons, including `HomeIcon`, `ExternalLinkIcon`, `PinIcon`). `ThemeProvider` / `useTheme` toggle `.dk` and `.dk.dark`. |
 
+### Entity links
+
+Use the web app's `PersonLink`, `ResourceLink`, `SystemLink`, and `RequestLink` for entity names. They share one visibility check and render a plain label when the destination is unavailable, has no ID or code, or is the current page. For another person's name, both visibility settings must be public. Admins can follow any person's link, and signed-in people can follow links to their own card. Request links follow request visibility, including the participant and admin exceptions. System detail and admin catalog links require an admin. Use public catalog links for resources in ordinary views.
+
+An avatar and name share one anchor and one tab stop. The avatar is decorative and the name supplies the accessible label. Keep the system focus ring and underline only the text on hover or keyboard focus. Inline links may use a muted underline at rest. In a table, use `rowLink` for the main link only. Keep other entity links independently clickable.
+
 ---
 
 ### Responsive tables and navigation

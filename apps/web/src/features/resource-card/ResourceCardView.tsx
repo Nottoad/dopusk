@@ -22,6 +22,7 @@ import { useEffect, useRef, useState } from "react";
 import { ApiError, getErrorDisplay } from "../../lib/errors";
 import { useI18n } from "../../lib/i18n";
 import { SafeMarkdown } from "../../lib/markdown/SafeMarkdown";
+import { SpaHrefLink } from "../../lib/SpaHrefLink";
 import { useApplyWait } from "../../lib/useApplyWait";
 import {
   adminKeys,
@@ -261,11 +262,14 @@ export function ResourceCardView({ entitlementId, tab, onTabChange }: ResourceCa
         </Link>
       );
     }
-    if (detail.pendingItemId) {
+    if (detail.pendingItemId || detail.pendingRequestId) {
       return (
-        <Link to={"/requests" as "/"} className="btn s">
+        <SpaHrefLink
+          href={detail.pendingRequestId ? `/requests/${detail.pendingRequestId}` : "/requests"}
+          className="btn s"
+        >
           {t("resourceCard.action.pending")}
-        </Link>
+        </SpaHrefLink>
       );
     }
     return (
