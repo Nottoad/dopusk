@@ -44,6 +44,10 @@ To look around before installing, [open the repository in GitHub Codespaces](htt
 
 Only `worker` holds the secrets of the connectors. `api` leaves the cluster only for sign-in: its NetworkPolicy allows egress to the database, the IdP and DNS. The emergency commands run in a pod of `api`.
 
+### Worker cloud identity
+
+The chart creates a dedicated ServiceAccount for `worker`, named after the worker Deployment. Bind the cloud identity to that account and set any provider annotations under `worker.serviceAccount.annotations` (for example `eks.amazonaws.com/role-arn`). If the provider needs an explicit token projection, set `worker.serviceAccount.projectedToken.enabled: true`, specify its `audience`, and set `path` to an absolute file path in a dedicated directory. The token is off by default and the chart mounts it read-only in `worker` when enabled. Automatic Kubernetes API token mounting stays disabled for both `api` and `worker`.
+
 ### The secrets
 
 | Secret | Key | Process | Content |

@@ -51,6 +51,14 @@ app.kubernetes.io/component: {{ .component }}
 {{- end }}
 {{- end }}
 
+{{- define "dopusk.workerServiceAccountName" -}}
+{{- $name := printf "%s-worker" (include "dopusk.fullname" .) -}}
+{{- if eq $name (include "dopusk.serviceAccountName" .) -}}
+{{- fail (printf "serviceAccount.name must differ from the worker ServiceAccount name %q" $name) -}}
+{{- end -}}
+{{- $name -}}
+{{- end }}
+
 {{- define "dopusk.migrateServiceAccountName" -}}
 {{- if .Values.serviceAccount.create }}
 {{- printf "%s-migrate" (include "dopusk.fullname" .) | trunc 63 | trimSuffix "-" }}

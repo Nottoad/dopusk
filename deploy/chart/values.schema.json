@@ -505,11 +505,36 @@
     "worker": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["replicas", "port"],
+      "required": ["replicas", "port", "serviceAccount"],
       "properties": {
         "replicas": { "type": "integer", "minimum": 0 },
         "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
         "probePath": { "type": "string", "pattern": "^/" },
+        "serviceAccount": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["projectedToken"],
+          "properties": {
+            "annotations": { "$ref": "#/definitions/stringMap" },
+            "projectedToken": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "enabled": { "type": "boolean" },
+                "audience": { "type": "string" },
+                "path": { "type": "string", "pattern": "^(/[A-Za-z0-9_-][A-Za-z0-9._-]*){2,}$" }
+              },
+              "if": {
+                "properties": { "enabled": { "const": true } },
+                "required": ["enabled"]
+              },
+              "then": {
+                "required": ["audience", "path"],
+                "properties": { "audience": { "minLength": 1 } }
+              }
+            }
+          }
+        },
         "resources": { "$ref": "#/definitions/resources" },
         "livenessProbe": { "$ref": "#/definitions/probe" },
         "readinessProbe": { "$ref": "#/definitions/probe" },

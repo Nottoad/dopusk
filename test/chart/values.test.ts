@@ -5,6 +5,23 @@ const CHART = new URL("../../deploy/chart", import.meta.url).pathname;
 
 type Values = Record<string, unknown>;
 
+interface PodSpec {
+  serviceAccountName: string;
+  automountServiceAccountToken: boolean;
+  volumes: Array<{
+    name: string;
+    projected?: { sources: Array<{ serviceAccountToken?: unknown }> };
+  }>;
+  containers: Array<{ volumeMounts: Array<{ name: string }> }>;
+}
+
+interface Manifest {
+  kind: string;
+  metadata: { name: string; annotations?: Record<string, string> };
+  automountServiceAccountToken?: boolean;
+  spec?: { template?: { spec: PodSpec } };
+}
+
 const PEERS = {
   api: {
     database: { podSelector: { matchLabels: { "app.kubernetes.io/name": "postgres" } } },
@@ -25,6 +42,23 @@ function helm(values: Values) {
     stderr: "pipe",
   });
   return { code: res.exitCode, stdout: res.stdout.toString(), stderr: res.stderr.toString() };
+}
+
+function render(values: Values): Manifest[] {
+  const res = helm(values);
+  if (res.code !== 0) throw new Error(`helm template failed: ${res.stderr}`);
+  return res.stdout
+    .split(/^---$/m)
+    .map((part) => part.trim())
+    .filter((part) => part !== "")
+    .map((part) => Bun.YAML.parse(part) as Manifest);
+}
+
+function podOf(manifests: Manifest[], name: string): PodSpec {
+  const pod = manifests.find((m) => m.kind === "Deployment" && m.metadata.name === name)?.spec
+    ?.template?.spec;
+  if (!pod) throw new Error(`Deployment/${name} has no pod spec`);
+  return pod;
 }
 
 describe("chart: values schema config wiring", () => {
@@ -72,5 +106,78 @@ describe("chart: values schema config wiring", () => {
       ],
     });
     expect(gitlabWrongKey.code).not.toBe(0);
+  });
+});
+
+describe("chart: worker workload identity", () => {
+  it("uses a separate worker ServiceAccount without projecting a token by default", () => {
+    const manifests = render({});
+    const api = podOf(manifests, "dopusk-api");
+    const worker = podOf(manifests, "dopusk-worker");
+
+    expect(api.serviceAccountName).toBe("dopusk");
+    expect(worker.serviceAccountName).not.toBe(api.serviceAccountName);
+    for (const pod of [api, worker]) {
+      expect(pod.automountServiceAccountToken).toBe(false);
+      expect(pod.volumes.some((volume) => volume.projected)).toBe(false);
+      const account = manifests.find(
+        (m) => m.kind === "ServiceAccount" && m.metadata.name === pod.serviceAccountName,
+      );
+      expect(account?.automountServiceAccountToken).toBe(false);
+    }
+  });
+
+  it("adds the cloud annotation and read-only token mount only to the worker", () => {
+    const annotation = "eks.amazonaws.com/role-arn";
+    const roleArn = "arn:aws:iam::111122223333:role/example-worker";
+    const audience = "sts.amazonaws.com";
+    const manifests = render({
+      worker: {
+        serviceAccount: {
+          annotations: { [annotation]: roleArn },
+          projectedToken: { enabled: true, audience, path: "/var/run/identity/cloud.jwt" },
+        },
+      },
+    });
+    const api = podOf(manifests, "dopusk-api");
+    const worker = podOf(manifests, "dopusk-worker");
+    const annotated = manifests.filter((m) => m.metadata.annotations?.[annotation] !== undefined);
+    expect(annotated).toHaveLength(1);
+    expect(annotated[0]).toMatchObject({
+      kind: "ServiceAccount",
+      metadata: { name: worker.serviceAccountName, annotations: { [annotation]: roleArn } },
+      automountServiceAccountToken: false,
+    });
+    expect(api.serviceAccountName).toBe("dopusk");
+    expect(api.automountServiceAccountToken).toBe(false);
+    expect(worker.automountServiceAccountToken).toBe(false);
+    expect(api.volumes.some((volume) => volume.projected)).toBe(false);
+
+    const tokenVolume = worker.volumes.find((volume) =>
+      volume.projected?.sources.some((source) => source.serviceAccountToken),
+    );
+    expect(tokenVolume?.projected?.sources).toEqual([
+      { serviceAccountToken: { audience, path: "cloud.jwt" } },
+    ]);
+    expect(worker.containers[0]?.volumeMounts).toContainEqual({
+      name: tokenVolume?.name,
+      mountPath: "/var/run/identity",
+      readOnly: true,
+    });
+    expect(api.containers[0]?.volumeMounts.some((mount) => mount.name === tokenVolume?.name)).toBe(
+      false,
+    );
+  });
+
+  it("requires a cloud audience when token projection is enabled", () => {
+    const res = helm({ worker: { serviceAccount: { projectedToken: { enabled: true } } } });
+    expect(res.code).not.toBe(0);
+    expect(res.stderr).toContain("/worker/serviceAccount/projectedToken/audience");
+  });
+
+  it("rejects a name that would give the API the worker ServiceAccount", () => {
+    const res = helm({ serviceAccount: { name: "dopusk-worker" } });
+    expect(res.code).not.toBe(0);
+    expect(res.stderr).toContain("serviceAccount.name must differ");
   });
 });
