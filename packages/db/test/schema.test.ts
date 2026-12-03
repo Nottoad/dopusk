@@ -18,6 +18,7 @@ const EXPECTED_TABLES = [
   "auth_verification",
   "drift_event",
   "entitlement",
+  "entitlement_cover",
   "entitlement_owner",
   "external_account",
   "external_object",
