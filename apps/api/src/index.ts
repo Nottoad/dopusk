@@ -82,23 +82,29 @@ export {
   listQuerySchema,
 } from "./http/list";
 
-export interface ApiDeps {
+interface ApiOptions {
   config: AppConfig;
   db: DopuskDatabase;
   clock?: Clock;
-  auth?: ApiAuth;
   boss: PgBoss;
-  resolveActor?: (request: Request) => Promise<Actor | null>;
   port?: number;
   hostname?: string;
   staticDir?: string;
   checkReady?: () => Promise<boolean>;
-  handlers?: ContractHandlers;
+  overrideHandlers?: (handlers: ContractHandlers) => ContractHandlers;
   mountApi?: (api: Elysia<"/api">) => unknown;
   logger?: ErrorLogger;
   observability?: ObservabilityRuntime;
   adminCountCacheTtlMs?: number;
 }
+
+type ActorResolver = (request: Request) => Promise<Actor | null>;
+
+export type ApiDeps = ApiOptions &
+  (
+    | { auth: ApiAuth; resolveActor?: undefined }
+    | { auth: Pick<ApiAuth, "handler">; resolveActor: ActorResolver }
+  );
 
 export interface ApiApp {
   readonly port: number | undefined;
@@ -252,11 +258,7 @@ export function createApp(deps: ApiDeps): ApiApp {
     });
   }
 
-  const resolveActor =
-    deps.resolveActor ??
-    (deps.auth
-      ? createAuthSessionResolver(deps.auth, deps.db, clock)
-      : async (): Promise<Actor | null> => null);
+  const resolveActor = deps.resolveActor ?? createAuthSessionResolver(deps.auth, deps.db, clock);
   const requestActors = new WeakMap<Request, Actor>();
 
   const resolveRequestActor = async (request: Request): Promise<Actor | null> => {
@@ -271,7 +273,6 @@ export function createApp(deps: ApiDeps): ApiApp {
     return actor;
   };
 
-  const auth = deps.auth;
   const boss = deps.boss;
   const bossReady = lazyBossStart(boss, logger);
   // Start the queue only after core auth/validation checks pass and a job is actually enqueued.
@@ -401,13 +402,9 @@ export function createApp(deps: ApiDeps): ApiApp {
       }
     },
   };
-  const mergedHandlers: ContractHandlers = {
+  const handlers: ContractHandlers = {
     "auth.provider": () => ({ providerId: deps.config.auth.providerId }),
-    ...(auth
-      ? {
-          "auth.handler": ({ request }) => auth.handler(request),
-        }
-      : {}),
+    "auth.handler": ({ request }) => deps.auth.handler(request),
     "me.get": async ({ request }) => {
       const actor = assertUserActor(await resolveRequestActor(request));
       const me = await getMe(deps.db, actor);
@@ -522,7 +519,6 @@ export function createApp(deps: ApiDeps): ApiApp {
     ...createSystemHandlers({ db: deps.db, resolveRequestActor }),
     ...createMetricsReportHandlers({ db: deps.db, clock, resolveRequestActor }),
     ...createTaskHandlers({ db: deps.db, resolveRequestActor }),
-    ...deps.handlers,
   };
 
   const apiGroup = new Elysia({ prefix: "/api" });
@@ -580,7 +576,7 @@ export function createApp(deps: ApiDeps): ApiApp {
       }
       return { status: "ready" as const };
     })
-    .use(createContractApp(mergedHandlers))
+    .use(createContractApp(deps.overrideHandlers?.(handlers) ?? handlers))
     .use(apiGroup);
 
   if (existsSync(staticDir)) {

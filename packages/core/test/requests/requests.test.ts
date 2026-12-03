@@ -18,7 +18,7 @@ import {
   createOnboardingApprovalHook,
   createOutbox,
   createRequest,
-  decideRequestItem,
+  decideRequestItemWithExtension,
   getRequestDetail,
   listRequests,
   type RequestNotifierEvent,
@@ -639,12 +639,13 @@ systems:
 
       const req1GlItem = req1.items.find((item) => item.entitlement.id === glEntId);
       if (!req1GlItem) throw new Error("Missing GitLab item in req1");
-      await decideRequestItem(
+      await decideRequestItemWithExtension(
         db,
         ownerActor,
         req1GlItem.id,
         { decision: "approved" },
         approvalOptions,
+        async () => {},
       );
 
       const kcTask1 = await db
@@ -713,12 +714,13 @@ systems:
 
       const req2GlItem = req2.items.find((item) => item.entitlement.id === glEntId);
       if (!req2GlItem) throw new Error("Missing GitLab item in req2");
-      await decideRequestItem(
+      await decideRequestItemWithExtension(
         db,
         ownerActor,
         req2GlItem.id,
         { decision: "approved" },
         approvalOptions,
+        async () => {},
       );
 
       const kcTask2 = await db

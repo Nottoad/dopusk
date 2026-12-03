@@ -10,7 +10,6 @@ import {
   createOnboarding,
   createOutbox,
   createRequest,
-  decideRequestItem,
   decideRequestItemWithExtension,
   type OutboxService,
   requestExtension,
@@ -388,12 +387,13 @@ describe("worker email recipients of request and access events", () => {
 
   it("emails the holder and the item author when an access becomes active, and the holder when it is revoked", async () => {
     const request = await requestFor(recipient, [await addEntitlement("mail-grant")]);
-    await decideRequestItem(
+    await decideRequestItemWithExtension(
       tdb.appDb,
       admin,
       request.items[0]?.id ?? 0,
       { decision: "approved" },
       { clock, outbox, notify },
+      notify,
     );
     await settled();
     const grant = await tdb.ownerDb
@@ -485,12 +485,13 @@ describe("worker email recipients of request and access events", () => {
     try {
       const request = await requestFor(recipient, [await addEntitlement("mail-two-steps")]);
       const itemId = request.items[0]?.id ?? 0;
-      await decideRequestItem(
+      await decideRequestItemWithExtension(
         tdb.appDb,
         owner,
         itemId,
         { decision: "approved" },
         { clock, outbox, notify },
+        notify,
       );
 
       expect(await received("request.awaiting_approval")).toEqual([

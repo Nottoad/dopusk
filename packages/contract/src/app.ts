@@ -1,12 +1,7 @@
 import { toOpenAPISchema } from "@elysiajs/openapi";
 import { Elysia } from "elysia";
 import { z } from "zod";
-import {
-  errorEnvelopeSchema,
-  NOT_IMPLEMENTED_ENVELOPE,
-  type TaskAccepted,
-  taskAcceptedSchema,
-} from "./common";
+import { errorEnvelopeSchema, type TaskAccepted, taskAcceptedSchema } from "./common";
 import {
   type AuditListQuery,
   type AuditListResponse,
@@ -227,203 +222,200 @@ type RouteHandlerWithRawResponse<TCtx extends HandlerBaseContext, TRes> = (
 ) => TRes | Promise<TRes> | Response | Promise<Response>;
 
 export interface ContractHandlers {
-  "auth.provider"?: RouteHandler<HandlerBaseContext, AuthProviderResponse>;
-  "auth.handler"?: RouteHandler<HandlerBaseContext, Response>;
-  "me.get"?: RouteHandler<HandlerBaseContext, MeResponse>;
-  "me.update"?: RouteHandler<HandlerBaseContext & { body: UpdateMeBody }, MeResponse>;
-  "me.sessions"?: RouteHandler<HandlerBaseContext, MySessionsResponse>;
-  "me.revokeSession"?: RouteHandler<
+  "auth.provider": RouteHandler<HandlerBaseContext, AuthProviderResponse>;
+  "auth.handler": RouteHandler<HandlerBaseContext, Response>;
+  "me.get": RouteHandler<HandlerBaseContext, MeResponse>;
+  "me.update": RouteHandler<HandlerBaseContext & { body: UpdateMeBody }, MeResponse>;
+  "me.sessions": RouteHandler<HandlerBaseContext, MySessionsResponse>;
+  "me.revokeSession": RouteHandler<
     HandlerBaseContext & { params: { id: string } },
     RevokeSessionsResponse
   >;
-  "me.revokeOtherSessions"?: RouteHandler<HandlerBaseContext, RevokeSessionsResponse>;
-  "tasks.get"?: RouteHandler<HandlerBaseContext & { params: { id: number } }, TaskResponse>;
+  "me.revokeOtherSessions": RouteHandler<HandlerBaseContext, RevokeSessionsResponse>;
+  "tasks.get": RouteHandler<HandlerBaseContext & { params: { id: number } }, TaskResponse>;
 
-  "catalog.list"?: RouteHandler<
+  "catalog.list": RouteHandler<
     HandlerBaseContext & { query: CatalogListQuery },
     CatalogListResponse
   >;
-  "catalog.get"?: RouteHandler<HandlerBaseContext & { params: { id: number } }, CatalogDetail>;
-  "entitlements.holders"?: RouteHandler<
+  "catalog.get": RouteHandler<HandlerBaseContext & { params: { id: number } }, CatalogDetail>;
+  "entitlements.holders": RouteHandler<
     HandlerBaseContext & {
       params: { id: number };
       query: z.infer<typeof entitlementHoldersQuerySchema>;
     },
     EntitlementHoldersResponse
   >;
-  "adminCatalog.list"?: RouteHandler<
+  "adminCatalog.list": RouteHandler<
     HandlerBaseContext & { query: AdminCatalogListQuery },
     AdminCatalogListResponse
   >;
-  "adminEntitlements.get"?: RouteHandler<
+  "adminEntitlements.get": RouteHandler<
     HandlerBaseContext & { params: { id: number } },
     AdminEntitlementDetail
   >;
-  "adminEntitlements.create"?: RouteHandler<
+  "adminEntitlements.create": RouteHandler<
     HandlerBaseContext & { body: CreateEntitlementBody },
     AdminEntitlementDetail
   >;
-  "adminEntitlements.update"?: RouteHandler<
+  "adminEntitlements.update": RouteHandler<
     HandlerBaseContext & { params: { id: number }; body: UpdateEntitlementBody },
     AdminEntitlementDetail
   >;
-  "adminEntitlements.retire"?: RouteHandler<
+  "adminEntitlements.retire": RouteHandler<
     HandlerBaseContext & { params: { id: number }; body: RevisionBody },
     RetireEntitlementResponse
   >;
-  "adminEntitlements.restore"?: RouteHandler<
+  "adminEntitlements.restore": RouteHandler<
     HandlerBaseContext & { params: { id: number }; body: RevisionBody },
     AdminEntitlementDetail
   >;
-  "adminEntitlements.delete"?: RouteHandler<
+  "adminEntitlements.delete": RouteHandler<
     HandlerBaseContext & { params: { id: number } },
     DeleteEntitlementResponse
   >;
-  "adminEntitlements.apply"?: RouteHandler<
+  "adminEntitlements.apply": RouteHandler<
     HandlerBaseContext & { params: { id: number } },
     TaskAccepted
   >;
-  "adminEntitlements.setOwners"?: RouteHandler<
+  "adminEntitlements.setOwners": RouteHandler<
     HandlerBaseContext & { params: { id: number }; body: SetOwnersBody },
     EntitlementOwnersResponse
   >;
-  "adminSystems.setOwners"?: RouteHandler<
+  "adminSystems.setOwners": RouteHandler<
     HandlerBaseContext & { params: { code: string }; body: SetOwnersBody },
     SystemOwnersResponse
   >;
-  "systems.list"?: RouteHandler<HandlerBaseContext, SystemsListResponse>;
-  "systems.icon"?: RouteHandler<HandlerBaseContext & { params: { code: string } }, Response>;
+  "systems.list": RouteHandler<HandlerBaseContext, SystemsListResponse>;
+  "systems.icon": RouteHandler<HandlerBaseContext & { params: { code: string } }, Response>;
 
-  "requests.create"?: RouteHandler<HandlerBaseContext & { body: CreateRequestBody }, RequestDetail>;
-  "requests.list"?: RouteHandler<
+  "requests.create": RouteHandler<HandlerBaseContext & { body: CreateRequestBody }, RequestDetail>;
+  "requests.list": RouteHandler<
     HandlerBaseContext & { query: RequestsListQuery },
     RequestsListResponse
   >;
-  "requests.get"?: RouteHandler<HandlerBaseContext & { params: { id: number } }, RequestDetail>;
-  "requests.cancel"?: RouteHandler<
+  "requests.get": RouteHandler<HandlerBaseContext & { params: { id: number } }, RequestDetail>;
+  "requests.cancel": RouteHandler<
     HandlerBaseContext & { params: { id: number }; body: CancelCommentBody },
     RequestDetail
   >;
-  "requestItems.cancel"?: RouteHandler<
+  "requestItems.cancel": RouteHandler<
     HandlerBaseContext & { params: { id: number }; body: CancelCommentBody },
     RequestItemDetail
   >;
-  "approvals.list"?: RouteHandler<
+  "approvals.list": RouteHandler<
     HandlerBaseContext & { query: z.infer<typeof approvalsListQuerySchema> },
     ApprovalsListResponse
   >;
-  "approvals.decided"?: RouteHandler<
+  "approvals.decided": RouteHandler<
     HandlerBaseContext & { query: z.infer<typeof approvalsListQuerySchema> },
     ApprovalsDecidedResponse
   >;
-  "requestItems.decision"?: RouteHandler<
+  "requestItems.decision": RouteHandler<
     HandlerBaseContext & { params: { id: number }; body: ItemDecisionBody },
     ItemDecisionResponse
   >;
 
-  "grants.mine"?: RouteHandler<HandlerBaseContext & { query: GrantsMineQuery }, GrantsMineResponse>;
-  "grants.revoke"?: RouteHandler<
+  "grants.mine": RouteHandler<HandlerBaseContext & { query: GrantsMineQuery }, GrantsMineResponse>;
+  "grants.revoke": RouteHandler<
     HandlerBaseContext & { params: { id: number }; body: RevokeGrantBody },
     RevokeGrantResponse
   >;
-  "grants.extend"?: RouteHandler<
+  "grants.extend": RouteHandler<
     HandlerBaseContext & { params: { id: number }; body: ExtendGrantBody },
     RequestDetail
   >;
-  "grants.retry"?: RouteHandler<HandlerBaseContext & { params: { id: number } }, TaskAccepted>;
-  "grants.close"?: RouteHandler<HandlerBaseContext & { params: { id: number } }, TaskAccepted>;
+  "grants.retry": RouteHandler<HandlerBaseContext & { params: { id: number } }, TaskAccepted>;
+  "grants.close": RouteHandler<HandlerBaseContext & { params: { id: number } }, TaskAccepted>;
 
-  "people.list"?: RouteHandler<HandlerBaseContext & { query: PeopleListQuery }, PeopleListResponse>;
-  "adminPeople.update"?: RouteHandler<
+  "people.list": RouteHandler<HandlerBaseContext & { query: PeopleListQuery }, PeopleListResponse>;
+  "adminPeople.update": RouteHandler<
     HandlerBaseContext & { params: { id: number }; body: UpdatePersonBody },
     PersonDirectoryItem
   >;
-  "people.get"?: RouteHandler<HandlerBaseContext & { params: { id: number } }, PersonCard>;
-  "people.reactivate"?: RouteHandler<
+  "people.get": RouteHandler<HandlerBaseContext & { params: { id: number } }, PersonCard>;
+  "people.reactivate": RouteHandler<
     HandlerBaseContext & { params: { id: number } },
     ReactivatePersonResponse
   >;
-  "onboarding.create"?: RouteHandler<
+  "onboarding.create": RouteHandler<
     HandlerBaseContext & { body: OnboardingCreateBody },
     RequestDetail
   >;
-  "onboarding.check"?: RouteHandler<
+  "onboarding.check": RouteHandler<
     HandlerBaseContext & { query: OnboardingCheckQuery },
     OnboardingCheckResponse
   >;
-  "onboarding.retryAccount"?: RouteHandler<
+  "onboarding.retryAccount": RouteHandler<
     HandlerBaseContext & { params: { requestId: number } },
     TaskAccepted
   >;
-  "people.resendInvite"?: RouteHandler<
+  "people.resendInvite": RouteHandler<
     HandlerBaseContext & { params: { id: number } },
     TaskAccepted
   >;
-  "people.offboard"?: RouteHandler<
+  "people.offboard": RouteHandler<
     HandlerBaseContext & { params: { id: number }; body: OffboardBody },
     RequestDetail
   >;
-  "people.offboardRetry"?: RouteHandler<
+  "people.offboardRetry": RouteHandler<
     HandlerBaseContext & { params: { id: number } },
     OffboardRetryResponse
   >;
 
-  "adminUsers.list"?: RouteHandler<
+  "adminUsers.list": RouteHandler<
     HandlerBaseContext & { query: AdminUsersListQuery },
     AdminUsersListResponse
   >;
-  "adminUsers.sessions"?: RouteHandler<
+  "adminUsers.sessions": RouteHandler<
     HandlerBaseContext & { params: { id: string } },
     UserSessionsResponse
   >;
-  "adminUsers.grantAdmin"?: RouteHandler<
+  "adminUsers.grantAdmin": RouteHandler<HandlerBaseContext & { params: { id: string } }, AdminUser>;
+  "adminUsers.revokeAdmin": RouteHandler<
     HandlerBaseContext & { params: { id: string } },
     AdminUser
   >;
-  "adminUsers.revokeAdmin"?: RouteHandler<
-    HandlerBaseContext & { params: { id: string } },
-    AdminUser
-  >;
-  "adminUsers.ban"?: RouteHandler<
+  "adminUsers.ban": RouteHandler<
     HandlerBaseContext & { params: { id: string }; body: BanUserBody },
     AdminUser
   >;
-  "adminUsers.unban"?: RouteHandler<
+  "adminUsers.unban": RouteHandler<
     HandlerBaseContext & { params: { id: string }; body: UnbanUserBody },
     AdminUser
   >;
-  "adminUsers.revokeSessions"?: RouteHandler<
+  "adminUsers.revokeSessions": RouteHandler<
     HandlerBaseContext & { params: { id: string } },
     RevokeSessionsResponse
   >;
 
-  "adminSystems.list"?: RouteHandler<HandlerBaseContext, AdminSystemsListResponse>;
-  "adminSystems.refresh"?: RouteHandler<
+  "adminSystems.list": RouteHandler<HandlerBaseContext, AdminSystemsListResponse>;
+  "adminSystems.refresh": RouteHandler<
     HandlerBaseContext & { params: { code: string } },
     TaskAccepted
   >;
-  "adminSystems.check"?: RouteHandler<
+  "adminSystems.check": RouteHandler<
     HandlerBaseContext & { params: { code: string } },
     TaskAccepted
   >;
-  "adminSystems.objects"?: RouteHandler<
+  "adminSystems.objects": RouteHandler<
     HandlerBaseContext & { params: { code: string }; query: SystemObjectsQuery },
     SystemObjectsResponse
   >;
 
-  "import.groupsPreview"?: RouteHandler<
+  "import.groupsPreview": RouteHandler<
     HandlerBaseContext & { query: ImportGroupsPreviewQuery },
     ImportGroupsPreviewResponse
   >;
-  "import.groupsApply"?: RouteHandler<
+  "import.groupsApply": RouteHandler<
     HandlerBaseContext & { body: ImportGroupsApplyBody },
     ImportGroupsApplyResponse
   >;
-  "import.membersPreview"?: RouteHandler<
+  "import.membersPreview": RouteHandler<
     HandlerBaseContext & { query: ImportMembersPreviewQuery },
     ImportMembersPreviewResponse
   >;
-  "import.membersApply"?: RouteHandlerWithRawResponse<
+  "import.membersApply": RouteHandlerWithRawResponse<
     HandlerBaseContext & {
       query: z.infer<typeof importMembersApplyQuerySchema>;
       body: ImportMembersApplyBody;
@@ -431,34 +423,34 @@ export interface ContractHandlers {
     ImportMembersApplyResponse
   >;
 
-  "drift.list"?: RouteHandler<HandlerBaseContext & { query: DriftListQuery }, DriftListResponse>;
-  "reconcile.runs"?: RouteHandler<
+  "drift.list": RouteHandler<HandlerBaseContext & { query: DriftListQuery }, DriftListResponse>;
+  "reconcile.runs": RouteHandler<
     HandlerBaseContext & { query: ReconcileRunsQuery },
     ReconcileRunsResponse
   >;
-  "reconcile.summary"?: RouteHandler<HandlerBaseContext, ReconcileSummaryResponse>;
-  "drift.accept"?: RouteHandler<
+  "reconcile.summary": RouteHandler<HandlerBaseContext, ReconcileSummaryResponse>;
+  "drift.accept": RouteHandler<
     HandlerBaseContext & { params: { id: number } },
     DriftAcceptResponse
   >;
-  "drift.enforce"?: RouteHandler<HandlerBaseContext & { params: { id: number } }, TaskAccepted>;
-  "externalAccounts.link"?: RouteHandler<
+  "drift.enforce": RouteHandler<HandlerBaseContext & { params: { id: number } }, TaskAccepted>;
+  "externalAccounts.link": RouteHandler<
     HandlerBaseContext & { params: { id: number }; body: LinkExternalAccountBody },
     ExternalAccount
   >;
 
-  "settings.effective"?: RouteHandler<HandlerBaseContext, EffectiveSettingsResponse>;
-  "adminSettings.get"?: RouteHandler<HandlerBaseContext, AdminSettingsResponse>;
-  "adminSettings.update"?: RouteHandler<
+  "settings.effective": RouteHandler<HandlerBaseContext, EffectiveSettingsResponse>;
+  "adminSettings.get": RouteHandler<HandlerBaseContext, AdminSettingsResponse>;
+  "adminSettings.update": RouteHandler<
     HandlerBaseContext & { body: UpdateAdminSettingsBody },
     UpdateAdminSettingsResponse
   >;
 
-  "setup.get"?: RouteHandler<HandlerBaseContext, SetupStateResponse>;
-  "setup.complete"?: RouteHandler<HandlerBaseContext, CompleteSetupResponse>;
+  "setup.get": RouteHandler<HandlerBaseContext, SetupStateResponse>;
+  "setup.complete": RouteHandler<HandlerBaseContext, CompleteSetupResponse>;
 
-  "audit.list"?: RouteHandler<HandlerBaseContext & { query: AuditListQuery }, AuditListResponse>;
-  "metrics.report"?: RouteHandler<
+  "audit.list": RouteHandler<HandlerBaseContext & { query: AuditListQuery }, AuditListResponse>;
+  "metrics.report": RouteHandler<
     HandlerBaseContext & { query: MetricsReportQuery },
     MetricsReportResponse | Response
   >;
@@ -472,7 +464,6 @@ const errorOnlyResponses = {
   409: "ErrorEnvelope" as const,
   422: "ErrorEnvelope" as const,
   500: "ErrorEnvelope" as const,
-  501: "ErrorEnvelope" as const,
 };
 
 function withErrors<const S extends 200 | 201 | 202, T extends z.ZodType>(
@@ -485,59 +476,27 @@ function withErrors<const S extends 200 | 201 | 202, T extends z.ZodType>(
   } as Record<S, T> & typeof errorOnlyResponses;
 }
 
-export function createApp(handlers?: ContractHandlers) {
+function registerRoutes(
+  getHandler: <Key extends keyof ContractHandlers>(key: Key) => ContractHandlers[Key],
+) {
   return new Elysia({ prefix: "/api" })
     .model("ErrorEnvelope", errorEnvelopeSchema)
     .get(
       "/auth/provider",
-      ({ request, headers, status }) => {
-        const handler = handlers?.["auth.provider"];
-        if (handler) {
-          return handler({ request, headers });
-        }
-        return status(501, NOT_IMPLEMENTED_ENVELOPE);
-      },
+      ({ request, headers }) => getHandler("auth.provider")({ request, headers }),
       {
         response: withErrors(200, authProviderResponseSchema),
       },
     )
-    .all(
-      "/auth/*",
-      async ({ request, headers, status }) => {
-        const handler = handlers?.["auth.handler"];
-        if (handler) {
-          return await handler({ request, headers });
-        }
-        return status(501, NOT_IMPLEMENTED_ENVELOPE);
-      },
-      {
-        response: {
-          501: "ErrorEnvelope",
-        },
-      },
-    )
-    .get(
-      "/me",
-      ({ request, headers, status }) => {
-        const handler = handlers?.["me.get"];
-        if (handler) {
-          return handler({ request, headers });
-        }
-        return status(501, NOT_IMPLEMENTED_ENVELOPE);
-      },
-      {
-        response: withErrors(200, meResponseSchema),
-      },
-    )
+    .all("/auth/*", ({ request, headers }) => getHandler("auth.handler")({ request, headers }), {
+      detail: { responses: { default: { description: "Better Auth response" } } },
+    })
+    .get("/me", ({ request, headers }) => getHandler("me.get")({ request, headers }), {
+      response: withErrors(200, meResponseSchema),
+    })
     .patch(
       "/me",
-      ({ request, headers, body, status }) => {
-        const handler = handlers?.["me.update"];
-        if (handler) {
-          return handler({ request, headers, body });
-        }
-        return status(501, NOT_IMPLEMENTED_ENVELOPE);
-      },
+      ({ request, headers, body }) => getHandler("me.update")({ request, headers, body }),
       {
         body: updateMeBodySchema,
         response: withErrors(200, meResponseSchema),
@@ -545,43 +504,23 @@ export function createApp(handlers?: ContractHandlers) {
     )
     .get(
       "/me/sessions",
-      async ({ request, headers, status }) => {
-        const handler = handlers?.["me.sessions"];
-        return handler
-          ? await handler({ request, headers })
-          : status(501, NOT_IMPLEMENTED_ENVELOPE);
-      },
+      ({ request, headers }) => getHandler("me.sessions")({ request, headers }),
       { response: withErrors(200, mySessionsResponseSchema) },
     )
     .post(
       "/me/sessions/revoke-others",
-      async ({ request, headers, status }) => {
-        const handler = handlers?.["me.revokeOtherSessions"];
-        return handler
-          ? await handler({ request, headers })
-          : status(501, NOT_IMPLEMENTED_ENVELOPE);
-      },
+      ({ request, headers }) => getHandler("me.revokeOtherSessions")({ request, headers }),
       { response: withErrors(200, revokeSessionsResponseSchema) },
     )
     .post(
       "/me/sessions/:id/revoke",
-      async ({ request, headers, params, status }) => {
-        const handler = handlers?.["me.revokeSession"];
-        return handler
-          ? await handler({ request, headers, params })
-          : status(501, NOT_IMPLEMENTED_ENVELOPE);
-      },
+      ({ request, headers, params }) =>
+        getHandler("me.revokeSession")({ request, headers, params }),
       { params: adminUserIdParamsSchema, response: withErrors(200, revokeSessionsResponseSchema) },
     )
     .get(
       "/tasks/:id",
-      ({ request, headers, params, status }) => {
-        const handler = handlers?.["tasks.get"];
-        if (handler) {
-          return handler({ request, headers, params });
-        }
-        return status(501, NOT_IMPLEMENTED_ENVELOPE);
-      },
+      ({ request, headers, params }) => getHandler("tasks.get")({ request, headers, params }),
       {
         params: taskParamsSchema,
         response: withErrors(200, taskResponseSchema),
@@ -589,13 +528,7 @@ export function createApp(handlers?: ContractHandlers) {
     )
     .get(
       "/catalog",
-      ({ request, headers, query, status }) => {
-        const handler = handlers?.["catalog.list"];
-        if (handler) {
-          return handler({ request, headers, query });
-        }
-        return status(501, NOT_IMPLEMENTED_ENVELOPE);
-      },
+      ({ request, headers, query }) => getHandler("catalog.list")({ request, headers, query }),
       {
         query: catalogListQuerySchema,
         response: withErrors(200, catalogListResponseSchema),
@@ -603,13 +536,7 @@ export function createApp(handlers?: ContractHandlers) {
     )
     .get(
       "/catalog/:id",
-      ({ request, headers, params, status }) => {
-        const handler = handlers?.["catalog.get"];
-        if (handler) {
-          return handler({ request, headers, params });
-        }
-        return status(501, NOT_IMPLEMENTED_ENVELOPE);
-      },
+      ({ request, headers, params }) => getHandler("catalog.get")({ request, headers, params }),
       {
         params: catalogGetParamsSchema,
         response: withErrors(200, catalogDetailSchema),
@@ -617,13 +544,8 @@ export function createApp(handlers?: ContractHandlers) {
     )
     .get(
       "/entitlements/:id/holders",
-      ({ request, headers, params, query, status }) => {
-        const handler = handlers?.["entitlements.holders"];
-        if (handler) {
-          return handler({ request, headers, params, query });
-        }
-        return status(501, NOT_IMPLEMENTED_ENVELOPE);
-      },
+      ({ request, headers, params, query }) =>
+        getHandler("entitlements.holders")({ request, headers, params, query }),
       {
         params: entitlementHoldersParamsSchema,
         query: entitlementHoldersQuerySchema,
@@ -632,13 +554,7 @@ export function createApp(handlers?: ContractHandlers) {
     )
     .get(
       "/admin/catalog",
-      ({ request, headers, query, status }) => {
-        const handler = handlers?.["adminCatalog.list"];
-        if (handler) {
-          return handler({ request, headers, query });
-        }
-        return status(501, NOT_IMPLEMENTED_ENVELOPE);
-      },
+      ({ request, headers, query }) => getHandler("adminCatalog.list")({ request, headers, query }),
       {
         query: adminCatalogListQuerySchema,
         response: withErrors(200, adminCatalogListResponseSchema),
@@ -646,13 +562,8 @@ export function createApp(handlers?: ContractHandlers) {
     )
     .get(
       "/admin/entitlements/:id",
-      ({ request, headers, params, status }) => {
-        const handler = handlers?.["adminEntitlements.get"];
-        if (handler) {
-          return handler({ request, headers, params });
-        }
-        return status(501, NOT_IMPLEMENTED_ENVELOPE);
-      },
+      ({ request, headers, params }) =>
+        getHandler("adminEntitlements.get")({ request, headers, params }),
       {
         params: adminEntitlementParamsSchema,
         response: withErrors(200, adminEntitlementDetailSchema),
@@ -660,13 +571,8 @@ export function createApp(handlers?: ContractHandlers) {
     )
     .post(
       "/admin/entitlements",
-      async ({ request, headers, body, status }) => {
-        const handler = handlers?.["adminEntitlements.create"];
-        if (handler) {
-          return status(201, await handler({ request, headers, body }));
-        }
-        return status(501, NOT_IMPLEMENTED_ENVELOPE);
-      },
+      async ({ request, headers, body, status }) =>
+        status(201, await getHandler("adminEntitlements.create")({ request, headers, body })),
       {
         body: createEntitlementBodySchema,
         response: withErrors(201, adminEntitlementDetailSchema),
@@ -674,13 +580,8 @@ export function createApp(handlers?: ContractHandlers) {
     )
     .patch(
       "/admin/entitlements/:id",
-      ({ request, headers, params, body, status }) => {
-        const handler = handlers?.["adminEntitlements.update"];
-        if (handler) {
-          return handler({ request, headers, params, body });
-        }
-        return status(501, NOT_IMPLEMENTED_ENVELOPE);
-      },
+      ({ request, headers, params, body }) =>
+        getHandler("adminEntitlements.update")({ request, headers, params, body }),
       {
         params: adminEntitlementParamsSchema,
         body: updateEntitlementBodySchema,
@@ -689,13 +590,8 @@ export function createApp(handlers?: ContractHandlers) {
     )
     .post(
       "/admin/entitlements/:id/retire",
-      ({ request, headers, params, body, status }) => {
-        const handler = handlers?.["adminEntitlements.retire"];
-        if (handler) {
-          return handler({ request, headers, params, body });
-        }
-        return status(501, NOT_IMPLEMENTED_ENVELOPE);
-      },
+      ({ request, headers, params, body }) =>
+        getHandler("adminEntitlements.retire")({ request, headers, params, body }),
       {
         params: adminEntitlementParamsSchema,
         body: revisionBodySchema,
@@ -704,13 +600,8 @@ export function createApp(handlers?: ContractHandlers) {
     )
     .post(
       "/admin/entitlements/:id/restore",
-      ({ request, headers, params, body, status }) => {
-        const handler = handlers?.["adminEntitlements.restore"];
-        if (handler) {
-          return handler({ request, headers, params, body });
-        }
-        return status(501, NOT_IMPLEMENTED_ENVELOPE);
-      },
+      ({ request, headers, params, body }) =>
+        getHandler("adminEntitlements.restore")({ request, headers, params, body }),
       {
         params: adminEntitlementParamsSchema,
         body: revisionBodySchema,
@@ -719,13 +610,8 @@ export function createApp(handlers?: ContractHandlers) {
     )
     .delete(
       "/admin/entitlements/:id",
-      ({ request, headers, params, status }) => {
-        const handler = handlers?.["adminEntitlements.delete"];
-        if (handler) {
-          return handler({ request, headers, params });
-        }
-        return status(501, NOT_IMPLEMENTED_ENVELOPE);
-      },
+      ({ request, headers, params }) =>
+        getHandler("adminEntitlements.delete")({ request, headers, params }),
       {
         params: adminEntitlementParamsSchema,
         response: withErrors(200, deleteEntitlementResponseSchema),
@@ -733,13 +619,8 @@ export function createApp(handlers?: ContractHandlers) {
     )
     .post(
       "/admin/entitlements/:id/apply",
-      async ({ request, headers, params, status }) => {
-        const handler = handlers?.["adminEntitlements.apply"];
-        if (handler) {
-          return status(202, await handler({ request, headers, params }));
-        }
-        return status(501, NOT_IMPLEMENTED_ENVELOPE);
-      },
+      async ({ request, headers, params, status }) =>
+        status(202, await getHandler("adminEntitlements.apply")({ request, headers, params })),
       {
         params: adminEntitlementParamsSchema,
         response: withErrors(202, taskAcceptedSchema),
@@ -747,13 +628,8 @@ export function createApp(handlers?: ContractHandlers) {
     )
     .put(
       "/admin/entitlements/:id/owners",
-      ({ request, headers, params, body, status }) => {
-        const handler = handlers?.["adminEntitlements.setOwners"];
-        if (handler) {
-          return handler({ request, headers, params, body });
-        }
-        return status(501, NOT_IMPLEMENTED_ENVELOPE);
-      },
+      ({ request, headers, params, body }) =>
+        getHandler("adminEntitlements.setOwners")({ request, headers, params, body }),
       {
         params: adminEntitlementParamsSchema,
         body: setOwnersBodySchema,
@@ -762,41 +638,20 @@ export function createApp(handlers?: ContractHandlers) {
     )
     .put(
       "/admin/systems/:code/owners",
-      ({ request, headers, params, body, status }) => {
-        const handler = handlers?.["adminSystems.setOwners"];
-        if (handler) {
-          return handler({ request, headers, params, body });
-        }
-        return status(501, NOT_IMPLEMENTED_ENVELOPE);
-      },
+      ({ request, headers, params, body }) =>
+        getHandler("adminSystems.setOwners")({ request, headers, params, body }),
       {
         params: systemCodeParamsSchema,
         body: setOwnersBodySchema,
         response: withErrors(200, systemOwnersResponseSchema),
       },
     )
-    .get(
-      "/systems",
-      ({ request, headers, status }) => {
-        const handler = handlers?.["systems.list"];
-        if (handler) {
-          return handler({ request, headers });
-        }
-        return status(501, NOT_IMPLEMENTED_ENVELOPE);
-      },
-      {
-        response: withErrors(200, systemsListResponseSchema),
-      },
-    )
+    .get("/systems", ({ request, headers }) => getHandler("systems.list")({ request, headers }), {
+      response: withErrors(200, systemsListResponseSchema),
+    })
     .get(
       "/systems/:code/icon",
-      async ({ request, headers, params, status }) => {
-        const handler = handlers?.["systems.icon"];
-        if (handler) {
-          return await handler({ request, headers, params });
-        }
-        return status(501, NOT_IMPLEMENTED_ENVELOPE);
-      },
+      ({ request, headers, params }) => getHandler("systems.icon")({ request, headers, params }),
       {
         params: systemCodeParamsSchema,
         response: errorOnlyResponses,
@@ -804,13 +659,8 @@ export function createApp(handlers?: ContractHandlers) {
     )
     .post(
       "/requests",
-      async ({ request, headers, body, status }) => {
-        const handler = handlers?.["requests.create"];
-        if (handler) {
-          return status(201, await handler({ request, headers, body }));
-        }
-        return status(501, NOT_IMPLEMENTED_ENVELOPE);
-      },
+      async ({ request, headers, body, status }) =>
+        status(201, await getHandler("requests.create")({ request, headers, body })),
       {
         body: createRequestBodySchema,
         response: withErrors(201, requestDetailSchema),
@@ -818,13 +668,7 @@ export function createApp(handlers?: ContractHandlers) {
     )
     .get(
       "/requests",
-      ({ request, headers, query, status }) => {
-        const handler = handlers?.["requests.list"];
-        if (handler) {
-          return handler({ request, headers, query });
-        }
-        return status(501, NOT_IMPLEMENTED_ENVELOPE);
-      },
+      ({ request, headers, query }) => getHandler("requests.list")({ request, headers, query }),
       {
         query: requestsListQuerySchema,
         response: withErrors(200, requestsListResponseSchema),
@@ -832,13 +676,7 @@ export function createApp(handlers?: ContractHandlers) {
     )
     .get(
       "/requests/:id",
-      ({ request, headers, params, status }) => {
-        const handler = handlers?.["requests.get"];
-        if (handler) {
-          return handler({ request, headers, params });
-        }
-        return status(501, NOT_IMPLEMENTED_ENVELOPE);
-      },
+      ({ request, headers, params }) => getHandler("requests.get")({ request, headers, params }),
       {
         params: requestIdParamsSchema,
         response: withErrors(200, requestDetailSchema),
@@ -846,13 +684,8 @@ export function createApp(handlers?: ContractHandlers) {
     )
     .post(
       "/requests/:id/cancel",
-      ({ request, headers, params, body, status }) => {
-        const handler = handlers?.["requests.cancel"];
-        if (handler) {
-          return handler({ request, headers, params, body });
-        }
-        return status(501, NOT_IMPLEMENTED_ENVELOPE);
-      },
+      ({ request, headers, params, body }) =>
+        getHandler("requests.cancel")({ request, headers, params, body }),
       {
         params: requestIdParamsSchema,
         body: cancelCommentBodySchema,
@@ -861,13 +694,8 @@ export function createApp(handlers?: ContractHandlers) {
     )
     .post(
       "/request-items/:id/cancel",
-      ({ request, headers, params, body, status }) => {
-        const handler = handlers?.["requestItems.cancel"];
-        if (handler) {
-          return handler({ request, headers, params, body });
-        }
-        return status(501, NOT_IMPLEMENTED_ENVELOPE);
-      },
+      ({ request, headers, params, body }) =>
+        getHandler("requestItems.cancel")({ request, headers, params, body }),
       {
         params: requestItemIdParamsSchema,
         body: cancelCommentBodySchema,
@@ -876,13 +704,7 @@ export function createApp(handlers?: ContractHandlers) {
     )
     .get(
       "/approvals",
-      ({ request, headers, query, status }) => {
-        const handler = handlers?.["approvals.list"];
-        if (handler) {
-          return handler({ request, headers, query });
-        }
-        return status(501, NOT_IMPLEMENTED_ENVELOPE);
-      },
+      ({ request, headers, query }) => getHandler("approvals.list")({ request, headers, query }),
       {
         query: approvalsListQuerySchema,
         response: withErrors(200, approvalsListResponseSchema),
@@ -890,13 +712,7 @@ export function createApp(handlers?: ContractHandlers) {
     )
     .get(
       "/approvals/decided",
-      ({ request, headers, query, status }) => {
-        const handler = handlers?.["approvals.decided"];
-        if (handler) {
-          return handler({ request, headers, query });
-        }
-        return status(501, NOT_IMPLEMENTED_ENVELOPE);
-      },
+      ({ request, headers, query }) => getHandler("approvals.decided")({ request, headers, query }),
       {
         query: approvalsListQuerySchema,
         response: withErrors(200, approvalsDecidedResponseSchema),
@@ -904,13 +720,8 @@ export function createApp(handlers?: ContractHandlers) {
     )
     .post(
       "/request-items/:id/decision",
-      ({ request, headers, params, body, status }) => {
-        const handler = handlers?.["requestItems.decision"];
-        if (handler) {
-          return handler({ request, headers, params, body });
-        }
-        return status(501, NOT_IMPLEMENTED_ENVELOPE);
-      },
+      ({ request, headers, params, body }) =>
+        getHandler("requestItems.decision")({ request, headers, params, body }),
       {
         params: requestItemIdParamsSchema,
         body: itemDecisionBodySchema,
@@ -919,13 +730,7 @@ export function createApp(handlers?: ContractHandlers) {
     )
     .get(
       "/grants/mine",
-      ({ request, headers, query, status }) => {
-        const handler = handlers?.["grants.mine"];
-        if (handler) {
-          return handler({ request, headers, query });
-        }
-        return status(501, NOT_IMPLEMENTED_ENVELOPE);
-      },
+      ({ request, headers, query }) => getHandler("grants.mine")({ request, headers, query }),
       {
         query: grantsMineQuerySchema,
         response: withErrors(200, grantsMineResponseSchema),
@@ -933,13 +738,8 @@ export function createApp(handlers?: ContractHandlers) {
     )
     .post(
       "/grants/:id/revoke",
-      ({ request, headers, params, body, status }) => {
-        const handler = handlers?.["grants.revoke"];
-        if (handler) {
-          return handler({ request, headers, params, body });
-        }
-        return status(501, NOT_IMPLEMENTED_ENVELOPE);
-      },
+      ({ request, headers, params, body }) =>
+        getHandler("grants.revoke")({ request, headers, params, body }),
       {
         params: grantIdParamsSchema,
         body: revokeGrantBodySchema,
@@ -948,13 +748,8 @@ export function createApp(handlers?: ContractHandlers) {
     )
     .post(
       "/grants/:id/extend",
-      async ({ request, headers, params, body, status }) => {
-        const handler = handlers?.["grants.extend"];
-        if (handler) {
-          return status(201, await handler({ request, headers, params, body }));
-        }
-        return status(501, NOT_IMPLEMENTED_ENVELOPE);
-      },
+      async ({ request, headers, params, body, status }) =>
+        status(201, await getHandler("grants.extend")({ request, headers, params, body })),
       {
         params: grantIdParamsSchema,
         body: extendGrantBodySchema,
@@ -963,13 +758,8 @@ export function createApp(handlers?: ContractHandlers) {
     )
     .post(
       "/grants/:id/retry",
-      async ({ request, headers, params, status }) => {
-        const handler = handlers?.["grants.retry"];
-        if (handler) {
-          return status(202, await handler({ request, headers, params }));
-        }
-        return status(501, NOT_IMPLEMENTED_ENVELOPE);
-      },
+      async ({ request, headers, params, status }) =>
+        status(202, await getHandler("grants.retry")({ request, headers, params })),
       {
         params: grantIdParamsSchema,
         response: withErrors(202, taskAcceptedSchema),
@@ -977,13 +767,8 @@ export function createApp(handlers?: ContractHandlers) {
     )
     .post(
       "/grants/:id/close",
-      async ({ request, headers, params, status }) => {
-        const handler = handlers?.["grants.close"];
-        if (handler) {
-          return status(202, await handler({ request, headers, params }));
-        }
-        return status(501, NOT_IMPLEMENTED_ENVELOPE);
-      },
+      async ({ request, headers, params, status }) =>
+        status(202, await getHandler("grants.close")({ request, headers, params })),
       {
         params: grantIdParamsSchema,
         response: withErrors(202, taskAcceptedSchema),
@@ -991,13 +776,7 @@ export function createApp(handlers?: ContractHandlers) {
     )
     .get(
       "/people",
-      ({ request, headers, query, status }) => {
-        const handler = handlers?.["people.list"];
-        if (handler) {
-          return handler({ request, headers, query });
-        }
-        return status(501, NOT_IMPLEMENTED_ENVELOPE);
-      },
+      ({ request, headers, query }) => getHandler("people.list")({ request, headers, query }),
       {
         query: peopleListQuerySchema,
         response: withErrors(200, peopleListResponseSchema),
@@ -1005,13 +784,8 @@ export function createApp(handlers?: ContractHandlers) {
     )
     .patch(
       "/admin/people/:id",
-      ({ request, headers, params, body, status }) => {
-        const handler = handlers?.["adminPeople.update"];
-        if (handler) {
-          return handler({ request, headers, params, body });
-        }
-        return status(501, NOT_IMPLEMENTED_ENVELOPE);
-      },
+      ({ request, headers, params, body }) =>
+        getHandler("adminPeople.update")({ request, headers, params, body }),
       {
         params: personIdParamsSchema,
         body: updatePersonBodySchema,
@@ -1020,13 +794,7 @@ export function createApp(handlers?: ContractHandlers) {
     )
     .get(
       "/people/:id",
-      ({ request, headers, params, status }) => {
-        const handler = handlers?.["people.get"];
-        if (handler) {
-          return handler({ request, headers, params });
-        }
-        return status(501, NOT_IMPLEMENTED_ENVELOPE);
-      },
+      ({ request, headers, params }) => getHandler("people.get")({ request, headers, params }),
       {
         params: personIdParamsSchema,
         response: withErrors(200, personCardSchema),
@@ -1034,13 +802,8 @@ export function createApp(handlers?: ContractHandlers) {
     )
     .post(
       "/onboarding",
-      async ({ request, headers, body, status }) => {
-        const handler = handlers?.["onboarding.create"];
-        if (handler) {
-          return status(201, await handler({ request, headers, body }));
-        }
-        return status(501, NOT_IMPLEMENTED_ENVELOPE);
-      },
+      async ({ request, headers, body, status }) =>
+        status(201, await getHandler("onboarding.create")({ request, headers, body })),
       {
         body: onboardingCreateBodySchema,
         response: withErrors(201, requestDetailSchema),
@@ -1048,13 +811,7 @@ export function createApp(handlers?: ContractHandlers) {
     )
     .get(
       "/onboarding/check",
-      ({ request, headers, query, status }) => {
-        const handler = handlers?.["onboarding.check"];
-        if (handler) {
-          return handler({ request, headers, query });
-        }
-        return status(501, NOT_IMPLEMENTED_ENVELOPE);
-      },
+      ({ request, headers, query }) => getHandler("onboarding.check")({ request, headers, query }),
       {
         query: onboardingCheckQuerySchema,
         response: withErrors(200, onboardingCheckResponseSchema),
@@ -1062,13 +819,8 @@ export function createApp(handlers?: ContractHandlers) {
     )
     .post(
       "/onboarding/:requestId/retry-account",
-      async ({ request, headers, params, status }) => {
-        const handler = handlers?.["onboarding.retryAccount"];
-        if (handler) {
-          return status(202, await handler({ request, headers, params }));
-        }
-        return status(501, NOT_IMPLEMENTED_ENVELOPE);
-      },
+      async ({ request, headers, params, status }) =>
+        status(202, await getHandler("onboarding.retryAccount")({ request, headers, params })),
       {
         params: onboardingRetryParamsSchema,
         response: withErrors(202, taskAcceptedSchema),
@@ -1076,23 +828,14 @@ export function createApp(handlers?: ContractHandlers) {
     )
     .post(
       "/people/:id/reactivate",
-      async ({ request, headers, params, status }) => {
-        const handler = handlers?.["people.reactivate"];
-        return handler
-          ? await handler({ request, headers, params })
-          : status(501, NOT_IMPLEMENTED_ENVELOPE);
-      },
+      ({ request, headers, params }) =>
+        getHandler("people.reactivate")({ request, headers, params }),
       { params: personIdParamsSchema, response: withErrors(200, reactivatePersonResponseSchema) },
     )
     .post(
       "/people/:id/resend-invite",
-      async ({ request, headers, params, status }) => {
-        const handler = handlers?.["people.resendInvite"];
-        if (handler) {
-          return status(202, await handler({ request, headers, params }));
-        }
-        return status(501, NOT_IMPLEMENTED_ENVELOPE);
-      },
+      async ({ request, headers, params, status }) =>
+        status(202, await getHandler("people.resendInvite")({ request, headers, params })),
       {
         params: personIdParamsSchema,
         response: withErrors(202, taskAcceptedSchema),
@@ -1100,13 +843,8 @@ export function createApp(handlers?: ContractHandlers) {
     )
     .post(
       "/people/:id/offboard",
-      async ({ request, headers, params, body, status }) => {
-        const handler = handlers?.["people.offboard"];
-        if (handler) {
-          return status(201, await handler({ request, headers, params, body }));
-        }
-        return status(501, NOT_IMPLEMENTED_ENVELOPE);
-      },
+      async ({ request, headers, params, body, status }) =>
+        status(201, await getHandler("people.offboard")({ request, headers, params, body })),
       {
         params: personIdParamsSchema,
         body: offboardBodySchema,
@@ -1115,13 +853,8 @@ export function createApp(handlers?: ContractHandlers) {
     )
     .post(
       "/people/:id/offboard/retry",
-      async ({ request, headers, params, status }) => {
-        const handler = handlers?.["people.offboardRetry"];
-        if (handler) {
-          return status(202, await handler({ request, headers, params }));
-        }
-        return status(501, NOT_IMPLEMENTED_ENVELOPE);
-      },
+      async ({ request, headers, params, status }) =>
+        status(202, await getHandler("people.offboardRetry")({ request, headers, params })),
       {
         params: personIdParamsSchema,
         response: withErrors(202, offboardRetryResponseSchema),
@@ -1129,13 +862,7 @@ export function createApp(handlers?: ContractHandlers) {
     )
     .get(
       "/admin/users",
-      ({ request, headers, query, status }) => {
-        const handler = handlers?.["adminUsers.list"];
-        if (handler) {
-          return handler({ request, headers, query });
-        }
-        return status(501, NOT_IMPLEMENTED_ENVELOPE);
-      },
+      ({ request, headers, query }) => getHandler("adminUsers.list")({ request, headers, query }),
       {
         query: adminUsersListQuerySchema,
         response: withErrors(200, adminUsersListResponseSchema),
@@ -1143,13 +870,8 @@ export function createApp(handlers?: ContractHandlers) {
     )
     .get(
       "/admin/users/:id/sessions",
-      ({ request, headers, params, status }) => {
-        const handler = handlers?.["adminUsers.sessions"];
-        if (handler) {
-          return handler({ request, headers, params });
-        }
-        return status(501, NOT_IMPLEMENTED_ENVELOPE);
-      },
+      ({ request, headers, params }) =>
+        getHandler("adminUsers.sessions")({ request, headers, params }),
       {
         params: adminUserIdParamsSchema,
         response: withErrors(200, userSessionsResponseSchema),
@@ -1157,13 +879,8 @@ export function createApp(handlers?: ContractHandlers) {
     )
     .post(
       "/admin/users/:id/grant-admin",
-      ({ request, headers, params, status }) => {
-        const handler = handlers?.["adminUsers.grantAdmin"];
-        if (handler) {
-          return handler({ request, headers, params });
-        }
-        return status(501, NOT_IMPLEMENTED_ENVELOPE);
-      },
+      ({ request, headers, params }) =>
+        getHandler("adminUsers.grantAdmin")({ request, headers, params }),
       {
         params: adminUserIdParamsSchema,
         response: withErrors(200, adminUserSchema),
@@ -1171,13 +888,8 @@ export function createApp(handlers?: ContractHandlers) {
     )
     .post(
       "/admin/users/:id/revoke-admin",
-      ({ request, headers, params, status }) => {
-        const handler = handlers?.["adminUsers.revokeAdmin"];
-        if (handler) {
-          return handler({ request, headers, params });
-        }
-        return status(501, NOT_IMPLEMENTED_ENVELOPE);
-      },
+      ({ request, headers, params }) =>
+        getHandler("adminUsers.revokeAdmin")({ request, headers, params }),
       {
         params: adminUserIdParamsSchema,
         response: withErrors(200, adminUserSchema),
@@ -1185,13 +897,8 @@ export function createApp(handlers?: ContractHandlers) {
     )
     .post(
       "/admin/users/:id/ban",
-      ({ request, headers, params, body, status }) => {
-        const handler = handlers?.["adminUsers.ban"];
-        if (handler) {
-          return handler({ request, headers, params, body });
-        }
-        return status(501, NOT_IMPLEMENTED_ENVELOPE);
-      },
+      ({ request, headers, params, body }) =>
+        getHandler("adminUsers.ban")({ request, headers, params, body }),
       {
         params: adminUserIdParamsSchema,
         body: banUserBodySchema,
@@ -1200,13 +907,8 @@ export function createApp(handlers?: ContractHandlers) {
     )
     .post(
       "/admin/users/:id/unban",
-      ({ request, headers, params, body, status }) => {
-        const handler = handlers?.["adminUsers.unban"];
-        if (handler) {
-          return handler({ request, headers, params, body });
-        }
-        return status(501, NOT_IMPLEMENTED_ENVELOPE);
-      },
+      ({ request, headers, params, body }) =>
+        getHandler("adminUsers.unban")({ request, headers, params, body }),
       {
         params: adminUserIdParamsSchema,
         body: unbanUserBodySchema,
@@ -1215,13 +917,8 @@ export function createApp(handlers?: ContractHandlers) {
     )
     .post(
       "/admin/users/:id/sessions/revoke",
-      ({ request, headers, params, status }) => {
-        const handler = handlers?.["adminUsers.revokeSessions"];
-        if (handler) {
-          return handler({ request, headers, params });
-        }
-        return status(501, NOT_IMPLEMENTED_ENVELOPE);
-      },
+      ({ request, headers, params }) =>
+        getHandler("adminUsers.revokeSessions")({ request, headers, params }),
       {
         params: adminUserIdParamsSchema,
         response: withErrors(200, revokeSessionsResponseSchema),
@@ -1229,26 +926,15 @@ export function createApp(handlers?: ContractHandlers) {
     )
     .get(
       "/admin/systems",
-      ({ request, headers, status }) => {
-        const handler = handlers?.["adminSystems.list"];
-        if (handler) {
-          return handler({ request, headers });
-        }
-        return status(501, NOT_IMPLEMENTED_ENVELOPE);
-      },
+      ({ request, headers }) => getHandler("adminSystems.list")({ request, headers }),
       {
         response: withErrors(200, adminSystemsListResponseSchema),
       },
     )
     .post(
       "/admin/systems/:code/refresh",
-      async ({ request, headers, params, status }) => {
-        const handler = handlers?.["adminSystems.refresh"];
-        if (handler) {
-          return status(202, await handler({ request, headers, params }));
-        }
-        return status(501, NOT_IMPLEMENTED_ENVELOPE);
-      },
+      async ({ request, headers, params, status }) =>
+        status(202, await getHandler("adminSystems.refresh")({ request, headers, params })),
       {
         params: systemCodeParamsSchema,
         response: withErrors(202, taskAcceptedSchema),
@@ -1256,13 +942,8 @@ export function createApp(handlers?: ContractHandlers) {
     )
     .post(
       "/admin/systems/:code/check",
-      async ({ request, headers, params, status }) => {
-        const handler = handlers?.["adminSystems.check"];
-        if (handler) {
-          return status(202, await handler({ request, headers, params }));
-        }
-        return status(501, NOT_IMPLEMENTED_ENVELOPE);
-      },
+      async ({ request, headers, params, status }) =>
+        status(202, await getHandler("adminSystems.check")({ request, headers, params })),
       {
         params: systemCodeParamsSchema,
         response: withErrors(202, taskAcceptedSchema),
@@ -1270,13 +951,8 @@ export function createApp(handlers?: ContractHandlers) {
     )
     .get(
       "/admin/systems/:code/objects",
-      ({ request, headers, params, query, status }) => {
-        const handler = handlers?.["adminSystems.objects"];
-        if (handler) {
-          return handler({ request, headers, params, query });
-        }
-        return status(501, NOT_IMPLEMENTED_ENVELOPE);
-      },
+      ({ request, headers, params, query }) =>
+        getHandler("adminSystems.objects")({ request, headers, params, query }),
       {
         params: systemCodeParamsSchema,
         query: systemObjectsQuerySchema,
@@ -1285,13 +961,8 @@ export function createApp(handlers?: ContractHandlers) {
     )
     .get(
       "/admin/catalog/import/preview",
-      ({ request, headers, query, status }) => {
-        const handler = handlers?.["import.groupsPreview"];
-        if (handler) {
-          return handler({ request, headers, query });
-        }
-        return status(501, NOT_IMPLEMENTED_ENVELOPE);
-      },
+      ({ request, headers, query }) =>
+        getHandler("import.groupsPreview")({ request, headers, query }),
       {
         query: importGroupsPreviewQuerySchema,
         response: withErrors(200, importGroupsPreviewResponseSchema),
@@ -1299,13 +970,7 @@ export function createApp(handlers?: ContractHandlers) {
     )
     .post(
       "/admin/catalog/import/apply",
-      ({ request, headers, body, status }) => {
-        const handler = handlers?.["import.groupsApply"];
-        if (handler) {
-          return handler({ request, headers, body });
-        }
-        return status(501, NOT_IMPLEMENTED_ENVELOPE);
-      },
+      ({ request, headers, body }) => getHandler("import.groupsApply")({ request, headers, body }),
       {
         body: importGroupsApplyBodySchema,
         response: withErrors(200, importGroupsApplyResponseSchema),
@@ -1313,13 +978,8 @@ export function createApp(handlers?: ContractHandlers) {
     )
     .get(
       "/admin/catalog/import/members/preview",
-      ({ request, headers, query, status }) => {
-        const handler = handlers?.["import.membersPreview"];
-        if (handler) {
-          return handler({ request, headers, query });
-        }
-        return status(501, NOT_IMPLEMENTED_ENVELOPE);
-      },
+      ({ request, headers, query }) =>
+        getHandler("import.membersPreview")({ request, headers, query }),
       {
         query: importMembersPreviewQuerySchema,
         response: withErrors(200, importMembersPreviewResponseSchema),
@@ -1327,13 +987,8 @@ export function createApp(handlers?: ContractHandlers) {
     )
     .post(
       "/admin/catalog/import/members/apply",
-      ({ request, headers, query, body, status }) => {
-        const handler = handlers?.["import.membersApply"];
-        if (handler) {
-          return handler({ request, headers, query, body });
-        }
-        return status(501, NOT_IMPLEMENTED_ENVELOPE);
-      },
+      ({ request, headers, query, body }) =>
+        getHandler("import.membersApply")({ request, headers, query, body }),
       {
         query: importMembersApplyQuerySchema,
         body: importMembersApplyBodySchema,
@@ -1342,13 +997,7 @@ export function createApp(handlers?: ContractHandlers) {
     )
     .get(
       "/drift",
-      ({ request, headers, query, status }) => {
-        const handler = handlers?.["drift.list"];
-        if (handler) {
-          return handler({ request, headers, query });
-        }
-        return status(501, NOT_IMPLEMENTED_ENVELOPE);
-      },
+      ({ request, headers, query }) => getHandler("drift.list")({ request, headers, query }),
       {
         query: driftListQuerySchema,
         response: withErrors(200, driftListResponseSchema),
@@ -1356,13 +1005,7 @@ export function createApp(handlers?: ContractHandlers) {
     )
     .get(
       "/reconcile/runs",
-      ({ request, headers, query, status }) => {
-        const handler = handlers?.["reconcile.runs"];
-        if (handler) {
-          return handler({ request, headers, query });
-        }
-        return status(501, NOT_IMPLEMENTED_ENVELOPE);
-      },
+      ({ request, headers, query }) => getHandler("reconcile.runs")({ request, headers, query }),
       {
         query: reconcileRunsQuerySchema,
         response: withErrors(200, reconcileRunsResponseSchema),
@@ -1370,26 +1013,14 @@ export function createApp(handlers?: ContractHandlers) {
     )
     .get(
       "/reconcile/summary",
-      ({ request, headers, status }) => {
-        const handler = handlers?.["reconcile.summary"];
-        if (handler) {
-          return handler({ request, headers });
-        }
-        return status(501, NOT_IMPLEMENTED_ENVELOPE);
-      },
+      ({ request, headers }) => getHandler("reconcile.summary")({ request, headers }),
       {
         response: withErrors(200, reconcileSummaryResponseSchema),
       },
     )
     .post(
       "/drift/:id/accept",
-      ({ request, headers, params, status }) => {
-        const handler = handlers?.["drift.accept"];
-        if (handler) {
-          return handler({ request, headers, params });
-        }
-        return status(501, NOT_IMPLEMENTED_ENVELOPE);
-      },
+      ({ request, headers, params }) => getHandler("drift.accept")({ request, headers, params }),
       {
         params: driftIdParamsSchema,
         response: withErrors(200, driftAcceptResponseSchema),
@@ -1397,13 +1028,8 @@ export function createApp(handlers?: ContractHandlers) {
     )
     .post(
       "/drift/:id/enforce",
-      async ({ request, headers, params, status }) => {
-        const handler = handlers?.["drift.enforce"];
-        if (handler) {
-          return status(202, await handler({ request, headers, params }));
-        }
-        return status(501, NOT_IMPLEMENTED_ENVELOPE);
-      },
+      async ({ request, headers, params, status }) =>
+        status(202, await getHandler("drift.enforce")({ request, headers, params })),
       {
         params: driftIdParamsSchema,
         response: withErrors(202, taskAcceptedSchema),
@@ -1411,13 +1037,8 @@ export function createApp(handlers?: ContractHandlers) {
     )
     .post(
       "/external-accounts/:id/link",
-      ({ request, headers, params, body, status }) => {
-        const handler = handlers?.["externalAccounts.link"];
-        if (handler) {
-          return handler({ request, headers, params, body });
-        }
-        return status(501, NOT_IMPLEMENTED_ENVELOPE);
-      },
+      ({ request, headers, params, body }) =>
+        getHandler("externalAccounts.link")({ request, headers, params, body }),
       {
         params: externalAccountIdParamsSchema,
         body: linkExternalAccountBodySchema,
@@ -1426,79 +1047,40 @@ export function createApp(handlers?: ContractHandlers) {
     )
     .get(
       "/settings/effective",
-      ({ request, headers, status }) => {
-        const handler = handlers?.["settings.effective"];
-        if (handler) {
-          return handler({ request, headers });
-        }
-        return status(501, NOT_IMPLEMENTED_ENVELOPE);
-      },
+      ({ request, headers }) => getHandler("settings.effective")({ request, headers }),
       {
         response: withErrors(200, effectiveSettingsResponseSchema),
       },
     )
     .get(
       "/admin/settings",
-      ({ request, headers, status }) => {
-        const handler = handlers?.["adminSettings.get"];
-        if (handler) {
-          return handler({ request, headers });
-        }
-        return status(501, NOT_IMPLEMENTED_ENVELOPE);
-      },
+      ({ request, headers }) => getHandler("adminSettings.get")({ request, headers }),
       {
         response: withErrors(200, adminSettingsResponseSchema),
       },
     )
     .put(
       "/admin/settings",
-      ({ request, headers, body, status }) => {
-        const handler = handlers?.["adminSettings.update"];
-        if (handler) {
-          return handler({ request, headers, body });
-        }
-        return status(501, NOT_IMPLEMENTED_ENVELOPE);
-      },
+      ({ request, headers, body }) =>
+        getHandler("adminSettings.update")({ request, headers, body }),
       {
         body: updateAdminSettingsBodySchema,
         response: withErrors(200, updateAdminSettingsResponseSchema),
       },
     )
-    .get(
-      "/admin/setup",
-      ({ request, headers, status }) => {
-        const handler = handlers?.["setup.get"];
-        if (handler) {
-          return handler({ request, headers });
-        }
-        return status(501, NOT_IMPLEMENTED_ENVELOPE);
-      },
-      {
-        response: withErrors(200, setupStateResponseSchema),
-      },
-    )
+    .get("/admin/setup", ({ request, headers }) => getHandler("setup.get")({ request, headers }), {
+      response: withErrors(200, setupStateResponseSchema),
+    })
     .post(
       "/admin/setup/complete",
-      ({ request, headers, status }) => {
-        const handler = handlers?.["setup.complete"];
-        if (handler) {
-          return handler({ request, headers });
-        }
-        return status(501, NOT_IMPLEMENTED_ENVELOPE);
-      },
+      ({ request, headers }) => getHandler("setup.complete")({ request, headers }),
       {
         response: withErrors(200, completeSetupResponseSchema),
       },
     )
     .get(
       "/audit",
-      ({ request, headers, query, status }) => {
-        const handler = handlers?.["audit.list"];
-        if (handler) {
-          return handler({ request, headers, query });
-        }
-        return status(501, NOT_IMPLEMENTED_ENVELOPE);
-      },
+      ({ request, headers, query }) => getHandler("audit.list")({ request, headers, query }),
       {
         query: auditListQuerySchema,
         response: withErrors(200, auditListResponseSchema),
@@ -1506,17 +1088,13 @@ export function createApp(handlers?: ContractHandlers) {
     )
     .get(
       "/metrics/report",
-      async ({ request, headers, query, status }) => {
-        const handler = handlers?.["metrics.report"];
-        if (handler) {
-          const result = await handler({ request, headers, query });
-          if (result instanceof Response) {
-            // Elysia passes Response through at runtime while schema keeps JSON typing for OpenAPI and Eden.
-            return result as never;
-          }
-          return result;
+      async ({ request, headers, query }) => {
+        const result = await getHandler("metrics.report")({ request, headers, query });
+        if (result instanceof Response) {
+          // Elysia passes Response through at runtime while schema keeps JSON typing for OpenAPI and Eden.
+          return result as never;
         }
-        return status(501, NOT_IMPLEMENTED_ENVELOPE);
+        return result;
       },
       {
         query: metricsReportQuerySchema,
@@ -1525,7 +1103,21 @@ export function createApp(handlers?: ContractHandlers) {
     );
 }
 
+export function createApp(handlers: ContractHandlers) {
+  return registerRoutes((key) => handlers[key]);
+}
+
 export type App = ReturnType<typeof createApp>;
+
+function createSchemaApp() {
+  return registerRoutes(() => {
+    throw new Error("Contract schema inspection cannot run route handlers");
+  });
+}
+
+export function getContractRoutes() {
+  return createSchemaApp().routes;
+}
 
 export interface OpenApiDocument {
   openapi: string;
@@ -1533,14 +1125,14 @@ export interface OpenApiDocument {
     title: string;
     version: string;
   };
-  paths: Record<string, unknown>;
+  paths: ReturnType<typeof toOpenAPISchema>["paths"];
   components: {
     schemas: Record<string, unknown>;
   };
 }
 
 export function generateOpenApiDocument(): OpenApiDocument {
-  const app = createApp();
+  const app = createSchemaApp();
   const generated = toOpenAPISchema(app, undefined, undefined, {
     zod: (schema: z.ZodType) => z.toJSONSchema(schema, { unrepresentable: "any" }),
   });

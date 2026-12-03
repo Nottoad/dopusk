@@ -10,7 +10,7 @@ import {
   type ObservabilityRuntime,
   type SpanProcessorLike,
 } from "@dopusk/observability";
-import { createApp } from "../src/index";
+import { createTestApp } from "./app";
 import { createIdleBoss } from "./boss";
 import { blockOutboundNetwork } from "./offline";
 
@@ -89,7 +89,7 @@ describe("API observability integration", () => {
     };
 
     const db = createFakeDb();
-    const app = createApp({
+    const app = createTestApp({
       boss: createIdleBoss(),
       config,
       db,
@@ -335,7 +335,7 @@ describe("API observability integration", () => {
     });
     const db = createKysely(pool);
 
-    const app = createApp({
+    const app = createTestApp({
       boss: createIdleBoss(),
       config,
       db,

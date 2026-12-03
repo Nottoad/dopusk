@@ -7,7 +7,7 @@ Machine-readable OpenAPI reference: [`packages/contract/openapi.json`](../packag
 ## General rules
 
 - Prefix `/api`; paths outside `/api` serve the web panel (SPA) falling back to `index.html`.
-- Errors use `{ code, message, details? }`, codes: `unauthenticated`, `forbidden`, `not_found`, `conflict`, `validation`, `not_implemented`, `internal`. Item- and field-level errors go in `details` with a path.
+- Errors use `{ code, message, details? }`, codes: `unauthenticated`, `forbidden`, `not_found`, `conflict`, `validation`, `internal`. Item- and field-level errors go in `details` with a path.
 - Cross-origin requests: at the very start of request handling, before body parsing and session lookup, `api` checks `Sec-Fetch-Site` and `Origin` to decide whether to let the request proceed. The panel's origin is the origin of `app.baseUrl` (scheme, host, and non-default port); comparison is an exact string match. Refusal is `403` `forbidden` with reason `cross_origin_request`, identical at steps 1, 5, and 7; `api` never emits `Access-Control-Allow-*` headers. Refusal happens before session check, and passing this check does not replace sign-in: any request to `/api/*`, except `/api/auth/*`, without a session receives `unauthenticated`. Details: `ARCHITECTURE.md`, section 1, cross-origin request guard. Steps run in order; the first matching step decides:
   1. `OPTIONS` with `Origin` on any path, including `/api/auth/*` and panel pages, for any `Origin` value including the panel's own origin — refuse.
   2. Path outside `/api` or under `/api/auth/*` (handled by better-auth's own checks), any method — steps 3–8 do not run.

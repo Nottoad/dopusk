@@ -28,7 +28,8 @@ import {
 import { createTestDatabase, ManualClock, type TestDatabase } from "@dopusk/testing";
 import { sql } from "kysely";
 import type { PgBoss } from "pg-boss";
-import { type ApiApp, createApp } from "../src/index";
+import type { ApiApp } from "../src/index";
+import { createTestApp } from "./app";
 import { createIdleBoss } from "./boss";
 import { blockOutboundNetwork } from "./offline";
 
@@ -346,7 +347,7 @@ describe("Drift & Reconcile HTTP API", () => {
 
     boss = createApiBoss(testDb.appUrl);
     boss.on("error", () => {});
-    app = createApp({
+    app = createTestApp({
       config,
       db,
       clock,
@@ -457,7 +458,7 @@ describe("Drift & Reconcile HTTP API", () => {
     });
 
     // globalCeiling override propagates through summary and effectiveMode.
-    const cappedApp = createApp({
+    const cappedApp = createTestApp({
       boss: createIdleBoss(),
       config: makeTestConfig("observe"),
       db,

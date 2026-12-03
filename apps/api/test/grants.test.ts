@@ -11,7 +11,8 @@ import {
 } from "@dopusk/db";
 import { createTestDatabase, ManualClock, type TestDatabase } from "@dopusk/testing";
 import type { PgBoss } from "pg-boss";
-import { type ApiApp, createApp } from "../src/index";
+import type { ApiApp } from "../src/index";
+import { createTestApp } from "./app";
 import { blockOutboundNetwork } from "./offline";
 
 blockOutboundNetwork();
@@ -155,7 +156,7 @@ describe("Grants HTTP API (/api/grants/:id/retry, /api/grants/:id/close)", () =>
 
     boss = createApiBoss(testDb.appUrl);
     boss.on("error", () => {});
-    app = createApp({
+    app = createTestApp({
       config,
       db,
       clock,

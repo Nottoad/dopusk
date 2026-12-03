@@ -96,19 +96,20 @@ export interface ApprovalDecisionOptions {
     trx: Transaction<DB>,
     ctx: OnboardingApprovalHookContext,
   ) => Promise<void>;
-  // Runs on every approving step of an extension item. `null` is allowed on a step before
-  // the last one and means the item is still valid: the regular step is recorded.
-  onExtensionApproved?: (
-    trx: Transaction<DB>,
-    ctx: ExtensionApprovalHookContext,
-    audit: (input: {
-      action: (typeof AUDIT_ACTION)[keyof typeof AUDIT_ACTION];
-      objectType: (typeof AUDIT_OBJECT_TYPE)[keyof typeof AUDIT_OBJECT_TYPE];
-      objectId?: number;
-      details?: Record<string, unknown>;
-    }) => Promise<AuditReceipt>,
-  ) => Promise<AuditReceipt | null>;
 }
+
+// Runs on every approving step of an extension item. A null result on an earlier step
+// allows approval to continue.
+export type ExtensionApprovalHook = (
+  trx: Transaction<DB>,
+  ctx: ExtensionApprovalHookContext,
+  audit: (input: {
+    action: (typeof AUDIT_ACTION)[keyof typeof AUDIT_ACTION];
+    objectType: (typeof AUDIT_OBJECT_TYPE)[keyof typeof AUDIT_OBJECT_TYPE];
+    objectId?: number;
+    details?: Record<string, unknown>;
+  }) => Promise<AuditReceipt>,
+) => Promise<AuditReceipt | null>;
 
 const APPROVAL_STEP_UNIQUE_CONSTRAINT = "approval_request_item_id_step_key";
 const MIN_REJECTION_COMMENT_LENGTH = 10;
@@ -596,9 +597,7 @@ async function insertApprovalRecord(
 
 async function cancelItemOnApproval(
   trx: Transaction<DB>,
-  record: ApprovalDecisionOptions["onExtensionApproved"] extends never
-    ? never
-    : Parameters<NonNullable<ApprovalDecisionOptions["onExtensionApproved"]>>[2],
+  record: Parameters<ExtensionApprovalHook>[2],
   ctx: {
     itemId: string;
     requestId: string;
@@ -634,7 +633,7 @@ export async function decideRequestItem(
   actor: Actor | null,
   itemId: number,
   body: ItemDecisionBody,
-  options: ApprovalDecisionOptions,
+  options: ApprovalDecisionOptions & { onExtensionApproved: ExtensionApprovalHook },
 ): Promise<ItemDecisionResponse> {
   const principal = requireRequestPrincipal(actor);
   if (body.decision !== "approved" && body.decision !== "rejected") {
@@ -797,10 +796,7 @@ export async function decideRequestItem(
       // A step before the last one has no extension work to do, but an item whose grant is
       // gone is cancelled right away instead of collecting approvals.
       const cancelledExtension =
-        body.decision === "approved" &&
-        item.kind === "extension" &&
-        step < resolution.stepsTotal &&
-        options.onExtensionApproved
+        body.decision === "approved" && item.kind === "extension" && step < resolution.stepsTotal
           ? await options.onExtensionApproved(trx, extensionContext(), record)
           : null;
 
@@ -884,9 +880,6 @@ export async function decideRequestItem(
           },
         });
       } else if (item.kind === "extension") {
-        if (!options.onExtensionApproved) {
-          throw new AppError("not_implemented", "Extension approval is not implemented");
-        }
         const extensionReceipt = await options.onExtensionApproved(
           trx,
           extensionContext(),

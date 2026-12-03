@@ -10,8 +10,8 @@ import {
 } from "@dopusk/db";
 import { createTestDatabase, ManualClock, type TestDatabase } from "@dopusk/testing";
 import type { PgBoss } from "pg-boss";
-import { decideRequestItem } from "../../src/approvals";
 import { AppError } from "../../src/errors";
+import { decideRequestItemWithExtension } from "../../src/extension";
 import type { Actor, OutboxService } from "../../src/index";
 import {
   AUDIT_ACTION,
@@ -438,22 +438,24 @@ describe("core onboarding service", () => {
 
     // Author admin1 cannot approve own onboarding items.
     await expect(
-      decideRequestItem(
+      decideRequestItemWithExtension(
         db,
         admin1,
         std1Item.id,
         { decision: "approved" },
         { clock, outbox, notify: collectNotify, onOnboardingFirstItemApproved },
+        async () => {},
       ),
     ).rejects.toMatchObject({ code: "forbidden", details: { reason: "own_request" } });
 
     // Step 1 of 2 on privileged item must NOT enqueue ensure_account.
-    await decideRequestItem(
+    await decideRequestItemWithExtension(
       db,
       admin2,
       privItem.id,
       { decision: "approved" },
       { clock, outbox, notify: collectNotify, onOnboardingFirstItemApproved },
+      async () => {},
     );
     const tasksAfterStep1 = await db
       .selectFrom("outbox_task")
@@ -464,12 +466,13 @@ describe("core onboarding service", () => {
     expect(tasksAfterStep1).toHaveLength(0);
 
     // Final approval of std1Item enqueues ensure_account once.
-    await decideRequestItem(
+    await decideRequestItemWithExtension(
       db,
       owner1,
       std1Item.id,
       { decision: "approved" },
       { clock, outbox, notify: collectNotify, onOnboardingFirstItemApproved },
+      async () => {},
     );
 
     const tasksAfterFirstFinal = await db

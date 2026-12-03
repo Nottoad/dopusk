@@ -18,8 +18,9 @@ import {
 } from "@dopusk/db";
 import { createTestDatabase, ManualClock, type TestDatabase } from "@dopusk/testing";
 import type { PgBoss } from "pg-boss";
-import { type ApiApp, createApp } from "../src/index";
+import type { ApiApp } from "../src/index";
 import { createTimelineHandlers } from "../src/timeline";
+import { createTestApp } from "./app";
 import { blockOutboundNetwork } from "./offline";
 
 blockOutboundNetwork();
@@ -175,7 +176,7 @@ describe("Timeline HTTP API (GET /api/requests/:id)", () => {
     const resolveActor = async (request: Request): Promise<Actor | null> =>
       actors[request.headers.get("x-test-actor") ?? ""] ?? null;
 
-    app = createApp({
+    app = createTestApp({
       config,
       db,
       clock,

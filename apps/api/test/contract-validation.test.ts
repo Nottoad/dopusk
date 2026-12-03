@@ -1,29 +1,22 @@
 import { describe, expect, it } from "bun:test";
 import { type AppConfig, loadConfig } from "@dopusk/config";
-import {
-  authProviderResponseSchema,
-  errorEnvelopeSchema,
-  NOT_IMPLEMENTED_ENVELOPE,
-  ROUTES,
-} from "@dopusk/contract";
+import { authProviderResponseSchema, errorEnvelopeSchema, ROUTES } from "@dopusk/contract";
 import type { Actor } from "@dopusk/core";
 import { createKysely, createServicePool, type DopuskDatabase } from "@dopusk/db";
-import { createApp } from "../src/index";
+import { createTestApp } from "./app";
 import { createIdleBoss } from "./boss";
 import { blockOutboundNetwork } from "./offline";
 
 blockOutboundNetwork();
 
-const TEST_USER_ACTOR: Actor = {
+const TEST_ADMIN_ACTOR: Actor = {
   kind: "user",
   userId: "user-1",
   personId: 1,
   login: "contract-user",
-  role: "user",
+  role: "admin",
   locale: "ru",
 };
-
-const TEST_ADMIN_ACTOR: Actor = { ...TEST_USER_ACTOR, role: "admin" };
 
 const TEST_ENV: Record<string, string> = {
   DOPUSK_ENV: "test",
@@ -50,7 +43,6 @@ function createFakeDb(): DopuskDatabase {
 }
 
 function materializePath(path: string): string {
-  if (path === "/api/auth/*") return "/api/auth/session";
   return path
     .replaceAll(":code", "gitlab")
     .replaceAll(":requestId", "1")
@@ -64,7 +56,7 @@ function defaultQueryFor(path: string): string {
 }
 
 function defaultBodyFor(method: string, path: string): unknown {
-  if (method === "GET" || method === "DELETE" || method === "*") return undefined;
+  if (method === "GET" || method === "DELETE") return undefined;
   switch (path) {
     case "/api/me":
       return { locale: "ru" };
@@ -126,11 +118,11 @@ function defaultBodyFor(method: string, path: string): unknown {
   }
 }
 
-describe("API contract stubs and validation", () => {
+describe("API contract authentication and validation", () => {
   it("serves public routes and requires a session for every other API route", async () => {
     const db = createFakeDb();
     const config = makeTestConfig();
-    const app = createApp({
+    const app = createTestApp({
       boss: createIdleBoss(),
       config,
       db,
@@ -145,9 +137,11 @@ describe("API contract stubs and validation", () => {
       expect(readyRes.status).toBe(503);
 
       for (const route of Object.values(ROUTES)) {
-        if (route.path === "/healthz" || route.path === "/readyz") continue;
+        if (route.path === "/healthz" || route.path === "/readyz" || route.path === "/api/auth/*") {
+          continue;
+        }
 
-        const method = route.method === "*" ? "GET" : route.method;
+        const method = route.method;
         const url = `http://localhost${materializePath(route.path)}${defaultQueryFor(route.path)}`;
         const body = defaultBodyFor(route.method, route.path);
 
@@ -164,19 +158,13 @@ describe("API contract stubs and validation", () => {
         );
 
         if (route.access === "public") {
-          switch (route.path) {
-            case "/api/auth/*":
-              expect(res.status).toBe(501);
-              break;
-            case "/api/auth/provider":
-              expect(res.status).toBe(200);
-              expect(authProviderResponseSchema.parse(await res.json())).toEqual({
-                providerId: config.auth.providerId,
-              });
-              break;
-            default:
-              throw new Error(`Unexpected public API route: ${method} ${url}`);
+          if (route.path !== "/api/auth/provider") {
+            throw new Error(`Unexpected public API route: ${method} ${url}`);
           }
+          expect(res.status).toBe(200);
+          expect(authProviderResponseSchema.parse(await res.json())).toEqual({
+            providerId: config.auth.providerId,
+          });
           continue;
         }
         expect(res.status).toBe(401);
@@ -189,7 +177,7 @@ describe("API contract stubs and validation", () => {
 
   it("requires a session before parsing or validating input for every non-public API route", async () => {
     const db = createFakeDb();
-    const app = createApp({
+    const app = createTestApp({
       boss: createIdleBoss(),
       config: makeTestConfig(),
       db,
@@ -236,27 +224,9 @@ describe("API contract stubs and validation", () => {
     }
   });
 
-  it("serves 501 not_implemented in the closed error envelope when sign-in is not configured", async () => {
-    const db = createFakeDb();
-    const app = createApp({
-      boss: createIdleBoss(),
-      config: makeTestConfig(),
-      db,
-      resolveActor: async () => TEST_USER_ACTOR,
-    });
-
-    try {
-      const res = await app.handle(new Request("http://localhost/api/auth/session"));
-      expect(res.status).toBe(501);
-      expect(errorEnvelopeSchema.parse(await res.json())).toEqual(NOT_IMPLEMENTED_ENVELOPE);
-    } finally {
-      await db.destroy();
-    }
-  });
-
   it("validates request body, query, and params against contract DTOs with 422 envelope", async () => {
     const db = createFakeDb();
-    const app = createApp({
+    const app = createTestApp({
       boss: createIdleBoss(),
       config: makeTestConfig(),
       db,

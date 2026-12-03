@@ -10,7 +10,7 @@ import {
   applyGroupImport,
   applyMemberImport,
   createOutbox,
-  decideRequestItem,
+  decideRequestItemWithExtension,
   getConnectorSchema,
   offboardPerson,
   previewGroupImport,
@@ -282,7 +282,14 @@ it("runs the Google Workspace group lifecycle through the worker and catalog imp
       })
       .returning("id")
       .executeTakeFirstOrThrow();
-    await decideRequestItem(db, admin, Number(item.id), { decision: "approved" }, options);
+    await decideRequestItemWithExtension(
+      db,
+      admin,
+      Number(item.id),
+      { decision: "approved" },
+      options,
+      async () => {},
+    );
     const grant = await db
       .selectFrom("access_grant")
       .select("id")

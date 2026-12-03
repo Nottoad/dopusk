@@ -10,7 +10,8 @@ import { type Actor, applySystemSnapshot } from "@dopusk/core";
 import { type DopuskDatabase, syncTargetSystems } from "@dopusk/db";
 import { createTestDatabase, ManualClock, type TestDatabase } from "@dopusk/testing";
 import { createCatalogImportHandlers } from "../src/catalog-import";
-import { type ApiApp, createApp } from "../src/index";
+import type { ApiApp } from "../src/index";
+import { createTestApp } from "./app";
 import { createIdleBoss } from "./boss";
 import { blockOutboundNetwork } from "./offline";
 
@@ -185,7 +186,7 @@ describe("Catalog group import HTTP API (/api/admin/catalog/import/*)", () => {
     };
 
     // An idle boss and no connector secrets: the import only reads the snapshot and writes the DB.
-    app = createApp({
+    app = createTestApp({
       boss: createIdleBoss(),
       config,
       db,

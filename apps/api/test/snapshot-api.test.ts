@@ -29,7 +29,8 @@ import { createTestDatabase, ManualClock, type TestDatabase } from "@dopusk/test
 import { sql } from "kysely";
 import { FileMigrationProvider } from "kysely/migration";
 import type { PgBoss } from "pg-boss";
-import { type ApiApp, createApp } from "../src/index";
+import type { ApiApp } from "../src/index";
+import { createTestApp } from "./app";
 import { createIdleBoss } from "./boss";
 import { blockOutboundNetwork } from "./offline";
 
@@ -180,7 +181,7 @@ describe("Snapshot and task HTTP API (/api/tasks/:id, /api/admin/systems*)", () 
     };
 
     boss = createApiBoss(testDb.appUrl);
-    app = createApp({
+    app = createTestApp({
       config,
       db,
       clock,
@@ -274,7 +275,7 @@ describe("Snapshot and task HTTP API (/api/tasks/:id, /api/admin/systems*)", () 
       snapshotMissing: true,
     });
 
-    const cappedApp = createApp({
+    const cappedApp = createTestApp({
       boss: createIdleBoss(),
       config: makeTestConfig({ DOPUSK_RECONCILE_CEILING: "observe" }),
       db,
@@ -604,7 +605,7 @@ describe("Snapshot and task HTTP API (/api/tasks/:id, /api/admin/systems*)", () 
       throw new Error("Queue DB unreachable");
     };
 
-    const downApp = createApp({
+    const downApp = createTestApp({
       config: makeTestConfig(),
       db,
       clock,

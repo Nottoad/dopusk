@@ -6,7 +6,6 @@ const ERROR_CODES = [
   "not_found",
   "conflict",
   "validation",
-  "not_implemented",
   "internal",
 ] as const;
 
@@ -98,11 +97,6 @@ export const errorEnvelopeSchema = z.object({
 });
 
 export type ErrorEnvelope = z.infer<typeof errorEnvelopeSchema>;
-
-export const NOT_IMPLEMENTED_ENVELOPE: ErrorEnvelope = {
-  code: "not_implemented",
-  message: "Not implemented",
-};
 
 export const DEFAULT_LIST_LIMIT = 50;
 export const MAX_LIST_LIMIT = 100;

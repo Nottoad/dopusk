@@ -17,7 +17,7 @@ import {
   AUDIT_OBJECT_TYPE,
   createOutbox,
   DISABLE_ACCOUNT_PRIORITY,
-  decideRequestItem,
+  decideRequestItemWithExtension,
   executeSyncGrant,
   failSyncGrant,
   listAdminCatalog,
@@ -641,7 +641,7 @@ systems:
         .returning("id")
         .executeTakeFirstOrThrow();
 
-      const approvalPromise = decideRequestItem(
+      const approvalPromise = decideRequestItemWithExtension(
         db,
         adminActor,
         Number(item.id),
@@ -651,6 +651,7 @@ systems:
           outbox,
           notify: async () => {},
         },
+        async () => {},
       );
       const offboardPromise = offboardPerson(
         db,
@@ -861,12 +862,13 @@ systems:
         .returning("id")
         .executeTakeFirstOrThrow();
 
-      await decideRequestItem(
+      await decideRequestItemWithExtension(
         db,
         adminActor,
         Number(item.id),
         { decision: "approved" },
         { clock, outbox, notify: async () => {} },
+        async () => {},
       );
 
       const grantRow = await db
