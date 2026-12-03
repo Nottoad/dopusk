@@ -25,13 +25,14 @@
     margin-top: auto;
     padding: var(--size-8) var(--size-10);
     display: flex;
+    flex-wrap: wrap;
     gap: var(--size-4);
     border-top: var(--line-thin) solid var(--line);
   }
 
   .side-foot-btn {
-    flex: 1 1 0;
-    min-width: 0;
+    flex: 1 1 auto;
+    min-width: max-content;
     height: var(--size-36);
     padding: 0 var(--size-10);
     display: inline-flex;
@@ -47,6 +48,10 @@
 
   .side-foot-btn:hover {
     background: var(--sunken);
+  }
+
+  .app-side .side-foot-project {
+    padding: 0 var(--size-20) var(--size-8);
   }
 
   .app-menu-btn {
@@ -245,12 +250,6 @@
     background: var(--sunken);
   }
 
-  .tb-role {
-    font-size: var(--size-12);
-    line-height: var(--size-16);
-    color: var(--muted);
-  }
-
   .auth-shell {
     min-height: var(--viewport-height);
     padding: var(--size-24) var(--size-16);
@@ -290,10 +289,6 @@
 
     .app-top {
       padding-inline: var(--size-24);
-    }
-
-    .tb-role {
-      display: none;
     }
   }
 

@@ -4,7 +4,6 @@ import {
   Button,
   CheckIcon,
   CheckSquareIcon,
-  ChevronDownIcon,
   CountBadge,
   FileTextIcon,
   FolderIcon,
@@ -515,7 +514,7 @@ export function AppShell({ productName, children }: AppShellProps) {
         </Button>
       </div>
       {me?.role === "admin" && productName === "dopusk" ? (
-        <div className="sm mu">
+        <div className="side-foot-project sm mu">
           {t("shell.projectName")}{" "}
           <a
             href="https://github.com/Nottoad/dopusk"
@@ -600,8 +599,6 @@ export function AppShell({ productName, children }: AppShellProps) {
                     <>
                       <Avatar seed={me.person.login} size={24} />
                       <span className="b">{me.person.fullName}</span>
-                      <span className="tb-role">{roleLabel}</span>
-                      <ChevronDownIcon />
                     </>
                   }
                   header={
