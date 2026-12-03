@@ -364,10 +364,11 @@ async function loadPlans(
         listed(rules.excluded, login, member.external_id) ||
         (rules.linkedAccountsOnly &&
           (attrs.tokenAccount === true ||
-            attrs.canLogin !== true ||
-            !isPlainRecord(member.member_attrs) ||
-            member.member_attrs.canLogin !== true ||
-            account?.disabled_at != null)) ||
+            account?.disabled_at != null ||
+            (connectorType === "postgres" &&
+              (attrs.canLogin !== true ||
+                !isPlainRecord(member.member_attrs) ||
+                member.member_attrs.canLogin !== true)))) ||
         (rules.usernamePrefix !== null &&
           (login === null || !login.startsWith(rules.usernamePrefix)))
       ) {

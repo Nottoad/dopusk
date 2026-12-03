@@ -114,6 +114,10 @@ describe("Headscale", () => {
     ).toMatchObject({
       registered: false,
     });
+    expect(await connector.listMembers(ref.object)).toEqual([
+      { account: { externalId: "local@" }, attrs: { level: "member" } },
+      { account: { externalId: "pending@example.com" }, attrs: { level: "member" } },
+    ]);
     const person = { login: "new", fullName: "New User", email: "New@example.com" };
     const requestCount = requests.length;
     await expect(ensureAccount(person)).resolves.toEqual({
