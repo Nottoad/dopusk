@@ -66,6 +66,19 @@ afterEach(() => {
 });
 
 describe("packages/config", () => {
+  it("defaults telemetry on and honors an explicit opt-out", () => {
+    expect(loadConfig({}, { yaml: BASE_YAML }).telemetry?.enabled).toBe(true);
+    expect(loadConfig({ DOPUSK_TELEMETRY: "off" }, { yaml: BASE_YAML }).telemetry?.enabled).toBe(
+      false,
+    );
+    expect(
+      loadConfig(
+        { DOPUSK_TELEMETRY: "on" },
+        { yaml: `${BASE_YAML}\ntelemetry: { enabled: false }` },
+      ).telemetry?.enabled,
+    ).toBe(false);
+  });
+
   it("derives product, metrics, env, DB role, and image names from name.ts", () => {
     expect(PRODUCT_NAME).toBe("dopusk");
     expect(ENV_PREFIX).toBe("DOPUSK_");

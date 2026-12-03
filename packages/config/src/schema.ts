@@ -467,6 +467,7 @@ export const rawConfigSchema = z
         metricsPort: DEFAULT_METRICS_PORT,
       }),
     notify: notifyConfigSchema,
+    telemetry: z.strictObject({ enabled: z.boolean().default(true) }).prefault({}),
     bootstrapAdmin: z.email({ message: "Expected a valid email address" }).optional(),
     reconcileCeiling: z.enum(RECONCILE_OVERRIDES).optional(),
     clockFile: z.string().trim().min(1).optional(),

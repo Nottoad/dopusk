@@ -45,6 +45,15 @@ To look around before installing, [open the repository in GitHub Codespaces](htt
 
 Only `worker` holds the secrets of the connectors. `api` leaves the cluster only for sign-in: its NetworkPolicy allows egress to the database, the IdP and DNS. The emergency commands run in a pod of `api`.
 
+### Usage statistics and outbound traffic
+
+By default, the worker sends an [anonymous usage report](TELEMETRY.md) once a
+day over HTTPS to `telemetry.dopusk.dev`. The chart's existing worker egress
+rules govern that connection. If the receiver is unreachable, the worker
+skips the report. In a closed network, set `telemetry.enabled: false` in the
+Helm values or `DOPUSK_TELEMETRY=off` for the API and worker to skip the
+connection attempt entirely.
+
 ### Worker cloud identity
 
 The chart creates a dedicated ServiceAccount for `worker`, named after the worker Deployment. Bind the cloud identity to that account and set any provider annotations under `worker.serviceAccount.annotations` (for example `eks.amazonaws.com/role-arn`). If the provider needs an explicit token projection, set `worker.serviceAccount.projectedToken.enabled: true`, specify its `audience`, and set `path` to an absolute file path in a dedicated directory. The token is off by default and the chart mounts it read-only in `worker` when enabled. Automatic Kubernetes API token mounting stays disabled for both `api` and `worker`.
@@ -647,6 +656,7 @@ The behavior and the secrets keys of [`deploy/chart/values.yaml`](../deploy/char
 | `app.baseUrl` | `https://dopusk.example.com` | Public URL of the panel, used for links in notifications and the OIDC redirect URI `{app.baseUrl}/api/auth/callback/{auth.providerId}` |
 | `bootstrapAdmin` | empty | Email of the first administrator; empty or an email address |
 | `reconcileCeiling` | empty | Emergency switch of reconciliation: lowers every system to at most this mode. `observe` or `off`; empty keeps the ceilings of the systems. `enforce` is rejected: it is set per system |
+| `telemetry.enabled` | `true` | Allows the worker to send [anonymous usage reports](TELEMETRY.md). Set it to `false` to disable reporting for the installation |
 | `auth.issuer` | `https://idp.example.com/realms/main` | OIDC issuer for sign-in |
 | `auth.providerId` | `keycloak` | Stable ID of the sign-in provider, used in the callback URL and as part of the stored account identity |
 | `auth.hostedDomain` | unset | Required hosted domain for sign-in when set. The verified ID token must include a matching `hd` claim |

@@ -29,7 +29,7 @@ export const ru = {
     primary: "Развернуть dopusk",
     secondary: "Открыть на\u00a0GitHub",
     demo: "Демо",
-    status: "Open source · Apache-2.0 · без телеметрии",
+    status: "Open source · Apache-2.0 · анонимную статистику можно отключить",
     artLabel:
       "Жизненный цикл доступа dopusk в\u00a0виде циферблата: заявка, согласование, выдача, срок, который заканчивается вовремя, и\u00a0сверка, которая держит подключённые системы в\u00a0согласии с\u00a0каталогом.",
     imageAlt:
@@ -221,6 +221,7 @@ export const ru = {
       "`api` и\u00a0`worker` общаются только через PostgreSQL.",
       "Во\u00a0внешние системы ходит только `worker`, и\u00a0только у\u00a0него есть секреты; в\u00a0базе секретов нет.",
       "Изменение состояния, запись в\u00a0audit log и\u00a0задача в\u00a0очереди фиксируются в\u00a0одной транзакции.",
+      "По умолчанию `worker` раз в\u00a0сутки отправляет анонимный отчёт с\u00a0версией и\u00a0диапазонами размеров. Отправку можно отключить в\u00a0настройках или переменной `DOPUSK_TELEMETRY=off`.",
     ],
     link: { label: "Подробная архитектура", path: "docs/ARCHITECTURE.md" },
   },
@@ -326,6 +327,7 @@ export const ru = {
         links: [
           { label: "Руководство администратора", path: "docs/ADMIN.md" },
           { label: "Установка", path: "docs/INSTALL.md" },
+          { label: "Статистика использования", path: "docs/TELEMETRY.md" },
           { label: "Внедрение", path: "docs/ADOPTION.md" },
           { label: "Runbooks", path: "docs/runbooks/" },
         ],
