@@ -27,6 +27,7 @@ import { resourceCard } from "./ru/resourceCard";
 import { settings } from "./ru/settings";
 import { setup } from "./ru/setup";
 import { shell } from "./ru/shell";
+import { ssh } from "./ru/ssh";
 import { state } from "./ru/state";
 import { status } from "./ru/status";
 import { systemDetail } from "./ru/systemDetail";
@@ -61,6 +62,7 @@ export const ru = {
   ...settings,
   ...setup,
   ...shell,
+  ...ssh,
   ...state,
   ...status,
   ...systemDetail,

@@ -84,6 +84,7 @@ import {
   getPersonStatusBadge,
   mapPersonAvatarKind,
 } from "./peopleHelpers";
+import { SshCertificatesPanel } from "./SshCertificatesPanel";
 
 const COMPACT_MEDIA_QUERY = "(max-width: 760px)";
 
@@ -1153,6 +1154,15 @@ export function PersonCardView({ personId, tab, onTabChange }: PersonCardViewPro
                   />
                 ) : null}
               </Panel>
+
+              {meQuery.data && (isAdmin || isOwnPage) ? (
+                <SshCertificatesPanel
+                  key={`${meQuery.data.person.id}:${meQuery.data.role}:${person.id}`}
+                  personId={person.id}
+                  viewerId={meQuery.data.person.id}
+                  isAdmin={isAdmin}
+                />
+              ) : null}
 
               <Panel>
                 <PanelHeader

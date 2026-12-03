@@ -32,7 +32,7 @@ const myGrantSchema = z.object({
     approvalClass: approvalClassSchema,
     term: catalogTermSchema,
   }),
-  system: systemSummaryRefSchema,
+  system: systemSummaryRefSchema.extend({ connectorType: z.string().min(1).optional() }),
   status: grantStatusSchema,
   level: accessLevelSchema.optional(),
   validFrom: isoDatetimeSchema,

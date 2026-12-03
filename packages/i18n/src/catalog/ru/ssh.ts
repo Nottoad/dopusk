@@ -20,7 +20,7 @@ export const ssh = {
   "ssh.copyFailed": "Буфер обмена недоступен. Выделите и\u00a0скопируйте сертификат.",
   "ssh.history": "SSH-сертификаты",
   "ssh.historyEmpty": "Сертификаты ещё не\u00a0выпускались",
-  "ssh.historyError": "Не удалось загрузить SSH-сертификаты",
+  "ssh.historyError": "Не\u00a0удалось загрузить SSH-сертификаты",
   "ssh.serial": "Серийный номер",
   "ssh.system": "Система",
   "ssh.principals": "Принципалы",
