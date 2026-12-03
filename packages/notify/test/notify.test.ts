@@ -422,6 +422,14 @@ describe("@dopusk/notify templates and adapters", () => {
         expect(rendered.body.length).toBeGreaterThan(0);
         expect(rendered.body).not.toContain("..");
         expect(rendered.link).toStartWith("https://dopusk.example.com/");
+        if (sample.event === "grant.active" || sample.event === "grant.revoked") {
+          expect(rendered.link).toBe("https://dopusk.example.com/access");
+        }
+        if (sample.event === "grant.expiry_reminder") {
+          expect(rendered.link).toBe(
+            `https://dopusk.example.com/access?extend=${sample.payload.grantId}`,
+          );
+        }
         expect(rendered.message).toBe(
           `${rendered.title}\n${rendered.body}\n${rendered.linkLabel}: ${rendered.link}`,
         );

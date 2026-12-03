@@ -2,6 +2,7 @@ import type { MeResponse } from "@dopusk/contract";
 import type { TranslationKey } from "@dopusk/i18n";
 
 export type NavIconName =
+  | "home"
   | "key"
   | "catalog"
   | "requests"
@@ -34,7 +35,8 @@ export interface NavGroup {
 export type RequiredRouteAccess = "authenticated" | "owner_or_admin" | "admin";
 
 const PRIMARY_ITEMS: readonly NavItem[] = [
-  { id: "my-access", to: "/", labelKey: "nav.myAccess", icon: "key" },
+  { id: "home", to: "/", labelKey: "nav.home", icon: "home" },
+  { id: "my-access", to: "/access", labelKey: "nav.myAccess", icon: "key" },
   { id: "catalog", to: "/catalog", labelKey: "nav.catalog", icon: "catalog" },
   { id: "requests", to: "/requests", labelKey: "nav.requests", icon: "requests" },
   { id: "people", to: "/people", labelKey: "nav.people", icon: "people" },

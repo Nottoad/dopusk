@@ -1,6 +1,7 @@
 export const nav = {
   // Оболочка и навигация
   "nav.primaryAria": "Основная навигация",
+  "nav.home": "Главная",
   "nav.myAccess": "Мои доступы",
   "nav.catalog": "Каталог",
   "nav.requests": "Заявки",

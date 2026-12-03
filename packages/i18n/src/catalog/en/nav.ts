@@ -1,6 +1,7 @@
 export const nav = {
   // Shell & navigation
   "nav.primaryAria": "Primary navigation",
+  "nav.home": "Home",
   "nav.myAccess": "My access",
   "nav.catalog": "Catalog",
   "nav.requests": "Requests",

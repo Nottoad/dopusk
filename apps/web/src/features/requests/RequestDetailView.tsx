@@ -1228,7 +1228,7 @@ export function RequestDetailView({ requestId }: RequestDetailViewProps) {
                         stages={progress.stages}
                         accessLink={
                           isRecipient ? (
-                            <Link to="/">{t("requests.openInMyAccess")}</Link>
+                            <Link to="/access">{t("requests.openInMyAccess")}</Link>
                           ) : (
                             <Link to="/people/$id" params={{ id: String(detail.beneficiary.id) }}>
                               {t("requests.openInPerson")}

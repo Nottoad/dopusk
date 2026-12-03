@@ -64,6 +64,8 @@ import { AdminCountBanner, BlockErrorState, NoAccessState } from "./StateScreens
 
 function renderNavIcon(name: NavIconName) {
   switch (name) {
+    case "home":
+      return <SignMark size={16} />;
     case "key":
       return <KeyIcon />;
     case "catalog":
@@ -420,6 +422,7 @@ export function AppShell({ productName, children }: AppShellProps) {
             <Link
               key={item.id}
               to={item.to as "/"}
+              activeOptions={{ exact: item.to === "/" }}
               className={active ? "mi on" : "mi"}
               aria-current={active ? "page" : undefined}
               onClick={onNavigate}
