@@ -133,11 +133,17 @@ export function CatalogView({
   );
 
   const me = meQuery.data;
+  const userId = me?.person.id;
   const effectiveSettings = settingsQuery.data;
   const requestForOthers = canRequestForOthers(effectiveSettings, me);
   const systems = systemsQuery.data?.items ?? [];
 
-  const { draft, updateDraft, clearDraft } = useRequestDraft(me?.person.id);
+  const { draft, updateDraft, clearDraft } = useRequestDraft(userId);
+  const [draftUserId, setDraftUserId] = useState(userId);
+  // The draft hook restores storage in an effect when the signed-in user changes.
+  useEffect(() => {
+    setDraftUserId(userId);
+  }, [userId]);
   const [recipientResetNotice, setRecipientResetNotice] = useState(false);
   const [searchInput, setSearchInput] = useState(search.q ?? "");
   const [groupMode, setGroupMode] = useState<CatalogGroupMode>(() =>
@@ -271,6 +277,12 @@ export function CatalogView({
     loadAll: Boolean(search.hideOwned),
   });
 
+  const requestAgainIds = search.items;
+  const requestAgainRecipientReady =
+    userId !== undefined && draftUserId === userId && settingsQuery.isSuccess;
+  const canReconcile =
+    !picker && (requestAgainIds?.length ? requestAgainRecipientReady : draft.items.length > 0);
+
   // The draft check loads every page, so it keeps a cache entry apart from the visible list.
   const { query: reconciliationQuery, items: reconciliationItems } = useInfiniteList({
     getOptions: (cursor) => {
@@ -284,21 +296,22 @@ export function CatalogView({
       };
     },
     getItemKey: getCatalogItemKey,
-    enabled: Boolean(!picker && (draft.items.length > 0 || search.items?.length)),
+    enabled: canReconcile,
     loadAll: true,
   });
 
   const catalogItemsById = useMemo(() => {
     const map = new Map<number, CatalogItem>();
-    if (!reconciliationQuery.isPlaceholderData) {
+    if (canReconcile && !reconciliationQuery.isPlaceholderData) {
       for (const item of reconciliationItems) {
         map.set(item.id, item);
       }
     }
     return map;
-  }, [reconciliationItems, reconciliationQuery.isPlaceholderData]);
+  }, [canReconcile, reconciliationItems, reconciliationQuery.isPlaceholderData]);
 
   const catalogReconciledLoaded =
+    canReconcile &&
     reconciliationQuery.isSuccess &&
     !reconciliationQuery.isPlaceholderData &&
     !reconciliationQuery.hasNextPage &&
@@ -339,7 +352,6 @@ export function CatalogView({
 
   // "Request again" arrives as ?items=<ids>: the items the recipient can still request join the draft,
   // then step 1 opens.
-  const requestAgainIds = search.items;
   const requestAgainKey = requestAgainIds?.join(",");
   const handledRequestAgainRef = useRef<string | undefined>(undefined);
   // Step 1 must not move on with the draft as it was before the refill.
