@@ -27,9 +27,13 @@ This table lists every key of [`values.yaml`](values.yaml). Durations are writte
 | `imagePullSecrets` | `[]` | Secrets for a private registry: a list of `name` |
 | `nameOverride` | `""` | Replaces the name of the chart in the names of resources |
 | `fullnameOverride` | `""` | Replaces the full name of the resources |
-| `serviceAccount.create` | `true` | Create the ServiceAccounts: one for `api` and `worker`, one for `migrate` (a hook created and deleted together with the migration) |
-| `serviceAccount.name` | `""` | Name of the ServiceAccount of `api` and `worker`; empty means the name of the release. With `create` the one of `migrate` is always the name of the release with the suffix `-migrate`; without `create` the three processes use this name as is, or `default` when it is empty |
-| `serviceAccount.annotations` | `{}` | Annotations of both ServiceAccounts |
+| `serviceAccount.create` | `true` | Create the ServiceAccounts for `api` and `migrate`. The latter is a hook created and deleted together with the migration. The chart always creates a separate ServiceAccount for `worker` |
+| `serviceAccount.name` | `""` | Name of the ServiceAccount of `api`. With `create` an empty name uses the chart's full name, and `migrate` uses that full name with the suffix `-migrate`. Without `create` both processes use this name, or `default` when it is empty. The worker ServiceAccount uses the chart's full name with the suffix `-worker`, which is reserved for it |
+| `serviceAccount.annotations` | `{}` | Annotations of the ServiceAccounts for `api` and `migrate` |
+| `worker.serviceAccount.annotations` | `{}` | Annotations of the dedicated worker ServiceAccount, for example `eks.amazonaws.com/role-arn` |
+| `worker.serviceAccount.projectedToken.enabled` | `false` | Project a ServiceAccount token into the worker container |
+| `worker.serviceAccount.projectedToken.audience` | `""` | Cloud identity provider audience, required when token projection is enabled |
+| `worker.serviceAccount.projectedToken.path` | `/var/run/secrets/dopusk-workload-identity/token` | Absolute token file path. The parent directory is mounted read-only and must be dedicated to the token |
 
 ### Behavior
 
