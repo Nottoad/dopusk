@@ -692,9 +692,8 @@ describe("Snapshot and task HTTP API (/api/tasks/:id, /api/admin/systems*)", () 
         .executeTakeFirstOrThrow();
 
       try {
-        // Migrations from 006 on only change data. Kysely refuses a gap in the journal, so all
-        // of them are reapplied to the historical row.
-        await sql`DELETE FROM kysely_migration WHERE name >= '006_check_connection_error_code'`.execute(
+        // Migration 006 only changes data. Reapply it to the historical row.
+        await sql`DELETE FROM kysely_migration WHERE name = '006_check_connection_error_code'`.execute(
           testDb.ownerDb,
         );
         await migrateToLatest(testDb.ownerDb);
