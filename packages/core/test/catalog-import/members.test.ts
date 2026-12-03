@@ -52,6 +52,20 @@ systems:
     type: gitlab
     connection:
       baseUrl: https://git.example.com
+  - code: headscale
+    name: Headscale
+    type: headscale
+    connection:
+      baseUrl: https://headscale.example.com
+      scope:
+        groups: [staff]
+  - code: tailscale
+    name: Tailscale
+    type: tailscale
+    connection:
+      oauthClientId: example-client
+      scope:
+        groups: [staff]
 `;
 
 interface SeedAccount {
@@ -103,6 +117,23 @@ describe("core member import: people resolution", () => {
       .returning("id")
       .executeTakeFirstOrThrow();
 
+  const insertAccess = async (systemId: string, code: string, object: string) =>
+    Number(
+      (
+        await db
+          .insertInto("entitlement")
+          .values({
+            system_id: systemId,
+            code,
+            name: code,
+            external_ref: JSON.stringify({ object }),
+            reconcile_mode: "off",
+          })
+          .returning("id")
+          .executeTakeFirstOrThrow()
+      ).id,
+    );
+
   beforeAll(async () => {
     tdb = await createTestDatabase();
     db = tdb.appDb;
@@ -151,22 +182,6 @@ describe("core member import: people resolution", () => {
     await insertPerson("kim", "kim@example.com");
     await insertPerson("kim.admin", "kim@example.com", "legacy");
 
-    const insertAccess = async (systemId: string, code: string, object: string) =>
-      Number(
-        (
-          await db
-            .insertInto("entitlement")
-            .values({
-              system_id: systemId,
-              code,
-              name: code,
-              external_ref: JSON.stringify({ object }),
-              reconcile_mode: "off",
-            })
-            .returning("id")
-            .executeTakeFirstOrThrow()
-        ).id,
-      );
     peopleId = await insertAccess(keycloakSystemId, "import-people", GROUP);
     emptyId = await insertAccess(keycloakSystemId, "import-empty", "/import/empty");
     gitlabId = await insertAccess(gitlabSystemId, "gitlab-project", "project:demo");
@@ -896,4 +911,82 @@ describe("core member import: people resolution", () => {
       expect(person.email).toBeNull();
     }
   });
+
+  it.each([
+    { systemCode: "headscale", linkedLogin: "local@", unlinkedLogin: "pending@example.com" },
+    {
+      systemCode: "tailscale",
+      linkedLogin: "existing@example.com",
+      unlinkedLogin: "first-login@example.com",
+    },
+  ])(
+    "imports a linked $systemCode policy member",
+    async ({ systemCode, linkedLogin, unlinkedLogin }) => {
+      const { id: systemId } = await db
+        .selectFrom("target_system")
+        .select("id")
+        .where("code", "=", systemCode)
+        .executeTakeFirstOrThrow();
+      const group = "group:staff";
+      const accessId = await insertAccess(systemId, "staff", group);
+      await db
+        .insertInto("external_account")
+        .values({ system_id: systemId, external_id: linkedLogin, person_id: carolId })
+        .execute();
+
+      // Stub the connector's policy snapshot at the worker-to-core boundary.
+      await applySystemSnapshot(db, {
+        systemId,
+        systemCode,
+        identitySystemCode: config.auth.identitySystem,
+        objects: [
+          { kind: "group", externalId: group, name: "staff", attrs: {} },
+          {
+            kind: "account",
+            externalId: linkedLogin,
+            name: linkedLogin,
+            attrs: { login: linkedLogin },
+          },
+          {
+            kind: "account",
+            externalId: unlinkedLogin,
+            name: unlinkedLogin,
+            attrs: { email: unlinkedLogin, login: unlinkedLogin, registered: false },
+          },
+        ],
+        membersByGroup: new Map([
+          [
+            group,
+            [linkedLogin, unlinkedLogin].map((externalId) => ({
+              account: { externalId },
+              attrs: { level: "member" },
+            })),
+          ],
+        ]),
+        clock,
+      });
+      await insertPerson(`${systemCode}-unlinked`, unlinkedLogin);
+
+      const previewed = await preview([accessId]);
+      expect(previewed.grants).toMatchObject([{ entitlementId: accessId, count: 1 }]);
+      const orphans: ImportMemberOrphan[] = [
+        {
+          entitlementId: accessId,
+          externalId: unlinkedLogin,
+          login: unlinkedLogin,
+          reason: "no_email",
+        },
+      ];
+      expect(previewed.orphans).toEqual(orphans);
+      expect(await apply([accessId])).toMatchObject({ created: 1, skipped: 0, orphans });
+      expect(await apply([accessId])).toMatchObject({ created: 0 });
+      expect(
+        await db
+          .selectFrom("access_grant")
+          .select(["person_id", "origin", "status"])
+          .where("entitlement_id", "=", String(accessId))
+          .execute(),
+      ).toEqual([{ person_id: carolId, origin: "import", status: "active" }]);
+    },
+  );
 });
