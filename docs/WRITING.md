@@ -305,6 +305,8 @@ Source: `details.reason` on `forbidden`, `conflict`, and `unauthenticated` respo
 | `session_user_changed` | Another user signed in. Reload the page. | Sidebar language switcher (the save is dropped silently) |
 | `previous_step_approver` | You already decided an earlier step: another approver decides | Approval queue, request progress |
 | `not_eligible` | Other approvers decide this item | Same |
+| `level_change_pending` | An access level change is already pending | My access (change level or extend) |
+| `level_unchanged` | Choose a different access level | My access (change level) |
 | `holder_only` | Only the holder can extend access | My access (extend) |
 | `revoke_not_allowed` | Only the holder, an owner or an admin can revoke this access | Revoke dialog |
 | `give_up_only` | You can revoke your own access only with “Give up access” | Same |

@@ -27,6 +27,10 @@ export const notify = {
   "notify.grant.active.title": "Access granted: {resource}",
   "notify.grant.active.body": "Recipient: {person}, duration: {term}. Check it in My access.",
 
+  "notify.grant.level_change_failed.title": "Access level change failed: {resource}",
+  "notify.grant.level_change_failed.body": "The access level stays the same. {reason}.",
+  "notify.item.cancelled_grant_revoked.title": "Access change cancelled: {resource}",
+  "notify.item.cancelled_grant_revoked.body": "{reason}.",
   "notify.grant.failed.title": "Access not granted: {resource}",
   "notify.grant.failed.body": "Recipient: {person}, {date}: {reason}. {action}.",
 

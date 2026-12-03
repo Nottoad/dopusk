@@ -34,6 +34,7 @@ const INITIAL_ACTIVE_GRANTS: readonly MyGrant[] = [
     approvedBy: [createSecondPersonSummary()],
     origin: "request",
     canExtend: true,
+    canChangeLevel: false,
   },
   {
     id: 102,
@@ -51,6 +52,7 @@ const INITIAL_ACTIVE_GRANTS: readonly MyGrant[] = [
     approvedBy: [createSecondPersonSummary()],
     origin: "request",
     canExtend: true,
+    canChangeLevel: false,
   },
   {
     id: 103,
@@ -68,6 +70,7 @@ const INITIAL_ACTIVE_GRANTS: readonly MyGrant[] = [
     approvedBy: [createSecondPersonSummary()],
     origin: "request",
     canExtend: true,
+    canChangeLevel: false,
   },
   {
     id: 104,
@@ -89,6 +92,7 @@ const INITIAL_ACTIVE_GRANTS: readonly MyGrant[] = [
     approvedBy: [],
     origin: "import",
     canExtend: false,
+    canChangeLevel: false,
   },
   {
     id: 105,
@@ -105,6 +109,7 @@ const INITIAL_ACTIVE_GRANTS: readonly MyGrant[] = [
     approvedBy: [createSecondPersonSummary()],
     origin: "request",
     canExtend: false,
+    canChangeLevel: false,
   },
   {
     id: 106,
@@ -126,6 +131,7 @@ const INITIAL_ACTIVE_GRANTS: readonly MyGrant[] = [
     approvedBy: [createSecondPersonSummary()],
     origin: "request",
     canExtend: false,
+    canChangeLevel: false,
   },
   {
     id: 107,
@@ -147,6 +153,7 @@ const INITIAL_ACTIVE_GRANTS: readonly MyGrant[] = [
     approvedBy: [createSecondPersonSummary()],
     origin: "request",
     canExtend: false,
+    canChangeLevel: false,
   },
   {
     id: 108,
@@ -169,6 +176,7 @@ const INITIAL_ACTIVE_GRANTS: readonly MyGrant[] = [
     approvedBy: [createSecondPersonSummary()],
     origin: "request",
     canExtend: false,
+    canChangeLevel: false,
   },
   {
     id: 109,
@@ -185,6 +193,7 @@ const INITIAL_ACTIVE_GRANTS: readonly MyGrant[] = [
     approvedBy: [createSecondPersonSummary()],
     origin: "request",
     canExtend: false,
+    canChangeLevel: false,
   },
 ];
 
@@ -212,6 +221,7 @@ const INITIAL_HISTORY_GRANTS: readonly MyGrant[] = [
     revokeReason: "expired",
     revokedAt: "2026-11-20T00:05:00Z",
     canExtend: false,
+    canChangeLevel: false,
   },
   {
     id: 92,
@@ -235,6 +245,7 @@ const INITIAL_HISTORY_GRANTS: readonly MyGrant[] = [
     revokeReason: "manual",
     revokedAt: "2026-11-18T14:20:00Z",
     canExtend: false,
+    canChangeLevel: false,
   },
   {
     id: 93,
@@ -254,6 +265,7 @@ const INITIAL_HISTORY_GRANTS: readonly MyGrant[] = [
     revokeReason: "given_up",
     revokedAt: "2026-11-15T09:10:00Z",
     canExtend: false,
+    canChangeLevel: false,
   },
   ...Array.from({ length: 52 }, (_, index) => {
     const id = 1001 + index;
@@ -279,6 +291,7 @@ const INITIAL_HISTORY_GRANTS: readonly MyGrant[] = [
       revokeReason: (index % 2 === 0 ? "expired" : "manual") as "expired" | "manual",
       revokedAt: "2026-11-01T09:00:00Z",
       canExtend: false,
+      canChangeLevel: false,
     };
   }),
 ];
@@ -388,6 +401,7 @@ export function createMyAccessMockHandlers() {
           revokeReason,
           revokedAt: MOCK_NOW,
           canExtend: false,
+          canChangeLevel: false,
         },
         ...historyGrants,
       ];

@@ -10,7 +10,7 @@ import type {
   ListQuery,
   RequestKind,
 } from "@dopusk/contract";
-import { DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT } from "@dopusk/contract";
+import { DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT, requestItemKindSchema } from "@dopusk/contract";
 import type { DB, DopuskDatabase } from "@dopusk/db";
 import { sql, type Transaction } from "kysely";
 import type { Actor } from "../actor";
@@ -26,6 +26,8 @@ import { recalculateRequestStatuses } from "../catalog/request-status";
 import { asApprovalClass, asApprovals } from "../catalog/service";
 import type { Clock } from "../clock";
 import { AppError } from "../errors";
+import { enqueueLevelChange } from "../grants/change";
+import { cancelUndeliveredItems } from "../grants/undelivered";
 import type { OutboxService } from "../outbox";
 import {
   type Caller,
@@ -235,6 +237,7 @@ function toQueueItem(
     grant_id: string | null;
     requested_until: Date | null;
     level: string | null;
+    current_level: string | null;
     entitlement_id: string;
     entitlement_code: string;
     entitlement_name: string;
@@ -270,7 +273,10 @@ function toQueueItem(
       },
       approvalClass: asApprovalClass(row.approval_class),
     },
-    kind: row.kind === "extension" ? "extension" : "grant",
+    kind: requestItemKindSchema.parse(row.kind),
+    ...(row.kind === "level" && row.current_level !== null
+      ? { currentLevel: row.current_level }
+      : {}),
     ...(row.grant_id !== null ? { grantId: Number(row.grant_id) } : {}),
     ...(row.requested_until !== null ? { requestedUntil: row.requested_until.toISOString() } : {}),
     ...(row.level !== null ? { level: row.level } : {}),
@@ -296,6 +302,7 @@ export async function listPendingApprovals(
   const rows = await db
     .selectFrom("request_item")
     .innerJoin("request", "request.id", "request_item.request_id")
+    .leftJoin("access_grant", "access_grant.id", "request_item.grant_id")
     .innerJoin("entitlement", "entitlement.id", "request_item.entitlement_id")
     .innerJoin("target_system", "target_system.id", "entitlement.system_id")
     .select((eb) => [
@@ -306,6 +313,8 @@ export async function listPendingApprovals(
       "request_item.grant_id",
       "request_item.requested_until",
       "request_item.level",
+      "request_item.peer_approval",
+      "access_grant.level as current_level",
       "request_item.status",
       eb.ref("request.kind").as("request_kind"),
       eb.ref("request.created_at").as("request_created_at"),
@@ -383,6 +392,7 @@ export async function listPendingApprovals(
       itemId: Number(row.item_id),
       status: "pending",
       approvalClass: asApprovalClass(row.approval_class),
+      peerApproval: row.peer_approval,
       approvalsRequired: asApprovals(row.approvals_required),
       settings,
       authorId: row.author_id,
@@ -462,6 +472,7 @@ export async function listDecidedApprovals(
     .selectFrom("approval")
     .innerJoin("request_item", "request_item.id", "approval.request_item_id")
     .innerJoin("request", "request.id", "request_item.request_id")
+    .leftJoin("access_grant", "access_grant.id", "request_item.grant_id")
     .innerJoin("entitlement", "entitlement.id", "request_item.entitlement_id")
     .innerJoin("target_system", "target_system.id", "entitlement.system_id")
     .select((eb) => [
@@ -477,6 +488,8 @@ export async function listDecidedApprovals(
       "request_item.grant_id",
       "request_item.requested_until",
       "request_item.level",
+      "request_item.peer_approval",
+      "access_grant.level as current_level",
       eb.ref("request.kind").as("request_kind"),
       eb.ref("request.created_at").as("request_created_at"),
       "request.justification",
@@ -602,7 +615,7 @@ async function cancelItemOnApproval(
     itemId: string;
     requestId: string;
     entitlementName: string;
-    reason: Extract<CancelReason, "term_passed" | "already_granted">;
+    reason: Extract<CancelReason, "term_passed" | "already_granted" | "grant_revoked">;
     now: Date;
   },
 ): Promise<AuditReceipt> {
@@ -742,6 +755,7 @@ export async function decideRequestItem(
         itemId: Number(item.id),
         status: "pending",
         approvalClass,
+        peerApproval: item.peer_approval,
         approvalsRequired: asApprovals(entitlement.approvals_required),
         settings,
         authorId: request.author_id,
@@ -793,6 +807,23 @@ export async function decideRequestItem(
         };
       };
 
+      const changeGrant =
+        body.decision === "approved" && (item.kind === "level" || item.kind === "revocation")
+          ? await trx
+              .selectFrom("access_grant")
+              .selectAll()
+              .where("id", "=", item.grant_id)
+              .forUpdate()
+              .executeTakeFirst()
+          : undefined;
+      const changeCancelled =
+        body.decision === "approved" &&
+        (item.kind === "level" || item.kind === "revocation") &&
+        (!changeGrant ||
+          (changeGrant.status !== "active" &&
+            !(item.kind === "revocation" && changeGrant.status === "pending")) ||
+          (changeGrant.expires_at !== null && changeGrant.expires_at <= clock.now()));
+
       // A step before the last one has no extension work to do, but an item whose grant is
       // gone is cancelled right away instead of collecting approvals.
       const cancelledExtension =
@@ -802,7 +833,15 @@ export async function decideRequestItem(
 
       let receipt: AuditReceipt;
 
-      if (cancelledExtension) {
+      if (changeCancelled) {
+        receipt = await cancelItemOnApproval(trx, record, {
+          itemId: item.id,
+          requestId: request.id,
+          entitlementName: entitlement.name,
+          reason: "grant_revoked",
+          now: clock.now(),
+        });
+      } else if (cancelledExtension) {
         receipt = cancelledExtension;
       } else if (body.decision === "rejected") {
         const rejectionComment = comment ?? "";
@@ -870,6 +909,88 @@ export async function decideRequestItem(
           details: {
             requestId: Number(request.id),
             entitlementName: entitlement.name,
+            step,
+            stepsTotal: resolution.stepsTotal,
+            decision: "approved",
+            ...(resolution.approvers?.escalationReason
+              ? { escalationReason: resolution.approvers.escalationReason }
+              : {}),
+            ...(comment !== undefined ? { comment } : {}),
+          },
+        });
+      } else if (changeGrant) {
+        await insertApprovalRecord(trx, {
+          request_item_id: item.id,
+          step,
+          approver_id: actorPersonIdStr,
+          decision: "approved",
+          comment: comment ?? null,
+          decided_at: now,
+        });
+        if (item.kind === "revocation") {
+          await trx
+            .updateTable("access_grant")
+            .set({ status: "revoking", revoke_reason: "manual" })
+            .where("id", "=", changeGrant.id)
+            .execute();
+          await options.outbox.enqueue(trx, {
+            operation: "sync_grant",
+            grantId: changeGrant.id,
+            grantStatus: "revoking",
+            expiresAt: changeGrant.expires_at,
+            requestedBy: principal.personId,
+          });
+          await cancelUndeliveredItems(trx, [changeGrant.id], "grant_revoked", {
+            now,
+            record,
+            comment: request.justification,
+          });
+          await record({
+            action: AUDIT_ACTION.GRANT_REVOKED,
+            objectType: AUDIT_OBJECT_TYPE.ACCESS_GRANT,
+            objectId: Number(changeGrant.id),
+            details: {
+              requestId: Number(request.id),
+              requestItemId: Number(item.id),
+              personId: Number(changeGrant.person_id),
+              entitlementName: entitlement.name,
+              status: "revoking",
+              reason: "manual",
+              comment: request.justification,
+            },
+          });
+        } else {
+          await enqueueLevelChange(
+            trx,
+            options.outbox,
+            changeGrant.id,
+            item.id,
+            principal.personId,
+          );
+        }
+        await trx
+          .updateTable("request_item")
+          .set({ status: item.kind === "revocation" ? "provisioned" : "approved" })
+          .where("id", "=", item.id)
+          .execute();
+        await recalculateRequestStatuses(trx, [request.id], now);
+        await notifyItemApproved(trx, options.notify, {
+          requestId: Number(request.id),
+          itemId: Number(item.id),
+          recipientId: Number(request.author_id),
+          recipients: participantIds(request),
+          resource: entitlement.name,
+          approverName,
+          decidedAt: now,
+        });
+        receipt = await record({
+          action: AUDIT_ACTION.DECISION_RECORDED,
+          objectType: AUDIT_OBJECT_TYPE.REQUEST_ITEM,
+          objectId: Number(item.id),
+          details: {
+            requestId: Number(request.id),
+            entitlementName: entitlement.name,
+            grantId: Number(changeGrant.id),
             step,
             stepsTotal: resolution.stepsTotal,
             decision: "approved",

@@ -9,7 +9,7 @@ import {
 import { type ConnectorErrorReason, connectorErrorReasonSchema } from "@dopusk/contract";
 import type { DB, Json } from "@dopusk/db";
 import { getMeter } from "@dopusk/observability";
-import type { Transaction } from "kysely";
+import { sql, type Transaction } from "kysely";
 import type { Actor } from "../actor";
 import {
   AUDIT_ACTION,
@@ -29,6 +29,7 @@ import {
   type OutboxTaskFor,
   TaskError,
 } from "../outbox";
+import { levelChangeJobItemId } from "./change";
 import {
   type GrantNotifier,
   notifyDriftRegrantFailed,
@@ -134,13 +135,35 @@ function convertToTaskError(error: unknown, secretValues: readonly string[]): ne
   throw new TaskError("retryable", redactSecrets(message, secretValues), { cause: error });
 }
 
-async function loadSyncTarget(trx: Transaction<DB>, grantId: string) {
-  const grant = await trx
+function readGrant(trx: Transaction<DB>, grantId: string) {
+  return trx
     .selectFrom("access_grant")
     .selectAll()
     .where("id", "=", grantId)
     .forUpdate()
     .executeTakeFirst();
+}
+
+async function loadApprovedLevelChange(trx: Transaction<DB>, grantId: string, itemId: string) {
+  const item = await trx
+    .selectFrom("request_item")
+    .innerJoin("request", "request.id", "request_item.request_id")
+    .select([
+      "request_item.id",
+      "request_item.request_id",
+      "request_item.level",
+      "request.author_id",
+    ])
+    .where("request_item.id", "=", itemId)
+    .where("request_item.grant_id", "=", grantId)
+    .where("request_item.kind", "=", "level")
+    .where("request_item.status", "=", "approved")
+    .executeTakeFirst();
+  return item?.level == null ? undefined : { ...item, level: item.level };
+}
+
+async function loadSyncTarget(trx: Transaction<DB>, grantId: string) {
+  const grant = await readGrant(trx, grantId);
   if (!grant) {
     return undefined;
   }
@@ -307,6 +330,14 @@ export async function executeSyncGrant(
 
   const result = await ctx.db.transaction().execute(async (trx): Promise<SyncOutcome> => {
     committedTrx = trx;
+    const levelItemId = levelChangeJobItemId(task.idempotencyKey ?? "");
+    // Keep connector writes in order even when a revocation commits during a level change.
+    await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`sync_grant:${task.grantId}`}, 0))`.execute(
+      trx,
+    );
+    if (levelItemId !== undefined) {
+      await sql`SAVEPOINT read_level_change`.execute(trx);
+    }
     const loaded = await loadSyncTarget(trx, task.grantId);
     if (!loaded) {
       throw new TaskError("permanent", `Grant ${task.grantId} not found`, { code: "unknown" });
@@ -315,8 +346,44 @@ export async function executeSyncGrant(
     const now = ctx.clock.now();
 
     const { grant, entitlement, person, account, requestItem } = loaded;
+    const levelItem =
+      levelItemId === undefined
+        ? undefined
+        : await loadApprovedLevelChange(trx, grant.id, levelItemId);
+    if (levelItemId !== undefined) {
+      // The initial row lock orders the read after a concurrent revoke. Release it before I/O.
+      await sql`ROLLBACK TO SAVEPOINT read_level_change`.execute(trx);
+      await sql`RELEASE SAVEPOINT read_level_change`.execute(trx);
+    }
+    if (levelItemId !== undefined && (grant.status !== "active" || !levelItem)) {
+      return { status: grant.status as SyncGrantResult["status"], result: "noop" };
+    }
     if (grant.status === "revoked" || grant.status === "failed") {
       return { status: grant.status, result: "noop" };
+    }
+
+    if (
+      levelItem &&
+      (person.status === "disabled" || (grant.expires_at !== null && grant.expires_at <= now))
+    ) {
+      const current = await readGrant(trx, grant.id);
+      if (current?.status !== "active") {
+        return {
+          status: (current?.status ?? "revoked") as SyncGrantResult["status"],
+          result: "noop",
+        };
+      }
+      return withdrawBeforeGranting(
+        trx,
+        { ...loaded, grant: current },
+        person.status === "disabled" ? "offboarding" : "expired",
+        {
+          clock: ctx.clock,
+          now,
+          outbox: deps.outbox,
+          secretValues,
+        },
+      );
     }
 
     const withdrawReason =
@@ -446,21 +513,80 @@ export async function executeSyncGrant(
       );
     }
 
+    const targetLevel = levelItem?.level ?? grant.level;
     let mutation: MutationResult;
     try {
       mutation = await connector.grant(
         connectorAccount,
         externalRef,
-        grant.expires_at !== null || grant.level !== null
+        grant.expires_at !== null || targetLevel !== null
           ? {
               ...(grant.expires_at !== null ? { expiresAt: grant.expires_at } : {}),
-              ...(grant.level !== null ? { level: grant.level } : {}),
+              ...(targetLevel !== null ? { level: targetLevel } : {}),
             }
           : undefined,
       );
     } catch (error) {
       await deps.onSecretRejected?.(entitlement.system_code, error);
       convertToTaskError(error, secretValues);
+    }
+
+    if (levelItem) {
+      const current = await readGrant(trx, grant.id);
+      if (
+        current?.status !== "active" ||
+        !(await loadApprovedLevelChange(trx, grant.id, levelItem.id))
+      ) {
+        return {
+          status: (current?.status ?? "revoked") as SyncGrantResult["status"],
+          result: "noop",
+        };
+      }
+      const changedAt = ctx.clock.now();
+      if (current.expires_at !== null && current.expires_at <= changedAt) {
+        return withdrawBeforeGranting(trx, { ...loaded, grant: current }, "expired", {
+          clock: ctx.clock,
+          now: changedAt,
+          outbox: deps.outbox,
+          secretValues,
+        });
+      }
+      await trx
+        .updateTable("access_grant")
+        .set({ level: levelItem.level })
+        .where("id", "=", grant.id)
+        .execute();
+      await trx
+        .updateTable("request_item")
+        .set({ status: "provisioned" })
+        .where("id", "=", levelItem.id)
+        .execute();
+      await recalculateRequestStatuses(trx, [levelItem.request_id], changedAt);
+      await audit(
+        trx,
+        SYSTEM_ACTOR,
+        {
+          action: AUDIT_ACTION.GRANT_LEVEL_CHANGED,
+          objectType: AUDIT_OBJECT_TYPE.ACCESS_GRANT,
+          objectId: Number(grant.id),
+          details: {
+            systemCode: entitlement.system_code,
+            systemName: entitlement.system_name,
+            entitlementId: Number(entitlement.id),
+            entitlementName: entitlement.name,
+            personId: Number(person.id),
+            personLogin: person.login,
+            personName: person.full_name,
+            requestId: Number(levelItem.request_id),
+            requestItemId: Number(levelItem.id),
+            previousLevel: current.level,
+            level: levelItem.level,
+            result: mutation.result,
+          },
+        },
+        { clock: ctx.clock, secretValues },
+      );
+      return { status: "active", result: mutation.result };
     }
 
     if (grant.status === "pending") {
@@ -611,6 +737,56 @@ export async function failSyncGrant(
   const now = ctx.clock.now();
   const loaded = await loadSyncTarget(trx, task.grantId);
   if (!loaded) {
+    return;
+  }
+
+  const levelItemId = levelChangeJobItemId(task.idempotencyKey ?? "");
+  if (levelItemId !== undefined) {
+    const { grant, entitlement, person } = loaded;
+    const item =
+      grant.status === "active" && (await loadApprovedLevelChange(trx, grant.id, levelItemId));
+    if (!item) {
+      return;
+    }
+    const reason = toConnectorErrorReason(error);
+    await trx
+      .updateTable("request_item")
+      .set({ status: "failed" })
+      .where("id", "=", item.id)
+      .execute();
+    await recalculateRequestStatuses(trx, [item.request_id], now);
+    await audit(
+      trx,
+      SYSTEM_ACTOR,
+      {
+        action: AUDIT_ACTION.GRANT_FAILED,
+        objectType: AUDIT_OBJECT_TYPE.ACCESS_GRANT,
+        objectId: Number(grant.id),
+        details: {
+          operation: "level_change",
+          systemCode: entitlement.system_code,
+          entitlementName: entitlement.name,
+          personId: Number(person.id),
+          requestId: Number(item.request_id),
+          requestItemId: Number(item.id),
+          previousLevel: grant.level,
+          level: item.level,
+          reason,
+        },
+      },
+      { clock: ctx.clock, secretValues },
+    );
+    await deps.notify(trx, {
+      event: "grant.level_change_failed",
+      dedupeKey: `grant.level_change_failed:${item.id}`,
+      recipientId: Number(grant.person_id),
+      recipients: [...new Set([Number(grant.person_id), Number(item.author_id)])],
+      payload: {
+        requestId: Number(item.request_id),
+        resource: entitlement.name,
+        reasonCode: reason,
+      },
+    });
     return;
   }
 

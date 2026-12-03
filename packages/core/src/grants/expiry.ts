@@ -10,7 +10,11 @@ import {
   flushTransactionAuditLogs,
 } from "../audit";
 import type { Clock } from "../clock";
-import { cancelPendingExtensions, ExtensionBusyError, type ExtensionNotifier } from "../extension";
+import {
+  cancelPendingGrantChanges,
+  ExtensionBusyError,
+  type ExtensionNotifier,
+} from "../extension";
 import type { OutboxService } from "../outbox";
 
 const SYSTEM_ACTOR: Actor = { kind: "system", login: "system" };
@@ -71,18 +75,16 @@ async function expireSingleGrant(
       requestedBy: null,
     });
 
-    if (options.notify) {
-      await cancelPendingExtensions(trx, grant.id, {
-        now,
-        notify: options.notify,
-        record: (input) =>
-          audit(trx, SYSTEM_ACTOR, input, {
-            clock,
-            correlationId,
-            secretValues: options.secretValues,
-          }),
-      });
-    }
+    await cancelPendingGrantChanges(trx, grant.id, {
+      now,
+      notify: options.notify,
+      record: (input) =>
+        audit(trx, SYSTEM_ACTOR, input, {
+          clock,
+          correlationId,
+          secretValues: options.secretValues,
+        }),
+    });
 
     const [entitlement, person] = await Promise.all([
       trx
@@ -134,7 +136,7 @@ async function expireSingleGrant(
 
     return true;
   });
-  // A pending extension held by a concurrent decision rolls the expiry back; the next run expires
+  // An open change held by a concurrent decision rolls the expiry back; the next run expires
   // the grant, as it does a grant whose lock another transaction holds.
   const transitioned = await expiry.catch((error: unknown) => {
     if (error instanceof ExtensionBusyError) {

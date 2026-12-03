@@ -172,6 +172,8 @@ export const reason = {
   "reason.auth.account_linked": "The account is already linked to a person",
   "reason.auth.email_mismatch": "The account email does not match the person's email",
   "reason.auth.person_has_account": "The person already has an account in this system",
+  "reason.auth.level_change_pending": "An access level change is already pending",
+  "reason.auth.level_unchanged": "Choose a different access level",
   "reason.auth.extension_pending": "An extension is already pending",
   "reason.auth.not_retryable": "Only access that failed to be granted or revoked can be retried",
   "reason.auth.not_failed": "Only access that failed to be granted can be closed",

@@ -783,10 +783,13 @@ CREATE TABLE public.request_item (
     status text DEFAULT 'pending'::text NOT NULL,
     cancel_reason text,
     level text,
+    peer_approval boolean DEFAULT false NOT NULL,
     CONSTRAINT request_item_cancel_reason_check CHECK ((cancel_reason = ANY (ARRAY['author_cancelled'::text, 'retired'::text, 'auto_cancel_timeout'::text, 'offboarding'::text, 'term_passed'::text, 'already_granted'::text, 'grant_revoked'::text]))),
     CONSTRAINT request_item_check CHECK (((status = 'cancelled'::text) = (cancel_reason IS NOT NULL))),
-    CONSTRAINT request_item_check1 CHECK (((kind = 'extension'::text) = (grant_id IS NOT NULL))),
-    CONSTRAINT request_item_kind_check CHECK ((kind = ANY (ARRAY['grant'::text, 'extension'::text]))),
+    CONSTRAINT request_item_check1 CHECK (((kind = ANY (ARRAY['extension'::text, 'level'::text, 'revocation'::text])) = (grant_id IS NOT NULL))),
+    CONSTRAINT request_item_kind_check CHECK ((kind = ANY (ARRAY['grant'::text, 'extension'::text, 'level'::text, 'revocation'::text]))),
+    CONSTRAINT request_item_level_check CHECK (((kind <> 'level'::text) OR (level IS NOT NULL))),
+    CONSTRAINT request_item_peer_approval_check CHECK ((((NOT peer_approval) OR (kind = ANY (ARRAY['level'::text, 'revocation'::text]))) AND ((kind <> 'revocation'::text) OR peer_approval))),
     CONSTRAINT request_item_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'approved'::text, 'rejected'::text, 'cancelled'::text, 'provisioned'::text, 'failed'::text])))
 );
 
@@ -1365,6 +1368,13 @@ CREATE INDEX request_beneficiary_idx ON public.request USING btree (beneficiary_
 --
 
 CREATE INDEX request_item_grant_idx ON public.request_item USING btree (grant_id) WHERE (grant_id IS NOT NULL);
+
+
+--
+-- Name: request_item_open_change_uq; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX request_item_open_change_uq ON public.request_item USING btree (grant_id) WHERE ((grant_id IS NOT NULL) AND (status = ANY (ARRAY['pending'::text, 'approved'::text])));
 
 
 --

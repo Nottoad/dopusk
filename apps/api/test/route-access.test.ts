@@ -460,6 +460,7 @@ describe("Route access matrix over the contract", () => {
           .executeTakeFirstOrThrow()
       ).id;
     const kcId = await systemId("keycloak");
+    const glId = await systemId("gitlab");
     await db
       .updateTable("target_system")
       .set({
@@ -530,15 +531,23 @@ describe("Route access matrix over the contract", () => {
 
     const addEntitlement = async (
       key: string,
-      values: { termPolicy?: "class" | "fixed" | "perpetual"; owner?: string },
+      values: { termPolicy?: "class" | "fixed" | "perpetual"; owner?: string; levels?: boolean },
     ) => {
       const ent = await db
         .insertInto("entitlement")
         .values({
-          system_id: kcId,
+          system_id: values.levels ? glId : kcId,
           code: `routes-${key.toLowerCase()}`,
           name: `Routes ${key}`,
-          external_ref: JSON.stringify({ object: `/routes-${key.toLowerCase()}` }),
+          external_ref: JSON.stringify(
+            values.levels
+              ? {
+                  object: `group:routes-${key.toLowerCase()}`,
+                  level: "developer",
+                  maxLevel: "maintainer",
+                }
+              : { object: `/routes-${key.toLowerCase()}` },
+          ),
           term_policy: values.termPolicy ?? "class",
           ...(values.termPolicy === "fixed" ? { default_term_days: 30, max_term_days: 90 } : {}),
         })
@@ -561,6 +570,8 @@ describe("Route access matrix over the contract", () => {
     await addEntitlement("entTerm", { termPolicy: "fixed" });
     await addEntitlement("entFail", {});
     await addEntitlement("entDrift", {});
+    await addEntitlement("entLevelOwned", { levels: true });
+    await addEntitlement("entLevelForeign", { levels: true });
 
     const addRequest = async (
       key: string,
@@ -618,7 +629,7 @@ describe("Route access matrix over the contract", () => {
       key: string,
       person: string,
       entitlement: string,
-      opts: { status?: "active" | "failed"; expiresAt?: Date } = {},
+      opts: { status?: "active" | "failed"; expiresAt?: Date; level?: string } = {},
     ) => {
       const grant = await db
         .insertInto("access_grant")
@@ -629,6 +640,7 @@ describe("Route access matrix over the contract", () => {
           status: opts.status ?? "active",
           valid_from: new Date(now.getTime() - 10 * DAY_MS),
           expires_at: opts.expiresAt ?? null,
+          level: opts.level ?? null,
         })
         .returning("id")
         .executeTakeFirstOrThrow();
@@ -643,6 +655,9 @@ describe("Route access matrix over the contract", () => {
     });
     await addGrant("grantRetry", "retryHolder", "entFail", { status: "failed" });
     await addGrant("grantClose", "closeHolder", "entFail", { status: "failed" });
+    await addGrant("grantLevelHolder", "employee", "entLevelForeign", { level: "developer" });
+    await addGrant("grantLevelForeign", "other", "entLevelForeign", { level: "developer" });
+    await addGrant("grantLevelOwned", "other", "entLevelOwned", { level: "developer" });
 
     const task = await db
       .insertInto("outbox_task")
@@ -964,6 +979,39 @@ describe("Route access matrix over the contract", () => {
           },
         ],
       },
+      "grants.changeLevel": {
+        employee: [
+          {
+            kind: "foreign",
+            path: `/api/grants/${id("grantLevelForeign")}/level`,
+            body: { level: "reporter", justification: "Adjust access" },
+          },
+          {
+            kind: "mine",
+            path: `/api/grants/${id("grantLevelHolder")}/level`,
+            body: { level: "reporter", justification: "Adjust access" },
+          },
+        ],
+        owner: [
+          {
+            kind: "foreign",
+            path: `/api/grants/${id("grantLevelForeign")}/level`,
+            body: { level: "reporter", justification: "Adjust access" },
+          },
+          {
+            kind: "mine",
+            path: `/api/grants/${id("grantLevelOwned")}/level`,
+            body: { level: "reporter", justification: "Adjust access" },
+          },
+        ],
+        admin: [
+          {
+            kind: "foreign",
+            path: `/api/grants/${id("grantLevelForeign")}/level`,
+            body: { level: "reporter", justification: "Adjust access" },
+          },
+        ],
+      },
       "grants.extend": {
         employee: [
           {
@@ -1153,6 +1201,10 @@ describe("Route access matrix over the contract", () => {
   });
 
   it("serves every route under employee, owner and admin exactly as docs/API.md allows", async () => {
+    await db
+      .insertInto("entitlement_owner")
+      .values({ entitlement_id: ids.entLevelOwned ?? "", person_id: ids.owner ?? "" })
+      .execute();
     const failures: string[] = [];
     for (const route of Object.keys(ROUTES) as RouteKey[]) {
       if (route === "people.reactivate") {

@@ -64,6 +64,8 @@ export const REJECTION_REASONS = [
   "email_mismatch",
   "person_has_account",
   "extension_pending",
+  "level_change_pending",
+  "level_unchanged",
   "not_retryable",
   "not_failed",
   "not_offboarded",

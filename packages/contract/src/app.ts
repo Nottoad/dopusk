@@ -87,6 +87,8 @@ import {
   reconcileSummaryResponseSchema,
 } from "./schemas/drift";
 import {
+  type ChangeGrantLevelBody,
+  changeGrantLevelBodySchema,
   type ExtendGrantBody,
   extendGrantBodySchema,
   type GrantsMineQuery,
@@ -334,6 +336,10 @@ export interface ContractHandlers {
   "grants.revoke": RouteHandler<
     HandlerBaseContext & { params: { id: number }; body: RevokeGrantBody },
     RevokeGrantResponse
+  >;
+  "grants.changeLevel": RouteHandler<
+    HandlerBaseContext & { params: { id: number }; body: ChangeGrantLevelBody },
+    RequestDetail
   >;
   "grants.extend": RouteHandler<
     HandlerBaseContext & { params: { id: number }; body: ExtendGrantBody },
@@ -768,6 +774,16 @@ function registerRoutes(
         params: grantIdParamsSchema,
         body: revokeGrantBodySchema,
         response: withErrors(200, revokeGrantResponseSchema),
+      },
+    )
+    .post(
+      "/grants/:id/level",
+      async ({ request, headers, params, body, status }) =>
+        status(201, await getHandler("grants.changeLevel")({ request, headers, params, body })),
+      {
+        params: grantIdParamsSchema,
+        body: changeGrantLevelBodySchema,
+        response: withErrors(201, requestDetailSchema),
       },
     )
     .post(

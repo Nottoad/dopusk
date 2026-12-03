@@ -677,6 +677,18 @@ export function createContractMocks(options: ContractMockOptions = {}): Contract
       return HttpResponse.json(createRevokeGrantResponse({ id, revokeReason }));
     }),
 
+    "grants.changeLevel": http.post(url("grants.changeLevel"), () => {
+      const err = maybeScenarioError("grants.changeLevel");
+      if (err) return err;
+      return HttpResponse.json(
+        createRequestDetail({
+          id: 215,
+          items: [createRequestItemDetail({ kind: "level", grantId: 101, level: "maintainer" })],
+        }),
+        { status: 201 },
+      );
+    }),
+
     "grants.extend": http.post(url("grants.extend"), () => {
       const err = maybeScenarioError("grants.extend");
       if (err) return err;

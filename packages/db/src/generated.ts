@@ -280,6 +280,7 @@ export interface RequestItem {
   id: Generated<Int8>;
   kind: Generated<string>;
   level: string | null;
+  peer_approval: Generated<boolean>;
   request_id: Int8;
   requested_until: Timestamp | null;
   status: Generated<string>;

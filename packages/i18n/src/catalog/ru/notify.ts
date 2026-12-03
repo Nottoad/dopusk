@@ -28,6 +28,10 @@ export const notify = {
   "notify.grant.active.body":
     "Получатель: {person}, срок: {term}. Проверьте в\u00a0«Моих доступах».",
 
+  "notify.grant.level_change_failed.title": "Не\u00a0удалось изменить уровень доступа: {resource}",
+  "notify.grant.level_change_failed.body": "Уровень доступа остался прежним. {reason}.",
+  "notify.item.cancelled_grant_revoked.title": "Изменение доступа отменено: {resource}",
+  "notify.item.cancelled_grant_revoked.body": "{reason}.",
   "notify.grant.failed.title": "Доступ не\u00a0выдан: {resource}",
   "notify.grant.failed.body": "Получатель: {person}, {date}: {reason}. {action}.",
 

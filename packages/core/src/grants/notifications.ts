@@ -4,6 +4,13 @@ import type { Transaction } from "kysely";
 
 export type GrantNotifierEvent =
   | {
+      event: "grant.level_change_failed";
+      dedupeKey: string;
+      recipientId: number;
+      recipients: readonly number[];
+      payload: { requestId: number; resource: string; reasonCode: ConnectorErrorReason };
+    }
+  | {
       event: "grant.active";
       dedupeKey: string;
       recipientId: number;

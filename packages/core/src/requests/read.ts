@@ -10,7 +10,7 @@ import type {
   RequestsListResponse,
   SystemSummaryRef,
 } from "@dopusk/contract";
-import { DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT } from "@dopusk/contract";
+import { DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT, requestItemKindSchema } from "@dopusk/contract";
 import { type RawBuilder, sql } from "kysely";
 import type { Actor } from "../actor";
 import { asApprovalClass, asApprovals } from "../catalog/service";
@@ -35,6 +35,8 @@ export interface ItemDetailRow {
   grant_id: string | null;
   requested_until: Date | null;
   level: string | null;
+  current_level: string | null;
+  peer_approval: boolean;
   status: string;
   cancel_reason: string | null;
   code: string;
@@ -69,6 +71,7 @@ function toSystemRef(
 async function loadItemDetailRows(db: RequestsDb, requestId: string): Promise<ItemDetailRow[]> {
   return db
     .selectFrom("request_item")
+    .leftJoin("access_grant", "access_grant.id", "request_item.grant_id")
     .innerJoin("entitlement", "entitlement.id", "request_item.entitlement_id")
     .innerJoin("target_system", "target_system.id", "entitlement.system_id")
     .select((eb) => [
@@ -78,6 +81,8 @@ async function loadItemDetailRows(db: RequestsDb, requestId: string): Promise<It
       "request_item.grant_id",
       "request_item.requested_until",
       "request_item.level",
+      "request_item.peer_approval",
+      "access_grant.level as current_level",
       "request_item.status",
       "request_item.cancel_reason",
       "entitlement.code",
@@ -113,9 +118,11 @@ async function loadApprovalRows(db: RequestsDb, requestId: string): Promise<Appr
 }
 
 export function stepsTotalOf(
-  row: Pick<ItemDetailRow, "approval_class" | "approvals_required">,
+  row: Pick<ItemDetailRow, "approval_class" | "approvals_required"> &
+    Partial<Pick<ItemDetailRow, "peer_approval">>,
   settings: AdminSettings,
 ): 1 | 2 {
+  if (row.peer_approval) return 1;
   const approvalClass = asApprovalClass(row.approval_class);
   return (
     asApprovals(row.approvals_required) ??
@@ -145,7 +152,10 @@ function toItemDetail(
       approvalClass: asApprovalClass(row.approval_class),
       approvalsRequired: stepsTotal,
     },
-    kind: row.kind === "extension" ? "extension" : "grant",
+    kind: requestItemKindSchema.parse(row.kind),
+    ...(row.kind === "level" && row.current_level !== null && row.status !== "provisioned"
+      ? { currentLevel: row.current_level }
+      : {}),
     ...(row.grant_id !== null ? { grantId: Number(row.grant_id) } : {}),
     ...(row.requested_until !== null ? { requestedUntil: row.requested_until.toISOString() } : {}),
     ...(row.level !== null ? { level: row.level } : {}),

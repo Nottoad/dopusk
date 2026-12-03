@@ -246,6 +246,12 @@ export const ROUTES = {
     access: "holder_or_owner_or_admin",
     caller: "admin, owner, holder",
   },
+  "grants.changeLevel": {
+    method: "POST",
+    path: "/api/grants/:id/level",
+    access: "holder_or_owner_or_admin",
+    caller: "admin, owner, holder",
+  },
   "grants.extend": {
     method: "POST",
     path: "/api/grants/:id/extend",
