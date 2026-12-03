@@ -13,6 +13,7 @@
       "@dopusk/connector-postgres",
       "@dopusk/connector-ssh-ca",
       "@dopusk/connector-tailscale",
+      "@dopusk/connector-vpn",
       "@dopusk/notify",
       "@dopusk/ui"
     ]
@@ -24,7 +25,8 @@
     "@dopusk/cli",
     "@dopusk/site",
     "@dopusk/mcp",
-    "@dopusk/telemetry"
+    "@dopusk/telemetry",
+    "@dopusk/vpn-agent"
   ],
   "testOnly": ["@dopusk/testing"],
   "schemaOnlyFromConnectors": ["@dopusk/core", "@dopusk/api"]
