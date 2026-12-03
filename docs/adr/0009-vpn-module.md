@@ -19,6 +19,12 @@ Access recertification (#19) is deferred to Later and stays outside this module.
 
 ## Decision
 
+The release contains the WireGuard and AmneziaWG agent and connector, the
+device model, the secret email sender and the QR renderer. OpenVPN gateway
+handling, the CA initialization command and profile issuance through the
+worker describe the target design below. For current agent commands and state
+recovery, see [ADR-0011](0011-vpn-agent-on-gateway.md).
+
 ### 1. Single Native VPN Module and `gateway × protocol` Catalog Model
 
 Implement one native VPN module covering WireGuard, AmneziaWG, and OpenVPN:
@@ -65,6 +71,10 @@ Deliver `dopusk-vpn-agent` as a standalone Linux executable (`dopusk-vpn-agent-<
 - **Onboarding coordination:** VPN account identity is derived locally from `person.login` (`accountDirectory: "derived"`), so VPN issuance does not wait for Keycloak account creation. Once the VPN profile is delivered, if the person has not signed in yet (no `auth_user`), `dopusk` re-sends the Keycloak password-setup email so the link is fresh once VPN is up.
 - **Device lifetime:** a delivered profile stays active until the device is deleted, the grant expires or is revoked (`manual`, `given_up`, `expired`), or the person is offboarded. Issuing another profile creates an additional device (subject to `maxDevicesPerPerson`) and preserves existing devices. For browser delivery the worker will remove expired pickup rows and revoke unclaimed devices after the five-minute pickup window. It will find unclaimed devices through `vpn_device`, including after a crash empties the pickup table.
 
+The planned email issuance job must recheck the holder's status under lock and
+stop if offboarding has set it to `disabled`. A grant holder or an administrator
+may request another profile by email.
+
 DL0 records this decision. DL1 will add WebCrypto sealing and the pickup model. DL2 will implement worker issuance and cleanup. DL3 will add the holder-only API and device-creation notification. DL4 will implement key generation, pickup, file download, and QR display in the panel.
 
 ### 6. WireGuard and AmneziaWG Adoption: Full Import, Single Writer Thereafter
@@ -81,8 +91,8 @@ DL0 records this decision. DL1 will add WebCrypto sealing and the pickup model. 
   - If `secrets.openvpnCaKeyEnv` (plus optional `secrets.openvpnCaKeyPassphraseEnv`) and `connection.endpoints.<id>.caCertificate` supply an existing CA, `dopusk` uses it.
   - Otherwise, the operator generates a dedicated CA once via `dopusk vpn-ca init --cn "<name>" --key-out <path>` (writes the key with mode `0600`, never prints it to stdout, prints the CA certificate to stdout) and injects the key into `worker` environment. The command accepts `--curve p256|p384` and defaults to `p384`.
   - `secrets.openvpnTlsCryptKeyEnv` passes the shared `tls-crypt` key to `worker` directly, removing any need for agent-side secret sealing.
-- **No profile reissuance:** keeping the existing CA, server certificate, and `tls-crypt` key preserves all active client profiles. Automated bulk reissuance and automatic certificate renewal are deferred; operators or holders issue a new profile manually when needed.
-- **Revocation directory and management socket (one planned restart):** `dopusk-vpn-agent import --endpoint ovpn --index index.txt --revoked <serials>` adopts valid (`V`) certificates into `state.json` and writes revoked (`R` and existing CRL) serials as files in `revocationDir`, followed by catalog member import in `dopusk`. During one planned maintenance window, IaC switches `server.conf` from `crl.pem` to `crl-verify <revocationDir> dir`, enables `management <unix-socket> unix`, and restarts OpenVPN once (clients reconnect automatically with unchanged profiles). After that restart, revocation writes `<revocationDir>/<decimal-serial>` and runs `kill <CN>` on the management socket without restarting OpenVPN again — avoiding both the OpenVPN 2.6.x–2.7.1 multi-CRL hot-reload bug and `nextUpdate` CRL expiration outages.
+- **Preserve active profiles:** keep the existing server certificate and `tls-crypt` key. If the worker uses a dedicated client CA, set the OpenVPN server's `ca` to a PEM bundle containing both the existing CA and the new dopusk CA. Existing clients continue to trust the server through their original CA. New profiles use the existing server CA to verify the server and carry a client certificate signed by the dedicated CA. Automated bulk reissuance and automatic certificate renewal are deferred.
+- **Revocation directory and management socket (one planned restart):** `dopusk-vpn-agent import --endpoint ovpn --index index.txt --revoked <serials>` adopts valid (`V`) certificates into `state.json` and writes revoked (`R` and existing CRL) serials as files in `revocationDir`, followed by catalog member import in `dopusk`. During one planned maintenance window, IaC switches `server.conf` from `crl.pem` to `crl-verify <revocationDir> dir`, enables `management <unix-socket> unix`, installs the server-side `ca` bundle in the dedicated-CA case, and restarts OpenVPN once (clients reconnect automatically with unchanged profiles). After that restart, revocation writes `<revocationDir>/<decimal-serial>` and runs `kill <CN>` on the management socket without restarting OpenVPN again — avoiding both the OpenVPN 2.6.x–2.7.1 multi-CRL hot-reload bug and `nextUpdate` CRL expiration outages.
 
 ### 8. Post-quantum
 
@@ -141,24 +151,25 @@ Integrating with third-party VPN panels or control planes (such as Headscale, Ne
 ### Positive
 
 - One connector, one device model, and one host agent serve WireGuard, AmneziaWG, and OpenVPN.
-- VPN traffic continues uninterrupted across `dopusk` outages, agent restarts, and gateway reboots.
+- VPN traffic continues during `dopusk` outages and agent restarts. On a gateway reboot, peer restoration uses local state.
 - Gateway hosts need no container runtime and keep using their native `wg`/`awg` packages. Peer PSKs stay in root-only state so peers can be restored locally.
 - Existing OpenVPN profiles and WireGuard and AmneziaWG profiles with unique PSKs survive adoption unchanged. Peers with missing or shared PSKs need a profile update before adoption. OpenVPN stops restarting on every revocation after the single migration restart.
 - Device private keys and plaintext PSKs stay outside PostgreSQL, `api`, `notification`, and `audit_event`. The planned download uses ciphertext for the profile remainder and keeps the device private key in the tab until the holder exports the profile.
 
 ### Costs and Explicit Exceptions
 
-- **Second release artifact and `STACK.md` exception:** CI and release workflows build and attest `dopusk-vpn-agent-<version>-linux-{x64,arm64}` with `bun build --compile` (exception documented in [`docs/STACK.md`](../STACK.md) §1). Linux builds link against glibc; musl or baseline-CPU targets require additional build targets if needed later.
+- **Second release artifact and `STACK.md` exception:** The agent build uses `bun build --compile` (exception documented in [`docs/STACK.md`](../STACK.md) §1). Release publication and attestation of `dopusk-vpn-agent-<version>-linux-{x64,arm64}` are planned. Linux builds link against glibc; musl or baseline-CPU targets require additional build targets if needed later.
 - **New dependency:** `qr` **0.7.2** is added to [`docs/STACK.md`](../STACK.md) (and root workspace catalog when implemented).
-- **Schema and outbox extension:** [`docs/ARCHITECTURE.md`](../ARCHITECTURE.md) §5 gains an explicit exception for `vpn_device` and `issue_vpn_profile` when the connector lands.
+- **Schema and outbox extension:** [Architecture §5](../ARCHITECTURE.md#5-connectors-and-the-connector-kit) records the VPN device model and the `issue_vpn_profile` outbox operation.
+- **CLI and email exceptions:** [Architecture §1](../ARCHITECTURE.md#1-processes-layers-and-trust-boundaries) reserves `dopusk vpn-ca init` for the planned OpenVPN setup. [Architecture §4](../ARCHITECTURE.md#4-reliability-guarantees) records the planned direct SMTP delivery to a `pending` holder without a `notification` row.
 - **Database secret boundary.** The planned `vpn_profile_pickup` table is a narrow exception for temporary storage of the sealed profile remainder with its five-minute pickup window. [Architecture trust and isolation boundaries](../ARCHITECTURE.md#trust-and-isolation-boundaries)
 - **One-time IaC work:** operators open the agent TCP port from cluster node subnets, configure `worker` `NetworkPolicy` egress, add `PostUp restore %i` and hand WG/AWG peer management to `dopusk`, and run one planned OpenVPN restart for `crl-verify … dir` and unix `management`.
 
 ### Residual Risks and Mitigations
 
 1. **Email delivery exposes the profile to the recipient's mailbox:** a compromised mailbox grants network-level VPN access until revoked. The same mailbox also receives IdP password-reset links. Production requires TLS or STARTTLS up to the configured relay. A message captured on a later hop and decrypted in the future can still expose usable profile secrets while the device remains active. The installation controls the first relay, and subsequent hops follow the mail providers' policies. QR images use `cid:` attachments, client configs disallow scripts, and second-factor authentication in Keycloak remains the application barrier. Grant expiry and device or grant revocation limit exposure.
-2. **Imported OpenVPN CA shared with the server certificate:** when an installation imports an existing CA that also signed the OpenVPN server certificate, a compromised `worker` could sign a rogue server certificate (code signs only `clientAuth`, but direct key theft bypasses code). Mitigations: `worker` secret isolation and audit logging; installations requiring strict separation can generate a client-only CA with `dopusk vpn-ca init`.
-3. **Agent privileges on the gateway:** `dopusk-vpn-agent` runs as uid 0 inside a systemd sandbox with `CAP_NET_ADMIN` and write access to its state directory and OpenVPN revocation directory. A compromised agent could modify WG/AWG peers or revoke OpenVPN serials, though it cannot read server private keys or the OpenVPN CA key; reconciliation surfaces unmanaged peers as `extra` drift within one snapshot interval.
+2. **Imported OpenVPN CA shared with the server certificate:** when an installation imports an existing CA that also signed the OpenVPN server certificate, a compromised `worker` could sign a rogue server certificate (planned issuance restricts signatures to `clientAuth`; direct key theft bypasses the restriction). Mitigations: `worker` secret isolation and audit logging; the dedicated client CA and server trust bundle in [section 7](#7-openvpn-pki-revocation-and-one-restart-migration) preserve separate signing keys.
+3. **Agent privileges on the gateway:** `dopusk-vpn-agent` runs as uid 0 inside a systemd sandbox with `CAP_NET_ADMIN` and write access to its state directory and OpenVPN revocation directory. A compromised agent could modify WG/AWG peers or revoke OpenVPN serials, though it cannot read server private keys or the OpenVPN CA key; reconciliation surfaces unmanaged peers as `extra` drift within one snapshot interval. `PostUp` invokes `restore` with the privileges of `wg-quick` or `awg-quick`, normally root outside the agent service sandbox. It reads schema-validated state that the service can write and uses explicit argument arrays for peer-scoped `wg set` or `awg set` updates.
 4. **Missing OpenVPN revocation directory:** deleting `revocationDir` silently disables revocations. Mitigation: the agent's 60-second check reports `revocationDir: missing` in `GET /v1/info`, surfaced as a `check` warning in the panel.
 5. **Duplicate subjects in the mTLS client bundle:** break dual-certificate rotation in Bun TLS. Mitigation: worker client certificates include a date in `CN`, and the agent rejects duplicate subjects at startup.
 6. **Classical certificate signatures:** P-384 increases the classical security margin for keys generated by dopusk. OpenVPN and agent mTLS still rely on classical signatures. A future quantum-capable attacker could forge authentication even where the key exchange is hybrid. Migration depends on OpenVPN client and server certificate support and on ML-DSA interoperability in Bun TLS.

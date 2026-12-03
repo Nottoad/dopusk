@@ -43,9 +43,19 @@ Run these checks before opening or updating a pull request:
 bun run check          # Biome lint/format, layer boundaries, i18n keys, web lint
 bun run neutral:check  # no secrets, personal emails or org-specific data in tracked files
 bun run typecheck      # TypeScript checks across workspace packages
-bun run test           # backend tests (requires Docker for testcontainers)
+bun run test           # backend suites and the telemetry receiver (Docker required for testcontainers)
+bun run test:telemetry # run only the telemetry receiver through Node.js and Wrangler
 bun run test:web       # web unit/component tests
 ```
+
+The [CI workflow](.github/workflows/ci.yml) runs Bun tests in
+`apps/api`, `apps/worker`, `apps/cli`, `apps/site`, `apps/vpn-agent`,
+`packages`, and `scripts`, with a 60-second timeout per test and coverage
+reporting. The local `bun run test` script in [package.json](package.json)
+also includes `apps/mcp`. CI runs the telemetry receiver and web suites as
+separate steps. A bare `bun test` collects both suites. Use
+`bun run test:telemetry` for the Node.js Worker and D1 harness, and
+`bun run test:web` for Vitest.
 
 Optionally set `DOPUSK_NEUTRAL_WORDS_FILE` to a file outside the repository (one word per line) to also check for organization-specific words during `bun run neutral:check`.
 
@@ -80,7 +90,7 @@ A pull request merges only after these four checks pass for its latest revision:
 
 | Check | What it runs |
 |---|---|
-| **Check, typecheck, and test** | Lint and layer boundaries (`bun run check`), the neutrality check, dashboard and alert rule consistency, TypeScript, the database schema dump, backend tests and web tests |
+| **Check, typecheck, and test** | Lint and layer boundaries (`bun run check`), the neutrality check, dashboard and alert rule consistency, TypeScript, the database schema dump, backend tests, Node.js telemetry receiver tests and Vitest web tests |
 | **Verify DCO sign-off** | A correctly formatted `Signed-off-by` trailer on every non-merge commit, with an exception for Dependabot’s own pull requests |
 | **Lint and validate Helm chart** | Helm lint and render tests, Kubernetes schema validation, Prometheus alert rule tests, and validation of the minimal and full Compose deployments |
 | **Build, scan, and verify image** | The image built from the pull request: a vulnerability scan that fails on high or critical findings with a fix, no test code or development packages inside, and `migrate`, `api` and `worker` running as non-root on a read-only filesystem |

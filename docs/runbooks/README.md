@@ -19,7 +19,8 @@ The PostgreSQL 18 database is external to the dopusk Helm chart; backups and rec
 | Changing the sign-in realm | [realm-change.md](realm-change.md) | Moving from a test realm to a production realm or changing the OIDC realm |
 | Mistaken offboarding | [mistaken-offboarding.md](mistaken-offboarding.md) | A person was offboarded by mistake and must be reactivated |
 | Admin assigned or removed | [admin-role-change.md](admin-role-change.md) | Updating the Keycloak targeted deny policy after changing dopusk `admin` roles |
-| Service account or token compromise | [credential-compromise.md](credential-compromise.md) | Rotating leaked or rejected connector, OIDC, or session secrets and auditing impact |
+| Service account or token compromise | [credential-compromise.md](credential-compromise.md) · [Русский](../ru/runbooks/credential-compromise.md) | Rotating leaked or rejected connector, OIDC, or session secrets and auditing impact |
+| SSH CA key compromise | [Remove trust in the compromised CA](credential-compromise.md#compromised-ssh-certificate-authority) | Remove a stolen signing key from host trust and check certificates and sessions |
 | Connector failure and queue growth | [connector-failure-queue-backlog.md](connector-failure-queue-backlog.md) | `outbox_task` backlog grows or expired grants stay unrevoked |
 | Enforce revoked extra access by mistake | [enforce-catalog-mistake.md](enforce-catalog-mistake.md) | Reconciler in `enforce` mode removed valid access due to a catalog or import mistake |
 | Not a single admin is left | [no-admins-left.md](no-admins-left.md) | Nobody with the `admin` role can sign in or reach administrative pages |

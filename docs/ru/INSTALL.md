@@ -47,6 +47,16 @@ CI рендерит и валидирует все три файла вмест�
 
 Только `worker` держит секреты коннекторов. `api` покидает кластер только ради входа: его NetworkPolicy разрешает исходящий трафик к базе, IdP и DNS. Аварийные команды выполняются в поде `api`.
 
+### Статистика использования и исходящий трафик
+
+По умолчанию worker раз в день отправляет [анонимный отчёт](../TELEMETRY.md)
+(англ.) по HTTPS на `telemetry.dopusk.dev/v1/report`. Исходящий трафик
+подчиняется правилам сети для worker. Если приёмник недоступен, worker
+пропускает отправку. Посмотреть отчёт и выключить отправку можно в разделе
+**«Статистика использования»** мастера первой настройки или в
+**«Настройках»**. Для всей инсталляции Helm задайте `telemetry.enabled: false`.
+При развёртывании без chart задайте `DOPUSK_TELEMETRY=off` для API и worker.
+
 ### Облачная идентичность worker
 
 Chart создаёт для `worker` отдельный ServiceAccount с именем Deployment этого процесса. Привяжите облачную идентичность к этому ServiceAccount и задайте аннотации провайдера в `worker.serviceAccount.annotations` (например, `eks.amazonaws.com/role-arn`). Если провайдеру нужна явная проекция токена, задайте `worker.serviceAccount.projectedToken.enabled: true`, укажите `audience` провайдера и абсолютный `path` к файлу в отдельном каталоге. Проекция по умолчанию выключена. При включении chart монтирует токен в `worker` только для чтения. Автоматическое монтирование токена Kubernetes API для `api` и `worker` остаётся выключенным.
@@ -397,13 +407,18 @@ kubectl -n dopusk logs -l job-name=dopusk-migrate --prefix --tail=-1
 
 ## Подключение кластера Kubernetes
 
+Настройте коннектор в `config.yaml` приложения при развёртывании, которое
+управляет этим файлом напрямую. В этом выпуске Helm chart отклоняет
+`type: kubernetes` в `systems`. Ниже описаны настройки приложения и передача
+секретов в worker средствами развёртывания.
+
 Каждый целевой кластер подключается отдельной системой `kubernetes` и требует Kubernetes 1.30 или новее. Настройте аутентификацию пользователей через тот же issuer, что у dopusk, и проверьте сопоставление имён до первой выдачи. См. раздел [«Доступ к Kubernetes»](ADMIN.md#доступ-к-kubernetes).
 
 1. В целевом кластере выберите управляемые пространства имён и при необходимости создайте пространство для служебной учётной записи коннектора. Настройте [rbac.yaml](../../deploy/kubernetes/rbac.yaml) и [fence.yaml](../../deploy/kubernetes/fence.yaml) вместе. Имя и пространство учётной записи должны совпадать с субъектом в `fence.yaml`. Оставьте её пространство и пространства инфраструктуры за пределами управляемого набора. Создайте по одной RoleBinding в каждом управляемом пространстве, а в правиле `bind` перечислите конкретные ClusterRole.
 2. Укажите те же пространства в `connection.scope.namespaces`, те же ClusterRole в порядке возрастания полномочий в `connection.levels` и тот же префикс, что в политике допуска и настройках OIDC API-сервера, в `connection.subject.prefix`. Зарезервируйте этот префикс для пользователей настроенного issuer. Проверьте фактические разрешения каждой ClusterRole с учётом агрегированных правил. Добавьте инфраструктурные пространства в `connection.denyNamespaces`, а имена аварийных учётных записей в `connection.protectedSubjects`.
 3. От имени администратора целевого кластера примените политику допуска и её привязку, затем манифест RBAC. Действие `Deny` ограничивает операции записи RoleBinding этой служебной учётной записи. При удалении проверяется сохранённая привязка.
-4. Запросите временный токен API выделенной учётной записи командой `kubectl create token dopusk-connector -n dopusk --duration=24h`. Направьте вывод напрямую в хранилище секретов. При планировании ротации учитывайте фактический срок, выданный API-сервером. Укажите `DOPUSK_KUBERNETES_TOKEN` в `systems[].secrets.tokenEnv` и передайте ключ только в `worker` через `worker.extraEnv` или `worker.extraEnvFrom`. После ротации перезапустите `worker`, чтобы он получил новый токен.
-5. Укажите HTTPS-адрес API целевого кластера в `connection.server`. Для частного центра сертификации добавьте его PEM-сертификаты в `connection.caCert`. Разрешите исходящий трафик `worker` к адресу и порту API через `networkPolicy.worker.egress`. Выполните `dopusk config print` для проверки конфигурации и `dopusk migrate` для синхронизации системы.
+4. Запросите временный токен API выделенной учётной записи командой `kubectl create token dopusk-connector -n dopusk --duration=24h`. Направьте вывод напрямую в хранилище секретов. При планировании ротации учитывайте фактический срок, выданный API-сервером. Укажите `DOPUSK_KUBERNETES_TOKEN` в `systems[].secrets.tokenEnv` и передайте эту переменную только в окружение worker. После ротации перезапустите `worker`, чтобы он получил новый токен.
+5. Укажите HTTPS-адрес API целевого кластера в `connection.server`. Для частного центра сертификации добавьте его PEM-сертификаты в `connection.caCert`. Разрешите исходящий трафик worker к адресу и порту API в сетевой политике инсталляции. Выполните `dopusk config print` для проверки конфигурации и `dopusk migrate` для синхронизации системы.
 6. В разделе **«Системы»** проверьте связь и устраните предупреждения о полномочиях. Обновите снимок и проверьте пространства и уровни доступа. Начните с `reconcileCeiling: observe` и следуйте [порядку настройки сверки](ADMIN.md#сверка-и-drift) перед включением приведения.
 
 Подробности см. в документации Kubernetes по [RBAC](https://kubernetes.io/docs/reference/access-authn-authz/rbac/) и [ValidatingAdmissionPolicy](https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/).
@@ -449,6 +464,11 @@ AuthorizedPrincipalsFile /etc/ssh/auth_principals/%u
 ```
 
 Поместите `caPublicKey` и все `additionalTrustedKeys` в `/etc/ssh/dopusk_user_ca.pub`, по одному ключу на строку. Для каждой локальной учётной записи создайте файл разрешённых имён (principals) с владельцем `root:root` и режимом `0644`. Например, на машинах группы `web-prod` запишите `web-prod.deploy` в `/etc/ssh/auth_principals/deploy`. Создавайте локальные учётные записи и управляйте правилами `sudo` через конфигурацию инфраструктуры. Перед перезагрузкой конфигурации `sshd` проверьте синтаксис через `sshd -t` и наличие обеих настроек в выводе `sshd -T`. Храните аварийный ключ или учётную запись SSH вне dopusk, чтобы сохранить доступ при недоступности выпуска сертификатов.
+
+При действующем доступе его держатель открывает **«Мои доступы» →
+«Получить SSH-сертификат»**, передаёт открытый ключ и скачивает подписанный
+сертификат. Администратор может посмотреть сертификаты сотрудника в разделе
+**«Люди»**. О каталоге и аудите см. раздел [«Позиции для доступа по SSH»](ADMIN.md#позиции-для-доступа-по-ssh).
 
 Плановая ротация и экстренный отзыв доверия описаны в [ADR-0008](../adr/0008-ssh-certificate-authority.md) и [инструкции на случай компрометации](runbooks/credential-compromise.md).
 
@@ -705,16 +725,23 @@ kubectl -n dopusk exec deploy/dopusk-api -- dopusk admin reactivate <login>
 
 ## Справочник настроек
 
+Подключение VPN-шлюза и возможности агента этого выпуска описаны в
+[руководстве администратора](ADMIN.md#подключение-vpn-шлюза).
+
 Поведение и ключи секретов [`deploy/chart/values.yaml`](../../deploy/chart/values.yaml) со значениями по умолчанию; остальные ключи — в [README chart](../../deploy/chart/README.md#values). Длительности записываются как `30s`, `10m`, `12h`, `14d`.
 
 ### Поведение
 
 | Ключ | По умолчанию | Задаёт |
 |---|---|---|
-| `app.baseUrl` | `https://dopusk.example.com` | Публичный URL панели: база ссылок в уведомлениях и redirect URI OIDC `{app.baseUrl}/api/auth/callback/keycloak` |
+| `app.baseUrl` | `https://dopusk.example.com` | Публичный URL панели: база ссылок в уведомлениях и redirect URI OIDC `{app.baseUrl}/api/auth/callback/{auth.providerId}` |
 | `bootstrapAdmin` | пусто | Почта первого администратора; пусто или адрес почты |
 | `reconcileCeiling` | пусто | Аварийный выключатель сверки: понижает каждую систему максимум до этого режима. `observe` или `off`; пусто сохраняет потолки систем. `enforce` отклоняется: он задаётся на систему |
-| `auth.issuer` | `https://idp.example.com/realms/main` | OIDC issuer realm для входа |
+| `telemetry.enabled` | `true` | Разрешает worker отправлять [анонимные отчёты](../TELEMETRY.md) (англ.). Чтобы отключить отправку для инсталляции, задайте `false` |
+| `auth.issuer` | `https://idp.example.com/realms/main` | OIDC issuer для входа |
+| `auth.providerId` | `keycloak` | Постоянный идентификатор провайдера входа в callback URL и сохранённой привязке аккаунта |
+| `auth.hostedDomain` | не задано | Если указан домен для входа, проверенный ID-токен должен содержать совпадающий claim `hd` |
+| `auth.scopes` | `[openid, profile, email]` | Области доступа OIDC, которые запрашиваются при входе |
 | `auth.clientId` | `dopusk-web` | Клиент входа OIDC |
 | `auth.clientSecretEnv` | `DOPUSK_OIDC_CLIENT_SECRET` | Имя переменной, которая держит секрет клиента входа |
 | `auth.sessionSecretEnv` | `DOPUSK_AUTH_SECRET` | Имя переменной, которая держит секрет сессии |
@@ -722,9 +749,9 @@ kubectl -n dopusk exec deploy/dopusk-api -- dopusk admin reactivate <login>
 | `auth.sessionLifetime` | `12h` | Время жизни сессии |
 | `systems[].code` | — | Код системы, уникальный среди систем |
 | `systems[].name` | — | Имя системы в панели |
-| `systems[].type` | — | Коннектор: `keycloak`, `gitlab`, `google-workspace` или [`ssh-ca`](#подключение-центра-сертификации-ssh) |
+| `systems[].type` | — | Chart принимает `keycloak`, `gitlab`, `google-workspace`, `github`, `postgres`, `tailscale`, `headscale` и `ssh-ca`. Настраивайте `kubernetes` и `vpn` в конфигурации приложения при развёртывании без этого chart |
 | `systems[].connection` | — | Адрес и настройки системы, без секретов. Keycloak и GitLab принимают `protectedAccounts` (логины, почты или внешние ID, защищённые от отключения и повторного письма с паролем; членство в обычных группах продолжает сверяться). Keycloak: `baseUrl`, `realm`, `clientId` служебного клиента, `forbiddenRoles` (`realm`, `clients`) с ролями, которые коннектор никогда не назначает, сверх встроенного списка запретов (составные роли, которые их содержат, распознаются по снимку, см. раздел 2), `personAttributes` (`title`, `team`) с атрибутами пользователя, которые копируются в должность и команду сотрудника, `actionLifespanSeconds` (время жизни ссылки письма «set password» в секундах, по умолчанию `86400`), `nameFormat` (`lastFirst` по умолчанию или `firstLast`), `import` (`excludeGroups`, `excludeAccounts`, `serviceAccounts`, `legacyAccounts`, `externalAccounts`). GitLab: `baseUrl`, `oidcProvider` (имя identity provider в учётных записях GitLab; обязательно, когда `createAccounts` — `true`), `createAccounts` (`true` — создавать недостающие учётные записи GitLab), `scope` (`groups`, `projects`, `usernamePrefix`), `import` (`excludeGroups`, `excludeAccounts`, `serviceAccounts`, `legacyAccounts`, `externalAccounts`) |
-| `systems[].secrets` | — | Имена переменных, которые держат секреты: Keycloak `clientSecretEnv`, GitLab `tokenEnv`, Google Workspace `serviceAccountKeyEnv` |
+| `systems[].secrets` | — | Имена переменных окружения worker: Keycloak `clientSecretEnv`, GitLab `tokenEnv`, Google Workspace `serviceAccountKeyEnv`, GitHub `privateKeyEnv`, PostgreSQL `urlEnv`, Tailscale `oauthClientSecretEnv`, Headscale `apiKeyEnv`, SSH CA `caPrivateKeyEnv` |
 | `systems[].secretExpiresAt` | — | День истечения секретов; предупреждения за 30 и 7 дней |
 | `systems[].mark` | — | Номер глифа системы, от 0 до 11; выбирается, если не задан |
 | `systems[].reconcileCeiling` | `observe` | Потолок режима сверки системы: `off`, `observe` или `enforce` |
