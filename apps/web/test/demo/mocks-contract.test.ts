@@ -34,6 +34,8 @@ import {
   requestDetailSchema,
   requestsListResponseSchema,
   setupStateResponseSchema,
+  sshCaResponseSchema,
+  sshCertificateListResponseSchema,
   systemObjectsResponseSchema,
   systemsListResponseSchema,
   taskResponseSchema,
@@ -57,6 +59,7 @@ const GET_SCHEMAS: Record<GetRouteKey, z.ZodType | null> = {
   "me.get": meResponseSchema,
   "me.sessions": mySessionsResponseSchema,
   "tasks.get": taskResponseSchema,
+  "ssh.list": sshCertificateListResponseSchema,
   "catalog.list": catalogListResponseSchema,
   "catalog.tags": catalogTagsResponseSchema,
   "catalog.get": catalogDetailSchema,
@@ -66,6 +69,7 @@ const GET_SCHEMAS: Record<GetRouteKey, z.ZodType | null> = {
   "adminEntitlements.get": adminEntitlementDetailSchema,
   "systems.list": systemsListResponseSchema,
   "systems.icon": null,
+  "systems.sshCa": sshCaResponseSchema,
   "requests.list": requestsListResponseSchema,
   "requests.get": requestDetailSchema,
   "approvals.list": approvalsListResponseSchema,
@@ -135,6 +139,7 @@ async function routePaths(): Promise<Record<GetRouteKey, string>> {
     "entitlements.holders": catalogId,
     "adminEntitlements.get": entitlementId,
     "systems.icon": systemCode,
+    "systems.sshCa": "ssh-lab",
     "requests.get": requestId,
     "people.get": personId,
     "adminUsers.sessions": userId,
@@ -162,7 +167,8 @@ async function contractViolations(role: "admin" | "user"): Promise<string[]> {
   for (const [key, schema] of Object.entries(GET_SCHEMAS) as [GetRouteKey, z.ZodType | null][]) {
     if (!schema) continue;
     const { status, body } = await call(paths[key]);
-    const expectedStatus = key === "adminCatalog.tags" && role !== "admin" ? 403 : 200;
+    const adminOnly = key === "adminCatalog.tags" || key === "systems.sshCa";
+    const expectedStatus = adminOnly && role !== "admin" ? 403 : 200;
     if (status !== expectedStatus) {
       violations.push(`${key} ${paths[key]}: status ${status}`);
       continue;
