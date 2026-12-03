@@ -1,8 +1,8 @@
 import {
   type AdminEntitlementDetail,
   type CatalogItem,
-  catalogTagsInputSchema,
   type CreateRequestItemInput,
+  catalogTagsInputSchema,
   type EntitlementHolder,
   gitlabImportAccessLevelSchema,
   type PersonDirectoryItem,
