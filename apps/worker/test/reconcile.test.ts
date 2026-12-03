@@ -69,7 +69,7 @@ class SnapshotConnector extends FakeConnector {
     const levels = this.levels[object] ?? {};
     return members.map((member) => {
       const level = levels[member.account.externalId];
-      return level === undefined ? member : { ...member, attrs: { accessLevel: level } };
+      return level === undefined ? member : { ...member, attrs: { level: level } };
     });
   }
 }
@@ -177,7 +177,7 @@ describe("worker reconcile run after snapshot refresh", () => {
     for (const [code, externalRef] of [
       ["alpha", { object: "/alpha" }],
       ["beta", { object: "/beta" }],
-      ["levels", { object: "/levels", accessLevel: "developer" }],
+      ["levels", { object: "/levels", level: "developer" }],
     ] as const) {
       entitlements[code] = (
         await tdb.ownerDb

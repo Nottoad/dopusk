@@ -58,6 +58,8 @@ Caller: **all** — any signed-in user; **visibility** — per the "other people
 | GET | `/api/systems` | all | `{ items: { code, name, mark, iconAt? }[] }` — `mark` is the glyph variant index (0–11), `iconAt` is the timestamp of the last successful favicon fetch; a failed fetch keeps the previous favicon (when absent, no favicon has been fetched yet and the panel draws the mark) |
 | GET | `/api/systems/:code/icon` | all | system favicon from DB (`target_system.icon`): PNG or ICO body, stored `Content-Type`, `X-Content-Type-Options: nosniff`, `Cache-Control: private, max-age=86400`, `ETag` from `icon_at` (`If-None-Match` → `304`); `not_found` when absent. `api` never calls the external system: `worker` discovers the favicon from `<link rel="icon">` on the system's home page or falls back to `/favicon.ico` |
 
+For GitLab, a catalog `externalRef` includes the canonical `object`, a default `level`, and an optional `maxLevel` at or above the default.
+
 ## Requests and approvals
 
 | Method | Path | Caller | DTO |

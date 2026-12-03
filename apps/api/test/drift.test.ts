@@ -194,7 +194,7 @@ describe("Drift & Reconcile HTTP API", () => {
           system_id: glSystemId,
           code: "gl-backend",
           name: "GitLab Backend",
-          external_ref: JSON.stringify({ object: "eng/backend", accessLevel: "Developer" }),
+          external_ref: JSON.stringify({ object: "eng/backend", level: "Developer" }),
           approval_class: "standard",
           term_policy: "class",
           reconcile_mode: "enforce",
@@ -302,7 +302,7 @@ describe("Drift & Reconcile HTTP API", () => {
           kind: "membership",
           external_id: "gl-unlinked",
           parent_external_id: "eng/backend",
-          attrs: JSON.stringify({ accessLevel: "Developer" }),
+          attrs: JSON.stringify({ level: "Developer" }),
           seen_at: clock.now(),
         },
         {
@@ -310,7 +310,7 @@ describe("Drift & Reconcile HTTP API", () => {
           kind: "membership",
           external_id: "gl-owner",
           parent_external_id: "eng/backend",
-          attrs: JSON.stringify({ accessLevel: "Maintainer" }),
+          attrs: JSON.stringify({ level: "Maintainer" }),
           seen_at: clock.now(),
         },
       ])
@@ -565,10 +565,10 @@ describe("Drift & Reconcile HTTP API", () => {
       app.handle(
         new Request(`http://localhost/api/drift/${unlinkedDrift.id}/accept`, { method: "POST" }),
       );
-    const setMembershipLevel = (accessLevel: string) =>
+    const setMembershipLevel = (level: string) =>
       db
         .updateTable("external_object")
-        .set({ attrs: JSON.stringify({ accessLevel }) })
+        .set({ attrs: JSON.stringify({ level }) })
         .where("system_id", "=", glSystemId)
         .where("kind", "=", "membership")
         .where("parent_external_id", "=", "eng/backend")

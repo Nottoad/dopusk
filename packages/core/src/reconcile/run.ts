@@ -159,7 +159,7 @@ function parseTarget(
     reconcileMode,
     object: ref.object,
     objectRef: parsed?.data,
-    ...(typeof ref.accessLevel === "string" ? { expectedLevel: ref.accessLevel } : {}),
+    ...(typeof ref.level === "string" ? { expectedLevel: ref.level } : {}),
   };
 }
 
@@ -183,7 +183,7 @@ function missingDetails(
   if (membershipAttrs === undefined) {
     return {};
   }
-  const actual = stringAttribute(membershipAttrs, "accessLevel");
+  const actual = stringAttribute(membershipAttrs, "level");
   if (expectedLevel === undefined || actual === undefined || actual === expectedLevel) {
     return undefined;
   }

@@ -158,7 +158,7 @@ describe("core drift read, accept, and account linking", () => {
           system_id: glSystemId,
           code: "gl-devs",
           name: "GitLab Devs",
-          external_ref: JSON.stringify({ object: "platform/core", accessLevel: "Developer" }),
+          external_ref: JSON.stringify({ object: "platform/core", level: "Developer" }),
           approval_class: "standard",
           term_policy: "class",
           reconcile_mode: "enforce",
@@ -254,7 +254,7 @@ describe("core drift read, accept, and account linking", () => {
           kind: "membership",
           external_id: "gl-admin",
           parent_external_id: "platform/core",
-          attrs: JSON.stringify({ accessLevel: "Developer" }),
+          attrs: JSON.stringify({ level: "Developer" }),
           seen_at: clock.now(),
         },
         {
@@ -262,7 +262,7 @@ describe("core drift read, accept, and account linking", () => {
           kind: "membership",
           external_id: "gl-unlinked",
           parent_external_id: "platform/core",
-          attrs: JSON.stringify({ accessLevel: "Developer" }),
+          attrs: JSON.stringify({ level: "Developer" }),
           seen_at: clock.now(),
         },
         {
@@ -270,7 +270,7 @@ describe("core drift read, accept, and account linking", () => {
           kind: "membership",
           external_id: "gl-dave",
           parent_external_id: "platform/core",
-          attrs: JSON.stringify({ accessLevel: "Maintainer" }),
+          attrs: JSON.stringify({ level: "Maintainer" }),
           seen_at: clock.now(),
         },
       ])

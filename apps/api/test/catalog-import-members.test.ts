@@ -1015,7 +1015,7 @@ describe("Catalog member import HTTP API: GitLab access level filtering", () => 
             name: "GitLab Platform Dev",
             external_ref: JSON.stringify({
               object: "group:eng/platform",
-              accessLevel: "developer",
+              level: "developer",
             }),
             reconcile_mode: "off",
           })
@@ -1053,7 +1053,7 @@ describe("Catalog member import HTTP API: GitLab access level filtering", () => 
           "group:eng/platform",
           accounts.map((account) => ({
             account: { externalId: account.id, login: account.login },
-            attrs: { accessLevel: account.level },
+            attrs: { level: account.level },
           })),
         ],
       ]),

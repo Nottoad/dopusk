@@ -55,7 +55,9 @@ Let scheduled snapshot refreshes and reconciliation runs collect drift in `obser
 - **`extra` drift** (membership exists externally without an active grant): **Accept** to create an `import` grant (link unlinked accounts by matching email first), or **Enforce** / remove manually if the access should not exist.
 - **`missing` drift** (active grant exists without matching external membership, or with a different GitLab access level): **Grant again** to re-provision the expected access, or revoke the grant from the person or entitlement page if it is no longer needed.
 
-For GitLab, a database uniqueness constraint (`entitlement_object_uq` on `(system_id, external_ref->>'object')`) permits only one catalog entitlement per `group:<path>` or `project:<path>`, each with one fixed `accessLevel` (**one object — one level**). Keep `reconcileCeiling: observe` on GitLab (or narrow `connection.scope`) if managed groups contain members at other access levels that must not be overwritten or downgraded under `enforce`.
+For GitLab, a database uniqueness constraint (`entitlement_object_uq` on `(system_id, external_ref->>'object')`) permits only one catalog entitlement per `group:<path>` or `project:<path>`, each with one fixed `level` (**one object — one level**). Keep `reconcileCeiling: observe` on GitLab (or narrow `connection.scope`) if managed groups contain members at other access levels that must not be overwritten or downgraded under `enforce`.
+
+Refresh the GitLab snapshot after upgrading through migration 010 so membership levels are available for reconciliation and imports.
 
 ### Step 4: Enable `enforce` Selectively
 

@@ -226,13 +226,13 @@ function externalObject(row: AccessRow): string | null {
     : null;
 }
 
-function expectedAccessLevel(row: AccessRow): string | null {
+function entitlementLevel(row: AccessRow): string | null {
   const ref = row.external_ref;
-  return isPlainRecord(ref) ? nonEmpty(ref.accessLevel) : null;
+  return isPlainRecord(ref) ? nonEmpty(ref.level) : null;
 }
 
-function memberAccessLevel(attrs: Json | undefined): string | null {
-  return isPlainRecord(attrs) ? nonEmpty(attrs.accessLevel) : null;
+function memberLevel(attrs: Json | undefined): string | null {
+  return isPlainRecord(attrs) ? nonEmpty(attrs.level) : null;
 }
 
 async function loadPlans(
@@ -301,7 +301,7 @@ async function loadPlans(
 
   const plans = rows.map((row) => {
     const members = membersByObject.get(externalObject(row) ?? "") ?? [];
-    const expectedLevel = expectedAccessLevel(row);
+    const expectedLevel = entitlementLevel(row);
     const entitlementId = Number(row.id);
     const toImport: PlannedMember[] = [];
     const orphans: ImportMemberOrphan[] = [];
@@ -340,7 +340,7 @@ async function loadPlans(
         skipped += 1;
         continue;
       }
-      const actualLevel = memberAccessLevel(member.member_attrs);
+      const actualLevel = memberLevel(member.member_attrs);
       if (expectedLevel !== null && actualLevel !== null && actualLevel !== expectedLevel) {
         orphan("different_level");
         continue;

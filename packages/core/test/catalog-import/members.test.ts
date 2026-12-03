@@ -547,7 +547,7 @@ describe("core member import: people resolution", () => {
           object,
           members.map((account) => ({
             account: { externalId: account.id, login: account.login },
-            attrs: account.level !== undefined ? { accessLevel: account.level } : {},
+            attrs: account.level !== undefined ? { level: account.level } : {},
           })),
         ]),
       ),
@@ -700,7 +700,7 @@ describe("core member import: people resolution", () => {
             system_id: await gitlabSystemId(),
             code: "gitlab-eng-core-dev",
             name: "gitlab-eng-core-dev",
-            external_ref: JSON.stringify({ object: "group:eng/core", accessLevel: "developer" }),
+            external_ref: JSON.stringify({ object: "group:eng/core", level: "developer" }),
             reconcile_mode: "off",
           })
           .returning("id")

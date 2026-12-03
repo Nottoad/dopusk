@@ -17,6 +17,8 @@ export interface ConnectorSchema<TRef extends ExternalRef = ExternalRef> {
   readonly type: string;
   readonly capabilities: readonly ConnectorCapability[];
   readonly externalRef: z.ZodType<TRef>;
+  // Ordered from least to most privileged. Objects without levels return null.
+  levels?(object: string): readonly string[] | null;
   // Role keys are snapshot external IDs. Missing group attributes are passed as undefined.
   diffObject?(ref: TRef, attrs: ExternalObject["attrs"] | undefined): ObjectDiff;
   readonly accountDirectory?: "external" | "derived";
@@ -103,11 +105,13 @@ export interface ExternalObject {
 
 export interface ExternalMember {
   readonly account: ConnectorAccount;
-  readonly attrs: Readonly<Record<string, unknown>>;
+  // Level describes direct membership. Invitations may carry a pending state.
+  readonly attrs: Readonly<Record<string, unknown> & { level?: string; state?: "pending" }>;
 }
 
 export interface GrantOptions {
   readonly expiresAt?: Date;
+  readonly level?: string;
 }
 
 export type MutationResult =

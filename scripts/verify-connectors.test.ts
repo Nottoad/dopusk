@@ -288,7 +288,7 @@ describe("verify:connectors scope guards", () => {
   // stopped by the connector itself, before any request.
   it("refuses a GitLab target outside the test group and a login outside the prefix", async () => {
     const gl = createVerifyGitLabConnector(loadVerifyConfig(env(), { yaml: VALID_YAML }).gitlab);
-    const otherGroup = { object: "group:platform/core", accessLevel: "guest" } as const;
+    const otherGroup = { object: "group:platform/core", level: "guest" } as const;
     const account = { externalId: "102", login: "bob" };
     stub.clearRequests();
     await expect(gl.grant(account, otherGroup)).rejects.toMatchObject({ reason: "system_denied" });

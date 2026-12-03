@@ -77,10 +77,20 @@ const gitlabObjectRefSchema = z
     message: "Expected 'group:<path>' or 'project:<path>' without leading/trailing slashes",
   });
 
-export const gitlabExternalRefSchema = z.object({
-  object: gitlabObjectRefSchema,
-  accessLevel: z.enum(GITLAB_ACCESS_LEVEL_NAMES),
-});
+const gitlabLevelSchema = z.enum(GITLAB_ACCESS_LEVEL_NAMES);
+
+export const gitlabExternalRefSchema = z
+  .object({
+    object: gitlabObjectRefSchema,
+    level: gitlabLevelSchema,
+    maxLevel: gitlabLevelSchema.optional(),
+  })
+  .refine(
+    ({ level, maxLevel }) =>
+      maxLevel === undefined ||
+      gitlabAccessLevelToNumber(level) <= gitlabAccessLevelToNumber(maxLevel),
+    { path: ["maxLevel"], message: "Maximum level must be at least the default level" },
+  );
 
 export type GitLabExternalRef = z.output<typeof gitlabExternalRefSchema>;
 
@@ -157,6 +167,7 @@ export const GITLAB_CONNECTOR_SCHEMA: ConnectorSchema<GitLabExternalRef> = {
   type: GITLAB_CONNECTOR_TYPE,
   capabilities: GITLAB_CONNECTOR_CAPABILITIES,
   externalRef: gitlabExternalRefSchema,
+  levels: (object) => (parseGitLabObject(object) ? GITLAB_ACCESS_LEVEL_NAMES : null),
   accountDirectory: "external",
   credentialLabel: "admin_token",
   credentialName: "GitLab admin token",

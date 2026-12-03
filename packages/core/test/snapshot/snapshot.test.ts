@@ -624,7 +624,7 @@ describe("core snapshot storage, reconciliation, and queries", () => {
         [
           {
             account: { externalId: "9001", login: "gl-sub-alias" },
-            attrs: { accessLevel: "maintainer", accessLevelCode: 40 },
+            attrs: { level: "maintainer", accessLevelCode: 40 },
           },
         ],
       ],
@@ -657,7 +657,7 @@ describe("core snapshot storage, reconciliation, and queries", () => {
       .executeTakeFirstOrThrow();
     expect(membershipRow.parent_external_id).toBe("group:platform/core");
     expect(membershipRow.external_id).toBe("9001");
-    expect(membershipRow.attrs).toEqual({ accessLevel: "maintainer", accessLevelCode: 40 });
+    expect(membershipRow.attrs).toEqual({ level: "maintainer", accessLevelCode: 40 });
   });
 
   it("saves and retrieves system favicon and exposes admin system summary without secrets", async () => {

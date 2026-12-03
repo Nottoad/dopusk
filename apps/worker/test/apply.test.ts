@@ -837,7 +837,7 @@ describe("worker apply_entitlement handler", () => {
         system_id: gitlabSystemId,
         code: "gl-core",
         name: "GitLab Core",
-        external_ref: { object: "group:platform/core", accessLevel: "developer" },
+        external_ref: { object: "group:platform/core", level: "developer" },
         approval_class: "standard",
         term_policy: "perpetual",
         is_requestable: true,

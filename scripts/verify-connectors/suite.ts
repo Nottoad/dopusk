@@ -122,7 +122,7 @@ function kcGroup(config: VerifyConfig): string {
 }
 
 function glGroup(config: VerifyConfig): GitLabExternalRef {
-  return { object: `group:${config.gitlab.testGroup}`, accessLevel: ACCESS_LEVEL };
+  return { object: `group:${config.gitlab.testGroup}`, level: ACCESS_LEVEL };
 }
 
 function expiry(state: RunState, days: number): Date {

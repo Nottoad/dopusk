@@ -312,7 +312,7 @@ describe("object drift observation", () => {
     ).id;
     const gitlab = await addEntitlement(
       "group-to-observe",
-      { object: "group:sample/missing", accessLevel: "developer" },
+      { object: "group:sample/missing", level: "developer" },
       "enforce",
     );
     expect(await run(snapshotAt, "enforce", "gitlab")).toMatchObject({

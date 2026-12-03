@@ -226,7 +226,7 @@ describe("Catalog reading, access cards and owners", () => {
       code: "beta",
       name: "Beta Repo",
       description: "Core repository",
-      externalRef: { object: "group:team/beta", accessLevel: "developer" },
+      externalRef: { object: "group:team/beta", level: "developer" },
       approvalClass: "privileged",
       term: { defaultTermDays: 10, maxTermDays: 30 },
       approvalsRequired: 2,
@@ -251,7 +251,7 @@ describe("Catalog reading, access cards and owners", () => {
       system: gl,
       code: "epsilon",
       name: "Epsilon Enforce",
-      externalRef: { object: "group:team/epsilon", accessLevel: "developer" },
+      externalRef: { object: "group:team/epsilon", level: "developer" },
       reconcileMode: "enforce",
     });
     ids.zeta = await entitlement({
@@ -873,7 +873,7 @@ describe("Catalog reading, access cards and owners", () => {
     const adminDetail = adminEntitlementDetailSchema.parse((await call("GET", path, "admin")).body);
     expect(adminDetail).toMatchObject({
       id: ids.beta,
-      externalRef: { object: "group:team/beta", accessLevel: "developer" },
+      externalRef: { object: "group:team/beta", level: "developer" },
       revision: 1,
       applyState: "failed",
       activeGrantsCount: 1,

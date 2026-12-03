@@ -439,7 +439,7 @@ export class GitLabConnector implements Connector<GitLabExternalRef> {
         login: member.username,
       },
       attrs: {
-        accessLevel: formatGitLabAccessLevel(member.access_level),
+        level: formatGitLabAccessLevel(member.access_level),
         accessLevelCode: member.access_level,
         ...(member.expires_at ? { expiresAt: member.expires_at } : {}),
       },
@@ -464,11 +464,18 @@ export class GitLabConnector implements Connector<GitLabExternalRef> {
     // Scope check runs before any network call so out-of-scope targets cause zero requests.
     this.assertScopeAllowed(parsedObj.canonical);
     assertNumericUserId(account.externalId);
+    const selected = gitlabExternalRefSchema.shape.level.safeParse(
+      options?.level ?? parsedRef.level,
+    );
+    if (!selected.success) {
+      throw new ConnectorError("permanent", "unknown", "Invalid GitLab grant level");
+    }
+    const level = selected.data;
     await this.assertAccountNotProtected(account);
 
     const resource = resourceCollection(parsedObj.kind);
     const encodedPath = encodeURIComponent(parsedObj.path);
-    const targetLevel = gitlabAccessLevelToNumber(parsedRef.accessLevel);
+    const targetLevel = gitlabAccessLevelToNumber(level);
     const targetExpiresAt = formatGitLabExpiresAt(options?.expiresAt);
 
     const existingResp = await this.rawRequest(
@@ -506,7 +513,7 @@ export class GitLabConnector implements Connector<GitLabExternalRef> {
       return {
         result: "changed",
         details: {
-          accessLevel: parsedRef.accessLevel,
+          level,
           expiresAt: desiredExpires,
         },
       };
@@ -545,7 +552,7 @@ export class GitLabConnector implements Connector<GitLabExternalRef> {
       return {
         result: "changed",
         details: {
-          accessLevel: parsedRef.accessLevel,
+          level,
           expiresAt: desiredExpires,
         },
       };
@@ -558,7 +565,7 @@ export class GitLabConnector implements Connector<GitLabExternalRef> {
     return {
       result: "changed",
       details: {
-        accessLevel: parsedRef.accessLevel,
+        level,
         expiresAt: targetExpiresAt ?? null,
       },
     };

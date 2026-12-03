@@ -187,7 +187,7 @@ function createInitialEntitlements(): AdminEntitlementDetail[] {
       externalObject: "group:engineering/core",
       externalRef: {
         object: "group:engineering/core",
-        accessLevel: "maintainer",
+        level: "maintainer",
       },
       owners: [...(SYSTEM_INHERITED_OWNERS.gitlab ?? [])],
       term: { perpetual: false, defaultDays: 30, maxDays: 90 },
@@ -306,7 +306,7 @@ function createInitialEntitlements(): AdminEntitlementDetail[] {
         description: `Generated access item ${id}`,
         externalObject: isGitLab ? `group:engineering/item-${id}` : `/groups/item-${id}`,
         externalRef: isGitLab
-          ? { object: `group:engineering/item-${id}`, accessLevel: "developer" }
+          ? { object: `group:engineering/item-${id}`, level: "developer" }
           : { object: `/groups/item-${id}`, realmRoles: [`role-${id}`], clientRoles: {} },
         owners: [...(SYSTEM_INHERITED_OWNERS[isGitLab ? "gitlab" : "keycloak"] ?? [])],
         term: { perpetual: false, defaultDays: 90, maxDays: 180 },

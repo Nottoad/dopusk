@@ -91,10 +91,7 @@ systems:
         attrs: {},
       })),
       membersByGroup: new Map([
-        [
-          group,
-          [{ account: { externalId: "1", login: "alice" }, attrs: { accessLevel: "developer" } }],
-        ],
+        [group, [{ account: { externalId: "1", login: "alice" }, attrs: { level: "developer" } }]],
       ]),
       clock,
     });
@@ -134,8 +131,8 @@ systems:
         .orderBy("code")
         .execute();
       expect(drafts.map((draft) => draft.external_ref)).toEqual([
-        { object: group, accessLevel: "maintainer" },
-        { object: project, accessLevel: "reporter" },
+        { object: group, level: "maintainer" },
+        { object: project, level: "reporter" },
       ]);
       expect(importGroupsPreviewResponseSchema.parse(previewBody).groups).toMatchObject([
         { path: group, state: "new", suggestedAccessLevel: "developer" },

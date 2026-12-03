@@ -348,7 +348,8 @@ export const externalRefSchema = z
     object: z.string().min(1),
     realmRoles: z.array(z.string()).optional(),
     clientRoles: z.record(z.string(), z.array(z.string())).optional(),
-    accessLevel: z.string().optional(),
+    level: z.string().optional(),
+    maxLevel: z.string().optional(),
   })
   .catchall(z.unknown());
 export type ExternalRef = z.infer<typeof externalRefSchema>;

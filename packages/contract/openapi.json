@@ -2886,7 +2886,10 @@
                             }
                           }
                         },
-                        "accessLevel": {
+                        "level": {
+                          "type": "string"
+                        },
+                        "maxLevel": {
                           "type": "string"
                         }
                       },
@@ -3101,7 +3104,10 @@
                           }
                         }
                       },
-                      "accessLevel": {
+                      "level": {
+                        "type": "string"
+                      },
+                      "maxLevel": {
                         "type": "string"
                       }
                     },
@@ -3234,7 +3240,10 @@
                           }
                         }
                       },
-                      "accessLevel": {
+                      "level": {
+                        "type": "string"
+                      },
+                      "maxLevel": {
                         "type": "string"
                       }
                     },
@@ -3367,7 +3376,10 @@
                           }
                         }
                       },
-                      "accessLevel": {
+                      "level": {
+                        "type": "string"
+                      },
+                      "maxLevel": {
                         "type": "string"
                       }
                     },
@@ -3688,7 +3700,10 @@
                             }
                           }
                         },
-                        "accessLevel": {
+                        "level": {
+                          "type": "string"
+                        },
+                        "maxLevel": {
                           "type": "string"
                         }
                       },
@@ -4019,7 +4034,10 @@
                           }
                         }
                       },
-                      "accessLevel": {
+                      "level": {
+                        "type": "string"
+                      },
+                      "maxLevel": {
                         "type": "string"
                       }
                     },
@@ -4140,7 +4158,10 @@
                           }
                         }
                       },
-                      "accessLevel": {
+                      "level": {
+                        "type": "string"
+                      },
+                      "maxLevel": {
                         "type": "string"
                       }
                     },
@@ -4261,7 +4282,10 @@
                           }
                         }
                       },
-                      "accessLevel": {
+                      "level": {
+                        "type": "string"
+                      },
+                      "maxLevel": {
                         "type": "string"
                       }
                     },
@@ -4568,7 +4592,10 @@
                             }
                           }
                         },
-                        "accessLevel": {
+                        "level": {
+                          "type": "string"
+                        },
+                        "maxLevel": {
                           "type": "string"
                         }
                       },
@@ -5024,7 +5051,10 @@
                             }
                           }
                         },
-                        "accessLevel": {
+                        "level": {
+                          "type": "string"
+                        },
+                        "maxLevel": {
                           "type": "string"
                         }
                       },
@@ -5486,7 +5516,10 @@
                             }
                           }
                         },
-                        "accessLevel": {
+                        "level": {
+                          "type": "string"
+                        },
+                        "maxLevel": {
                           "type": "string"
                         }
                       },

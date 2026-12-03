@@ -2,7 +2,6 @@ import type { AppConfig } from "@dopusk/config";
 import type { ConnectorSchema, ConnectorSchemaMap } from "@dopusk/connector-kit";
 import {
   type ExternalRef,
-  type GitLabImportAccessLevel,
   gitlabImportAccessLevelSchema,
   type ImportGroupPreviewItem,
   type ImportGroupsApplyBody,
@@ -135,29 +134,27 @@ async function suggestedLevels(
   db: ImportDb,
   systemId: string,
   prefix: string | null,
-): Promise<Map<string, GitLabImportAccessLevel>> {
+  schema: ConnectorSchema,
+): Promise<Map<string, string>> {
   const rows = await db
     .selectFrom("external_object")
     .select(["parent_external_id", "name", "attrs"])
     .where("system_id", "=", systemId)
     .where("kind", "=", "membership")
     .execute();
-  const counts = new Map<string, Map<GitLabImportAccessLevel, number>>();
+  const counts = new Map<string, Map<string, number>>();
   for (const row of rows) {
     if (prefix && !row.name?.startsWith(prefix)) continue;
-    const level = gitlabImportAccessLevelSchema.safeParse(
-      isPlainRecord(row.attrs) ? row.attrs.accessLevel : undefined,
-    );
-    if (!level.success) continue;
-    const groupCounts =
-      counts.get(row.parent_external_id) ?? new Map<GitLabImportAccessLevel, number>();
-    groupCounts.set(level.data, (groupCounts.get(level.data) ?? 0) + 1);
+    const level = isPlainRecord(row.attrs) ? row.attrs.level : undefined;
+    if (typeof level !== "string") continue;
+    const groupCounts = counts.get(row.parent_external_id) ?? new Map<string, number>();
+    groupCounts.set(level, (groupCounts.get(level) ?? 0) + 1);
     counts.set(row.parent_external_id, groupCounts);
   }
-  const result = new Map<string, GitLabImportAccessLevel>();
+  const result = new Map<string, string>();
   for (const [path, groupCounts] of counts) {
     let best = 0;
-    for (const level of gitlabImportAccessLevelSchema.options) {
+    for (const level of schema.levels?.(path) ?? []) {
       const count = groupCounts.get(level) ?? 0;
       if (count > best) {
         result.set(path, level);
@@ -172,10 +169,10 @@ function gitlabExternalRef(
   options: CatalogImportOptions,
   systemCode: string,
   path: string,
-  level: GitLabImportAccessLevel | undefined,
+  level: string | undefined,
 ): Json | undefined {
   if (level === undefined) return undefined;
-  return validateExternalRef(options.schemas, systemCode, { object: path, accessLevel: level });
+  return validateExternalRef(options.schemas, systemCode, { object: path, level });
 }
 
 function readRoles(attrs: Json): GroupRoles {
@@ -339,8 +336,8 @@ export async function previewGroupImport(
     loadExistingObjects(db, system.id),
     loadForbiddenSnapshotRoles(db, system.id),
     scope
-      ? suggestedLevels(db, system.id, scope.prefix)
-      : Promise.resolve(new Map<string, GitLabImportAccessLevel>()),
+      ? suggestedLevels(db, system.id, scope.prefix, schema)
+      : Promise.resolve(new Map<string, string>()),
   ]);
   const excluded = excludedGroups(system.code, options.config);
 
@@ -362,7 +359,12 @@ export async function previewGroupImport(
       ...(skipReason !== undefined ? { skipReason } : {}),
       roles: displayRoles(group.roles),
       members: memberCounts.get(path) ?? 0,
-      ...(scope ? { suggestedAccessLevel: levels.get(path) ?? null } : {}),
+      ...(scope
+        ? {
+            suggestedAccessLevel:
+              gitlabImportAccessLevelSchema.safeParse(levels.get(path)).data ?? null,
+          }
+        : {}),
     });
   }
 
@@ -394,8 +396,8 @@ export async function applyGroupImport(
       loadTakenCodes(trx, system.id),
       loadForbiddenSnapshotRoles(trx, system.id),
       scope
-        ? suggestedLevels(trx, system.id, scope.prefix)
-        : Promise.resolve(new Map<string, GitLabImportAccessLevel>()),
+        ? suggestedLevels(trx, system.id, scope.prefix, schema)
+        : Promise.resolve(new Map<string, string>()),
     ]);
     const excluded = excludedGroups(system.code, options.config);
 

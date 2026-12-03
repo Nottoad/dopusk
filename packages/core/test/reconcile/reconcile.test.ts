@@ -136,7 +136,7 @@ describe("core reconcile run", () => {
     await insertEntitlement("alpha", { object: "/alpha" });
     await insertEntitlement("beta", { object: "/beta" });
     await insertEntitlement("gamma", { object: "/gamma" }, "off");
-    await insertEntitlement("levels", { object: "/levels", accessLevel: "developer" });
+    await insertEntitlement("levels", { object: "/levels", level: "developer" });
     await insertEntitlement("ghost", { object: "/ghost" });
 
     const insertSnapshot = async (
@@ -167,7 +167,7 @@ describe("core reconcile run", () => {
     await insertSnapshot("membership", "u-11", "/alpha");
     await insertSnapshot("membership", "u-12", "/alpha");
     await insertSnapshot("membership", "u-1", "/gamma");
-    await insertSnapshot("membership", "u-7", "/levels", { accessLevel: "maintainer" });
+    await insertSnapshot("membership", "u-7", "/levels", { level: "maintainer" });
 
     const insertGrant = async (
       key: string,
@@ -382,7 +382,7 @@ describe("core reconcile run", () => {
       .execute();
     await db
       .updateTable("external_object")
-      .set({ attrs: JSON.stringify({ accessLevel: "guest" }) })
+      .set({ attrs: JSON.stringify({ level: "guest" }) })
       .where("id", "=", (await membership("u-7", "/levels")).id)
       .execute();
     await db
@@ -442,7 +442,7 @@ describe("core reconcile run", () => {
 
     await db
       .updateTable("external_object")
-      .set({ attrs: JSON.stringify({ accessLevel: "developer" }) })
+      .set({ attrs: JSON.stringify({ level: "developer" }) })
       .where("id", "=", (await membership("u-7", "/levels")).id)
       .execute();
     const fourth = await run();
@@ -864,7 +864,7 @@ describe("core reconcile run", () => {
             system_id: gitlabSystemId,
             code: "gl-core-dev",
             name: "GitLab Core Dev",
-            external_ref: JSON.stringify({ object: "group:eng/core", accessLevel: "developer" }),
+            external_ref: JSON.stringify({ object: "group:eng/core", level: "developer" }),
             reconcile_mode: "enforce",
           })
           .returning("id")
@@ -914,7 +914,7 @@ describe("core reconcile run", () => {
             kind: "membership",
             external_id: externalId,
             parent_external_id: "group:eng/core",
-            attrs: JSON.stringify({ accessLevel: level }),
+            attrs: JSON.stringify({ level: level }),
             seen_at: clock.now(),
           })
           .execute();

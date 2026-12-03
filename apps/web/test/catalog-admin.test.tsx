@@ -359,7 +359,7 @@ describe("@dopusk/web catalog-admin review fixes", () => {
             code: "gl-core",
             name: "Core Repo",
             externalObject: "group:engineering/core",
-            externalRef: { object: "group:engineering/core", accessLevel: "developer" },
+            externalRef: { object: "group:engineering/core", level: "developer" },
             reconcileMode: "off",
             effectiveMode: "off",
             ceiling: "off",

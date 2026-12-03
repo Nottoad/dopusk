@@ -952,7 +952,7 @@ describe("worker ensure_account and disable_account handlers", () => {
     expect(gitlabStub.state.users.size).toBe(userCountBeforeRepeat);
 
     const glConnector = resolveSystemConnector("gitlab-main");
-    const glRef: GitLabExternalRef = { object: "group:platform/core", accessLevel: "developer" };
+    const glRef: GitLabExternalRef = { object: "group:platform/core", level: "developer" };
     await expect(
       glConnector.grant(
         { externalId: glAccount.external_id, login: glAccount.login ?? undefined },

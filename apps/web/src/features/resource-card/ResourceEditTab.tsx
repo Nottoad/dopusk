@@ -4,6 +4,7 @@ import {
   approvalClassSchema,
   type ConnectorErrorReason,
   type ExternalRef,
+  gitlabImportAccessLevelSchema,
   type OwnerPerson,
   type PersonDirectoryItem,
   type ReconcileMode,
@@ -77,19 +78,11 @@ interface EditFormValues {
   externalObject: string;
   realmRoles: string[];
   clientRoles: Record<string, string[]>;
-  gitlabAccessLevel: string;
+  gitlabLevel: string;
   reconcileMode: ReconcileMode;
 }
 
 type PendingEditConfirm = { kind: "enforce" } | { kind: "removeRoles"; affectedCount: number };
-
-const GITLAB_LEVELS = [
-  { value: "guest", label: "Guest" },
-  { value: "reporter", label: "Reporter" },
-  { value: "developer", label: "Developer" },
-  { value: "maintainer", label: "Maintainer" },
-  { value: "owner", label: "Owner" },
-] as const;
 
 function normalizeIsoTimestamp(value: string | Date | null | undefined): string | null {
   if (typeof value === "string") return value;
@@ -112,15 +105,15 @@ function buildEditValues(detail: AdminEntitlementDetail | undefined): EditFormVa
       externalObject: "",
       realmRoles: [],
       clientRoles: {},
-      gitlabAccessLevel: "developer",
+      gitlabLevel: "developer",
       reconcileMode: "observe",
     };
   }
 
   const kcRoles = extractKeycloakRoles(detail.externalRef);
-  const accessLevel =
-    typeof detail.externalRef.accessLevel === "string" && detail.externalRef.accessLevel.length > 0
-      ? detail.externalRef.accessLevel
+  const level =
+    typeof detail.externalRef.level === "string" && detail.externalRef.level.length > 0
+      ? detail.externalRef.level
       : "developer";
 
   return {
@@ -138,7 +131,7 @@ function buildEditValues(detail: AdminEntitlementDetail | undefined): EditFormVa
     externalObject: detail.externalRef.object || detail.externalObject,
     realmRoles: kcRoles.realmRoles,
     clientRoles: kcRoles.clientRoles,
-    gitlabAccessLevel: accessLevel,
+    gitlabLevel: level,
     reconcileMode: detail.reconcileMode,
   };
 }
@@ -212,7 +205,7 @@ export function ResourceEditTab({
           externalObject: z.string().trim().min(1, t("catalogAdmin.err.objectRequired")),
           realmRoles: z.array(z.string()),
           clientRoles: z.record(z.string(), z.array(z.string())),
-          gitlabAccessLevel: z.string(),
+          gitlabLevel: z.string(),
           reconcileMode: reconcileModeSchema,
         })
         .superRefine((val, ctx) => {
@@ -262,9 +255,11 @@ export function ResourceEditTab({
       };
     }
     if (systemType === "gitlab") {
+      const maxLevel = detail?.externalRef.maxLevel;
       return {
         object: values.externalObject.trim(),
-        accessLevel: values.gitlabAccessLevel,
+        level: values.gitlabLevel,
+        ...(maxLevel !== undefined ? { maxLevel } : {}),
       };
     }
     return { object: values.externalObject.trim() };
@@ -856,13 +851,16 @@ export function ResourceEditTab({
               </form.Field>
 
               {systemType === "gitlab" ? (
-                <form.Field name="gitlabAccessLevel">
+                <form.Field name="gitlabLevel">
                   {(field) => (
                     <SelectField
                       id="resource-edit-gitlab-level"
                       label={t("catalogAdmin.form.gitlabAccessLevel")}
                       value={field.state.value}
-                      options={GITLAB_LEVELS}
+                      options={gitlabImportAccessLevelSchema.options.map((value) => ({
+                        value,
+                        label: t(`catalogImport.accessLevel.${value}`),
+                      }))}
                       onValueChange={field.handleChange}
                     />
                   )}

@@ -32,7 +32,7 @@ interface GitLabStubProject {
 
 interface GitLabStubMemberEntry {
   userId: number;
-  accessLevel: number;
+  level: number;
   expiresAt: string | null;
 }
 
@@ -155,7 +155,7 @@ function formatMember(user: GitLabStubUser, entry: GitLabStubMemberEntry) {
     username: user.username,
     name: user.name,
     state: user.state,
-    access_level: entry.accessLevel,
+    access_level: entry.level,
     expires_at: entry.expiresAt,
   };
 }
@@ -259,10 +259,10 @@ function createDefaultGitLabStubData(): Required<
       },
     ],
     groupMembers: {
-      "platform/core": [{ userId: 102, accessLevel: 30, expiresAt: null }],
+      "platform/core": [{ userId: 102, level: 30, expiresAt: null }],
     },
     inheritedGroupMembers: {
-      "platform/core": [{ userId: 103, accessLevel: 40, expiresAt: null }],
+      "platform/core": [{ userId: 103, level: 40, expiresAt: null }],
     },
     projectMembers: {},
   };
@@ -663,20 +663,20 @@ export function createGitLabStub(options: GitLabStubOptions = {}): GitLabStub {
           unknown
         >;
         const userId = Number(payload.user_id);
-        const accessLevel = Number(payload.access_level);
+        const level = Number(payload.access_level);
         const expiresAt = typeof payload.expires_at === "string" ? payload.expires_at : null;
 
         if (!Number.isInteger(userId) || !state.users.has(userId)) {
           return jsonResponse({ message: "404 User Not Found" }, 404);
         }
-        if (!VALID_ACCESS_LEVELS.has(accessLevel)) {
+        if (!VALID_ACCESS_LEVELS.has(level)) {
           return jsonResponse({ message: { access_level: ["is invalid"] } }, 400);
         }
         if (directMap.has(userId)) {
           return jsonResponse({ message: "Member already exists" }, 409);
         }
 
-        const entry: GitLabStubMemberEntry = { userId, accessLevel, expiresAt };
+        const entry: GitLabStubMemberEntry = { userId, level, expiresAt };
         directMap.set(userId, entry);
         if (isGroup) {
           state.groupMembers.set(targetKey, directMap);
@@ -714,8 +714,8 @@ export function createGitLabStub(options: GitLabStubOptions = {}): GitLabStub {
           const payload = (
             parsedBody && typeof parsedBody === "object" ? parsedBody : {}
           ) as Record<string, unknown>;
-          const accessLevel = Number(payload.access_level);
-          if (!VALID_ACCESS_LEVELS.has(accessLevel)) {
+          const level = Number(payload.access_level);
+          if (!VALID_ACCESS_LEVELS.has(level)) {
             return jsonResponse({ message: { access_level: ["is invalid"] } }, 400);
           }
           const expiresAt =
@@ -725,7 +725,7 @@ export function createGitLabStub(options: GitLabStubOptions = {}): GitLabStub {
                 ? payload.expires_at
                 : existing.expiresAt;
 
-          const updated: GitLabStubMemberEntry = { userId, accessLevel, expiresAt };
+          const updated: GitLabStubMemberEntry = { userId, level, expiresAt };
           directMap.set(userId, updated);
           return jsonResponse(formatMember(user, updated));
         }

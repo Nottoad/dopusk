@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it } from "bun:test";
 import { loadConfig } from "@dopusk/config";
+import { GITLAB_CONNECTOR_SCHEMA } from "@dopusk/connector-gitlab/schema";
 import type { ExternalMember, ExternalObject } from "@dopusk/connector-kit";
-import { externalRefSchema } from "@dopusk/contract";
 import { syncTargetSystems } from "@dopusk/db";
 import { createTestDatabase, ManualClock, type TestDatabase } from "@dopusk/testing";
 import {
@@ -106,7 +106,7 @@ async function setup() {
   ];
   const members: ExternalMember[] = accounts.map((account) => ({
     account: { externalId: account.id, login: account.login },
-    attrs: { accessLevel: account.level },
+    attrs: { level: account.level },
   }));
   await applySystemSnapshot(db, {
     systemId: system.id,
@@ -123,22 +123,7 @@ async function setup() {
     config,
     clock,
     schemas: {
-      gitlab: {
-        type: "gitlab",
-        capabilities: [],
-        supportsGroupImport: true,
-        groupImportRequiresAccessLevel: true,
-        externalRef: externalRefSchema
-          .pick({ object: true, accessLevel: true })
-          .strip()
-          .refine(
-            (ref) =>
-              /^(group|project):[^\s/?#]+(?:\/[^\s/?#]+)*$/.test(ref.object) &&
-              ["guest", "reporter", "developer", "maintainer", "owner"].some(
-                (level) => level === ref.accessLevel,
-              ),
-          ),
-      },
+      gitlab: GITLAB_CONNECTOR_SCHEMA,
     },
   };
   return { db, config, system, objects, members, options };
@@ -173,8 +158,8 @@ it("imports scoped GitLab objects and matching members only, and is idempotent",
     .orderBy("id")
     .execute();
   expect(rows.map((row) => row.external_ref)).toEqual([
-    { object: "group:team", accessLevel: "developer" },
-    { object: "project:team/app", accessLevel: "maintainer" },
+    { object: "group:team", level: "developer" },
+    { object: "project:team/app", level: "maintainer" },
   ]);
   expect(
     (

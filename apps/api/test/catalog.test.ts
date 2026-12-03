@@ -288,10 +288,7 @@ describe("Admin catalog HTTP API (/api/admin/entitlements)", () => {
       ],
       [{ termPolicy: "fixed" }, ["defaultTermDays", "maxTermDays"]],
       [{ termPolicy: "fixed", defaultTermDays: 30, maxTermDays: 20 }, ["maxTermDays"]],
-      [
-        { externalRef: { object: "group:team/core", accessLevel: "maintainer" } },
-        ["externalRef.object"],
-      ],
+      [{ externalRef: { object: "group:team/core", level: "maintainer" } }, ["externalRef.object"]],
     ];
     for (const [overrides, paths] of invalid) {
       const res = await call("POST", "/api/admin/entitlements", "admin", {
@@ -357,7 +354,7 @@ describe("Admin catalog HTTP API (/api/admin/entitlements)", () => {
 
     const gitlab = await createEntitlement("core", {
       system: "gitlab",
-      externalRef: { object: "group:team/core", accessLevel: "maintainer" },
+      externalRef: { object: "group:team/core", level: "maintainer" },
       approvalClass: "privileged",
       termPolicy: "fixed",
       defaultTermDays: 10,
@@ -365,7 +362,7 @@ describe("Admin catalog HTTP API (/api/admin/entitlements)", () => {
       approvalsRequired: 2,
       reconcileMode: "enforce",
     });
-    expect(gitlab.externalRef).toEqual({ object: "group:team/core", accessLevel: "maintainer" });
+    expect(gitlab.externalRef).toEqual({ object: "group:team/core", level: "maintainer" });
     expect(gitlab.term).toEqual({ perpetual: false, defaultDays: 10, maxDays: 30 });
     expect(gitlab.termPolicy).toBe("fixed");
     expect(gitlab.approvalsRequired).toBe(2);
@@ -902,7 +899,7 @@ describe("Admin catalog HTTP API (/api/admin/entitlements)", () => {
     });
     const other = await createEntitlement("retire-other", {
       system: "gitlab",
-      externalRef: { object: "group:team/other", accessLevel: "developer" },
+      externalRef: { object: "group:team/other", level: "developer" },
     });
     const expiresAt = new Date("2027-09-01T00:00:00.000Z");
     const seed = await inTx(async (trx) => {

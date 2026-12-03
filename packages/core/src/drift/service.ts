@@ -275,19 +275,16 @@ export async function acceptDrift(
       }
 
       const ref = externalRefSchema.safeParse(entitlement.external_ref);
-      if (ref.success && ref.data.accessLevel !== undefined) {
+      if (ref.success && ref.data.level !== undefined) {
         const membership = await trx
           .selectFrom("external_object")
-          .select(sql<string | null>`attrs ->> 'accessLevel'`.as("access_level"))
+          .select(sql<string | null>`attrs ->> 'level'`.as("level"))
           .where("system_id", "=", entitlement.system_id)
           .where("kind", "=", "membership")
           .where("parent_external_id", "=", ref.data.object)
           .where("external_id", "=", account.external_id)
           .executeTakeFirst();
-        if (
-          typeof membership?.access_level === "string" &&
-          membership.access_level !== ref.data.accessLevel
-        ) {
+        if (typeof membership?.level === "string" && membership.level !== ref.data.level) {
           throw new AppError("conflict", "Membership level differs from the access item level", {
             reason: "access_level_mismatch",
           });
