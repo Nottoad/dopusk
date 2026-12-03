@@ -140,7 +140,7 @@ describe("@dopusk/web catalog-import groups step", () => {
     expect(projectSelection.checked).toBe(false);
     fireEvent.click(projectSelection);
     fireEvent.click(screen.getByRole("button", { name: "Import" }));
-    await screen.findByText("Choose an access level for every selected GitLab group or project.");
+    await screen.findByText("Choose an access level for each selected item.");
     expect(submissions).toEqual([]);
 
     groupLevel.focus();
