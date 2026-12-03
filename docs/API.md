@@ -104,6 +104,8 @@ On the request list, `systems` contains the first two distinct system summaries 
 
 On request detail, `currentApprovers` and `awaiting_approval.approvers` include `escalation: "no_other_owner"` when the current step is escalated. The existing `escalationReason` field carries the same value. Historical `approved` and `rejected` steps include `escalation` when the decision audit records it. The contract accepts `role` (`owner`, `systemOwner`, or `admin`) on those steps. The server omits it because the decision records do not store the approver's role at the time of the decision.
 
+When a decision advances an item to an escalated step, `POST /api/request-items/:id/decision` returns the same `item.currentApprovers` as `GET /api/requests/:id`, including `escalation` and `escalationReason`.
+
 The `provisioning` and `failed` steps include `attempts` when the associated outbox task is available. The count belongs to that task and starts at zero on a newly queued task. `provisioning` includes the recorded connector error code as `reason` when a queued task is retrying and the code is known. `provisioned` includes `outcome` (`changed` or `already`) when the task result or the grant activation audit records it.
 
 ## Grants
