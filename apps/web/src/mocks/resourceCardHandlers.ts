@@ -396,6 +396,7 @@ export function createResourceCardDevHandlers(options?: ResourceCardDevHandlersO
           details: adminDetail.details,
           owners: adminDetail.owners,
           term: adminDetail.term,
+          managedBy: adminDetail.managedBy,
           approvalClass: adminDetail.approvalClass,
           approvalsRequired: adminDetail.approvalsRequired,
           holdersCount: currentHolders

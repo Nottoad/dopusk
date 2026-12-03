@@ -31,6 +31,9 @@ export const catalogTermSchema = z.object({
 });
 export type CatalogTerm = z.infer<typeof catalogTermSchema>;
 
+export const managedBySchema = z.enum(["dopusk", "leads"]);
+export type ManagedBy = z.infer<typeof managedBySchema>;
+
 export const catalogListQuerySchema = createListQuerySchema({
   filters: {
     q: optionalQueryString,
@@ -65,6 +68,7 @@ const catalogItemSchema = z.object({
   details: z.string().optional(),
   owners: z.array(ownerPersonSchema),
   term: catalogTermSchema,
+  managedBy: managedBySchema,
   levels: z.array(accessLevelSchema).min(1).optional(),
   defaultLevel: accessLevelSchema.optional(),
   approvalClass: approvalClassSchema,
@@ -153,6 +157,7 @@ const adminCatalogItemSchema = z.object({
   approvalsRequired: z.union([z.literal(1), z.literal(2)]),
   isRequestable: z.boolean(),
   draft: z.boolean(),
+  managedBy: managedBySchema,
   reconcileMode: reconcileModeSchema,
   effectiveMode: reconcileModeSchema,
   ceiling: reconcileModeSchema,
@@ -194,6 +199,7 @@ export const createEntitlementBodySchema = z.object({
   maxTermDays: z.number().int().positive().optional(),
   approvalsRequired: z.union([z.literal(1), z.literal(2)]).optional(),
   isRequestable: z.boolean(),
+  managedBy: managedBySchema.optional(),
   reconcileMode: reconcileModeSchema,
 });
 export type CreateEntitlementBody = z.infer<typeof createEntitlementBodySchema>;
@@ -212,6 +218,7 @@ export const updateEntitlementBodySchema = z.object({
     .nullable()
     .optional(),
   isRequestable: z.boolean().optional(),
+  managedBy: managedBySchema.optional(),
   reconcileMode: reconcileModeSchema.optional(),
   revision: z.number().int().positive(),
   confirm: z.boolean().optional(),

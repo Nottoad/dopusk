@@ -39,6 +39,7 @@ type AccessRow = Pick<
   | "term_policy"
   | "default_term_days"
   | "max_term_days"
+  | "managed_by"
   | "reconcile_mode"
   | "revision"
 >;
@@ -192,6 +193,7 @@ async function loadAccesses(
       "term_policy",
       "default_term_days",
       "max_term_days",
+      "managed_by",
       "reconcile_mode",
       "revision",
     ])
@@ -393,7 +395,7 @@ async function loadPlans(
 
     return {
       row,
-      term: toTerm(row, settings),
+      term: row.managed_by === "leads" ? { perpetual: true } : toTerm(row, settings),
       memberCount: members.length,
       toImport,
       skipped,

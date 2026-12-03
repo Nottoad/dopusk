@@ -132,6 +132,7 @@ export const reason = {
   "reason.auth.snapshot_missing": "The system has no snapshot yet: refresh it, then retry",
   "reason.auth.external_object_taken": "Another access item already uses this object",
   "reason.auth.nested_groups": "This group has indirect members. Choose Observe.",
+  "reason.auth.managed_by_leads": "Leads manage this access. Choose Observe or Off.",
   "reason.auth.group_membership_unverified":
     "Refresh the snapshot to verify group membership before enabling Enforce.",
   "reason.auth.external_object_locked": "The object cannot be changed once access is granted",

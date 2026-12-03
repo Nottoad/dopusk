@@ -156,6 +156,7 @@ export function createCatalogItem(overrides: Partial<CatalogItem> = {}): Catalog
     description: "Editor role in Grafana via Keycloak group",
     owners: [createOwnerPerson()],
     term: createCatalogTerm(),
+    managedBy: "dopusk",
     approvalClass: "standard",
     approvalsRequired: 1,
     holdersCount: 14,
@@ -198,6 +199,7 @@ export function createAdminCatalogItem(
     isRequestable: true,
     draft: false,
     reconcileMode: "observe",
+    managedBy: "dopusk",
     effectiveMode: "observe",
     ceiling: "enforce",
     applyState: "applied",
@@ -839,6 +841,7 @@ export function createDriftItem(overrides: Partial<DriftItem> = {}): DriftItem {
       system: createSystemSummaryRef(),
     },
     effectiveMode: "observe",
+    managedBy: "dopusk",
     account: {
       id: 301,
       externalId: "kc-user-alex",

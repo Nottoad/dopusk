@@ -163,6 +163,7 @@ export interface Entitlement {
   external_ref: Json;
   id: Generated<Int8>;
   is_requestable: Generated<boolean>;
+  managed_by: Generated<string>;
   max_term_days: number | null;
   name: string;
   reconcile_mode: Generated<string>;

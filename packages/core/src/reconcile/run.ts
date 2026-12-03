@@ -72,6 +72,7 @@ interface ReconcileCounts {
   missingFound: number;
   objectFound: number;
   newExtraFound: number;
+  newNotifiableExtraFound: number;
   newMissingFound: number;
   newObjectFound: number;
 }
@@ -80,15 +81,18 @@ interface ReconcileTarget {
   readonly id: string;
   readonly revision: number;
   readonly reconcileMode: ReconcileMode;
+  readonly leadManaged: boolean;
   readonly object: string | null;
   readonly objectRef?: ExternalRef;
   readonly expectedLevel?: string;
+  readonly levels?: readonly string[];
 }
 
 interface ExtraObservation {
   readonly entitlementId: string;
   readonly accountId: string;
   readonly actualLevel?: string;
+  readonly notify: boolean;
 }
 
 interface MissingObservation {
@@ -146,24 +150,32 @@ function parseTarget(
     id: string;
     revision: number;
     reconcile_mode: string;
+    managed_by: string;
     external_ref: Json;
     retired_at: Date | null;
   },
-  schema?: ConnectorSchema,
+  options: Pick<ReconcileRunOptions, "schema" | "snapshotAt">,
 ): ReconcileTarget {
-  const reconcileMode = normalizeReconcileMode(row.reconcile_mode);
-  const ref = row.external_ref;
-  if (!isPlainRecord(ref) || typeof ref.object !== "string" || ref.object.trim() === "") {
-    return { id: row.id, revision: row.revision, reconcileMode, object: null };
-  }
-  const parsed = row.retired_at === null ? schema?.externalRef.safeParse(ref) : undefined;
-  return {
+  const target = {
     id: row.id,
     revision: row.revision,
-    reconcileMode,
+    reconcileMode: normalizeReconcileMode(row.reconcile_mode),
+    leadManaged: row.managed_by === "leads",
+  };
+  const ref = row.external_ref;
+  if (!isPlainRecord(ref) || typeof ref.object !== "string" || ref.object.trim() === "") {
+    return { ...target, object: null };
+  }
+  const parsed =
+    row.retired_at === null && options.snapshotAt
+      ? options.schema?.externalRef.safeParse(ref)
+      : undefined;
+  return {
+    ...target,
     object: ref.object,
     objectRef: parsed?.data,
     ...(typeof ref.level === "string" ? { expectedLevel: ref.level } : {}),
+    levels: target.leadManaged ? (options.schema?.levels?.(ref.object) ?? undefined) : undefined,
   };
 }
 
@@ -177,6 +189,7 @@ function missingDetails(
   accountMissing: boolean,
   membershipAttrs: Json | undefined,
   expectedLevel: string | undefined,
+  target: ReconcileTarget,
 ): ReconcileDriftDetails | undefined {
   if (groupMissing) {
     return { group_missing: true };
@@ -190,6 +203,13 @@ function missingDetails(
   const actual = stringAttribute(membershipAttrs, "level");
   if (expectedLevel === undefined || actual === undefined || actual === expectedLevel) {
     return undefined;
+  }
+  if (target.leadManaged) {
+    const actualRank = target.levels?.indexOf(actual) ?? -1;
+    const expectedRank = target.levels?.indexOf(expectedLevel) ?? -1;
+    if (actualRank < 0 || expectedRank < 0 || actualRank >= expectedRank) {
+      return undefined;
+    }
   }
   return { level: { actual, expected: expectedLevel } };
 }
@@ -352,6 +372,7 @@ async function observeDrift(
           entitlementId: target.id,
           accountId: account.id,
           actualLevel: stringAttribute(attrs, "level"),
+          notify: !target.leadManaged,
         });
       }
     }
@@ -370,6 +391,7 @@ async function observeDrift(
           (account === undefined || !snapshotAccounts.has(account.external_id)),
         account === undefined ? undefined : members?.get(account.external_id),
         grant.level ?? target.expectedLevel,
+        target,
       );
       if (details === undefined) {
         continue;
@@ -423,6 +445,7 @@ async function applyObservations(
     missingFound: input.missing.size,
     objectFound: [...input.objects.values()].filter((observation) => observation !== null).length,
     newExtraFound: 0,
+    newNotifiableExtraFound: 0,
     newMissingFound: 0,
     newObjectFound: 0,
   };
@@ -525,6 +548,9 @@ async function applyObservations(
       details: JSON.stringify({ actualLevel: observation.actualLevel }),
     });
     counts.newExtraFound += 1;
+    if (observation.notify) {
+      counts.newNotifiableExtraFound += 1;
+    }
   }
 
   for (const [grantId, observation] of input.missing) {
@@ -692,11 +718,11 @@ export async function runSystemReconcile(
       const targets = (
         await trx
           .selectFrom("entitlement")
-          .select(["id", "revision", "reconcile_mode", "external_ref", "retired_at"])
+          .select(["id", "revision", "reconcile_mode", "managed_by", "external_ref", "retired_at"])
           .where("system_id", "=", systemId)
           .where("reconcile_mode", "!=", "off")
           .execute()
-      ).map((row) => parseTarget(row, options.snapshotAt ? options.schema : undefined));
+      ).map((row) => parseTarget(row, options));
       const protectedSet = normalizeProtectedAccounts(options.membershipProtectedAccounts ?? []);
 
       let counts: ReconcileCounts = {
@@ -705,6 +731,7 @@ export async function runSystemReconcile(
         missingFound: 0,
         objectFound: 0,
         newExtraFound: 0,
+        newNotifiableExtraFound: 0,
         newMissingFound: 0,
         newObjectFound: 0,
       };
@@ -758,9 +785,10 @@ export async function runSystemReconcile(
         .where("id", "=", run.id)
         .execute();
 
+      const { newNotifiableExtraFound, ...runCounts } = counts;
       if (
         options.notify &&
-        counts.newExtraFound + counts.newMissingFound + counts.newObjectFound > 0
+        newNotifiableExtraFound + counts.newMissingFound + counts.newObjectFound > 0
       ) {
         await options.notify(trx, {
           event: "drift.detected",
@@ -768,14 +796,14 @@ export async function runSystemReconcile(
           payload: {
             systemName: system.name,
             detectedAt: now.toISOString(),
-            extraCount: counts.newExtraFound,
+            extraCount: newNotifiableExtraFound,
             missingCount: counts.newMissingFound,
             objectCount: counts.newObjectFound,
           },
         });
       }
 
-      return { status: "done", runId: run.id, ...counts, enforced };
+      return { status: "done", runId: run.id, ...runCounts, enforced };
     });
   } catch (error) {
     // There is no system to attach a failed run to.

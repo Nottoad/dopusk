@@ -43,6 +43,7 @@ export const REJECTION_REASONS = [
   "no_pending_step",
   "snapshot_missing",
   "group_membership_unverified",
+  "managed_by_leads",
   "nested_groups",
   "external_object_taken",
   "external_object_locked",
