@@ -53,6 +53,7 @@
     line-height: var(--size-20);
     font-weight: 400;
     color: var(--ink2);
+    min-height: 1lh;
   }
 
   .ph-text .who,
@@ -77,15 +78,10 @@
 
   .summary {
     flex: none;
-    min-width: var(--size-220);
-    padding: var(--size-16);
+    padding-inline: var(--size-16);
     display: flex;
     flex-direction: column;
-    justify-content: center;
     gap: var(--size-6);
-  }
-
-  .summary-fixed {
     --summary-padding-block: var(--size-16);
     --summary-divider: calc(var(--line-thin) * 0);
     width: var(--size-360);
@@ -98,7 +94,6 @@
       var(--summary-divider)
     );
     padding-block: var(--summary-padding-block);
-    justify-content: flex-start;
     overflow: hidden;
   }
 
@@ -135,22 +130,22 @@
     color: var(--ink2);
   }
 
-  .summary-fixed .sum-top {
+  .summary .sum-top {
     flex: none;
     height: var(--size-40);
   }
 
-  .summary-fixed .sum-loading {
+  .summary .sum-loading {
     align-items: center;
   }
 
-  .summary-fixed .sum-n {
+  .summary .sum-n {
     flex: none;
     max-width: 100%;
   }
 
-  .summary-fixed .sum-n,
-  .summary-fixed .sum-u,
+  .summary .sum-n,
+  .summary .sum-u,
   .sum-note {
     min-width: 0;
     overflow: hidden;
@@ -210,34 +205,16 @@
   }
 
   .sleg {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--size-4) var(--size-12);
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     font-size: var(--size-12);
     line-height: var(--size-16);
     color: var(--muted);
   }
 
-  .sleg > span {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--size-6);
-    white-space: nowrap;
-  }
-
-  .sum-foot .sleg {
-    display: block;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .sum-foot .sleg > span {
-    display: inline;
-  }
-
-  .sum-foot .sleg > span + span {
+  .sleg > span + span {
     margin-inline-start: var(--size-8);
   }
 
@@ -275,7 +252,7 @@
     background: var(--err);
   }
 
-  .sum-foot .sleg .sdot {
+  .sleg .sdot {
     display: inline-block;
     margin-inline-end: var(--size-6);
     vertical-align: middle;
@@ -307,6 +284,11 @@
     align-items: center;
   }
 
+  .ph-sk-action {
+    width: var(--size-80);
+    height: var(--size-36);
+  }
+
   .ph-sk-tabs {
     height: var(--size-43);
     display: flex;
@@ -314,8 +296,37 @@
     gap: var(--size-12);
   }
 
+  @variant app-stack-columns {
+    :where(.request-page-head, .person-page-head) .ph-main {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) var(--size-360);
+      grid-template-rows: auto minmax(var(--size-52), auto);
+      gap: 0 var(--size-24);
+    }
+
+    :where(.request-page-head, .person-page-head) .summary {
+      grid-area: 1 / 2 / span 2;
+    }
+
+    :where(.request-page-head, .person-page-head) .ph-acts {
+      grid-area: 2 / 1;
+      flex-wrap: wrap;
+      padding: 0 var(--size-16) var(--size-16);
+    }
+
+    .request-page-head .who,
+    .person-page-head .who {
+      align-content: flex-start;
+    }
+
+    .request-page-head .who {
+      min-height: var(--size-48);
+    }
+  }
+
   @variant app-hide-sidebar {
     .ph-main {
+      display: flex;
       flex-wrap: wrap;
       gap: 0;
     }
@@ -329,14 +340,15 @@
       padding-left: var(--size-16);
     }
 
+    :where(.request-page-head, .person-page-head) .ph-acts {
+      flex: 1 1 100%;
+    }
+
     .summary {
       order: 3;
       flex: 1 1 100%;
       min-width: 0;
       border-top: var(--line-thin) solid var(--line);
-    }
-
-    .summary-fixed {
       --summary-divider: var(--line-thin);
       width: 100%;
     }
@@ -354,11 +366,28 @@
       padding-left: var(--size-16);
     }
 
-    .summary {
-      padding: var(--size-12) var(--size-16);
+    .ph-sk-action {
+      height: var(--size-44);
     }
 
-    .summary-fixed {
+    .request-page-head .who {
+      min-height: var(--size-72);
+    }
+
+    .person-page-head .who {
+      min-height: var(--size-52);
+    }
+
+    .person-page-head-admin .ph-acts {
+      min-height: calc(var(--size-44) * 2 + var(--size-8) + var(--size-16));
+      align-content: flex-start;
+    }
+
+    .request-page-head .ph-acts:has(> .d-only) {
+      display: none;
+    }
+
+    .summary {
       --summary-padding-block: var(--size-12);
     }
 

@@ -1,8 +1,7 @@
 export const drift = {
   // Reconciliation & drift (/drift)
   "drift.title": "Reconciliation",
-  "drift.leadEmpty": "Reconciliation runs and drift between dopusk and target systems.",
-  "drift.leadGlobalOff": "Reconciliation is off for all systems. Drift is not recorded.",
+  "drift.lead": "Reconciliation runs and drift between dopusk and target systems.",
   "drift.summary.unit": "open drift",
   "drift.summary.aria": "Open drift summary",
   "drift.summary.extra": "extra",

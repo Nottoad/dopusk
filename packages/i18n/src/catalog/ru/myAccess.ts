@@ -1,7 +1,7 @@
 export const myAccess = {
   // Мои доступы (/)
   "myAccess.title": "Мои доступы",
-  "myAccess.leadEmpty": "Ваши действующие доступы со\u00a0сроками действия и\u00a0продлением.",
+  "myAccess.lead": "Ваши действующие доступы со\u00a0сроками действия и\u00a0продлением.",
   "myAccess.summary.unit": "действуют",
   "myAccess.summary.aria": "Сводка действующих доступов",
   "myAccess.summary.noExpiry": "бессрочно",

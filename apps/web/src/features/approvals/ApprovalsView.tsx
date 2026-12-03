@@ -9,6 +9,7 @@ import {
   PanelBody,
   PanelFooter,
   SkeletonRows,
+  type SummaryProps,
   Tabs,
   useToast,
 } from "@dopusk/ui";
@@ -464,9 +465,11 @@ export function ApprovalsView({ tab, onTabChange }: ApprovalsViewProps) {
       : []),
   ];
 
-  const renderSummary = () => {
-    if (!approvalsQuery.data || actionableCount === 0) {
-      return undefined;
+  const getSummary = (): SummaryProps => {
+    const label = t("approvals.summaryAria");
+    if (meQuery.isLoading || approvalsQuery.isLoading) return { state: "loading", label };
+    if (approvalsQuery.isError || actionableCount === 0) {
+      return { state: "unavailable", label };
     }
     const unit = selectPlural(actionableCount, locale, {
       one: t("approvals.awaitOne"),
@@ -486,19 +489,14 @@ export function ApprovalsView({ tab, onTabChange }: ApprovalsViewProps) {
         })
       : null;
 
-    return (
-      <section className="summary" aria-label={t("approvals.summaryAria")}>
-        <div className="sum-top">
-          <span className="sum-n now">
-            {formatCountWithMore(actionableCount, approvalsCanLoadMore, t)}
-          </span>
-          <span className="sum-u">{unit}</span>
-        </div>
-        <div className="sleg">
-          <span>{oldestLabel ? `${inRequests}\u00a0· ${oldestLabel}` : inRequests}</span>
-        </div>
-      </section>
-    );
+    return {
+      state: "ready",
+      label,
+      figure: formatCountWithMore(actionableCount, approvalsCanLoadMore, t),
+      unit,
+      tone: "now",
+      note: oldestLabel ? `${inRequests}\u00a0· ${oldestLabel}` : inRequests,
+    };
   };
 
   const renderAwaitingPanel = () => {
@@ -758,8 +756,7 @@ export function ApprovalsView({ tab, onTabChange }: ApprovalsViewProps) {
             {t("nav.approvals")}
           </span>
         }
-        lead={approvalsQuery.data && actionableCount === 0 ? t("approvals.emptyLead") : undefined}
-        summary={renderSummary()}
+        summary={getSummary()}
         tabs={
           <Tabs
             items={tabItems}

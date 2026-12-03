@@ -15,7 +15,7 @@ import {
   SearchIcon,
   SkeletonRows,
   StatusBadge,
-  Summary,
+  type SummaryProps,
   type SummarySegment,
   Tabs,
 } from "@dopusk/ui";
@@ -414,7 +414,7 @@ export function RequestsListView({ search, onSearchChange }: RequestsListViewPro
     enabled: Boolean(me) && (activeTab !== "all" || canSeeAll),
   });
 
-  const summaryAllItems = summaryQuery.data?.items ?? allItems;
+  const summaryAllItems = summaryQuery.data?.items;
 
   const tabItems = useMemo(() => {
     if (!me) return [];
@@ -430,7 +430,7 @@ export function RequestsListView({ search, onSearchChange }: RequestsListViewPro
   }, [activeTab, allItems, me]);
 
   const summaryTabItems = useMemo(() => {
-    if (!me) return [];
+    if (!me || !summaryAllItems) return [];
     if (activeTab === "sent") {
       return summaryAllItems.filter((item) => item.author.id === me.person.id);
     }
@@ -490,8 +490,12 @@ export function RequestsListView({ search, onSearchChange }: RequestsListViewPro
     return base;
   }, [canSeeAll, t]);
 
-  const summaryBlock = useMemo(() => {
-    if (summaryTabItems.length === 0) return undefined;
+  const summary = useMemo<SummaryProps>(() => {
+    const label = t("requests.title");
+    if (summaryQuery.isLoading) return { state: "loading", label };
+    if (summaryQuery.isError || summaryTabItems.length === 0) {
+      return { state: "unavailable", label };
+    }
     const inProgress = summaryTabItems.filter(
       (r) => r.status === "pending" || r.status === "in_progress",
     ).length;
@@ -509,20 +513,26 @@ export function RequestsListView({ search, onSearchChange }: RequestsListViewPro
       segments.push({ tone: "ink", value: completed, label: t("requests.summaryCompleted") });
     }
 
-    return (
-      <Summary
-        figure={formatCountWithMore(
-          summaryTabItems.length,
-          Boolean(summaryQuery.data?.nextCursor),
-          t,
-        )}
-        unit={formatSummaryRequestsUnit(summaryTabItems.length, locale, t)}
-        tone={failed > 0 ? "err" : "default"}
-        segments={summaryQuery.data?.nextCursor ? [] : segments}
-        ariaLabel={t("requests.title")}
-      />
-    );
-  }, [locale, summaryTabItems, summaryQuery.data?.nextCursor, t]);
+    return {
+      state: "ready",
+      label,
+      figure: formatCountWithMore(
+        summaryTabItems.length,
+        Boolean(summaryQuery.data?.nextCursor),
+        t,
+      ),
+      unit: formatSummaryRequestsUnit(summaryTabItems.length, locale, t),
+      tone: failed > 0 ? "err" : "default",
+      segments: summaryQuery.data?.nextCursor ? undefined : segments,
+    };
+  }, [
+    locale,
+    summaryTabItems,
+    summaryQuery.data?.nextCursor,
+    summaryQuery.isError,
+    summaryQuery.isLoading,
+    t,
+  ]);
 
   const leadText =
     activeTab === "sent"
@@ -550,7 +560,13 @@ export function RequestsListView({ search, onSearchChange }: RequestsListViewPro
       <PageHead
         title={t("requests.title")}
         lead={leadText}
-        summary={isForbidden ? undefined : summaryBlock}
+        summary={
+          isForbidden
+            ? { state: "unavailable", label: summary.label }
+            : isPermissionsLoading
+              ? { state: "loading", label: summary.label }
+              : summary
+        }
         actions={
           <Link to={"/catalog" as "/"} className="btn s">
             {t("requests.requestAccess")}

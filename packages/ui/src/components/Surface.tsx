@@ -1,18 +1,21 @@
 import type { CSSProperties, ReactNode } from "react";
 import { Skeleton } from "./Skeleton";
-import { Summary } from "./Summary";
+import { Summary, type SummaryProps } from "./Summary";
 
 export interface PageHeadProps {
+  className?: string;
   crumbs?: ReactNode;
   title: ReactNode;
   lead?: ReactNode;
+  reserveLead?: boolean;
   who?: ReactNode;
-  summary?: ReactNode;
+  summary?: SummaryProps;
   actions?: ReactNode;
   tabs?: ReactNode;
 }
 
 function PageHeadFrame({
+  className,
   crumbs,
   title,
   lead,
@@ -23,7 +26,7 @@ function PageHeadFrame({
   busy,
 }: PageHeadProps & { busy?: boolean }) {
   return (
-    <header className="page-head" aria-busy={busy}>
+    <header className={className ? `page-head ${className}` : "page-head"} aria-busy={busy}>
       <div className="ph-main">
         <div className="ph-text">
           {crumbs ? <div className="crumbs">{crumbs}</div> : null}
@@ -31,7 +34,7 @@ function PageHeadFrame({
           {lead}
           {who ? <div className="who">{who}</div> : null}
         </div>
-        {summary ?? null}
+        {summary ? <Summary {...summary} /> : null}
         {actions ? <div className="ph-acts">{actions}</div> : null}
       </div>
       {tabs ? <div className="ph-tabs">{tabs}</div> : null}
@@ -39,27 +42,31 @@ function PageHeadFrame({
   );
 }
 
-export function PageHead({ title, lead, ...props }: PageHeadProps) {
+export function PageHead({ title, lead, reserveLead, ...props }: PageHeadProps) {
   return (
     <PageHeadFrame
       {...props}
       title={<h1 className="h1">{title}</h1>}
-      lead={lead ? <p className="lead">{lead}</p> : null}
+      lead={lead || reserveLead ? <p className="lead">{lead}</p> : null}
     />
   );
 }
 
 export interface PageHeadSkeletonProps {
+  className?: string;
   summaryLabel: string;
+  titleMark?: "person" | "system";
   crumbs?: boolean;
   lead?: boolean;
   who?: boolean;
-  actions?: boolean;
+  actions?: boolean | "desktop";
   tabs?: boolean;
 }
 
 export function PageHeadSkeleton({
+  className,
   summaryLabel,
+  titleMark,
   crumbs,
   lead,
   who,
@@ -68,11 +75,19 @@ export function PageHeadSkeleton({
 }: PageHeadSkeletonProps) {
   return (
     <PageHeadFrame
+      className={className}
       busy
       crumbs={crumbs && <Skeleton className="max-w-(--size-120)" />}
       title={
-        <div className="h1 ph-sk-line">
-          <Skeleton className="h-(--size-20) max-w-(--size-240)" />
+        <div className="h1">
+          <div className={titleMark ? "ph-ttl" : "ph-sk-line"}>
+            {titleMark === "person" ? (
+              <Skeleton className="size-(--size-56) shrink-0 rounded-full" />
+            ) : titleMark === "system" ? (
+              <Skeleton className="size-ui-32 shrink-0" />
+            ) : null}
+            <Skeleton className="h-(--size-20) max-w-(--size-240)" />
+          </div>
         </div>
       }
       lead={
@@ -83,8 +98,12 @@ export function PageHeadSkeleton({
         )
       }
       who={who && <Skeleton className="max-w-(--size-160)" />}
-      summary={<Summary state="loading" label={summaryLabel} />}
-      actions={actions && <Skeleton className="h-(--size-36) w-ui-80 app-mobile:h-(--size-44)" />}
+      summary={{ state: "loading", label: summaryLabel }}
+      actions={
+        actions && (
+          <Skeleton className={actions === "desktop" ? "ph-sk-action d-only" : "ph-sk-action"} />
+        )
+      }
       tabs={
         tabs && (
           <div className="ph-sk-tabs">

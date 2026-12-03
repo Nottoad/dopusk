@@ -8,7 +8,6 @@ export const approvals = {
   "approvals.inRequestsFew": "в\u00a0{count}\u00a0заявках",
   "approvals.inRequestsOther": "в\u00a0{count}\u00a0заявках",
   "approvals.oldestWaited": "самая давняя ждёт {duration}",
-  "approvals.emptyLead": "Сейчас от\u00a0Вас решений не\u00a0требуется.",
   "approvals.waitDaysOne": "{count}\u00a0день",
   "approvals.waitDaysFew": "{count}\u00a0дня",
   "approvals.waitDaysOther": "{count}\u00a0дней",

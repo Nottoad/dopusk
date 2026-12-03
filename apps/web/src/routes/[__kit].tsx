@@ -488,18 +488,16 @@ function KitPage() {
         }
         title={t("kit.title")}
         lead={t("kit.lead", { name: productName })}
-        summary={
-          <Summary
-            state="ready"
-            label={t("kit.summary.unit")}
-            figure={9}
-            unit={t("kit.summary.unit")}
-            segments={[
-              { tone: "ink", value: 6, label: t("kit.summary.noExpiry") },
-              { tone: "warn", value: 3, label: t("kit.summary.withExpiry") },
-            ]}
-          />
-        }
+        summary={{
+          state: "ready",
+          label: t("kit.summary.unit"),
+          figure: 9,
+          unit: t("kit.summary.unit"),
+          segments: [
+            { tone: "ink", value: 6, label: t("kit.summary.noExpiry") },
+            { tone: "warn", value: 3, label: t("kit.summary.withExpiry") },
+          ],
+        }}
         tabs={
           <Tabs
             ariaLabel={t("kit.tabs.aria")}
@@ -548,10 +546,6 @@ function KitPage() {
             />
             <PanelBody pad>
               <div className="col gap-ui-12">
-                <div className="sum-top">
-                  <span className="sum-n">32</span>
-                  <span className="sum-u">{t("kit.summary.unit")}</span>
-                </div>
                 <p className="h1">{t("kit.title")}</p>
                 <p className="lead">{t("kit.lead", { name: productName })}</p>
                 <p className="h2">{t("kit.section.typography")}</p>

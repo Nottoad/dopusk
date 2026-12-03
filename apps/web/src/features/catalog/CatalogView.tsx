@@ -262,6 +262,7 @@ export function CatalogView({
     [search.q, search.system, activeRecipientId],
   );
 
+  const hasServerFilters = Boolean(listQueryParams.q || listQueryParams.system);
   const getCatalogItemKey = useCallback((item: CatalogItem) => item.id, []);
   const {
     query: catalogQuery,
@@ -271,6 +272,11 @@ export function CatalogView({
     getOptions: (cursor) => catalogListQueryOptions({ ...listQueryParams, cursor }),
     getItemKey: getCatalogItemKey,
     loadAll: Boolean(search.hideOwned),
+  });
+  const summaryCatalog = useInfiniteList({
+    getOptions: (cursor) => catalogListQueryOptions({ for: activeRecipientId, cursor }),
+    getItemKey: getCatalogItemKey,
+    enabled: hasServerFilters,
   });
 
   const requestAgainIds = search.items;
@@ -696,7 +702,7 @@ export function CatalogView({
     );
   };
 
-  const totalLoadedCount = rawItems.length;
+  const totalLoadedCount = summaryCatalog.items.length;
   const systemsCount = systems.length;
   const summaryUnit = selectPlural(totalLoadedCount, locale, {
     one: t("catalog.summaryUnitOne"),
@@ -1017,33 +1023,35 @@ export function CatalogView({
         title={t("catalog.title")}
         lead={t("catalog.lead")}
         summary={
-          catalogQuery.isSuccess && !catalogQuery.isPlaceholderData && totalLoadedCount > 0 ? (
-            <section className="summary" aria-label={t("catalog.title")}>
-              <div className="sum-top">
-                <span className="sum-n">
-                  {formatCountWithMore(totalLoadedCount, canLoadMore, t)}
-                </span>
-                <span className="sum-u">{summaryUnit}</span>
-              </div>
-              {systemsCount > 0 ? (
-                <div className="row flex-wrap gap-2">
-                  <div className="row gap-ui-4">
-                    {systems.slice(0, 5).map((sys) => (
-                      <SystemMark
-                        key={sys.code}
-                        name={sys.name}
-                        code={sys.code}
-                        mark={sys.mark}
-                        iconAt={sys.iconAt}
-                        size={24}
-                      />
-                    ))}
-                  </div>
-                  <span className="sm mu">{systemsCountText}</span>
-                </div>
-              ) : null}
-            </section>
-          ) : undefined
+          summaryCatalog.query.isLoading
+            ? { state: "loading", label: t("catalog.title") }
+            : summaryCatalog.query.isError || totalLoadedCount === 0
+              ? { state: "unavailable", label: t("catalog.title") }
+              : {
+                  state: "ready",
+                  label: t("catalog.title"),
+                  figure: formatCountWithMore(totalLoadedCount, summaryCatalog.canLoadMore, t),
+                  unit: summaryUnit,
+                  note: systemsCount > 0 && (
+                    <div className="row gap-ui-8">
+                      <div className="row shrink-0 gap-ui-4">
+                        {systems.slice(0, 5).map((sys) => (
+                          <SystemMark
+                            key={sys.code}
+                            name={sys.name}
+                            code={sys.code}
+                            mark={sys.mark}
+                            iconAt={sys.iconAt}
+                            size={24}
+                          />
+                        ))}
+                      </div>
+                      <span className="truncate" title={systemsCountText}>
+                        {systemsCountText}
+                      </span>
+                    </div>
+                  ),
+                }
         }
         actions={
           <div className={showDraftBar ? "d-only" : undefined}>
