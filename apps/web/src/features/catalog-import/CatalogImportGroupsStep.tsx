@@ -26,7 +26,7 @@ import { useForm } from "@tanstack/react-form";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { createColumnHelper, tableFeatures, useTable } from "@tanstack/react-table";
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { z } from "zod";
 import { getErrorDisplay } from "../../lib/errors";
 import { useI18n } from "../../lib/i18n";
@@ -53,6 +53,7 @@ import {
   SnapshotRefreshStatus,
   TableCheckbox,
 } from "./CatalogImportShared";
+import { buildImportTree } from "./importTree";
 
 export interface CatalogImportGroupsStepProps {
   systems: readonly AdminSystemSummary[];
@@ -225,13 +226,18 @@ export function CatalogImportGroupsStep({
   useEffect(() => {
     if (!preview || !selectedSystemCode) return;
     const groupsSignature = preview.groups
-      .map((g) => `${g.path}:${g.state}:${g.skipReason ?? ""}`)
+      .map((g) => `${g.path}:${g.state}:${g.skipReason ?? ""}:${g.recommended ?? ""}`)
       .join("|");
     const initKey = `${selectedSystemCode}:${preview.snapshotAt ?? "missing"}:${groupsSignature}`;
     if (initializedKeyRef.current !== initKey) {
       initializedKeyRef.current = initKey;
       const defaultSelected = preview.groups
-        .filter((g) => g.state === "new" && isGroupSelectable(g) && g.suggestedAccessLevel !== null)
+        .filter(
+          (g) =>
+            g.state === "new" &&
+            isGroupSelectable(g) &&
+            (g.recommended ?? g.suggestedAccessLevel !== null),
+        )
         .map((g) => g.path);
       form.setFieldValue("paths", defaultSelected);
       form.setFieldValue("accessLevels", {});
@@ -400,6 +406,28 @@ function GroupsStepInner({
   const rolesHeader = t(
     showAccessLevels ? "catalogImport.step1.colAccessLevel" : "catalogImport.step1.colRoles",
   );
+  const tree = useMemo(() => (isGitLab ? buildImportTree(allGroups) : null), [allGroups, isGitLab]);
+  const hasTree = tree !== null;
+  const tableGroups = useMemo(() => {
+    if (!tree) return filteredGroups;
+    const visiblePaths = new Set(filteredGroups.map((group) => group.path));
+    return [...tree.values()]
+      .map(({ group }) => group)
+      .filter(({ path }) => visiblePaths.has(path));
+  }, [filteredGroups, tree]);
+  const memberColumns = useMemo(
+    () =>
+      hasTree
+        ? ([
+            ["members", t("catalogImport.step1.colDirect")],
+            ["covered", t("catalogImport.step1.colCovered")],
+            ["elevated", t("catalogImport.step1.colElevated")],
+            ["onlyHere", t("catalogImport.step1.colOnlyHere")],
+          ] as const)
+        : ([["members", t("catalogImport.step1.colMembers")]] as const),
+    [hasTree, t],
+  );
+
   const renderAccessLevel = (item: ImportGroupPreviewItem) => {
     if (item.state !== "new" || item.suggestedAccessLevel === undefined) {
       return <span className="mu">—</span>;
@@ -474,8 +502,14 @@ function GroupsStepInner({
           ),
         cell: ({ row }) => {
           const item = row.original;
+          const treeRow = tree?.get(item.path);
+          const subgroups = treeRow?.subgroups ?? 0;
+          const subgroupParams = { count: formatNumber(subgroups, locale), name: item.name };
           return (
-            <div className="cell-cut">
+            <div
+              className={treeRow ? "cell-cut import-tree-object" : "cell-cut"}
+              style={treeRow ? ({ "--depth": treeRow.depth } as CSSProperties) : undefined}
+            >
               <div className="col min-w-0">
                 <span className="b cut" title={item.name}>
                   {item.name}
@@ -483,6 +517,18 @@ function GroupsStepInner({
                 <span className="sm mu mono cut" title={item.path}>
                   {item.path}
                 </span>
+                {treeRow && item.recommended ? (
+                  <span className="tag self-start">{t("catalogImport.step1.recommended")}</span>
+                ) : null}
+                {subgroups > 0 ? (
+                  <span className="sm mu">
+                    {selectPlural(subgroups, locale, {
+                      one: t("catalogImport.step1.subgroupsOne", subgroupParams),
+                      few: t("catalogImport.step1.subgroupsFew", subgroupParams),
+                      other: t("catalogImport.step1.subgroupsOther", subgroupParams),
+                    })}
+                  </span>
+                ) : null}
                 {item.warnings?.map((warning) => (
                   <span key={warning} className="sm text-warn">
                     {t(
@@ -531,27 +577,33 @@ function GroupsStepInner({
           );
         },
       }),
-      columnHelper.display({
-        id: "members",
-        header: () => t("catalogImport.step1.colMembers"),
-        cell: ({ row }) => (
-          <NumericCell
-            label={t("catalogImport.step1.colMembers")}
-            value={formatNumber(row.original.members, locale)}
-          />
-        ),
-      }),
+      ...memberColumns.map(([id, label]) =>
+        columnHelper.display({
+          id,
+          header: () => label,
+          cell: ({ row }) => {
+            const count = row.original[id];
+            return count === undefined ? (
+              <span className="mu">—</span>
+            ) : (
+              <NumericCell value={formatNumber(count, locale)} />
+            );
+          },
+        }),
+      ),
     ],
     [
       allVisibleSelected,
       isGitLab,
       isKubernetes,
       locale,
+      memberColumns,
       onToggleAllVisible,
       onToggleOne,
       rolesHeader,
       selectedSet,
       t,
+      tree,
       visibleSelectableCount,
     ],
   );
@@ -559,11 +611,55 @@ function GroupsStepInner({
   const table = useTable({
     features: groupsTableFeatures,
     columns,
-    data: filteredGroups as ImportGroupPreviewItem[],
+    data: tableGroups as ImportGroupPreviewItem[],
+    getRowId: ({ path }) => path,
   });
 
+  const memberLabels = new Map<string, string>(memberColumns);
+  const columnClass = (id: string) => {
+    if (memberLabels.has(id)) return hasTree ? "num col-fit" : "num col-p-low";
+    if (id === "roles" && !showAccessLevels) return "col-p-med";
+    if (id === "group") return "col-main";
+  };
+
+  const renderRow = (row: ReturnType<typeof table.getCoreRowModel>["rows"][number]) => (
+    <tr key={row.id}>
+      {row.getAllCells().map((cell) => {
+        const colId = cell.column.id;
+        const label =
+          colId === "state"
+            ? t("catalogImport.step1.colState")
+            : colId === "roles"
+              ? rolesHeader
+              : memberLabels.get(colId);
+        const { members, roles } = row.original;
+        return (
+          <td key={cell.id} className={columnClass(colId)} data-label={label}>
+            {colId === "roles" && showAccessLevels ? (
+              renderAccessLevel(row.original)
+            ) : (
+              <table.FlexRender cell={cell} />
+            )}
+            {colId === "group" && !hasTree ? (
+              <TableMeta
+                low={[
+                  selectPlural(members, locale, {
+                    one: t("common.membersOne", { count: members }),
+                    few: t("common.membersFew", { count: members }),
+                    other: t("common.membersOther", { count: members }),
+                  }),
+                ]}
+                med={roles.length ? [roles.join(", ")] : []}
+              />
+            ) : null}
+          </td>
+        );
+      })}
+    </tr>
+  );
+
   const groupedByState = useMemo(() => {
-    if (filteredGroups.length < 7) return null;
+    if (hasTree || filteredGroups.length < 7) return null;
     const byState = new Map<ImportGroupState, ImportGroupPreviewItem[]>();
     for (const state of STATE_ORDER) {
       byState.set(state, []);
@@ -575,7 +671,7 @@ function GroupsStepInner({
       state,
       rows: byState.get(state) ?? [],
     })).filter((g) => g.rows.length > 0);
-  }, [filteredGroups]);
+  }, [filteredGroups, hasTree]);
 
   const groupMeta = (state: ImportGroupState): { title: string; note: string } => {
     switch (state) {
@@ -788,16 +884,7 @@ function GroupsStepInner({
                   {table.getHeaderGroups().map((headerGroup) => (
                     <tr key={headerGroup.id}>
                       {headerGroup.headers.map((header) => (
-                        <th
-                          key={header.id}
-                          className={
-                            header.id === "members"
-                              ? "num col-p-low"
-                              : header.id === "roles" && !showAccessLevels
-                                ? "col-p-med"
-                                : undefined
-                          }
-                        >
+                        <th key={header.id} className={columnClass(header.id)}>
                           {header.isPlaceholder ? null : <table.FlexRender header={header} />}
                         </th>
                       ))}
@@ -824,121 +911,11 @@ function GroupsStepInner({
                                 />
                               </td>
                             </tr>
-                            {rowsForGroup.map((row) => (
-                              <tr key={row.id}>
-                                {row.getAllCells().map((cell) => {
-                                  const colId = cell.column.id;
-                                  const cls =
-                                    colId === "members"
-                                      ? "num col-p-low"
-                                      : colId === "roles" && !showAccessLevels
-                                        ? "col-p-med"
-                                        : undefined;
-                                  const label =
-                                    colId === "state"
-                                      ? t("catalogImport.step1.colState")
-                                      : colId === "roles"
-                                        ? rolesHeader
-                                        : colId === "members"
-                                          ? t("catalogImport.step1.colMembers")
-                                          : undefined;
-                                  return (
-                                    <td
-                                      key={cell.id}
-                                      className={colId === "group" ? "col-main" : cls}
-                                      data-label={label}
-                                    >
-                                      {colId === "roles" && showAccessLevels ? (
-                                        renderAccessLevel(row.original)
-                                      ) : (
-                                        <table.FlexRender cell={cell} />
-                                      )}
-                                      {colId === "group" ? (
-                                        <TableMeta
-                                          low={[
-                                            selectPlural(row.original.members, locale, {
-                                              one: t("common.membersOne", {
-                                                count: row.original.members,
-                                              }),
-                                              few: t("common.membersFew", {
-                                                count: row.original.members,
-                                              }),
-                                              other: t("common.membersOther", {
-                                                count: row.original.members,
-                                              }),
-                                            }),
-                                          ]}
-                                          med={
-                                            row.original.roles.length
-                                              ? [row.original.roles.join(", ")]
-                                              : []
-                                          }
-                                        />
-                                      ) : null}
-                                    </td>
-                                  );
-                                })}
-                              </tr>
-                            ))}
+                            {rowsForGroup.map(renderRow)}
                           </Fragment>
                         );
                       })
-                    : table.getCoreRowModel().rows.map((row) => (
-                        <tr key={row.id}>
-                          {row.getAllCells().map((cell) => {
-                            const colId = cell.column.id;
-                            const cls =
-                              colId === "members"
-                                ? "num col-p-low"
-                                : colId === "roles" && !showAccessLevels
-                                  ? "col-p-med"
-                                  : undefined;
-                            const label =
-                              colId === "state"
-                                ? t("catalogImport.step1.colState")
-                                : colId === "roles"
-                                  ? rolesHeader
-                                  : colId === "members"
-                                    ? t("catalogImport.step1.colMembers")
-                                    : undefined;
-                            return (
-                              <td
-                                key={cell.id}
-                                className={colId === "group" ? "col-main" : cls}
-                                data-label={label}
-                              >
-                                {colId === "roles" && showAccessLevels ? (
-                                  renderAccessLevel(row.original)
-                                ) : (
-                                  <table.FlexRender cell={cell} />
-                                )}
-                                {colId === "group" ? (
-                                  <TableMeta
-                                    low={[
-                                      selectPlural(row.original.members, locale, {
-                                        one: t("common.membersOne", {
-                                          count: row.original.members,
-                                        }),
-                                        few: t("common.membersFew", {
-                                          count: row.original.members,
-                                        }),
-                                        other: t("common.membersOther", {
-                                          count: row.original.members,
-                                        }),
-                                      }),
-                                    ]}
-                                    med={
-                                      row.original.roles.length
-                                        ? [row.original.roles.join(", ")]
-                                        : []
-                                    }
-                                  />
-                                ) : null}
-                              </td>
-                            );
-                          })}
-                        </tr>
-                      ))}
+                    : table.getCoreRowModel().rows.map(renderRow)}
                 </tbody>
               </table>
             </div>
