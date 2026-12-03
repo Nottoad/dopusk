@@ -64,6 +64,12 @@ function getGroupHeaders(container: HTMLElement): Array<{ title: string; count: 
   }));
 }
 
+function getGroupHeaderNotes(container: HTMLElement): string[] {
+  return Array.from(container.querySelectorAll("tbody tr.grp-row .grp .gn")).map(
+    (el) => el.textContent?.trim() ?? "",
+  );
+}
+
 function getRowNames(container: HTMLElement): string[] {
   return Array.from(
     container.querySelectorAll("tbody tr:not(.grp-row) td.col-main a.row-link"),
@@ -100,6 +106,7 @@ describe("@dopusk/web catalog application grouping (#80)", () => {
       { title: "grafana", count: "2" },
       { title: "Other", count: "2" },
     ]);
+    expect(getGroupHeaderNotes(container)).toEqual([]);
 
     expect(getRowNames(container)).toEqual([
       "airflow-viewer",
@@ -114,6 +121,7 @@ describe("@dopusk/web catalog application grouping (#80)", () => {
     const adminRow = screen.getByRole("link", { name: "airflow-admin" }).closest("tr");
     expect(adminRow).not.toBeNull();
     expect(within(adminRow as HTMLElement).getByText("admin")).toBeDefined();
+    expect(within(adminRow as HTMLElement).getByText(`${kc.name} · airflow-admin`)).toBeDefined();
 
     const vpnRow = screen.getByRole("link", { name: "Corporate VPN" }).closest("tr");
     expect(vpnRow).not.toBeNull();
@@ -128,6 +136,7 @@ describe("@dopusk/web catalog application grouping (#80)", () => {
         { title: gl.name, count: "1" },
       ]);
     });
+    expect(getGroupHeaderNotes(container)).toEqual([]);
 
     unmount();
 
