@@ -12,6 +12,10 @@ dopusk publishes regular CalVer releases (`YYYY.M.MICRO`) listed in [GitHub Rele
 
 A fix to an older release series is the maintainer's decision ([docs/RELEASING.md](docs/RELEASING.md#fixing-a-past-series)).
 
+## Deployment hardening
+
+dopusk offers hybrid post-quantum TLS key exchange through its Bun runtime. Each TLS endpoint must support the group, and certificate and software signatures have their own migration paths. See the [security hardening guide](docs/SECURITY-HARDENING.md) for configuration and verification.
+
 ## Reporting a vulnerability
 
 **Please do not report security vulnerabilities through public GitHub issues, pull requests or discussions.**
