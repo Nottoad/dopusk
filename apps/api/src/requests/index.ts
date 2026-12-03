@@ -45,6 +45,7 @@ export function createRequestHandlers(
       throw new AppError("internal", "Queue is unavailable");
     }
     return {
+      config: deps.config,
       clock: deps.clock,
       correlationId: getAuditCorrelationId(),
       secretValues: deps.secretValues,

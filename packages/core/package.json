@@ -17,6 +17,7 @@
     "@dopusk/connector-google-workspace": "workspace:*",
     "@dopusk/connector-keycloak": "workspace:*",
     "@dopusk/connector-kit": "workspace:*",
+    "@dopusk/connector-kubernetes": "workspace:*",
     "@dopusk/connector-postgres": "workspace:*",
     "@dopusk/contract": "workspace:*",
     "@dopusk/db": "workspace:*",

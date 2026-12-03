@@ -80,6 +80,7 @@ export function createTools({ db, config, clock, boss }: McpToolsOptions) {
       (actor, input) =>
         createRequest(db, actor, input, {
           ...mutation,
+          config,
           notify: (trx, event) => notifier.notify(trx, event),
         }),
     ),

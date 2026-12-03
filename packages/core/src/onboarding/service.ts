@@ -25,6 +25,7 @@ import { requireAdmin } from "../auth";
 import { resolveRequestedLevel } from "../catalog/levels";
 import { toTerm } from "../catalog/service";
 import type { Clock } from "../clock";
+import { findSystemConnection } from "../connector-schemas";
 import { AppError, type ValidationIssue } from "../errors";
 import type { OutboxFailureInfo, OutboxService, OutboxTaskFor } from "../outbox";
 import { callerOf, PERSON_COLUMNS } from "../requests/common";
@@ -43,7 +44,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const MAX_PG_BIGINT = 9_223_372_036_854_775_807n;
 const CONNECTOR_ERROR_REASON_SET: ReadonlySet<string> = new Set(connectorErrorReasonSchema.options);
 
-type EntitlementRow = Selectable<Entitlement> & { connector_type: string };
+type EntitlementRow = Selectable<Entitlement> & { connector_type: string; system_code: string };
 
 export interface OnboardingOptions {
   config: AppConfig;
@@ -362,7 +363,7 @@ export async function createOnboarding(
           .selectFrom("entitlement")
           .innerJoin("target_system", "target_system.id", "entitlement.system_id")
           .selectAll("entitlement")
-          .select("target_system.connector_type")
+          .select(["target_system.connector_type", "target_system.code as system_code"])
           .where("entitlement.id", "=", entitlementId)
           .forUpdate("entitlement")
           .executeTakeFirst();
@@ -409,7 +410,12 @@ export async function createOnboarding(
           issues.push(term.issue);
           continue;
         }
-        const level = resolveRequestedLevel(entitlement, item.level);
+        const connection = findSystemConnection(
+          options.config.systems,
+          entitlement.system_code,
+          entitlement.connector_type,
+        );
+        const level = resolveRequestedLevel(entitlement, item.level, connection);
         if (level === undefined) {
           issues.push({ path: `${path}.level`, message: "level_not_allowed" });
           continue;

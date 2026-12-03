@@ -20,6 +20,7 @@ import type { DB, DopuskDatabase, Entitlement } from "@dopusk/db";
 import { type ExpressionBuilder, type RawBuilder, type Selectable, sql } from "kysely";
 import type { Actor } from "../actor";
 import { isOwnerOfEntitlement, requireAdmin, requireAuth } from "../auth";
+import { findSystemConnection } from "../connector-schemas";
 import { AppError } from "../errors";
 import type { RequestRow } from "../requests/common";
 import { canReadRequest } from "../requests/read";
@@ -430,8 +431,10 @@ function toCatalogItem(
   row: SummaryRow,
   owners: readonly OwnerPerson[],
   settings: AdminSettings,
+  config: AppConfig | undefined,
 ): CatalogItem {
   const approvalClass = asApprovalClass(row.approval_class);
+  const connection = findSystemConnection(config?.systems, row.system_code, row.connector_type);
   return {
     id: Number(row.id),
     system: toSystemRef(row),
@@ -443,7 +446,7 @@ function toCatalogItem(
     owners: [...owners],
     term: toTerm(row, settings),
     managedBy: managedBySchema.parse(row.managed_by),
-    ...catalogAccessLevels(row.connector_type, row.external_ref),
+    ...catalogAccessLevels(row.connector_type, row.external_ref, connection),
     approvalClass,
     approvalsRequired: resolveApprovalsRequired(
       asApprovals(row.approvals_required),
@@ -463,7 +466,7 @@ function toAdminItem(
   const reconcileMode = asReconcileMode(row.reconcile_mode);
   const ceiling = systemCeiling(row.system_code, config);
   return {
-    ...toCatalogItem(row, owners, settings),
+    ...toCatalogItem(row, owners, settings, config),
     externalObject: externalObject(row.external_ref) ?? "",
     termPolicy: asTermPolicy(row.term_policy),
     isRequestable: row.is_requestable,
@@ -482,6 +485,7 @@ export async function listCatalog(
   db: DopuskDatabase,
   actor: Actor | null,
   query: CatalogListQuery,
+  options?: CatalogReadOptions,
 ): Promise<CatalogListResponse> {
   const caller = callerOf(actor);
   const recipientId = query.for ?? caller.personId;
@@ -524,7 +528,7 @@ export async function listCatalog(
   ]);
   const items = page.map((row) => {
     const owners = ownerMap.get(row.id) ?? [];
-    const item = toCatalogItem(row, owners, settings);
+    const item = toCatalogItem(row, owners, settings, options?.config);
     if (markers === undefined) {
       return item;
     }
@@ -574,7 +578,7 @@ export async function getCatalogItem(
   const isPrivileged = caller.isAdmin || owners.some((owner) => owner.id === caller.personId);
 
   return {
-    ...toCatalogItem(row, owners, settings),
+    ...toCatalogItem(row, owners, settings, options.config),
     ...(isDraft(row) && !isPrivileged ? { tags: [] } : {}),
     ...(markers ? markersFor(markers, row.id, true) : {}),
     isRequestable: row.is_requestable,

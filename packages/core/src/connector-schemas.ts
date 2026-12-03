@@ -11,6 +11,10 @@ import {
 } from "@dopusk/connector-keycloak/schema";
 import type { ConnectorSchema } from "@dopusk/connector-kit";
 import {
+  createKubernetesConnectorSchema,
+  KUBERNETES_CONNECTOR_SCHEMA,
+} from "@dopusk/connector-kubernetes/schema";
+import {
   createPostgresConnectorSchema,
   POSTGRES_CONNECTOR_SCHEMA,
 } from "@dopusk/connector-postgres/schema";
@@ -32,6 +36,10 @@ const registrations = new Map<string, SchemaRegistration>([
   [GITLAB_CONNECTOR_SCHEMA.type, { schema: GITLAB_CONNECTOR_SCHEMA }],
   [GOOGLE_WORKSPACE_CONNECTOR_SCHEMA.type, { schema: GOOGLE_WORKSPACE_CONNECTOR_SCHEMA }],
   [
+    KUBERNETES_CONNECTOR_SCHEMA.type,
+    { schema: KUBERNETES_CONNECTOR_SCHEMA, forConnection: createKubernetesConnectorSchema },
+  ],
+  [
     POSTGRES_CONNECTOR_SCHEMA.type,
     { schema: POSTGRES_CONNECTOR_SCHEMA, forConnection: createPostgresConnectorSchema },
   ],
@@ -46,6 +54,14 @@ export function getConnectorSchema(
     return registration.forConnection(connection);
   }
   return registration?.schema;
+}
+
+export function findSystemConnection(
+  systems: readonly SystemConfig[] | undefined,
+  code: string,
+  type: string,
+): SystemConfig["connection"] | undefined {
+  return systems?.find((system) => system.code === code && system.type === type)?.connection;
 }
 
 export function validateConfiguredConnections(
