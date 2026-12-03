@@ -5,8 +5,10 @@ import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { getErrorDisplay } from "../../lib/errors";
 import { useI18n } from "../../lib/i18n";
-import { auditListQueryOptions } from "../../services";
+import { auditListQueryOptions, meQueryOptions } from "../../services";
+import { getAuditHolder } from "../audit/AuditExpandedDetails";
 import { resolveAuditActionLabel } from "../audit/auditFormat";
+import { PersonLink } from "../links";
 import { BlockErrorState } from "../shell/StateScreens";
 
 export interface HistoryTabProps {
@@ -64,6 +66,7 @@ function resolveDetailReason(reason: string, locale: Locale): string {
 
 export function HistoryTab({ entitlementId }: HistoryTabProps) {
   const { t, locale } = useI18n();
+  const viewer = { me: useQuery(meQueryOptions()).data };
   const auditQuery = useQuery(
     auditListQueryOptions({
       objectType: "entitlement",
@@ -95,8 +98,7 @@ export function HistoryTab({ entitlementId }: HistoryTabProps) {
         ) : (
           <div>
             {events.map((ev) => {
-              const actorText =
-                ev.actorKind === "system" ? t("resourceCard.history.actorAuto") : ev.actorLogin;
+              const holder = getAuditHolder(ev.details, t);
               const targetLogin =
                 typeof ev.details.targetLogin === "string" ? ev.details.targetLogin : undefined;
               const reasonRaw =
@@ -107,7 +109,7 @@ export function HistoryTab({ entitlementId }: HistoryTabProps) {
                 typeof ev.details.before === "string" ? ev.details.before : undefined;
               const afterVal = typeof ev.details.after === "string" ? ev.details.after : undefined;
 
-              const parts: string[] = [actorText];
+              const parts: string[] = [];
               if (reasonRaw) {
                 parts.push(
                   t("resourceCard.history.reasonPrefix", {
@@ -136,14 +138,27 @@ export function HistoryTab({ entitlementId }: HistoryTabProps) {
                   <div className="tx">
                     <div className="row gap-ui-8 flex-wrap">
                       <span className="b">{resolveAuditActionLabel(ev.action, t)}</span>
-                      {targetLogin ? <span className="mono">{targetLogin}</span> : null}
+                      {holder ? (
+                        <PersonLink person={holder} viewer={viewer} variant="inline" />
+                      ) : targetLogin ? (
+                        <span className="mono">{targetLogin}</span>
+                      ) : null}
                     </div>
                     <span className="sm mu">
                       <span className="m-inline mono">
                         {formatDateTime(ev.occurredAt, locale)}
                         {"\u00a0· "}
                       </span>
-                      {parts.join("\u00a0· ")}
+                      {ev.actorKind === "system" ? (
+                        t("resourceCard.history.actorAuto")
+                      ) : (
+                        <PersonLink
+                          person={{ id: ev.actorId, fullName: ev.actorLogin }}
+                          viewer={viewer}
+                          variant="inline"
+                        />
+                      )}
+                      {parts.length > 0 ? `\u00a0· ${parts.join("\u00a0· ")}` : null}
                     </span>
                   </div>
                 </div>
