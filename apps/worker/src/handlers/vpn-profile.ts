@@ -9,13 +9,14 @@ import {
   type VpnProfileOptions,
   type WorkerLogger,
 } from "@dopusk/core";
-import { createSecretEmailSender, type VpnProfileEmail } from "@dopusk/notify";
+import { createSecretEmailSender, type Notifier, type VpnProfileEmail } from "@dopusk/notify";
 import { type SystemConnectorDeps, toTaskError } from "./common";
 
 type ProfileSender = (message: VpnProfileEmail, signal: AbortSignal) => Promise<void>;
 
 interface VpnProfileHandlerDeps extends SystemConnectorDeps {
   config: AppConfig;
+  notifier: Notifier;
   logger?: WorkerLogger;
   sendProfile?: ProfileSender;
 }
@@ -80,7 +81,24 @@ export function registerVpnProfileHandler(
   };
   registry.register("issue_vpn_profile", {
     execute: (task, ctx) => issueVpnProfile(task, ctx, options),
-    onFailure: (trx, task, failure, { clock }) =>
-      revokeUndeliveredVpnProfile(trx, task, clock, options, failure.kind === "retryable"),
+    async onFailure(trx, task, failure, { clock }) {
+      await revokeUndeliveredVpnProfile(trx, task, clock, options, failure.kind === "retryable");
+      const entitlement = await trx
+        .selectFrom("access_grant")
+        .innerJoin("entitlement", "entitlement.id", "access_grant.entitlement_id")
+        .select(["entitlement.id", "entitlement.name"])
+        .where("access_grant.id", "=", task.grantId)
+        .executeTakeFirstOrThrow();
+      await deps.notifier.notify(trx, {
+        event: "vpn.profile_failed",
+        dedupeKey: `vpn.profile_failed:${task.id}`,
+        payload: {
+          entitlementId: entitlement.id,
+          resource: entitlement.name,
+          occurredAt: clock.now().toISOString(),
+          reasonCode: failure.code ?? "unknown",
+        },
+      });
+    },
   });
 }

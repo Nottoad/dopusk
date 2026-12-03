@@ -319,6 +319,7 @@ export type ConnectorErrorReason = z.infer<typeof connectorErrorReasonSchema>;
 
 export const outboxOperationSchema = z.enum([
   "sync_grant",
+  "issue_vpn_profile",
   "ensure_account",
   "disable_account",
   "apply_entitlement",

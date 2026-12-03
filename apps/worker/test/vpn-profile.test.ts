@@ -149,6 +149,10 @@ describe("VPN profile worker", () => {
               secrets: { agentClientKeyEnv: "VPN_AGENT_KEY" },
             },
           ],
+          notify: {
+            channels: [{ name: "ops", adapter: "none" }],
+            routes: { "vpn.profile_failed": "ops" },
+          },
         }),
       },
     );
@@ -239,6 +243,16 @@ describe("VPN profile worker", () => {
       .execute();
   }
 
+  async function awaitRevocation(grantId: string) {
+    const deadline = Date.now() + 10_000;
+    while (Date.now() < deadline) {
+      const [device] = await devices(grantId);
+      if (device?.revoked_at) return device;
+      await Bun.sleep(50);
+    }
+    throw new Error("Undelivered VPN device was not revoked");
+  }
+
   it("applies the device and its PSK before sending the profile and QR", async () => {
     const login = "profile-first";
     const { grantId, taskId } = await issue(login);
@@ -258,9 +272,24 @@ describe("VPN profile worker", () => {
     const rejected = "profile-rejected";
     failures.set(recipient(rejected), "permanent");
     for (const login of [delivered, rejected]) {
-      const { taskId } = await issue(login);
+      const { grantId, taskId } = await issue(login);
       const task = await awaitTask(taskId);
       expect(task.status).toBe(login === delivered ? "done" : "failed");
+      if (login === rejected) {
+        const device = await awaitRevocation(grantId);
+        const notice = await tdb.appDb
+          .selectFrom("notification")
+          .select(["event", "payload"])
+          .where("dedupe_key", "=", `vpn.profile_failed:${taskId}`)
+          .executeTakeFirst();
+        expect(notice).toMatchObject({
+          event: "vpn.profile_failed",
+          payload: { reasonCode: "smtp_rejected" },
+        });
+        expect(device.revoked_at).toEqual(clock.now());
+        expect(device.delivered_at).toBeNull();
+        expect(gateway.active.get(login)?.size).toBe(0);
+      }
     }
     const audit = await tdb.appDb
       .selectFrom("audit_event")

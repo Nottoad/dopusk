@@ -38,7 +38,7 @@ Caller: **all** — any signed-in user; **visibility** — per the "other people
 | GET | `/api/me/sessions` | all | `{ items: [{ id, createdAt, expiresAt, ipAddress?, userAgent?, current }] }`; own unexpired sessions only, current first |
 | POST | `/api/me/sessions/:id/revoke` | all | Revoke one other session → `{ revoked }`; foreign or missing session → `not_found`, current → `conflict` (`current_session`) |
 | POST | `/api/me/sessions/revoke-others` | all | Revoke all own unexpired sessions except the current one → `{ revoked }` |
-| GET | `/api/tasks/:id` | requester, admin | `{ id, operation, status, attempts, result?, error?, createdAt, finishedAt? }` |
+| GET | `/api/tasks/:id` | requester, admin | `{ id, operation, status, attempts, result?, error?, createdAt, finishedAt? }`. An `issue_vpn_profile` task that delivered a profile returns `result.deviceId` as a string. |
 
 ## Catalog
 
@@ -216,7 +216,7 @@ Preview includes the explicitly supplied systems plus systems with enabled patte
 
 | Method | Path | Caller | DTO |
 |---|---|---|---|
-| GET | `/api/audit` | admin | `?from=&to=&actor=&actorKind=&action=&objectType=&objectId=&correlationId=` → events in reverse chronological order |
+| GET | `/api/audit` | admin | `?from=&to=&actor=&actorKind=&action=&objectType=&objectId=&correlationId=` → events in reverse chronological order. VPN profile delivery records `action=vpn_profile.issued` with `objectType=vpn_device`. |
 | GET | `/api/metrics/report` | admin | `?from=&to=&format=json|csv&baseline.<metric>=` → before/after metrics report (JSON with `baseline?` or CSV `metric,before,after`; defaults to the last 30 days) |
 
 Report metrics for `/api/metrics/report` (names in CSV and `baseline.<metric>` keys):

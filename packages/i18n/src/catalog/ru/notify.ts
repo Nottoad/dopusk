@@ -77,6 +77,16 @@ export const notify = {
   "notify.secret.rejected.body":
     "Система {system} отклонила {credentialName} {date}. Обновите секрет и\u00a0повторите.",
 
+  "notify.vpn.profile_failed.title": "Профиль VPN не\u00a0отправлен: {resource}",
+  "notify.vpn.profile_failed.body": "Письмо не\u00a0доставлено {date}: {reason}. {action}.",
+  "reason.connector.smtp_unavailable": "SMTP-сервер недоступен",
+  "reason.connector.smtp_rejected": "SMTP-сервер отклонил письмо",
+  "reason.connector.smtp_auth_failed": "SMTP-сервер отклонил учётные данные",
+  "reason.connector.smtp_not_configured": "отправка через SMTP отключена или настроена с\u00a0ошибкой",
+  "reason.connector.recipient_unavailable": "у\u00a0получателя нет действительного адреса почты",
+  "reason.connector.vpn_endpoint_unknown": "точка VPN отсутствует или настроена не\u00a0полностью",
+  "reason.connector.vpn_address_pool_exhausted": "в\u00a0пуле VPN нет свободных адресов",
+
   "notify.role.granted.title": "Назначен администратор: {person}",
   "notify.role.granted.body":
     "Назначил: {actor}, {date}. Роль бессрочная; проверьте раздел «Пользователи и\u00a0роли».",

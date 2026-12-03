@@ -1114,6 +1114,7 @@
                       "type": "string",
                       "enum": [
                         "sync_grant",
+                        "issue_vpn_profile",
                         "ensure_account",
                         "disable_account",
                         "apply_entitlement",
@@ -32519,7 +32520,8 @@
                 "drift.enforce_skipped",
                 "drift.resolved",
                 "connector.service_account",
-                "ssh_certificate.issued"
+                "ssh_certificate.issued",
+                "vpn_profile.issued"
               ]
             }
           },
@@ -32541,7 +32543,8 @@
                 "drift_event",
                 "setting",
                 "cli",
-                "ssh_certificate"
+                "ssh_certificate",
+                "vpn_device"
               ]
             }
           },
@@ -32645,7 +32648,8 @@
                               "drift.enforce_skipped",
                               "drift.resolved",
                               "connector.service_account",
-                              "ssh_certificate.issued"
+                              "ssh_certificate.issued",
+                              "vpn_profile.issued"
                             ]
                           },
                           "objectType": {
@@ -32662,7 +32666,8 @@
                               "drift_event",
                               "setting",
                               "cli",
-                              "ssh_certificate"
+                              "ssh_certificate",
+                              "vpn_device"
                             ]
                           },
                           "objectId": {
