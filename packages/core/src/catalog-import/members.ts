@@ -18,6 +18,7 @@ import {
   auditedTransaction,
 } from "../audit";
 import { requireAdmin, type UserActor } from "../auth";
+import { catalogAccessLevels } from "../catalog/levels";
 import { toTerm } from "../catalog/service";
 import type { Clock } from "../clock";
 import { getConnectorSchema } from "../connector-schemas";
@@ -71,6 +72,7 @@ interface PlannedMember {
   title: string | null;
   team: string | null;
   accountId: string | null;
+  level: string | null;
 }
 
 interface AccountRow {
@@ -259,11 +261,6 @@ function externalObject(row: AccessRow): string | null {
     : null;
 }
 
-function entitlementLevel(row: AccessRow): string | null {
-  const ref = row.external_ref;
-  return isPlainRecord(ref) ? nonEmpty(ref.level) : null;
-}
-
 function memberLevel(attrs: Json | undefined): string | null {
   return isPlainRecord(attrs) ? nonEmpty(attrs.level) : null;
 }
@@ -272,6 +269,7 @@ async function loadPlans(
   db: ImportDb,
   systemId: string,
   isIdentitySystem: boolean,
+  connectorType: string,
   rows: readonly AccessRow[],
   settings: AdminSettings,
   rules: ImportRules,
@@ -349,7 +347,7 @@ async function loadPlans(
       object !== null && !isForbiddenGroup(rules.forbiddenGroups, object, groupAttrs.get(object))
         ? (membersByObject.get(object) ?? [])
         : [];
-    const expectedLevel = entitlementLevel(row);
+    const policy = catalogAccessLevels(connectorType, row.external_ref);
     const entitlementId = Number(row.id);
     const toImport: PlannedMember[] = [];
     const orphans: ImportMemberOrphan[] = [];
@@ -409,10 +407,10 @@ async function loadPlans(
         ? (nonEmpty(row.external_ref.memberRole) ?? "MEMBER")
         : "MEMBER";
       if (
-        (expectedLevel !== null && actualLevel !== null && actualLevel !== expectedLevel) ||
+        (policy !== undefined && (actualLevel === null || !policy.levels.includes(actualLevel))) ||
         (actualRole !== null && actualRole !== expectedRole)
       ) {
-        orphan("different_level");
+        orphan("level_not_allowed");
         continue;
       }
       const names = [nonEmpty(attrs.firstName), nonEmpty(attrs.lastName)]
@@ -427,6 +425,7 @@ async function loadPlans(
         title: nonEmpty(attrs.title),
         team: nonEmpty(attrs.team),
         accountId: account?.id ?? null,
+        level: policy !== undefined ? actualLevel : null,
       });
     }
 
@@ -708,6 +707,7 @@ export async function previewMemberImport(
     db,
     accesses.systemId,
     accesses.systemCode === options.config.auth.identitySystem,
+    accesses.connectorType,
     accesses.rows,
     await getSettings(db),
     rules,
@@ -766,6 +766,7 @@ export async function applyMemberImport(
         trx,
         accesses.systemId,
         accesses.systemCode === options.config.auth.identitySystem,
+        accesses.connectorType,
         accesses.rows,
         await getSettings(trx),
         rules,
@@ -810,6 +811,7 @@ export async function applyMemberImport(
               status: "active",
               valid_from: now,
               expires_at: expiresAt,
+              level: member.level,
             })
             .returning("id")
             .executeTakeFirstOrThrow();
@@ -829,6 +831,7 @@ export async function applyMemberImport(
                 personLogin: person.login,
                 externalId: member.externalId,
                 expiresAt: expiresAt === null ? null : expiresAt.toISOString(),
+                ...(member.level !== null ? { level: member.level } : {}),
                 personCreated: created,
               },
             }),

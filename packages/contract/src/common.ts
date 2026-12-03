@@ -57,7 +57,7 @@ export const REJECTION_REASONS = [
   "missing_not_acceptable",
   "object_not_acceptable",
   "apply_not_supported",
-  "access_level_mismatch",
+  "level_not_allowed",
   "open_grant_exists",
   "protected_account",
   "no_external_account",
@@ -345,13 +345,15 @@ export const ownerPersonSchema = z.object({
 });
 export type OwnerPerson = z.infer<typeof ownerPersonSchema>;
 
+export const accessLevelSchema = z.string().min(1);
+
 export const externalRefSchema = z
   .object({
     object: z.string().min(1),
     realmRoles: z.array(z.string()).optional(),
     clientRoles: z.record(z.string(), z.array(z.string())).optional(),
-    level: z.string().optional(),
-    maxLevel: z.string().optional(),
+    level: accessLevelSchema.optional(),
+    maxLevel: accessLevelSchema.optional(),
   })
   .catchall(z.unknown());
 export type ExternalRef = z.infer<typeof externalRefSchema>;

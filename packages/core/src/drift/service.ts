@@ -1,18 +1,19 @@
 import { type AppConfig, systemClock } from "@dopusk/config";
 import type { ConnectorSchemaMap } from "@dopusk/connector-kit";
-import {
-  type AdminSettings,
-  type DriftAcceptResponse,
-  type ExternalAccount,
-  externalRefSchema,
-  type LinkExternalAccountBody,
-  type TaskAccepted,
+import type {
+  AdminSettings,
+  DriftAcceptResponse,
+  ExternalAccount,
+  LinkExternalAccountBody,
+  TaskAccepted,
 } from "@dopusk/contract";
 import type { DB, DopuskDatabase, Entitlement } from "@dopusk/db";
 import { type Selectable, sql, type Transaction } from "kysely";
 import type { Actor } from "../actor";
 import { AUDIT_ACTION, AUDIT_OBJECT_TYPE, type AuditLogger, auditedTransaction } from "../audit";
 import { requireAdmin } from "../auth";
+import { externalObject } from "../catalog/external-ref";
+import { catalogAccessLevels } from "../catalog/levels";
 import { toTerm } from "../catalog/service";
 import type { Clock } from "../clock";
 import { AppError } from "../errors";
@@ -270,31 +271,35 @@ export async function acceptDrift(
         });
       }
 
-      const ref = externalRefSchema.safeParse(entitlement.external_ref);
-      if (ref.success && ref.data.level !== undefined) {
+      const [settings, system] = await Promise.all([
+        getSettings(trx),
+        trx
+          .selectFrom("target_system")
+          .select(["code", "name", "connector_type"])
+          .where("id", "=", entitlement.system_id)
+          .executeTakeFirstOrThrow(),
+      ]);
+
+      const policy = catalogAccessLevels(system.connector_type, entitlement.external_ref);
+      const object = externalObject(entitlement.external_ref);
+      let level: string | null = null;
+      if (policy !== undefined && object !== null) {
         const membership = await trx
           .selectFrom("external_object")
           .select(sql<string | null>`attrs ->> 'level'`.as("level"))
           .where("system_id", "=", entitlement.system_id)
           .where("kind", "=", "membership")
-          .where("parent_external_id", "=", ref.data.object)
+          .where("parent_external_id", "=", object)
           .where("external_id", "=", account.external_id)
           .executeTakeFirst();
-        if (typeof membership?.level === "string" && membership.level !== ref.data.level) {
-          throw new AppError("conflict", "Membership level differs from the access item level", {
-            reason: "access_level_mismatch",
+        if (membership?.level == null || !policy.levels.includes(membership.level)) {
+          throw new AppError("conflict", "Membership level is not allowed for this access", {
+            reason: "level_not_allowed",
           });
         }
+        level = membership.level;
       }
 
-      const [settings, system] = await Promise.all([
-        getSettings(trx),
-        trx
-          .selectFrom("target_system")
-          .select(["code", "name"])
-          .where("id", "=", entitlement.system_id)
-          .executeTakeFirstOrThrow(),
-      ]);
       const expiresAt = resolveDefaultExpiresAt(entitlement, settings, now);
 
       const insertedGrant = await trx
@@ -307,6 +312,7 @@ export async function acceptDrift(
           status: "active",
           valid_from: now,
           expires_at: expiresAt,
+          level,
         })
         .onConflict((oc) =>
           oc
@@ -325,7 +331,12 @@ export async function acceptDrift(
 
       await trx
         .updateTable("drift_event")
-        .set({ resolved_at: now, resolution: "accepted", last_error: null })
+        .set({
+          resolved_at: now,
+          resolution: "accepted",
+          last_error: null,
+          ...(level !== null ? { details: JSON.stringify({ actualLevel: level }) } : {}),
+        })
         .where("id", "=", drift.id)
         .execute();
 
@@ -360,6 +371,7 @@ export async function acceptDrift(
           personName: person.full_name,
           accountId: Number(account.id),
           expiresAt: expiresAt !== null ? expiresAt.toISOString() : null,
+          ...(level !== null ? { level } : {}),
         },
       });
 

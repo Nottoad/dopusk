@@ -6,6 +6,7 @@ import {
   type ConnectorPerson,
   type ConnectorSchema,
   type ExternalRef,
+  type GrantOptions,
 } from "@dopusk/connector-kit";
 import { FAKE_CONNECTOR_SCHEMA, FakeConnector } from "@dopusk/connector-kit/testing";
 import { createApiBoss, createWorkerBoss, grantAppRolePrivileges, migratePgBoss } from "@dopusk/db";
@@ -155,7 +156,11 @@ describe("core grants sync, retry, and close", () => {
     await tdb.stop();
   });
 
-  async function seedPendingGrantWithRequest(personId: string) {
+  async function seedPendingGrantWithRequest(
+    personId: string,
+    accessId = entitlementId,
+    level?: string,
+  ) {
     return tdb.appDb.transaction().execute(async (trx) => {
       const req = await trx
         .insertInto("request")
@@ -172,7 +177,8 @@ describe("core grants sync, retry, and close", () => {
         .insertInto("request_item")
         .values({
           request_id: req.id,
-          entitlement_id: entitlementId,
+          entitlement_id: accessId,
+          level,
           kind: "grant",
           status: "approved",
         })
@@ -182,7 +188,8 @@ describe("core grants sync, retry, and close", () => {
         .insertInto("access_grant")
         .values({
           person_id: personId,
-          entitlement_id: entitlementId,
+          entitlement_id: accessId,
+          level,
           request_item_id: item.id,
           origin: "request",
           status: "pending",
@@ -200,6 +207,46 @@ describe("core grants sync, retry, and close", () => {
       return { req, item, grant, task: task as OutboxTaskFor<"sync_grant"> };
     });
   }
+
+  it("uses the stored grant level instead of the catalog default when syncing membership", async () => {
+    const access = await tdb.appDb
+      .insertInto("entitlement")
+      .values({
+        system_id: systemId,
+        code: "leveled-access",
+        name: "Leveled Access",
+        external_ref: { object: "/leveled", level: "developer" },
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    const { task } = await seedPendingGrantWithRequest(holderPersonId, access.id, "reporter");
+    const levels: unknown[] = [];
+    class LevelRecordingConnector extends FakeConnector {
+      override async grant(account: ConnectorAccount, ref: ExternalRef, options?: GrantOptions) {
+        levels.push(options?.level ?? ("level" in ref ? ref.level : undefined));
+        return super.grant(account, ref, options);
+      }
+    }
+    const connector = new LevelRecordingConnector({
+      accounts: [{ externalId: "u-1", login: "grant.holder" }],
+      groups: { "/leveled": "Leveled" },
+    });
+
+    await executeSyncGrant(
+      {
+        db: tdb.appDb,
+        clock,
+        signal: new AbortController().signal,
+        attempt: 1,
+        retryCount: 0,
+        retryLimit: 3,
+      },
+      task,
+      { resolveConnector: () => connector, outbox: createOutbox({ boss }), notify: async () => {} },
+    );
+
+    expect(levels).toEqual(["reporter"]);
+  });
 
   it("throws permanent account_missing when account is missing and connector cannot create accounts, and enqueues ensure_account + retryable when it can", async () => {
     const { grant, task } = await seedPendingGrantWithRequest(holderNoAcctPersonId);

@@ -31,6 +31,7 @@ import {
   resolveItemExpiryDateStr,
   useRequestDraft,
 } from "../catalog/draftStore";
+import { accessLevelLabel } from "./accessLevel";
 import { RequestStepHeader } from "./RequestStepHeader";
 
 export interface RequestStep3ViewProps {
@@ -88,17 +89,22 @@ export function RequestStep3View({ onBackToStep2, onCreated }: RequestStep3ViewP
       ? draft.recipient
       : me?.person;
 
+  const levelFor = (item: (typeof sendableItems)[number]) =>
+    item.level ?? catalogItemsById.get(item.entitlementId)?.defaultLevel;
+
   const handleSend = () => {
     setSubmitSummaryError(null);
     setItemErrorsById({});
 
     const payloadItems = sendableItems.map((item) => {
+      const level = levelFor(item);
       if (isItemPerpetual(item.term) || item.durationMode === "perpetual") {
-        return { entitlementId: item.entitlementId, perpetual: true };
+        return { entitlementId: item.entitlementId, level, perpetual: true };
       }
       const dateStr = resolveItemExpiryDateStr(item);
       return {
         entitlementId: item.entitlementId,
+        level,
         perpetual: false,
         requestedUntil: dateStr ? dateStrToApiIso(dateStr) : undefined,
       };
@@ -252,6 +258,7 @@ export function RequestStep3View({ onBackToStep2, onCreated }: RequestStep3ViewP
                   <div className="col" style={{ gap: 12 }}>
                     {sendableItems.map((item) => {
                       const perpetual = isItemPerpetual(item.term);
+                      const level = levelFor(item);
                       const expiryStr = resolveItemExpiryDateStr(item);
                       const itemError = itemErrorsById[item.entitlementId];
                       const durationText = perpetual
@@ -296,6 +303,13 @@ export function RequestStep3View({ onBackToStep2, onCreated }: RequestStep3ViewP
                                     ? item.owners.map((o) => o.fullName).join(", ")
                                     : t("catalog.ownersAdmins")}
                                 </span>
+                                {level ? (
+                                  <span className="sm mu">
+                                    {t("common.accessLevelValue", {
+                                      level: accessLevelLabel(level, t),
+                                    })}
+                                  </span>
+                                ) : null}
                                 {itemError ? (
                                   <span className="hint err-tx">{itemError}</span>
                                 ) : null}

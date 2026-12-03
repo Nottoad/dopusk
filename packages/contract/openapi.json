@@ -1395,6 +1395,18 @@
                             "required": ["perpetual"],
                             "additionalProperties": false
                           },
+                          "levels": {
+                            "minItems": 1,
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1
+                            }
+                          },
+                          "defaultLevel": {
+                            "type": "string",
+                            "minLength": 1
+                          },
                           "approvalClass": {
                             "type": "string",
                             "enum": ["standard", "privileged"]
@@ -1663,6 +1675,18 @@
                       },
                       "required": ["perpetual"],
                       "additionalProperties": false
+                    },
+                    "levels": {
+                      "minItems": 1,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "defaultLevel": {
+                      "type": "string",
+                      "minLength": 1
                     },
                     "approvalClass": {
                       "type": "string",
@@ -2691,10 +2715,12 @@
                           }
                         },
                         "level": {
-                          "type": "string"
+                          "type": "string",
+                          "minLength": 1
                         },
                         "maxLevel": {
-                          "type": "string"
+                          "type": "string",
+                          "minLength": 1
                         }
                       },
                       "required": ["object"],
@@ -2901,10 +2927,12 @@
                         }
                       },
                       "level": {
-                        "type": "string"
+                        "type": "string",
+                        "minLength": 1
                       },
                       "maxLevel": {
-                        "type": "string"
+                        "type": "string",
+                        "minLength": 1
                       }
                     },
                     "required": ["object"],
@@ -3010,10 +3038,12 @@
                         }
                       },
                       "level": {
-                        "type": "string"
+                        "type": "string",
+                        "minLength": 1
                       },
                       "maxLevel": {
-                        "type": "string"
+                        "type": "string",
+                        "minLength": 1
                       }
                     },
                     "required": ["object"],
@@ -3119,10 +3149,12 @@
                         }
                       },
                       "level": {
-                        "type": "string"
+                        "type": "string",
+                        "minLength": 1
                       },
                       "maxLevel": {
-                        "type": "string"
+                        "type": "string",
+                        "minLength": 1
                       }
                     },
                     "required": ["object"],
@@ -3386,10 +3418,12 @@
                           }
                         },
                         "level": {
-                          "type": "string"
+                          "type": "string",
+                          "minLength": 1
                         },
                         "maxLevel": {
-                          "type": "string"
+                          "type": "string",
+                          "minLength": 1
                         }
                       },
                       "required": ["object"],
@@ -3715,10 +3749,12 @@
                         }
                       },
                       "level": {
-                        "type": "string"
+                        "type": "string",
+                        "minLength": 1
                       },
                       "maxLevel": {
-                        "type": "string"
+                        "type": "string",
+                        "minLength": 1
                       }
                     },
                     "required": ["object"],
@@ -3826,10 +3862,12 @@
                         }
                       },
                       "level": {
-                        "type": "string"
+                        "type": "string",
+                        "minLength": 1
                       },
                       "maxLevel": {
-                        "type": "string"
+                        "type": "string",
+                        "minLength": 1
                       }
                     },
                     "required": ["object"],
@@ -3937,10 +3975,12 @@
                         }
                       },
                       "level": {
-                        "type": "string"
+                        "type": "string",
+                        "minLength": 1
                       },
                       "maxLevel": {
-                        "type": "string"
+                        "type": "string",
+                        "minLength": 1
                       }
                     },
                     "required": ["object"],
@@ -4198,10 +4238,12 @@
                           }
                         },
                         "level": {
-                          "type": "string"
+                          "type": "string",
+                          "minLength": 1
                         },
                         "maxLevel": {
-                          "type": "string"
+                          "type": "string",
+                          "minLength": 1
                         }
                       },
                       "required": ["object"],
@@ -4613,10 +4655,12 @@
                           }
                         },
                         "level": {
-                          "type": "string"
+                          "type": "string",
+                          "minLength": 1
                         },
                         "maxLevel": {
-                          "type": "string"
+                          "type": "string",
+                          "minLength": 1
                         }
                       },
                       "required": ["object"],
@@ -5034,10 +5078,12 @@
                           }
                         },
                         "level": {
-                          "type": "string"
+                          "type": "string",
+                          "minLength": 1
                         },
                         "maxLevel": {
-                          "type": "string"
+                          "type": "string",
+                          "minLength": 1
                         }
                       },
                       "required": ["object"],
@@ -5968,6 +6014,10 @@
                           "exclusiveMinimum": 0,
                           "maximum": 9007199254740991
                         },
+                        "level": {
+                          "type": "string",
+                          "minLength": 1
+                        },
                         "requestedUntil": {
                           "type": "string",
                           "format": "date-time",
@@ -6010,6 +6060,10 @@
                           "exclusiveMinimum": 0,
                           "maximum": 9007199254740991
                         },
+                        "level": {
+                          "type": "string",
+                          "minLength": 1
+                        },
                         "requestedUntil": {
                           "type": "string",
                           "format": "date-time",
@@ -6051,6 +6105,10 @@
                           "type": "integer",
                           "exclusiveMinimum": 0,
                           "maximum": 9007199254740991
+                        },
+                        "level": {
+                          "type": "string",
+                          "minLength": 1
                         },
                         "requestedUntil": {
                           "type": "string",
@@ -6307,6 +6365,10 @@
                             "type": "integer",
                             "exclusiveMinimum": 0,
                             "maximum": 9007199254740991
+                          },
+                          "level": {
+                            "type": "string",
+                            "minLength": 1
                           },
                           "requestedUntil": {
                             "type": "string",
@@ -7630,6 +7692,10 @@
                             "exclusiveMinimum": 0,
                             "maximum": 9007199254740991
                           },
+                          "level": {
+                            "type": "string",
+                            "minLength": 1
+                          },
                           "requestedUntil": {
                             "type": "string",
                             "format": "date-time",
@@ -8648,6 +8714,10 @@
                             "exclusiveMinimum": 0,
                             "maximum": 9007199254740991
                           },
+                          "level": {
+                            "type": "string",
+                            "minLength": 1
+                          },
                           "requestedUntil": {
                             "type": "string",
                             "format": "date-time",
@@ -9520,6 +9590,10 @@
                       "type": "integer",
                       "exclusiveMinimum": 0,
                       "maximum": 9007199254740991
+                    },
+                    "level": {
+                      "type": "string",
+                      "minLength": 1
                     },
                     "requestedUntil": {
                       "type": "string",
@@ -10412,6 +10486,10 @@
                             "exclusiveMinimum": 0,
                             "maximum": 9007199254740991
                           },
+                          "level": {
+                            "type": "string",
+                            "minLength": 1
+                          },
                           "requestedUntil": {
                             "type": "string",
                             "format": "date-time",
@@ -10616,6 +10694,10 @@
                             "type": "integer",
                             "exclusiveMinimum": 0,
                             "maximum": 9007199254740991
+                          },
+                          "level": {
+                            "type": "string",
+                            "minLength": 1
                           },
                           "requestedUntil": {
                             "type": "string",
@@ -10945,6 +11027,10 @@
                                 "exclusiveMinimum": 0,
                                 "maximum": 9007199254740991
                               },
+                              "level": {
+                                "type": "string",
+                                "minLength": 1
+                              },
                               "requestedUntil": {
                                 "type": "string",
                                 "format": "date-time",
@@ -11267,6 +11353,10 @@
                           "type": "integer",
                           "exclusiveMinimum": 0,
                           "maximum": 9007199254740991
+                        },
+                        "level": {
+                          "type": "string",
+                          "minLength": 1
                         },
                         "requestedUntil": {
                           "type": "string",
@@ -12113,6 +12203,10 @@
                             "type": "string",
                             "enum": ["pending", "active", "revoking", "revoked", "failed"]
                           },
+                          "level": {
+                            "type": "string",
+                            "minLength": 1
+                          },
                           "validFrom": {
                             "type": "string",
                             "format": "date-time",
@@ -12799,6 +12893,10 @@
                             "type": "integer",
                             "exclusiveMinimum": 0,
                             "maximum": 9007199254740991
+                          },
+                          "level": {
+                            "type": "string",
+                            "minLength": 1
                           },
                           "requestedUntil": {
                             "type": "string",
@@ -14979,6 +15077,10 @@
                           "exclusiveMinimum": 0,
                           "maximum": 9007199254740991
                         },
+                        "level": {
+                          "type": "string",
+                          "minLength": 1
+                        },
                         "requestedUntil": {
                           "type": "string",
                           "format": "date-time",
@@ -15034,6 +15136,10 @@
                           "exclusiveMinimum": 0,
                           "maximum": 9007199254740991
                         },
+                        "level": {
+                          "type": "string",
+                          "minLength": 1
+                        },
                         "requestedUntil": {
                           "type": "string",
                           "format": "date-time",
@@ -15088,6 +15194,10 @@
                           "type": "integer",
                           "exclusiveMinimum": 0,
                           "maximum": 9007199254740991
+                        },
+                        "level": {
+                          "type": "string",
+                          "minLength": 1
                         },
                         "requestedUntil": {
                           "type": "string",
@@ -15344,6 +15454,10 @@
                             "type": "integer",
                             "exclusiveMinimum": 0,
                             "maximum": 9007199254740991
+                          },
+                          "level": {
+                            "type": "string",
+                            "minLength": 1
                           },
                           "requestedUntil": {
                             "type": "string",
@@ -16881,6 +16995,10 @@
                             "type": "integer",
                             "exclusiveMinimum": 0,
                             "maximum": 9007199254740991
+                          },
+                          "level": {
+                            "type": "string",
+                            "minLength": 1
                           },
                           "requestedUntil": {
                             "type": "string",
@@ -20249,7 +20367,7 @@
                           },
                           "reason": {
                             "type": "string",
-                            "enum": ["disabled", "no_email", "different_level", "external_member"]
+                            "enum": ["disabled", "no_email", "level_not_allowed", "external_member"]
                           }
                         },
                         "required": ["entitlementId", "externalId", "reason"],
@@ -20507,7 +20625,7 @@
                           },
                           "reason": {
                             "type": "string",
-                            "enum": ["disabled", "no_email", "different_level", "external_member"]
+                            "enum": ["disabled", "no_email", "level_not_allowed", "external_member"]
                           }
                         },
                         "required": ["entitlementId", "externalId", "reason"],
@@ -20815,6 +20933,10 @@
                             "type": "integer",
                             "exclusiveMinimum": 0,
                             "maximum": 9007199254740991
+                          },
+                          "actualLevel": {
+                            "type": "string",
+                            "minLength": 1
                           },
                           "level": {
                             "type": "object",
@@ -21634,6 +21756,10 @@
                           "type": "integer",
                           "exclusiveMinimum": 0,
                           "maximum": 9007199254740991
+                        },
+                        "actualLevel": {
+                          "type": "string",
+                          "minLength": 1
                         },
                         "level": {
                           "type": "object",
@@ -24552,7 +24678,7 @@
                   "missing_not_acceptable",
                   "object_not_acceptable",
                   "apply_not_supported",
-                  "access_level_mismatch",
+                  "level_not_allowed",
                   "open_grant_exists",
                   "protected_account",
                   "no_external_account",

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  accessLevelSchema,
   applyStateSchema,
   approvalClassSchema,
   connectorErrorReasonSchema,
@@ -64,6 +65,8 @@ const catalogItemSchema = z.object({
   details: z.string().optional(),
   owners: z.array(ownerPersonSchema),
   term: catalogTermSchema,
+  levels: z.array(accessLevelSchema).min(1).optional(),
+  defaultLevel: accessLevelSchema.optional(),
   approvalClass: approvalClassSchema,
   approvalsRequired: z.union([z.literal(1), z.literal(2)]),
   holdersCount: z.number().int().nonnegative().optional(),

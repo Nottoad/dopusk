@@ -691,7 +691,7 @@ describe("core member import: people resolution", () => {
     }
   });
 
-  it("skips GitLab members whose access level differs from the item level in preview and apply", async () => {
+  it("imports allowable GitLab member levels and reports members above the cap", async () => {
     const devAccessId = Number(
       (
         await db
@@ -700,7 +700,11 @@ describe("core member import: people resolution", () => {
             system_id: await gitlabSystemId(),
             code: "gitlab-eng-core-dev",
             name: "gitlab-eng-core-dev",
-            external_ref: JSON.stringify({ object: "group:eng/core", level: "developer" }),
+            external_ref: JSON.stringify({
+              object: "group:eng/core",
+              level: "developer",
+              maxLevel: "maintainer",
+            }),
             reconcile_mode: "off",
           })
           .returning("id")
@@ -732,15 +736,9 @@ describe("core member import: people resolution", () => {
       },
       {
         entitlementId: devAccessId,
-        externalId: "gl-guest",
-        login: "gl.guest",
-        reason: "different_level",
-      },
-      {
-        entitlementId: devAccessId,
         externalId: "gl-owner",
         login: "gl.owner",
-        reason: "different_level",
+        reason: "level_not_allowed",
       },
     ];
 
@@ -751,7 +749,7 @@ describe("core member import: people resolution", () => {
         {
           entitlementId: devAccessId,
           entitlementName: "gitlab-eng-core-dev",
-          count: 1,
+          count: 2,
           perpetual: true,
         },
       ],
@@ -761,9 +759,9 @@ describe("core member import: people resolution", () => {
 
     const report = await apply([devAccessId]);
     expect(report).toEqual({
-      created: 1,
+      created: 2,
       skipped: 0,
-      byEntitlement: [{ entitlementId: devAccessId, created: 1, skipped: 0 }],
+      byEntitlement: [{ entitlementId: devAccessId, created: 2, skipped: 0 }],
       orphans: expectedOrphans,
       emptyEntitlements: [],
     });
@@ -771,22 +769,26 @@ describe("core member import: people resolution", () => {
     const grants = await db
       .selectFrom("access_grant")
       .innerJoin("person", "person.id", "access_grant.person_id")
-      .select(["person.login", "access_grant.status", "access_grant.origin"])
+      .select(["person.login", "access_grant.status", "access_grant.origin", "access_grant.level"])
+      .orderBy("person.login")
       .where("access_grant.entitlement_id", "=", String(devAccessId))
       .execute();
-    expect(grants).toEqual([{ login: "gl.dev", status: "active", origin: "import" }]);
+    expect(grants).toEqual([
+      { login: "gl.dev", status: "active", origin: "import", level: "developer" },
+      { login: "gl.guest", status: "active", origin: "import", level: "guest" },
+    ]);
 
     const skippedPeople = await db
       .selectFrom("person")
       .select("login")
-      .where("email", "in", ["gl.owner@example.com", "gl.guest@example.com"])
+      .where("email", "=", "gl.owner@example.com")
       .execute();
     expect(skippedPeople).toEqual([]);
 
     expect(await apply([devAccessId])).toEqual({
       created: 0,
-      skipped: 1,
-      byEntitlement: [{ entitlementId: devAccessId, created: 0, skipped: 1 }],
+      skipped: 2,
+      byEntitlement: [{ entitlementId: devAccessId, created: 0, skipped: 2 }],
       orphans: expectedOrphans,
       emptyEntitlements: [],
     });

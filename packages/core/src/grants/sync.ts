@@ -451,7 +451,12 @@ export async function executeSyncGrant(
       mutation = await connector.grant(
         connectorAccount,
         externalRef,
-        grant.expires_at !== null ? { expiresAt: grant.expires_at } : undefined,
+        grant.expires_at !== null || grant.level !== null
+          ? {
+              ...(grant.expires_at !== null ? { expiresAt: grant.expires_at } : {}),
+              ...(grant.level !== null ? { level: grant.level } : {}),
+            }
+          : undefined,
       );
     } catch (error) {
       await deps.onSecretRejected?.(entitlement.system_code, error);

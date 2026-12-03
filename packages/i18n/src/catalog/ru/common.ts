@@ -55,6 +55,8 @@ export const common = {
   "common.forMe": "Для себя",
   "common.reconciliation": "Сверка",
   "common.requestProgress": "Ход заявки",
+  "common.accessLevel": "Уровень доступа",
+  "common.accessLevelValue": "Уровень {level}",
   "common.duration": "Срок",
   "common.sendReminder": "Напомнить",
   "common.awaitingAccount": "ждёт учётку",

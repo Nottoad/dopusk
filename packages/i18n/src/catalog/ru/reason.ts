@@ -167,8 +167,7 @@ export const reason = {
     "Приведите настройки группы или измените их в\u00a0каталоге.",
   "reason.auth.apply_not_supported":
     "Система не\u00a0поддерживает применение настроек из\u00a0каталога.",
-  "reason.auth.access_level_mismatch":
-    "Уровень членства в\u00a0GitLab отличается от\u00a0уровня доступа в\u00a0каталоге.",
+  "reason.auth.level_not_allowed": "Этот уровень доступа вне допустимого диапазона.",
   "reason.auth.open_grant_exists": "У\u00a0сотрудника уже есть этот доступ",
   "reason.auth.protected_account": "Защищённую учётную запись менять нельзя",
   "reason.auth.no_external_account": "У\u00a0расхождения нет учётной записи в\u00a0системе",

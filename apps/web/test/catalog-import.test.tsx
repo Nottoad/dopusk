@@ -161,7 +161,7 @@ describe("@dopusk/web catalog-import groups step", () => {
 });
 
 describe("@dopusk/web catalog-import members step", () => {
-  it("renders different_level alongside other orphan reasons in preview and summary", async () => {
+  it("renders level_not_allowed alongside other orphan reasons in preview and summary", async () => {
     const orphans = [
       {
         entitlementId: 11,
@@ -179,7 +179,7 @@ describe("@dopusk/web catalog-import members step", () => {
         entitlementId: 11,
         externalId: "gl-103",
         login: "maria.owner",
-        reason: "different_level" as const,
+        reason: "level_not_allowed" as const,
       },
     ];
 
@@ -234,13 +234,13 @@ describe("@dopusk/web catalog-import members step", () => {
 
     expect(within(noEmailRow).getByText("No email")).toBeDefined();
     expect(within(disabledRow).getByText("Disabled in source")).toBeDefined();
-    expect(within(differentLevelRow).getByText("Different access level")).toBeDefined();
+    expect(within(differentLevelRow).getByText("Access level not allowed")).toBeDefined();
 
     fireEvent.click(screen.getByRole("button", { name: "Import members" }));
     const dialog = await screen.findByRole("alertdialog");
     fireEvent.click(within(dialog).getByRole("button", { name: "Import members" }));
 
     const summaryDifferentLevelRow = await screen.findByRole("row", { name: /maria\.owner/ });
-    expect(within(summaryDifferentLevelRow).getByText("Different access level")).toBeDefined();
+    expect(within(summaryDifferentLevelRow).getByText("Access level not allowed")).toBeDefined();
   });
 });

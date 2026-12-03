@@ -92,7 +92,7 @@ function renderOrphanReason(reason: ImportOrphanReason, t: TranslateFn): ReactEl
 const orphanReasonKeys = {
   disabled: "catalogImport.orphanReason.disabled",
   no_email: "catalogImport.orphanReason.no_email",
-  different_level: "catalogImport.orphanReason.different_level",
+  level_not_allowed: "catalogImport.orphanReason.level_not_allowed",
   external_member: "catalogImport.orphanReason.external_member",
 } as const;
 

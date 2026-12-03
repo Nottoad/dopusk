@@ -1247,7 +1247,7 @@ function createCatalogImportHandlers(ctx: {
             entitlementId: ent.id,
             externalId: `ext-orphan-${ent.id}-3`,
             login: "maria.owner",
-            reason: "different_level",
+            reason: "level_not_allowed",
           });
         }
       } else if (idx === 1) {

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  accessLevelSchema,
   approvalClassSchema,
   approvalDecisionSchema,
   cancelReasonSchema,
@@ -22,6 +23,7 @@ import {
 
 export const createRequestItemInputSchema = z.object({
   entitlementId: positiveIdSchema,
+  level: accessLevelSchema.optional(),
   requestedUntil: isoDatetimeSchema.optional(),
   perpetual: z.boolean().optional(),
 });
@@ -160,6 +162,7 @@ export const requestItemDetailSchema = z.object({
   }),
   kind: requestItemKindSchema,
   grantId: positiveIdSchema.optional(),
+  level: accessLevelSchema.optional(),
   requestedUntil: isoDatetimeSchema.optional(),
   status: requestItemStatusSchema,
   cancelReason: cancelReasonSchema.optional(),
@@ -218,6 +221,7 @@ const approvalQueueItemSchema = z.object({
   }),
   kind: requestItemKindSchema,
   grantId: positiveIdSchema.optional(),
+  level: accessLevelSchema.optional(),
   requestedUntil: isoDatetimeSchema.optional(),
   step: z.union([z.literal(1), z.literal(2)]),
   stepsTotal: z.union([z.literal(1), z.literal(2)]),

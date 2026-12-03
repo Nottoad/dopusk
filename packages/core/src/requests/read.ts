@@ -34,6 +34,7 @@ export interface ItemDetailRow {
   kind: string;
   grant_id: string | null;
   requested_until: Date | null;
+  level: string | null;
   status: string;
   cancel_reason: string | null;
   code: string;
@@ -76,6 +77,7 @@ async function loadItemDetailRows(db: RequestsDb, requestId: string): Promise<It
       "request_item.kind",
       "request_item.grant_id",
       "request_item.requested_until",
+      "request_item.level",
       "request_item.status",
       "request_item.cancel_reason",
       "entitlement.code",
@@ -146,6 +148,7 @@ function toItemDetail(
     kind: row.kind === "extension" ? "extension" : "grant",
     ...(row.grant_id !== null ? { grantId: Number(row.grant_id) } : {}),
     ...(row.requested_until !== null ? { requestedUntil: row.requested_until.toISOString() } : {}),
+    ...(row.level !== null ? { level: row.level } : {}),
     status: row.status as RequestItemStatus,
     ...(row.cancel_reason !== null ? { cancelReason: row.cancel_reason as CancelReason } : {}),
     stepsTotal,
