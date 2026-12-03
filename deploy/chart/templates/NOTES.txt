@@ -11,6 +11,10 @@ dopusk {{ .Chart.AppVersion }} is installed as release "{{ .Release.Name }}" in 
 {{- if .Values.httpRoute.enabled }}
    HTTPRoute hostnames:{{ if .Values.httpRoute.hostnames }}{{ range .Values.httpRoute.hostnames }} {{ . }}{{ end }}{{ else }} all hostnames of the listener{{ end }}
 {{- end }}
+{{- if and .Values.networkPolicy.enabled (not .Values.networkPolicy.api.ingress.from) }}
+   WARNING: The API NetworkPolicy has no allowed HTTP sources.
+            Set networkPolicy.api.ingress.from to allow the ingress controller or Gateway data plane to reach the panel.
+{{- end }}
 {{- else }}
    Neither ingress.enabled nor httpRoute.enabled is set, so nothing publishes the panel. To look at it from this machine:
      kubectl -n {{ $ns }} port-forward svc/{{ $fullName }}-api 8080:{{ .Values.service.port }}

@@ -1,8 +1,74 @@
 name: dopusk-full
 
+x-dopusk-config: &dopusk-config |
+  env: production
+  app:
+    baseUrl: "${DOPUSK_APP_URL:?}"
+  auth:
+    # Discovery is fetched over the compose network; Keycloak answers with the browser-facing issuer.
+    issuer: http://keycloak:8080/realms/${DOPUSK_KEYCLOAK_REALM:?}
+    clientId: "${DOPUSK_OIDC_CLIENT_ID:?}"
+    identitySystem: keycloak
+  systems:
+    - code: keycloak
+      name: Keycloak
+      type: keycloak
+      connection:
+        baseUrl: http://keycloak:8080
+        realm: "${DOPUSK_KEYCLOAK_REALM:?}"
+        clientId: "${DOPUSK_KEYCLOAK_CLIENT_ID:?}"
+        # Mirrors the roles of the imported realm: realm-admin-custom and the composites containing it.
+        forbiddenRoles:
+          realm:
+            - realm-admin-custom
+            - composite-forbidden
+            - composite-forbidden-nested
+          clients:
+            sample-app:
+              - sample-composite-forbidden
+      secrets:
+        clientSecretEnv: DOPUSK_KEYCLOAK_CLIENT_SECRET
+      mark: 0
+      reconcileCeiling: observe
+  # Participant emails go to Mailpit: plain SMTP, no authentication.
+  notify:
+    email:
+      enabled: true
+      from: noreply@example.com
+      smtp:
+        host: mailpit
+        port: 1025
+        security: none
+
+x-keycloak-setup-config: &keycloak-setup-config |
+  realm: "${DOPUSK_KEYCLOAK_REALM:?}"
+  serviceClientId: "${DOPUSK_KEYCLOAK_CLIENT_ID:?}"
+  # dopusk-admin becomes the first administrator; break-glass is the emergency account.
+  protectedUsernames: [dopusk-admin, break-glass]
+  forbiddenRealmRoles: [realm-admin-custom]
+
+x-write-config: &write-config |
+  umask 077
+  printf '%s\n' "$$2" > "$$1"
+  shift 2
+  exec dopusk "$$@"
+
+x-dopusk: &dopusk
+  image: ghcr.io/nottoad/dopusk:${DOPUSK_VERSION:?}
+  mem_limit: 512m
+  read_only: true
+  security_opt:
+    - no-new-privileges:true
+  cap_drop: [ALL]
+  tmpfs:
+    - /tmp
+  # Inline Compose configs require a writable root. Write the interpolated config to tmpfs.
+  entrypoint: ["/bin/sh", "-ec", *write-config, "dopusk", "/tmp/config.yaml", *dopusk-config]
+
 services:
   postgres:
     image: postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+    mem_limit: 512m
     restart: unless-stopped
     environment:
       POSTGRES_USER: dopusk
@@ -24,6 +90,7 @@ services:
 
   mailpit:
     image: axllent/mailpit:v1.34.0@sha256:23a2ef85bc50853ab3093645d1d64679afd8887e89da5e48a88940c172591a4e
+    mem_limit: 128m
     restart: unless-stopped
     ports:
       # The web UI on the loopback of the host; SMTP stays inside the network.
@@ -37,6 +104,7 @@ services:
 
   keycloak:
     image: quay.io/keycloak/keycloak:26.8.2@sha256:7e66a96e4739239070aeaf72e4c5decf0f7f682cfc725b9f7ea2b336eaba38b3
+    mem_limit: 1536m
     # Development mode: this stack is a demo on one host, not a production identity provider.
     command: ["start-dev", "--import-realm"]
     restart: unless-stopped
@@ -72,50 +140,50 @@ services:
       start_period: 15s
 
   migrate:
-    image: ghcr.io/nottoad/dopusk:${DOPUSK_VERSION:?}
+    <<: *dopusk
     command: ["migrate"]
     restart: "no"
     environment:
-      DOPUSK_CONFIG: /etc/dopusk/config.yaml
+      DOPUSK_CONFIG: /tmp/config.yaml
       DOPUSK_DATABASE_URL: postgres://dopusk:${DOPUSK_DB_OWNER_PASSWORD:?}@postgres:5432/dopusk
       DOPUSK_BOOTSTRAP_ADMIN: ${DOPUSK_BOOTSTRAP_ADMIN:?}
-    configs:
-      - source: dopusk-config
-        target: /etc/dopusk/config.yaml
     depends_on:
       postgres:
         condition: service_healthy
 
   keycloak-setup:
-    image: ghcr.io/nottoad/dopusk:${DOPUSK_VERSION:?}
-    # In the entrypoint, so that `docker compose run --rm keycloak-setup --dry-run` passes the flag.
-    entrypoint: ["dopusk", "keycloak-setup"]
+    <<: *dopusk
+    # Keep the subcommand in the entrypoint so `docker compose run --rm keycloak-setup --dry-run` works.
+    entrypoint:
+      [
+        "/bin/sh",
+        "-ec",
+        *write-config,
+        "dopusk",
+        "/tmp/keycloak-setup.yaml",
+        *keycloak-setup-config,
+        "keycloak-setup",
+      ]
     restart: "no"
     environment:
       DOPUSK_KC_SETUP_BASE_URL: http://keycloak:8080
       DOPUSK_KC_SETUP_ADMIN_USER: ${KEYCLOAK_ADMIN_USER:?}
       DOPUSK_KC_SETUP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?}
-      DOPUSK_KC_SETUP_CONFIG: /etc/dopusk/keycloak-setup.yaml
-    configs:
-      - source: keycloak-setup-config
-        target: /etc/dopusk/keycloak-setup.yaml
+      DOPUSK_KC_SETUP_CONFIG: /tmp/keycloak-setup.yaml
     depends_on:
       keycloak:
         condition: service_healthy
 
   api:
-    image: ghcr.io/nottoad/dopusk:${DOPUSK_VERSION:?}
+    <<: *dopusk
     command: ["api"]
     restart: unless-stopped
     environment:
-      DOPUSK_CONFIG: /etc/dopusk/config.yaml
+      DOPUSK_CONFIG: /tmp/config.yaml
       DOPUSK_DATABASE_URL: postgres://dopusk_app:${DOPUSK_DB_APP_PASSWORD:?}@postgres:5432/dopusk
       DOPUSK_BOOTSTRAP_ADMIN: ${DOPUSK_BOOTSTRAP_ADMIN:?}
       DOPUSK_AUTH_SECRET: ${DOPUSK_AUTH_SECRET:?}
       DOPUSK_OIDC_CLIENT_SECRET: ${DOPUSK_OIDC_CLIENT_SECRET:?}
-    configs:
-      - source: dopusk-config
-        target: /etc/dopusk/config.yaml
     ports:
       # Plain HTTP on the loopback of the host; this demo does not terminate TLS.
       - "127.0.0.1:${DOPUSK_HTTP_PORT:-3000}:3000"
@@ -138,17 +206,14 @@ services:
       start_period: 5s
 
   worker:
-    image: ghcr.io/nottoad/dopusk:${DOPUSK_VERSION:?}
+    <<: *dopusk
     command: ["worker"]
     restart: unless-stopped
     environment:
-      DOPUSK_CONFIG: /etc/dopusk/config.yaml
+      DOPUSK_CONFIG: /tmp/config.yaml
       DOPUSK_WORKER_PORT: "3001"
       DOPUSK_DATABASE_URL: postgres://dopusk_app:${DOPUSK_DB_APP_PASSWORD:?}@postgres:5432/dopusk
       DOPUSK_KEYCLOAK_CLIENT_SECRET: ${DOPUSK_KEYCLOAK_CLIENT_SECRET:?}
-    configs:
-      - source: dopusk-config
-        target: /etc/dopusk/config.yaml
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -171,7 +236,8 @@ services:
       start_period: 5s
 
   prometheus:
-    image: prom/prometheus:v3.16.0
+    image: prom/prometheus:v3.16.0@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06
+    mem_limit: 512m
     command:
       - "--config.file=/etc/prometheus/prometheus.yml"
       - "--storage.tsdb.path=/prometheus"
@@ -181,9 +247,16 @@ services:
     volumes:
       - ./prometheus:/etc/prometheus:ro
       - prometheus_data:/prometheus
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9090/-/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 5s
 
   grafana:
-    image: grafana/grafana:13.3.2
+    image: grafana/grafana:13.3.2@sha256:81556409ba48b2b922e0adb69a2511337d8ba7578f11962eefa6149a2d815101
+    mem_limit: 768m
     restart: unless-stopped
     environment:
       GF_SECURITY_ADMIN_USER: admin
@@ -196,56 +269,16 @@ services:
       - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
       - grafana_data:/var/lib/grafana
     depends_on:
-      - prometheus
+      prometheus:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/api/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
 
 configs:
-  dopusk-config:
-    content: |
-      env: production
-      app:
-        baseUrl: "${DOPUSK_APP_URL:?}"
-      auth:
-        # Discovery is fetched over the compose network; Keycloak answers with the browser-facing issuer.
-        issuer: http://keycloak:8080/realms/${DOPUSK_KEYCLOAK_REALM:?}
-        clientId: "${DOPUSK_OIDC_CLIENT_ID:?}"
-        identitySystem: keycloak
-      systems:
-        - code: keycloak
-          name: Keycloak
-          type: keycloak
-          connection:
-            baseUrl: http://keycloak:8080
-            realm: "${DOPUSK_KEYCLOAK_REALM:?}"
-            clientId: "${DOPUSK_KEYCLOAK_CLIENT_ID:?}"
-            # Mirrors the roles of the imported realm: realm-admin-custom and the composites containing it.
-            forbiddenRoles:
-              realm:
-                - realm-admin-custom
-                - composite-forbidden
-                - composite-forbidden-nested
-              clients:
-                sample-app:
-                  - sample-composite-forbidden
-          secrets:
-            clientSecretEnv: DOPUSK_KEYCLOAK_CLIENT_SECRET
-          mark: 0
-          reconcileCeiling: observe
-      # Participant emails go to Mailpit: plain SMTP, no authentication.
-      notify:
-        email:
-          enabled: true
-          from: noreply@example.com
-          smtp:
-            host: mailpit
-            port: 1025
-            security: none
-  keycloak-setup-config:
-    content: |
-      realm: "${DOPUSK_KEYCLOAK_REALM:?}"
-      serviceClientId: "${DOPUSK_KEYCLOAK_CLIENT_ID:?}"
-      # dopusk-admin becomes the first administrator; break-glass is the emergency account.
-      protectedUsernames: [dopusk-admin, break-glass]
-      forbiddenRealmRoles: [realm-admin-custom]
   keycloak-realm:
     # The realm fixture of the local stand (deploy/compose/keycloak/realm-fixture.json) with the
     # addresses, the IDs and the secrets from .env.

@@ -18,7 +18,7 @@ The image is published for `linux/amd64` and `linux/arm64`; the stack runs on Ap
 
 ## Prerequisites
 
-- Docker with Compose v2.23.1 or newer (the project uses inline `configs.content`).
+- Docker with Compose v2.23.1 or newer (the project uses inline `configs.content`). Allow about 4 GiB of RAM for the demo.
 - Access to `ghcr.io`: the image is public, no login is needed.
 - Free ports on the loopback, by default `3000` panel, `8080` Keycloak, `8025` Mailpit, `9090` Prometheus, `3001` Grafana.
 
@@ -26,18 +26,35 @@ The image is published for `linux/amd64` and `linux/arm64`; the stack runs on Ap
 
 1. Copy `.env.example` to `.env`, run `chmod 600 .env` and set `DOPUSK_VERSION` to a release tag. The other values are demo values: keep them for a trial. If a port is taken, change it; the panel port `DOPUSK_HTTP_PORT` and the address `DOPUSK_APP_URL` change together.
 2. Validate: `docker compose config -q` exits with `0` when every variable is set; a missing or empty one fails it with its name.
-3. Start: `docker compose up -d`. Compose starts PostgreSQL and runs `migrate`; starts Mailpit, then Keycloak, which imports the realm; runs `keycloak-setup` once Keycloak is healthy; starts `api` and `worker` after `migrate` and `keycloak-setup` have exited with `0`; starts Prometheus and Grafana. The first start takes about a minute.
+3. Start: `docker compose up -d`. Compose starts PostgreSQL and runs `migrate`; starts Mailpit, then Keycloak, which imports the realm; runs `keycloak-setup` once Keycloak is healthy; starts `api` after `migrate` succeeds and Keycloak is healthy, and starts `worker` after `migrate` and `keycloak-setup` have succeeded. Grafana starts once Prometheus is healthy. The first start takes about a minute.
 
 Run the commands in this directory. Keep `.env` out of git.
 
+The dopusk containers have read-only root filesystems. They write their generated configuration to `tmpfs` at start. The `mem_limit` values in [compose.yaml](compose.yaml) cap memory per container (512 MiB for each dopusk process and 1,536 MiB for Keycloak).
+
+## Open from another machine
+
+Run this on the machine with the browser and keep the SSH session open:
+
+```sh
+ssh -N -o ExitOnForwardFailure=yes -l user \
+  -L 127.0.0.1:3000:127.0.0.1:3000 \
+  -L 127.0.0.1:8080:127.0.0.1:8080 \
+  -L 127.0.0.1:8025:127.0.0.1:8025 \
+  -L 127.0.0.1:9090:127.0.0.1:9090 \
+  -L 127.0.0.1:3001:127.0.0.1:3001 demo.example.com
+```
+
+Open <http://localhost:3000>. The panel and Keycloak must appear at the exact addresses configured on the demo host. If you changed their ports, use the configured ports on both sides of each `-L` and open `DOPUSK_APP_URL`. Forwarding Mailpit (8025), Prometheus (9090) and Grafana (3001) is optional.
+
 ## Check
 
-- `docker compose ps`: `postgres`, `mailpit`, `keycloak`, `api` and `worker` are `healthy`, `prometheus` and `grafana` are running, `migrate` and `keycloak-setup` have exited with `0`. `docker compose logs migrate` and `docker compose logs keycloak-setup` show a failure.
+- `docker compose ps`: `postgres`, `mailpit`, `keycloak`, `api`, `worker`, `prometheus` and `grafana` are `healthy`, `migrate` and `keycloak-setup` have exited with `0`. `docker compose logs migrate` and `docker compose logs keycloak-setup` show a failure.
 - `docker compose logs keycloak-setup` ends with `Verified: the service client can do what dopusk needs and none of what the setup denies.`
 - `curl -fsS http://127.0.0.1:3000/readyz` returns `200`.
 - `curl -fsS http://127.0.0.1:9090/api/v1/targets` lists `dopusk-api` and `dopusk-worker` with `"health":"up"`.
 - Grafana at `http://127.0.0.1:3001` as `admin` with `GRAFANA_ADMIN_PASSWORD`: the folder **dopusk** holds the dashboard *dopusk Operations*.
-- In the panel, "Check connection" of Keycloak is green and a snapshot arrives.
+- In **Systems**, run **Test connection** for Keycloak. Once it shows **Connected**, select **Refresh snapshot** and wait for the snapshot time to appear.
 
 ## First sign-in
 
@@ -67,7 +84,7 @@ The emergency commands run with `docker compose exec api dopusk admin <command>`
 - Exit `1`: a call to Keycloak failed; the log names the step. Run `docker compose up -d` again once Keycloak answers.
 - Exit `2`: the realm is in a state the setup refuses, for example the service account holds a `realm-management` role beyond `view-realm`. The log names the reason; `docker compose up -d` fails and `worker` stays stopped until the realm is fixed and the command is run again.
 - Exit `3`: the configuration is written but a probe found the service client less restricted than required; the log marks the probe `FAIL`.
-- After a dopusk administrator is added or removed, add or remove the account in `protectedUsernames` of `keycloak-setup-config` in [`compose.yaml`](compose.yaml) and run `docker compose up -d`. The plan without changes: `docker compose run --rm keycloak-setup --dry-run`.
+- After a dopusk administrator is added or removed, add or remove the account in `protectedUsernames` of `x-keycloak-setup-config` in [`compose.yaml`](compose.yaml) and run `docker compose up -d`. The plan without changes: `docker compose run --rm keycloak-setup --dry-run`.
 
 ## Observability
 
@@ -111,4 +128,6 @@ There is none: this demo serves the panel, Keycloak, Mailpit, Prometheus and Gra
 
 ## Configuration
 
-The configuration file of dopusk is the `content` of `dopusk-config` in [`compose.yaml`](compose.yaml); the keys are in the [settings reference](../../../docs/INSTALL.md#settings-reference). The stack has one system, Keycloak, in `observe`; the participant emails go to Mailpit. By default no notification channel is configured and GitLab is not connected.
+Edit the dopusk configuration in `x-dopusk-config` and the Keycloak setup configuration in `x-keycloak-setup-config` in [`compose.yaml`](compose.yaml). When upgrading from a version that used `configs.dopusk-config` and `configs.keycloak-setup-config`, move your edits to those blocks and update any custom entrypoints to write the files on the `/tmp` tmpfs. The dopusk configuration is now read from `/tmp/config.yaml`; see the [settings reference](../../../docs/INSTALL.md#settings-reference) for its keys.
+
+The stack has one system, Keycloak, in `observe`. Participant emails go to Mailpit. By default no notification channel is configured and GitLab is not connected.

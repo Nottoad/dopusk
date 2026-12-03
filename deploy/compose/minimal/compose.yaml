@@ -3,6 +3,7 @@ name: dopusk
 services:
   postgres:
     image: postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+    mem_limit: 512m
     restart: unless-stopped
     environment:
       POSTGRES_USER: dopusk
@@ -25,6 +26,7 @@ services:
   migrate:
     image: ghcr.io/nottoad/dopusk:${DOPUSK_VERSION:?}
     command: ["migrate"]
+    mem_limit: 512m
     restart: "no"
     read_only: true
     security_opt:
@@ -46,6 +48,7 @@ services:
   api:
     image: ghcr.io/nottoad/dopusk:${DOPUSK_VERSION:?}
     command: ["api"]
+    mem_limit: 512m
     restart: unless-stopped
     read_only: true
     security_opt:
@@ -84,6 +87,7 @@ services:
   worker:
     image: ghcr.io/nottoad/dopusk:${DOPUSK_VERSION:?}
     command: ["worker"]
+    mem_limit: 512m
     restart: unless-stopped
     read_only: true
     security_opt:

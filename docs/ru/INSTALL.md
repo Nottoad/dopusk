@@ -243,12 +243,11 @@ helm upgrade --install dopusk oci://ghcr.io/nottoad/charts/dopusk --version <cha
 
 ### 5. Values
 
-Скопируйте `deploy/examples/values.example.yaml` в репозиторий инсталляции и замените каждый плейсхолдер:
+Скопируйте `deploy/chart/values.example.yaml` в репозиторий инсталляции и замените каждый плейсхолдер:
 
 | Плейсхолдер | Замените на | Ключи |
 |---|---|---|
-| `dopusk.example.com` | Публичный HTTPS-адрес панели | `app.baseUrl`, `ingress.hosts[].host`, `ingress.tls[].hosts[]` |
-| `dopusk-tls` | Secret с TLS-сертификатом панели | `ingress.tls[].secretName` |
+| `dopusk.example.com` | Публичный HTTPS-адрес панели | `app.baseUrl`, `httpRoute.hostnames[]` |
 | `admin@example.com` | Почта первого администратора | `bootstrapAdmin` |
 | `idp.example.com`, `main` | Хост и realm Keycloak | `auth.issuer`, `connection.baseUrl` и `connection.realm` системы Keycloak |
 | `dopusk-web`, `dopusk-service` | ID клиента входа и служебного клиента | `auth.clientId`, `connection.clientId` системы Keycloak |
@@ -257,7 +256,8 @@ helm upgrade --install dopusk oci://ghcr.io/nottoad/charts/dopusk --version <cha
 | `example/tooling` | Группы, которыми может управлять коннектор | `connection.scope.groups` системы GitLab |
 | `break-glass`, `dopusk-admin`, `ci-bot` | Учётные записи, защищённые от отключения | `connection.protectedAccounts` каждой системы |
 | `2027-06-01` | Дни истечения секрета служебного клиента и токена GitLab | `secretExpiresAt` каждой системы |
-| `nginx`, `ingress-nginx` | Класс и namespace ingress-контроллера инсталляции | `ingress.className`, `networkPolicy.api.ingress.from` |
+| `shared-gateway`, `gateway-system`, `https` | Имя, namespace и HTTPS-listener существующего Gateway | `httpRoute.parentRefs` |
+| `gateway-data`, `monitoring` | Namespace прокси Gateway и подов, которые собирают метрики | `networkPolicy.api.ingress.from`, `networkPolicy.metrics.from` |
 | `database`, `postgres` | Namespace и поды кластера PostgreSQL | `networkPolicy.*.database` |
 | `198.51.100.10/32`, `198.51.100.0/24` | Сети IdP, GitLab и мессенджера | `networkPolicy.api.idp`, `networkPolicy.worker.egress` |
 | `smtp.example.com`, `587`, `starttls`, `dopusk` | Хост, порт, режим TLS и учётная запись SMTP-релея | `notify.email.smtp` (см. [Почта](#почта)) |
@@ -270,13 +270,13 @@ helm upgrade --install dopusk oci://ghcr.io/nottoad/charts/dopusk --version <cha
 helm template dopusk oci://ghcr.io/nottoad/charts/dopusk --version <chart version> -f values.yaml
 ```
 
-NetworkPolicy должна знать базу и IdP: `networkPolicy.api.database`, `networkPolicy.api.idp`, `networkPolicy.worker.database` и `networkPolicy.migrate.database` принимают `podSelector`, `namespaceSelector` или `ipBlock` (для IdP `ipBlock.cidr: 198.51.100.10/32`, для базы — метки подов PostgreSQL, как в `deploy/examples/values.example.yaml`). Без любого из них `helm template` завершается ошибкой и называет ключ: chart не откатывается к «любому адресу на этом порту». Запись `ipBlock.cidr: 0.0.0.0/0` явно фиксирует этот выбор.
+NetworkPolicy должна знать базу и IdP: `networkPolicy.api.database`, `networkPolicy.api.idp`, `networkPolicy.worker.database` и `networkPolicy.migrate.database` принимают `podSelector`, `namespaceSelector` или `ipBlock` (для IdP `ipBlock.cidr: 198.51.100.10/32`, для базы — метки подов PostgreSQL, как в `deploy/chart/values.example.yaml`). Без любого из них `helm template` завершается ошибкой и называет ключ: chart не откатывается к «любому адресу на этом порту». Запись `ipBlock.cidr: 0.0.0.0/0` явно фиксирует этот выбор.
 
-`networkPolicy.api.ingress.from` решает, кто добирается до панели: ограничьте его ingress-контроллером (или data plane Gateway) и публикуйте панель только во внутренней сети. Как панель публикуется — в разделе [Публикация панели](#публикация-панели).
+Через `networkPolicy.api.ingress.from` разрешите доступ к панели подам ingress-контроллера или прокси Gateway. Через `networkPolicy.metrics.from` разрешите доступ к `/metrics` на `api` и `worker` подам, которые собирают метрики, в том числе при `metrics.serviceMonitor.enabled: true`. Пустые списки закрывают входящий трафик по этим политикам. Перед обновлением задайте источники трафика к панели и к метрикам. См. [Публикация панели](#публикация-панели).
 
 ### 6. Образ
 
-- Chart запускает `ghcr.io/nottoad/dopusk` с тегом, равным `appVersion` chart (`image.tag` пуст): один релиз содержит chart и образ одной версии.
+- При пустом `image.tag` chart запускает `ghcr.io/nottoad/dopusk` с тегом из `appVersion`. В OCI-релизе версии chart и образа совпадают. Chart из рабочего дерева по умолчанию использует образ релиза, указанного в `Chart.yaml`. При развёртывании изменений из `main` задайте в `image.tag` тег образа, собранного из той же ревизии, и при необходимости укажите `image.repository`.
 - Версии — CalVer `YYYY.M.MICRO` без `v`, например `2026.12.1`; они перечислены в GitHub Releases. Убедитесь, что образ и chart собраны этим репозиторием: `gh attestation verify oci://ghcr.io/nottoad/dopusk:<version> --repo Nottoad/dopusk --signer-workflow Nottoad/dopusk/.github/workflows/image.yml` и `gh attestation verify oci://ghcr.io/nottoad/charts/dopusk:<version> --repo Nottoad/dopusk --signer-workflow Nottoad/dopusk/.github/workflows/release.yml`.
 - Через pull-through cache реестра: задайте `image.repository` как путь образа в кэше.
 - Когда для скачивания через кэш или другое частное зеркало нужен вход, создайте Secret типа `kubernetes.io/dockerconfigjson` в namespace релиза и укажите его в `imagePullSecrets`.
@@ -295,7 +295,17 @@ helm upgrade --install dopusk oci://ghcr.io/nottoad/charts/dopusk --version <cha
   --namespace dopusk --create-namespace -f values.yaml
 ```
 
-В обоих случаях Job `migrate` выполняется до `api` и `worker` при установке и при каждом обновлении: новые поды стартуют только после миграций.
+Для установки из рабочего дерева замените ссылку на OCI и `--version <chart version>` на `./deploy/chart`. Используйте те же values и Secrets, что и при установке OCI-релиза.
+
+При `networkPolicy.enabled: true` NetworkPolicy для `migrate` создаётся до Job миграции, в том числе при первой установке или синхронизации в namespace с политикой default-deny. Исходящий трафик должен доходить до PostgreSQL и DNS. Если у PostgreSQL есть собственная политика входящего трафика, разрешите в ней доступ подам миграции. Новые поды `api` и `worker` запускаются после завершения миграции.
+
+Если миграция завершилась ошибкой, соберите логи всех попыток перед повторным запуском:
+
+```sh
+kubectl -n dopusk logs -l job-name=dopusk-migrate --prefix --tail=-1
+```
+
+У каждой попытки свой под. По умолчанию `migrate.backoffLimit` допускает три повторные попытки, а `migrate.ttlSecondsAfterFinished` сохраняет завершившуюся Job и её поды на 24 часа. Helm 4 удаляет NetworkPolicy миграции после выполнения хуков, в том числе при ошибке миграции. Job и поды доступны до истечения TTL или до следующего хука миграции Helm, который их заменит.
 
 ### 8. Первый вход
 
@@ -318,7 +328,7 @@ helm upgrade --install dopusk oci://ghcr.io/nottoad/charts/dopusk --version <cha
 
 - `GET /readyz` возвращает `200` на `api` (проба готовности); в Argo CD Application в состояниях Synced и Healthy.
 - Job `migrate` завершён.
-- В панели проверка связи («Проверить связь») для Keycloak и GitLab успешна и снимок приходит.
+- В разделе **Системы** нажмите **Проверить связь** для Keycloak и GitLab. После успешной проверки нажмите **Обновить снимок** и дождитесь появления времени снимка.
 - Администраторов двое.
 - С включённой почтой: `worker` в состоянии Ready, и тестовая заявка даёт письмо «Заявка подана» ([Почта](#почта)).
 
@@ -326,7 +336,7 @@ helm upgrade --install dopusk oci://ghcr.io/nottoad/charts/dopusk --version <cha
 
 Chart публикует Service `api` (`service.port`, по умолчанию 80). Встроены два способа, оба выключены по умолчанию и не зависят друг от друга: включите тот, что есть в кластере, или ни один, если инсталляция приносит свой объект.
 
-**Ingress** (`ingress.enabled: true`): `ingress.className`, `ingress.hosts[]`, `ingress.tls[]` как в `deploy/examples/values.example.yaml`. TLS Secret находится в namespace релиза.
+**Ingress** (`ingress.enabled: true`): `ingress.className`, `ingress.hosts[]`, `ingress.tls[]`. TLS Secret находится в namespace релиза.
 
 **Gateway API** (`httpRoute.enabled: true`): chart рендерит один `HTTPRoute` (`gateway.networking.k8s.io/v1`) в namespace релиза, который направляет `httpRoute.pathPrefix` (по умолчанию `/`) в Service `api`.
 
@@ -372,7 +382,7 @@ notify:
 ```
 
 - URL webhook — секрет: положите его под ключ `webhookUrlEnv` в Secret `worker` (или укажите `secrets.worker.connectorKeys.<VARIABLE>` на другой Secret и ключ). `api` и `migrate` его никогда не получают.
-- При ровно одном канале и отсутствии маршрутов каждое событие идёт в этот канал; с маршрутами событие без маршрута (и без `"*"`) не отправляется. Неизвестное имя канала в `routes` останавливает процессы на старте, неизвестное имя события в `routes` останавливает на старте `worker`.
+- При ровно одном канале и отсутствии маршрутов каждое событие идёт в этот канал; с маршрутами событие без маршрута (и без `"*"`) не отправляется. Helm проверяет ссылки на каналы при рендере chart. Чтобы удалить унаследованный маршрут, задайте для него `null` в файле переопределений. Неизвестное имя события в `routes` останавливает `worker` на старте.
 - `log` и `none` не требуют webhook. Добавление или удаление канала меняет конфигурацию, и поды перезапускаются при следующем обновлении; изменённый URL webhook требует перезапуска `worker` ([Операции](#операции)).
 
 Допустимые имена событий для `notify.routes` (помимо `"*"`):

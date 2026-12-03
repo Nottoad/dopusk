@@ -310,7 +310,7 @@
         "routes": {
           "type": "object",
           "propertyNames": { "minLength": 1 },
-          "additionalProperties": { "type": "string", "minLength": 1 }
+          "additionalProperties": { "type": ["string", "null"], "minLength": 1 }
         },
         "email": {
           "type": "object",
@@ -651,6 +651,13 @@
               "type": "array",
               "items": { "$ref": "#/definitions/netpolTarget" }
             }
+          }
+        },
+        "metrics": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "from": { "type": "array", "items": { "type": "object" } }
           }
         },
         "migrate": {

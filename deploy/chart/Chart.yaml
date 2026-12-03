@@ -3,7 +3,8 @@ name: dopusk
 description: Self-hosted access rights lifecycle management service
 type: application
 version: 0.1.0
-appVersion: "0.1.0"
+# Published image used by the source checkout. Release packaging sets its own appVersion.
+appVersion: "2026.12.3"
 kubeVersion: ">=1.23.0-0"
 home: https://dopusk.dev
 sources:
