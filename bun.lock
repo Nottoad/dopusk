@@ -109,6 +109,7 @@
       "name": "@dopusk/web",
       "version": "0.0.0",
       "dependencies": {
+        "@dopusk/connector-kubernetes": "workspace:*",
         "@dopusk/connector-ssh-ca": "workspace:*",
         "@dopusk/contract": "workspace:*",
         "@dopusk/i18n": "workspace:*",

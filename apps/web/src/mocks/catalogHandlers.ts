@@ -25,6 +25,11 @@ import {
 import { HttpResponse, http } from "msw";
 import { readTagFilter, tagCounts, tagValidationError } from "./catalogTags";
 import { getMockScenario } from "./controller";
+import {
+  kubernetesMockEntitlement,
+  kubernetesMockGrantId,
+  kubernetesMockLevels,
+} from "./kubernetes";
 import { getMockPersonById } from "./people";
 import { getMockActor } from "./sessionHandlers";
 
@@ -41,6 +46,7 @@ const MOCK_CATALOG_SYSTEMS: readonly SystemSummaryRef[] = [
   KEYCLOAK_SYSTEM,
   GITLAB_SYSTEM,
   SONAR_SYSTEM,
+  kubernetesMockEntitlement.system,
 ];
 
 const MOCK_PEOPLE: readonly PersonDirectoryItem[] = [
@@ -245,10 +251,22 @@ export const BASE_CATALOG_ITEMS: readonly CatalogItem[] = [
     approvalsRequired: 1,
     holdersCount: 8,
   }),
+  createCatalogItem({
+    id: kubernetesMockEntitlement.id,
+    system: kubernetesMockEntitlement.system,
+    code: kubernetesMockEntitlement.code,
+    name: kubernetesMockEntitlement.name,
+    description: kubernetesMockEntitlement.description,
+    term: kubernetesMockEntitlement.term,
+    approvalClass: kubernetesMockEntitlement.approvalClass,
+    approvalsRequired: kubernetesMockEntitlement.approvalsRequired,
+    holdersCount: kubernetesMockEntitlement.activeGrantsCount,
+  }),
 ];
 
 const GRANTS_BY_PERSON: Record<number, Record<number, { grantId: number; expiresAt?: string }>> = {
   1: {
+    [kubernetesMockEntitlement.id]: { grantId: kubernetesMockGrantId },
     12: { grantId: 101 },
     15: { grantId: 102, expiresAt: new Date(Date.now() + 8 * 86_400_000).toISOString() },
     16: { grantId: 103 },
@@ -289,12 +307,17 @@ function withCatalogAccessPolicy(
 ): CatalogItem {
   if (!detail || item.system.code !== detail.system.code) return item;
   const { level, maxLevel } = detail.externalRef;
-  const ladder: readonly string[] = gitlabImportAccessLevelSchema.options;
+  const ladder: readonly string[] =
+    item.system.code === kubernetesMockEntitlement.system.code
+      ? kubernetesMockLevels
+      : item.system.code === "gitlab"
+        ? gitlabImportAccessLevelSchema.options
+        : [];
   const maxIndex = ladder.indexOf(maxLevel ?? "");
   return {
     ...item,
     managedBy: detail.managedBy,
-    ...(item.system.code === "gitlab" && level !== undefined
+    ...(ladder.length > 0 && level !== undefined
       ? {
           defaultLevel: level,
           levels: maxIndex < 0 ? [level] : ladder.slice(0, maxIndex + 1),

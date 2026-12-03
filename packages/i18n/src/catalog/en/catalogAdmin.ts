@@ -78,6 +78,15 @@ export const catalogAdmin = {
   "catalogAdmin.form.sectionKeycloak": "Keycloak group",
   "catalogAdmin.form.sectionExternal": "External object",
   "catalogAdmin.form.sectionSsh": "SSH principal",
+  "catalogAdmin.form.sectionKubernetes": "Kubernetes access",
+  "catalogAdmin.form.kubernetesNamespace": "Namespace",
+  "catalogAdmin.form.kubernetesNamespacePick": "Choose a namespace",
+  "catalogAdmin.form.kubernetesNamespaceLocked":
+    "The namespace is fixed while access grants are active.",
+  "catalogAdmin.form.kubernetesNamespacesLoading": "Loading namespaces…",
+  "catalogAdmin.form.kubernetesNamespacesEmpty":
+    "No allowed namespaces in the snapshot. Refresh the snapshot to try again.",
+  "catalogAdmin.form.kubernetesLevelPick": "Choose a level",
   "catalogAdmin.form.sshHostGroup": "Host group",
   "catalogAdmin.form.sshLocalLogin": "Local login",
   "catalogAdmin.form.sshPrincipalFile": "Add this principal to {path} on hosts in the group.",
@@ -179,6 +188,10 @@ export const catalogAdmin = {
   "catalogAdmin.err.sshPrincipal":
     "Enter a host group and a local login using lowercase letters, digits and hyphens. The login may also contain underscores.",
   "catalogAdmin.err.sshLoginForbidden": "This local login is excluded by the SSH system settings.",
+  "catalogAdmin.err.kubernetesNamespace": "Choose a namespace allowed by the system.",
+  "catalogAdmin.err.kubernetesLevel": "Choose a default access level from the system.",
+  "catalogAdmin.err.kubernetesMaxLevel":
+    "Choose a maximum level at or above the default, or keep the default level only.",
   "catalogAdmin.err.defaultDaysPositive": "Default duration must be a positive number of days",
   "catalogAdmin.err.maxDaysPositive": "Maximum must be a positive number of days",
   "catalogAdmin.err.defaultGtMax": "Default duration must not exceed maximum",

@@ -30,6 +30,7 @@ import { canonicalCatalogTags } from "../features/catalog/catalogTags";
 import { readTagFilter, tagCounts, tagValidationError } from "./catalogTags";
 import { getMockScenario } from "./controller";
 import { demoPersonId } from "./demoPeople";
+import { kubernetesMockEntitlement, kubernetesMockSystem } from "./kubernetes";
 import { getMockPersonById } from "./people";
 import { getMockActor } from "./sessionHandlers";
 
@@ -154,11 +155,13 @@ function createInitialSystems(): AdminSystemSummary[] {
       mark: 2,
       lastCheck: { ok: true, checkedAt: MOCK_NOW, warnings: [] },
     }),
+    kubernetesMockSystem,
   ];
 }
 
 function createInitialEntitlements(): AdminEntitlementDetail[] {
   return [
+    kubernetesMockEntitlement,
     createAdminEntitlementDetail({
       id: 10,
       system: createSystemSummaryRef(),

@@ -17,10 +17,33 @@ import {
 import { HttpResponse, http } from "msw";
 import { getMockScenario } from "./controller";
 import { submitMockGrantLevel } from "./grantLevels";
+import {
+  kubernetesMockEntitlement,
+  kubernetesMockGrantId,
+  kubernetesMockPrefix,
+} from "./kubernetes";
 import { getMockGrantLevelChange } from "./requestsHandlers";
 import { getMockActor } from "./sessionHandlers";
 
 const INITIAL_ACTIVE_GRANTS: readonly MyGrant[] = [
+  {
+    id: kubernetesMockGrantId,
+    entitlement: {
+      id: kubernetesMockEntitlement.id,
+      code: kubernetesMockEntitlement.code,
+      name: kubernetesMockEntitlement.name,
+      approvalClass: kubernetesMockEntitlement.approvalClass,
+      term: kubernetesMockEntitlement.term,
+    },
+    system: kubernetesMockEntitlement.system,
+    status: "active",
+    level: kubernetesMockEntitlement.externalRef.level,
+    validFrom: MOCK_NOW,
+    approvedBy: [createSecondPersonSummary()],
+    origin: "request",
+    canExtend: false,
+    canChangeLevel: true,
+  },
   {
     id: 101,
     entitlement: {
@@ -331,6 +354,10 @@ export function createMyAccessMockHandlers(
         return {
           ...grant,
           level: level ?? grant.level,
+          ...(grant.status === "active" &&
+          grant.system.code === kubernetesMockEntitlement.system.code
+            ? { kubernetesUsername: `${kubernetesMockPrefix}demo-${getMockActor().person.id}` }
+            : {}),
           canChangeLevel:
             grant.canChangeLevel &&
             grant.status === "active" &&

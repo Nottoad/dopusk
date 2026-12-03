@@ -6,6 +6,7 @@ import { createCatalogMockHandlers } from "./catalogHandlers";
 import { getMockController } from "./controller";
 import { createDemoMockHandlers } from "./demoHandlers";
 import { createDriftDevHandlers } from "./driftHandlers";
+import { kubernetesMockHandlers } from "./kubernetes";
 import { createMetricsMockHandlers } from "./metrics";
 import { createMyAccessMockHandlers } from "./myAccessHandlers";
 import { devPeopleHandlers } from "./people";
@@ -21,6 +22,7 @@ const catalogAdminMock = createCatalogAdminMock();
 export const browserMockHandlers = [
   ...approvalsDevHandlers,
   ...createDriftDevHandlers(),
+  ...kubernetesMockHandlers,
   ...catalogAdminMock.handlers,
   ...adminDevHandlers,
   ...devPeopleHandlers,

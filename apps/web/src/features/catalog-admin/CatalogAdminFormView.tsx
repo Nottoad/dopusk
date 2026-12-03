@@ -1,3 +1,4 @@
+import { KUBERNETES_CONNECTOR_TYPE } from "@dopusk/connector-kubernetes/schema";
 import { SSH_CA_CONNECTOR_TYPE } from "@dopusk/connector-ssh-ca/schema";
 import {
   type AdminEntitlementDetail,
@@ -11,8 +12,6 @@ import {
   type PersonDirectoryItem,
   type ReconcileMode,
   reconcileModeSchema,
-  type SnapshotObject,
-  type SystemObjectsQuery,
   type TermPolicy,
   termPolicySchema,
 } from "@dopusk/contract";
@@ -56,7 +55,6 @@ import {
   retireEntitlementMutationOptions,
   setEntitlementOwnersMutationOptions,
   systemKeys,
-  systemObjectsQueryOptions,
   updateEntitlementMutationOptions,
 } from "../../services";
 import { getConnectorActionHint } from "../drift/driftHelpers";
@@ -84,7 +82,10 @@ import {
   changedCatalogTags,
   collectCatalogTags,
 } from "./CatalogTagInput";
+import { catalogSnapshotObjectsQueryOptions } from "./catalogSnapshotObjects";
 import { KeycloakGroupSection } from "./KeycloakGroupSection";
+import { KubernetesCatalogFields } from "./KubernetesCatalogFields";
+import { kubernetesCatalogIssues, kubernetesExternalRef } from "./kubernetesCatalogModel";
 import { OwnerPicker } from "./OwnerPicker";
 import { SshCatalogFields } from "./SshCatalogFields";
 import {
@@ -119,6 +120,8 @@ interface ResourceFormValues {
   clientRoles: Record<string, string[]>;
   gitlabLevel: string;
   gitlabMaxLevel: string;
+  kubernetesLevel: string;
+  kubernetesMaxLevel: string;
   managedBy: ManagedBy;
   memberRole: string;
   reconcileMode: ReconcileMode;
@@ -164,6 +167,8 @@ function buildInitialValues(
       clientRoles: {},
       gitlabLevel: "developer",
       gitlabMaxLevel: "",
+      kubernetesLevel: "",
+      kubernetesMaxLevel: "",
       managedBy: "dopusk",
       memberRole: "MEMBER",
       reconcileMode: "observe",
@@ -197,6 +202,8 @@ function buildInitialValues(
     clientRoles: kcRoles.clientRoles,
     gitlabLevel: level,
     gitlabMaxLevel: detail.externalRef.maxLevel ?? "",
+    kubernetesLevel: detail.externalRef.level ?? "",
+    kubernetesMaxLevel: detail.externalRef.maxLevel ?? "",
     managedBy: detail.managedBy,
     memberRole: detail.externalRef.memberRole === "MANAGER" ? "MANAGER" : "MEMBER",
     reconcileMode: detail.reconcileMode,
@@ -251,34 +258,12 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
   const systemType = selectedSystem?.type ?? "";
   const isSshCa = systemType === SSH_CA_CONNECTOR_TYPE;
   const sshConnection = isSshCa ? selectedSystem?.connection : undefined;
+  const isKubernetes = systemType === KUBERNETES_CONNECTOR_TYPE;
+  const kubernetesConnection = isKubernetes ? selectedSystem?.connection : undefined;
 
   const objectsQuery = useQuery({
-    queryKey: [...systemKeys.objects(effectiveSystemCode), "all"],
+    ...catalogSnapshotObjectsQueryOptions(effectiveSystemCode, isKubernetes ? "group" : undefined),
     enabled: isAdmin && Boolean(effectiveSystemCode),
-    queryFn: async ({ signal }) => {
-      const items: SnapshotObject[] = [];
-      const seenCursors = new Set<string>();
-      let query: SystemObjectsQuery | undefined;
-      for (;;) {
-        const opts = systemObjectsQueryOptions(effectiveSystemCode, query);
-        if (typeof opts.queryFn !== "function") {
-          throw new Error("systemObjectsQueryOptions.queryFn is unavailable");
-        }
-        const page = await opts.queryFn({
-          queryKey: opts.queryKey,
-          client: queryClient,
-          meta: undefined,
-          signal,
-        });
-        items.push(...page.items);
-        const next = page.nextCursor;
-        if (!next || seenCursors.has(next)) {
-          return { ...page, items, nextCursor: null };
-        }
-        seenCursors.add(next);
-        query = { cursor: next };
-      }
-    },
   });
 
   const createMutation = useMutation(createEntitlementMutationOptions());
@@ -345,12 +330,14 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
           externalObject: z
             .string()
             .trim()
-            .min(isSshCa ? 0 : 1, t("catalogAdmin.err.objectRequired")),
+            .min(isSshCa || isKubernetes ? 0 : 1, t("catalogAdmin.err.objectRequired")),
           ssh: sshCatalogFieldsSchema,
           realmRoles: z.array(z.string()),
           clientRoles: z.record(z.string(), z.array(z.string())),
           gitlabLevel: z.string(),
           gitlabMaxLevel: z.string(),
+          kubernetesLevel: z.string(),
+          kubernetesMaxLevel: z.string(),
           managedBy: managedBySchema,
           memberRole: z.enum(["MEMBER", "MANAGER"]),
           reconcileMode: reconcileModeSchema,
@@ -359,6 +346,11 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
           if (isSshCa) {
             const error = getSshCatalogError(val.ssh, sshConnection);
             if (error) ctx.addIssue({ code: "custom", path: ["ssh"], message: t(error) });
+          }
+          if (isKubernetes) {
+            for (const [field, error] of kubernetesCatalogIssues(val, kubernetesConnection)) {
+              ctx.addIssue({ code: "custom", path: [field], message: t(error) });
+            }
           }
           if (val.termPolicy === "fixed") {
             const defNum = Number(val.defaultTermDays);
@@ -392,7 +384,7 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
             }
           }
         }),
-    [isSshCa, sshConnection, t],
+    [isKubernetes, isSshCa, kubernetesConnection, sshConnection, t],
   );
 
   const initialValues = useMemo(
@@ -403,6 +395,9 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
   const buildExternalRef = (values: ResourceFormValues, systemType: string): ExternalRef => {
     if (systemType === SSH_CA_CONNECTOR_TYPE) {
       return { object: buildSshPrincipal(values.ssh) };
+    }
+    if (isKubernetes) {
+      return kubernetesExternalRef(values);
     }
     const fields = getMembershipFields(systemType);
     if (fields) {
@@ -945,6 +940,8 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
                           field.handleChange(nextSys);
                           setSelectedSystemCode(nextSys);
                           form.setFieldValue("externalObject", "");
+                          form.setFieldValue("kubernetesLevel", "");
+                          form.setFieldValue("kubernetesMaxLevel", "");
                           form.setFieldValue("ssh", splitSshPrincipal(""));
                           form.setFieldValue("realmRoles", []);
                           form.setFieldValue("clientRoles", {});
@@ -1200,9 +1197,11 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
               title={
                 isSshCa
                   ? t("catalogAdmin.form.sectionSsh")
-                  : systemType === "keycloak"
-                    ? t("catalogAdmin.form.sectionKeycloak")
-                    : t(membershipFields?.title ?? "catalogAdmin.form.sectionExternal")
+                  : isKubernetes
+                    ? t("catalogAdmin.form.sectionKubernetes")
+                    : systemType === "keycloak"
+                      ? t("catalogAdmin.form.sectionKeycloak")
+                      : t(membershipFields?.title ?? "catalogAdmin.form.sectionExternal")
               }
               actions={
                 <SnapshotData
@@ -1236,6 +1235,44 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
                       onBlur={field.handleBlur}
                       onChange={field.handleChange}
                     />
+                  )}
+                </form.Field>
+              ) : isKubernetes ? (
+                <form.Field name="externalObject">
+                  {(object) => (
+                    <form.Field name="kubernetesLevel">
+                      {(level) => (
+                        <form.Field name="kubernetesMaxLevel">
+                          {(maxLevel) => (
+                            <KubernetesCatalogFields
+                              idPrefix="catalog-admin"
+                              connection={kubernetesConnection}
+                              snapshotObjects={objectsQuery.data?.items ?? []}
+                              isLoadingObjects={objectsQuery.isLoading}
+                              namespaceLocked={mode === "edit" && activeGrantsCount > 0}
+                              object={object.state.value}
+                              level={level.state.value}
+                              maxLevel={maxLevel.state.value}
+                              objectError={
+                                serverFieldErrors.externalObject ??
+                                object.state.meta.errors[0]?.toString()
+                              }
+                              levelError={
+                                serverFieldErrors["externalRef.level"] ??
+                                level.state.meta.errors[0]?.toString()
+                              }
+                              maxLevelError={
+                                serverFieldErrors["externalRef.maxLevel"] ??
+                                maxLevel.state.meta.errors[0]?.toString()
+                              }
+                              onObjectChange={object.handleChange}
+                              onLevelChange={level.handleChange}
+                              onMaxLevelChange={maxLevel.handleChange}
+                            />
+                          )}
+                        </form.Field>
+                      )}
+                    </form.Field>
                   )}
                 </form.Field>
               ) : systemType === "keycloak" ? (
