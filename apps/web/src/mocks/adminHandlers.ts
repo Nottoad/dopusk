@@ -20,6 +20,7 @@ import {
 } from "@dopusk/contract/testing";
 import { HttpResponse, http } from "msw";
 import { getMockScenario } from "./controller";
+import { getMockPersonById } from "./people";
 
 const MOCK_PEOPLE: readonly PersonDirectoryItem[] = [
   createPersonDirectoryItem(),
@@ -198,7 +199,11 @@ export const adminDevHandlers = [
     const body = (await request.json().catch(() => ({}))) as { personIds?: number[] };
     const ids = Array.isArray(body.personIds) ? body.personIds : [];
     const owners: OwnerPerson[] = ids
-      .map((id) => MOCK_PEOPLE.find((p) => p.id === id))
+      .map((id) =>
+        import.meta.env.MODE === "demo"
+          ? getMockPersonById(id)
+          : MOCK_PEOPLE.find((p) => p.id === id),
+      )
       .filter((p): p is PersonDirectoryItem => Boolean(p))
       .map((p) => ({
         id: p.id,
@@ -211,6 +216,7 @@ export const adminDevHandlers = [
   }),
 
   http.get("*/api/people", ({ request }) => {
+    if (import.meta.env.MODE === "demo") return undefined;
     if (getMockScenario() !== "default") return undefined;
     const search = new URL(request.url).searchParams;
     const q = (search.get("q") ?? "").trim().toLowerCase();

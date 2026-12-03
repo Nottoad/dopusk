@@ -8,6 +8,7 @@ import {
 } from "@dopusk/contract/testing";
 import { HttpResponse, http } from "msw";
 import { getMockScenario } from "./controller";
+import { matchesMockPersonSearch } from "./demoPeople";
 
 const CURRENT_USER_ID = "user-1";
 
@@ -247,14 +248,15 @@ export const usersStatefulHandlers = [
       if (role === "admin" || role === "user") {
         if (user.role !== role) return false;
       }
-      if (q.length > 0) {
-        const haystack = [user.name, user.email, user.person?.fullName, user.person?.login]
-          .filter(Boolean)
-          .join(" ")
-          .toLowerCase();
-        if (!haystack.includes(q)) return false;
-      }
-      return true;
+      return (
+        !q ||
+        matchesMockPersonSearch(q, {
+          name: user.name,
+          email: user.email,
+          fullName: user.person?.fullName,
+          login: user.person?.login,
+        })
+      );
     });
 
     const limitRaw = Number(url.searchParams.get("limit") ?? "50");

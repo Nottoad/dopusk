@@ -26,6 +26,8 @@ import {
 } from "@dopusk/contract/testing";
 import { type HttpHandler, HttpResponse, http } from "msw";
 import { getMockScenario } from "./controller";
+import { demoPersonId } from "./demoPeople";
+import { getMockPersonById } from "./people";
 
 function computeEffectiveMode(mode: ReconcileMode, ceiling: ReconcileMode): ReconcileMode {
   const rank: Record<ReconcileMode, number> = { off: 0, observe: 1, enforce: 2 };
@@ -638,6 +640,7 @@ export function createCatalogAdminMock(): CatalogAdminMockController {
     }),
 
     http.get("*/api/people", ({ request }) => {
+      if (import.meta.env.MODE === "demo") return undefined;
       if (getMockScenario() !== "default") return undefined;
       const url = new URL(request.url);
       const q = url.searchParams.get("q")?.trim().toLowerCase() ?? "";
@@ -1057,11 +1060,14 @@ export function createCatalogAdminMock(): CatalogAdminMockController {
       const body = (await request.json().catch(() => ({}))) as { personIds?: number[] };
       const ids = Array.isArray(body.personIds) ? body.personIds : [];
       const inherited = current.owners.filter((o) => o.inherited);
-      const inheritedIds = new Set(inherited.map((o) => o.id));
+      const inheritedIds = new Set(inherited.map((owner) => demoPersonId(owner.login, owner.id)));
       const custom: OwnerPerson[] = ids
         .filter((pid) => !inheritedIds.has(pid))
         .map((pid) => {
-          const person = MOCK_PEOPLE.find((p) => p.id === pid);
+          const person =
+            import.meta.env.MODE === "demo"
+              ? getMockPersonById(pid)
+              : MOCK_PEOPLE.find((p) => p.id === pid);
           return {
             id: pid,
             login: person?.login ?? `person.${pid}`,

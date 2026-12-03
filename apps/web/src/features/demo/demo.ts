@@ -34,6 +34,15 @@ export function readDemoPersona(): DemoPersona | undefined {
   }
 }
 
+export function readMockLocale(): Locale | undefined {
+  try {
+    const locale = window.sessionStorage.getItem(MOCK_LOCALE_KEY);
+    return locale === "ru" || locale === "en" ? locale : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** The install section of the landing page the demo is published under. */
 export function demoInstallUrl(locale: Locale): string {
   return locale === "ru" ? "/ru/#install" : "/#install";
