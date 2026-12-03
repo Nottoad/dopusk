@@ -1,3 +1,4 @@
+import { systemClock } from "@dopusk/config";
 import type {
   AdminSettings,
   CancelReason,
@@ -13,7 +14,14 @@ import type {
 import { DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT, requestItemKindSchema } from "@dopusk/contract";
 import { type RawBuilder, sql } from "kysely";
 import type { Actor } from "../actor";
+import {
+  bestCoverage,
+  coversLevel,
+  loadCoverageGraph,
+  loadCoveringGrants,
+} from "../catalog/coverage";
 import { asApprovalClass, asApprovals } from "../catalog/service";
+import type { Clock } from "../clock";
 import { AppError } from "../errors";
 import { resolveOnboardingAccountStep } from "../onboarding/status";
 import { getSettings } from "../settings";
@@ -31,6 +39,7 @@ import {
 export interface ItemDetailRow {
   id: string;
   entitlement_id: string;
+  system_id: string;
   kind: string;
   grant_id: string | null;
   requested_until: Date | null;
@@ -86,6 +95,7 @@ async function loadItemDetailRows(db: RequestsDb, requestId: string): Promise<It
       "request_item.status",
       "request_item.cancel_reason",
       "entitlement.code",
+      "entitlement.system_id",
       "entitlement.name",
       "entitlement.approval_class",
       "entitlement.approvals_required",
@@ -180,6 +190,7 @@ export async function buildRequestDetail(
   request: RequestRow,
   caller: Caller,
   identitySystemCode?: string,
+  now?: Date,
 ): Promise<RequestDetail> {
   const [persons, itemRows, approvals, settings] = await Promise.all([
     db
@@ -209,9 +220,34 @@ export async function buildRequestDetail(
     list.push(approval);
     approvalsByItem.set(approval.request_item_id, list);
   }
-  const items = itemRows.map((row) =>
-    toItemDetail(row, approvalsByItem.get(row.id) ?? [], settings, isAuthor, isOpen),
-  );
+  const pending =
+    now === undefined
+      ? []
+      : itemRows.filter((row) => row.status === "pending" && row.kind === "grant");
+  const targets = pending.map((row) => ({ id: row.entitlement_id, system_id: row.system_id }));
+  const coverage =
+    now !== undefined && targets.length > 0
+      ? await loadCoveringGrants(
+          db,
+          await loadCoverageGraph(db, [...new Set(targets.map(({ system_id }) => system_id))]),
+          targets,
+          request.beneficiary_id,
+          now,
+          settings,
+          caller,
+        )
+      : undefined;
+  const items = itemRows.map((row) => {
+    const item = toItemDetail(row, approvalsByItem.get(row.id) ?? [], settings, isAuthor, isOpen);
+    if (row.status === "pending" && row.kind === "grant") {
+      const candidates = coverage?.visible.get(row.entitlement_id);
+      const covered = bestCoverage(
+        candidates?.filter((candidate) => coversLevel(candidate, row.level)),
+      );
+      if (covered) item.covered = covered;
+    }
+    return item;
+  });
   return {
     id: Number(request.id),
     kind: request.kind as RequestKind,
@@ -310,11 +346,12 @@ export async function getRequestDetail(
   actor: Actor | null,
   id: number,
   identitySystemCode: string,
+  clock: Clock = systemClock,
 ): Promise<RequestDetail> {
   const caller = callerOf(actor);
   const request = await loadRequestRow(db, id);
   await assertCanReadRequest(db, request, caller);
-  return buildRequestDetail(db, request, caller, identitySystemCode);
+  return buildRequestDetail(db, request, caller, identitySystemCode, clock.now());
 }
 
 function pageLimit(limit: number | undefined): number {

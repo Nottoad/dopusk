@@ -1,4 +1,4 @@
-import type { AppConfig } from "@dopusk/config";
+import { type AppConfig, systemClock } from "@dopusk/config";
 import type {
   AdminCatalogItem,
   AdminCatalogListQuery,
@@ -20,11 +20,19 @@ import type { DB, DopuskDatabase, Entitlement } from "@dopusk/db";
 import { type ExpressionBuilder, type RawBuilder, type Selectable, sql } from "kysely";
 import type { Actor } from "../actor";
 import { isOwnerOfEntitlement, requireAdmin, requireAuth } from "../auth";
+import type { Clock } from "../clock";
 import { AppError } from "../errors";
 import type { RequestRow } from "../requests/common";
 import { canReadRequest } from "../requests/read";
 import { getSettings } from "../settings";
 import { applyStateOf } from "./apply-state";
+import {
+  bestCoverage,
+  type CoverTarget,
+  loadCoverageGraph,
+  loadCoveringGrants,
+  seesOthersAccess,
+} from "./coverage";
 import { externalObject } from "./external-ref";
 import { catalogAccessLevels } from "./levels";
 import { isResourceOwner, ownersByEntitlement } from "./owners";
@@ -45,6 +53,7 @@ import { normalizeTags } from "./tags";
 
 export interface CatalogReadOptions {
   config: AppConfig;
+  clock?: Clock;
 }
 
 type CatalogTable = "entitlement" | "target_system";
@@ -402,21 +411,6 @@ function markersFor(
   };
 }
 
-// Other people's access is visible to everyone, to admins, or to owners of this resource.
-function seesOthersAccess(
-  settings: AdminSettings,
-  caller: Caller,
-  owners: readonly OwnerPerson[],
-): boolean {
-  if (settings.accessVisibility === "all" || caller.isAdmin) {
-    return true;
-  }
-  return (
-    settings.accessVisibility === "owners_admins" &&
-    owners.some((owner) => owner.id === caller.personId)
-  );
-}
-
 function toSystemRef(row: SummaryRow): SystemSummaryRef {
   return {
     code: row.system_code,
@@ -482,6 +476,7 @@ export async function listCatalog(
   db: DopuskDatabase,
   actor: Actor | null,
   query: CatalogListQuery,
+  clock: Clock = systemClock,
 ): Promise<CatalogListResponse> {
   const caller = callerOf(actor);
   const recipientId = query.for ?? caller.personId;
@@ -522,9 +517,10 @@ export async function listCatalog(
             : (request) => callerReadsRequest(db, caller, request),
         ),
   ]);
+  const coverage = await catalogCoverage(db, page, recipientId, settings, caller, clock.now());
   const items = page.map((row) => {
     const owners = ownerMap.get(row.id) ?? [];
-    const item = toCatalogItem(row, owners, settings);
+    const item = { ...toCatalogItem(row, owners, settings), ...coverage(row.id) };
     if (markers === undefined) {
       return item;
     }
@@ -536,6 +532,27 @@ export async function listCatalog(
   return {
     items,
     nextCursor: hasMore && last ? encodeCursor({ name: last.name, id: last.id }) : null,
+  };
+}
+
+async function catalogCoverage(
+  db: CatalogDb,
+  rows: readonly CoverTarget[],
+  recipientId: number | null,
+  settings: AdminSettings,
+  caller: Caller,
+  now: Date,
+): Promise<(id: string) => Pick<CatalogItem, "covered" | "nameParts">> {
+  if (rows.length === 0) return () => ({});
+  const graph = await loadCoverageGraph(db, [...new Set(rows.map(({ system_id }) => system_id))]);
+  const grants =
+    recipientId === null
+      ? undefined
+      : await loadCoveringGrants(db, graph, rows, String(recipientId), now, settings, caller);
+  return (id) => {
+    const nameParts = graph.nameParts.get(id);
+    const covered = bestCoverage(grants?.visible.get(id));
+    return { ...(nameParts ? { nameParts } : {}), ...(covered ? { covered } : {}) };
   };
 }
 
@@ -567,6 +584,14 @@ export async function getCatalogItem(
       .then((count) => Number(count?.cnt ?? 0)),
     caller.personId === null ? undefined : loadMarkers(db, caller.personId, [row.id], undefined),
   ]);
+  const coverage = await catalogCoverage(
+    db,
+    [row],
+    caller.personId,
+    settings,
+    caller,
+    (options.clock ?? systemClock).now(),
+  );
   const owners = ownerMap.get(row.id) ?? [];
   const holdersVisible = seesOthersAccess(settings, caller, owners);
   const reconcileMode = asReconcileMode(row.reconcile_mode);
@@ -575,6 +600,7 @@ export async function getCatalogItem(
 
   return {
     ...toCatalogItem(row, owners, settings),
+    ...coverage(row.id),
     ...(isDraft(row) && !isPrivileged ? { tags: [] } : {}),
     ...(markers ? markersFor(markers, row.id, true) : {}),
     isRequestable: row.is_requestable,
@@ -685,17 +711,26 @@ export async function listAdminCatalog(
       page.map((row) => row.id),
     ),
   ]);
+  const coverage = await catalogCoverage(
+    db,
+    page,
+    caller.personId,
+    settings,
+    caller,
+    (options.clock ?? systemClock).now(),
+  );
   const last = page[page.length - 1];
   return {
-    items: page.map((row) =>
-      toAdminItem(
+    items: page.map((row) => ({
+      ...toAdminItem(
         row,
         ownerMap.get(row.id) ?? [],
         settings,
         states.get(row.id) ?? applyStateOf(undefined),
         options.config,
       ),
-    ),
+      ...coverage(row.id),
+    })),
     nextCursor: hasMore && last ? encodeCursor({ name: last.name, id: last.id }) : null,
   };
 }

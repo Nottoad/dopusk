@@ -65,7 +65,13 @@ export function createRequestHandlers(
     },
     "requests.get": async ({ request, params }) => {
       const actor = await deps.resolveRequestActor(request);
-      return getRequestDetail(deps.db, actor, params.id, deps.config.auth.identitySystem);
+      return getRequestDetail(
+        deps.db,
+        actor,
+        params.id,
+        deps.config.auth.identitySystem,
+        deps.clock,
+      );
     },
     "requests.cancel": async ({ request, params, body }) => {
       const actor = await deps.resolveRequestActor(request);

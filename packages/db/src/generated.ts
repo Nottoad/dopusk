@@ -174,6 +174,14 @@ export interface Entitlement {
   term_policy: Generated<string>;
 }
 
+export interface EntitlementCover {
+  covered_id: Int8;
+  created_at: Generated<Timestamp>;
+  created_by: Int8 | null;
+  entitlement_id: Int8;
+  mode: string;
+}
+
 export interface EntitlementOwner {
   assigned_at: Generated<Timestamp>;
   entitlement_id: Int8;
@@ -323,6 +331,7 @@ export interface DB {
   "dopusk_audit.chain_head": DopuskAuditChainHead;
   drift_event: DriftEvent;
   entitlement: Entitlement;
+  entitlement_cover: EntitlementCover;
   entitlement_owner: EntitlementOwner;
   external_account: ExternalAccount;
   external_object: ExternalObject;

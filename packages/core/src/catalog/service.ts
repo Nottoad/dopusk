@@ -32,6 +32,7 @@ import type { OutboxService } from "../outbox";
 import { snapshotGroupEnforceBlock } from "../reconcile/group-membership";
 import { getSettings } from "../settings";
 import { applyStateOf } from "./apply-state";
+import { coverDetails, loadCoverageGraph } from "./coverage";
 import {
   assertSnapshotRolesAllowed,
   externalObject,
@@ -349,7 +350,7 @@ export async function loadDetail(
   system: SystemRow,
   options: Pick<CatalogOptions, "config">,
 ): Promise<AdminEntitlementDetail> {
-  const [settings, owners, activeGrants, pendingItems, latestTask] = await Promise.all([
+  const [settings, owners, activeGrants, pendingItems, latestTask, coverage] = await Promise.all([
     getSettings(db),
     ownersByEntitlement(db, [row]).then((owners) => owners.get(row.id) ?? []),
     countActiveGrants(db, row.id),
@@ -367,6 +368,7 @@ export async function loadDetail(
       .orderBy("id", "desc")
       .limit(1)
       .executeTakeFirst(),
+    loadCoverageGraph(db, [row.system_id]),
   ]);
 
   const ceiling = systemCeiling(system.code, options.config);
@@ -410,6 +412,8 @@ export async function loadDetail(
     ...(row.retired_at !== null ? { retiredAt: row.retired_at.toISOString() } : {}),
     activeGrantsCount: activeGrants,
     pendingItemsCount: Number(pendingItems?.cnt ?? 0),
+    covers: coverDetails(coverage, row.id),
+    nameParts: coverage.nameParts.get(row.id),
   };
 }
 

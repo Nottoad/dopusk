@@ -447,6 +447,16 @@ export function createContractMocks(options: ContractMockOptions = {}): Contract
       return HttpResponse.json(createEntitlementOwnersResponse({ entitlementId }));
     }),
 
+    "adminEntitlements.setCovers": http.put(url("adminEntitlements.setCovers"), ({ params }) => {
+      const err = maybeScenarioError("adminEntitlements.setCovers");
+      if (err) return err;
+      const entitlementId = parsePositiveParam(params.id, 10);
+      return HttpResponse.json({
+        entitlementId,
+        covers: { includes: [], includedIn: [], removed: [] },
+      });
+    }),
+
     "adminSystems.setOwners": http.put(url("adminSystems.setOwners"), ({ params }) => {
       const err = maybeScenarioError("adminSystems.setOwners");
       if (err) return err;

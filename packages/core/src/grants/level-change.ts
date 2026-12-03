@@ -2,12 +2,13 @@ import { type ChangeGrantLevelBody, externalRefSchema, type RequestDetail } from
 import type { DopuskDatabase } from "@dopusk/db";
 import type { Actor } from "../actor";
 import { type AuditLogger, auditedTransaction } from "../audit";
+import { isBelowInherited, loadCoverageGraph, loadCoveringGrants } from "../catalog/coverage";
 import { catalogAccessLevels } from "../catalog/levels";
 import type { Clock } from "../clock";
 import { getConnectorSchema } from "../connector-schemas";
 import { AppError } from "../errors";
 import type { OutboxService } from "../outbox";
-import { requireUser } from "../requests/common";
+import { requireUser, toCaller } from "../requests/common";
 import type { AwaitingApprovalNotifier } from "../requests/notifications";
 import { stepsTotalOf } from "../requests/read";
 import { getSettings } from "../settings";
@@ -84,6 +85,35 @@ export async function requestGrantLevelChange(
         });
       }
       const settings = await getSettings(trx);
+      if (entitlement.connector_type === "gitlab") {
+        const graph = await loadCoverageGraph(trx, [entitlement.system_id]);
+        const { all, visible } = await loadCoveringGrants(
+          trx,
+          graph,
+          [entitlement],
+          grant.person_id,
+          now,
+          settings,
+          toCaller(user),
+        );
+        if (isBelowInherited(graph, entitlement.id, body.level, all.get(entitlement.id))) {
+          const canSeeLevel = isBelowInherited(
+            graph,
+            entitlement.id,
+            body.level,
+            visible.get(entitlement.id),
+          );
+          if (!canSeeLevel) {
+            throw new AppError("conflict", "The level cannot be requested for this person", {
+              reason: "request_unavailable",
+            });
+          }
+          throw new AppError("validation", "The level is below the inherited access level", {
+            reason: "level_below_inherited",
+            issues: [{ path: "level", message: "level_below_inherited" }],
+          });
+        }
+      }
       const justification = body.justification?.trim() ?? "";
       if (
         !justification &&

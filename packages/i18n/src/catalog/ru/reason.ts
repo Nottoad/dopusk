@@ -198,6 +198,11 @@ export const reason = {
   "reason.auth.apply_not_supported":
     "Система не\u00a0поддерживает применение настроек из\u00a0каталога.",
   "reason.auth.level_not_allowed": "Этот уровень доступа вне допустимого диапазона.",
+  "reason.auth.level_below_inherited": "Уровень ниже унаследованного от\u00a0родительской группы.",
+  "reason.auth.cover_self": "Позиция не\u00a0может включать саму себя.",
+  "reason.auth.cover_other_system": "Выберите позицию в\u00a0той же системе.",
+  "reason.auth.cover_has_levels": "Позиции с\u00a0уровнями нельзя связывать вручную.",
+  "reason.auth.cover_reverse_link": "Выбранная позиция уже включает эту.",
   "reason.auth.open_grant_exists": "У\u00a0сотрудника уже есть этот доступ",
   "reason.auth.protected_account": "Защищённую учётную запись менять нельзя",
   "reason.auth.no_external_account": "У\u00a0расхождения нет учётной записи в\u00a0системе",

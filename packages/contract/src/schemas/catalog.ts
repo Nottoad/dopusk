@@ -4,6 +4,8 @@ import {
   applyStateSchema,
   approvalClassSchema,
   connectorErrorReasonSchema,
+  coverageSchema,
+  coverLinkSchema,
   createListQuerySchema,
   createListResponseSchema,
   externalRefSchema,
@@ -98,6 +100,15 @@ const detailsInputSchema = z
   .max(4000)
   .refine((value) => validText(value, true));
 
+const catalogNamePartsSchema = z.object({
+  app: z.string().min(1),
+  role: z.string().min(1),
+  rank: z.number().int().positive(),
+  env: z.string().min(1).optional(),
+  team: z.string().min(1).optional(),
+});
+export type CatalogNameParts = z.infer<typeof catalogNamePartsSchema>;
+
 const catalogItemSchema = z.object({
   id: positiveIdSchema,
   system: systemSummaryRefSchema,
@@ -122,6 +133,8 @@ const catalogItemSchema = z.object({
     .optional(),
   pendingItemId: positiveIdSchema.optional(),
   pendingRequestId: positiveIdSchema.optional(),
+  covered: coverageSchema.optional(),
+  nameParts: catalogNamePartsSchema.optional(),
 });
 export type CatalogItem = z.infer<typeof catalogItemSchema>;
 
@@ -210,6 +223,8 @@ const adminCatalogItemSchema = z.object({
   revision: z.number().int().positive(),
   retired: z.boolean(),
   retiredAt: isoDatetimeSchema.optional(),
+  nameParts: catalogNamePartsSchema.optional(),
+  covered: coverageSchema.optional(),
 });
 export type AdminCatalogItem = z.infer<typeof adminCatalogItemSchema>;
 
@@ -220,7 +235,26 @@ export const adminEntitlementParamsSchema = z.object({
   id: paramIdSchema,
 });
 
+const entitlementCoversSchema = z.object({
+  includes: z.array(coverLinkSchema),
+  includedIn: z.array(coverLinkSchema),
+  removed: z.array(coverLinkSchema),
+});
+export type EntitlementCovers = z.infer<typeof entitlementCoversSchema>;
+
+export const setEntitlementCoversBodySchema = z.object({
+  entitlementIds: z.array(positiveIdSchema),
+});
+export type SetEntitlementCoversBody = z.infer<typeof setEntitlementCoversBodySchema>;
+
+export const setEntitlementCoversResponseSchema = z.object({
+  entitlementId: positiveIdSchema,
+  covers: entitlementCoversSchema,
+});
+export type SetEntitlementCoversResponse = z.infer<typeof setEntitlementCoversResponseSchema>;
+
 export const adminEntitlementDetailSchema = adminCatalogItemSchema.extend({
+  covers: entitlementCoversSchema,
   externalRef: externalRefSchema,
   defaultTermDays: z.number().int().positive().optional(),
   maxTermDays: z.number().int().positive().optional(),

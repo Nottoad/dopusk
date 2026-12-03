@@ -58,9 +58,13 @@ import {
   type RevisionBody,
   retireEntitlementResponseSchema,
   revisionBodySchema,
+  type SetEntitlementCoversBody,
+  type SetEntitlementCoversResponse,
   type SetOwnersBody,
   type SystemOwnersResponse,
   type SystemsListResponse,
+  setEntitlementCoversBodySchema,
+  setEntitlementCoversResponseSchema,
   setOwnersBodySchema,
   systemCodeParamsSchema,
   systemOwnersResponseSchema,
@@ -307,6 +311,10 @@ export interface ContractHandlers {
   "adminEntitlements.setOwners": RouteHandler<
     HandlerBaseContext & { params: { id: number }; body: SetOwnersBody },
     EntitlementOwnersResponse
+  >;
+  "adminEntitlements.setCovers": RouteHandler<
+    HandlerBaseContext & { params: { id: number }; body: SetEntitlementCoversBody },
+    SetEntitlementCoversResponse
   >;
   "adminSystems.setOwners": RouteHandler<
     HandlerBaseContext & { params: { code: string }; body: SetOwnersBody },
@@ -684,6 +692,16 @@ function registerRoutes(
         params: adminEntitlementParamsSchema,
         body: setOwnersBodySchema,
         response: withErrors(200, entitlementOwnersResponseSchema),
+      },
+    )
+    .put(
+      "/admin/entitlements/:id/covers",
+      ({ request, headers, params, body }) =>
+        getHandler("adminEntitlements.setCovers")({ request, headers, params, body }),
+      {
+        params: adminEntitlementParamsSchema,
+        body: setEntitlementCoversBodySchema,
+        response: withErrors(200, setEntitlementCoversResponseSchema),
       },
     )
     .put(

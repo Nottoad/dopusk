@@ -872,6 +872,9 @@ describe("Route access matrix over the contract", () => {
       ),
       "adminEntitlements.delete": any(`/api/admin/entitlements/${id("entDel")}`),
       "adminEntitlements.apply": any(`/api/admin/entitlements/${id("entMut")}/apply`),
+      "adminEntitlements.setCovers": any(`/api/admin/entitlements/${id("entMut")}/covers`, {
+        entitlementIds: [],
+      }),
       "adminEntitlements.setOwners": any(`/api/admin/entitlements/${id("entMut")}/owners`, {
         personIds: [Number(id("other"))],
       }),

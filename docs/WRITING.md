@@ -358,6 +358,11 @@ Source: `details.reason` on `forbidden`, `conflict`, and `unauthenticated` respo
 | `email_taken` | The email is already taken | Same |
 | `enqueue_failed` | Could not queue the action. Retry later. | Action toast |
 | `request_unavailable` | The request cannot be sent for this person | Request step 3 |
+| `level_below_inherited` | The level is below the one inherited from a parent group. | Request step 3, grant level change |
+| `cover_self` | An access item cannot include itself. | Coverage editor |
+| `cover_other_system` | Choose an access item from the same system. | Coverage editor |
+| `cover_has_levels` | Access items with levels cannot be linked manually. | Coverage editor |
+| `cover_reverse_link` | The selected access item already includes this one. | Coverage editor |
 | `cross_origin_request` | The request did not come from the panel. Open the panel at its address and retry. | Action toast, no-access page |
 
 Approver rejections carry user comments verbatim rather than system reason codes (§3.2).
@@ -441,6 +446,9 @@ Canonical equivalents for UI, notifications, and docs. Only UI copy is translate
 | грант | grant | Docs, API | Technical/API term; shown to users as `"access"` |
 | «Мои доступы» / «Заявки» | My access / Requests | Shell, Routes | |
 | держатель | holder | Resource card | `"Holders"` tab/panel |
+| уже есть через ‹A› | Already granted via ‹A› | Catalog, Request | API: `covered` |
+| входит в / включает | Included in / Includes | Resource card | Catalog links |
+| связь | link | Resource card | Sources: GitLab inheritance, naming pattern, or admin |
 | владелец (ресурса, системы) | owner | Catalog admin, Settings | `"Resource owner"`, `"System owner"`, `"inherited from system"` |
 | выдать / выдача | grant / granting | API, UI | `provisioned` item status is shown as `"Granted"` |
 | отозвать / отзыв | Revoke / revocation | My access, Cards | In-progress status: `"Revoking"` |
