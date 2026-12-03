@@ -95,22 +95,28 @@ describe("RequestDetailView approver pool display", () => {
     const englishCaption = await screen.findByText(/Decides:\s+or admins$/);
     const ownerLink = await within(englishCaption).findByRole("link", { name: OWNER.fullName });
     expect(ownerLink.getAttribute("href")).toBe(`/people/${OWNER.id}`);
+    const englishStage = within(screen.getByRole("list", { name: "Item stages" })).getByText(
+      /Waiting for access owners or admins ·$/,
+    );
+    expect(englishStage.textContent).toBe("Waiting for access owners or admins · Alice Owner");
     expect(
-      within(screen.getByRole("list", { name: "Item stages" })).getByText(
-        /Waiting for access owners or admins · Alice Owner/,
-      ),
-    ).toBeDefined();
+      within(englishStage).getByRole("link", { name: OWNER.fullName }).getAttribute("href"),
+    ).toBe(`/people/${OWNER.id}`);
 
     cleanup();
 
     await renderRequestWithApprovers({ kind: "owners_or_admins", people: [OWNER] }, "ru");
     const russianCaption = await screen.findByText(/Решает:\s+или администраторы$/);
     expect(within(russianCaption).getByRole("link", { name: OWNER.fullName })).toBeDefined();
+    const russianStage = within(screen.getByRole("list", { name: "Этапы позиции" })).getByText(
+      /Ждёт владельцев доступа или администраторов ·$/,
+    );
+    expect(russianStage.textContent).toBe(
+      "Ждёт владельцев доступа или администраторов · Alice Owner",
+    );
     expect(
-      within(screen.getByRole("list", { name: "Этапы позиции" })).getByText(
-        /Ждёт владельцев доступа или администраторов · Alice Owner/,
-      ),
-    ).toBeDefined();
+      within(russianStage).getByRole("link", { name: OWNER.fullName }).getAttribute("href"),
+    ).toBe(`/people/${OWNER.id}`);
   });
 
   it("keeps owners-only and admins-only captions distinct", async () => {

@@ -741,7 +741,7 @@ describe("@dopusk/web infinite lists pagination (#61)", () => {
     expect(screen.queryByText("Owned Page One")).toBeNull();
   });
 
-  it("shows compact owner avatars and identifies additional owners", async () => {
+  it("links the first owner and opens the resource for additional owners", async () => {
     const owners = [
       createPersonSummary({ id: 1, login: "first", fullName: "First Owner" }),
       createPersonSummary({ id: 2, login: "second", fullName: "Second Owner" }),
@@ -761,11 +761,11 @@ describe("@dopusk/web infinite lists pagination (#61)", () => {
     await screen.findByText("Access With Owners");
     const ownerCell = document.querySelector("td.catalog-owners");
     if (!(ownerCell instanceof HTMLElement)) throw new Error("Missing owners cell");
-    expect(within(ownerCell).getByText("First Owner")).toBeDefined();
-    expect(ownerCell.querySelectorAll(".avs.overlap .av").length).toBe(3);
-    expect(ownerCell.querySelector("[title]")?.getAttribute("title")).toContain("Second Owner");
-    expect(within(ownerCell).getByText("+1 more").closest("a")?.getAttribute("title")).toContain(
-      "Fourth Owner",
+    const ownerLink = within(ownerCell).getByRole("link", { name: "First Owner" });
+    expect(ownerLink.getAttribute("href")).toBe("/people/1");
+    expect(ownerLink.querySelector(".av svg")?.getAttribute("aria-hidden")).toBe("true");
+    expect(within(ownerCell).getByRole("link", { name: "+3 more" }).getAttribute("href")).toBe(
+      "/catalog/10",
     );
   });
 

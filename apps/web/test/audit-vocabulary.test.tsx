@@ -2,7 +2,12 @@ import { AUDIT_ACTIONS, AUDIT_OBJECT_TYPES, auditEventSchema } from "@dopusk/con
 import { createAuditEvent, createMeResponse } from "@dopusk/contract/testing";
 import { getCatalog, type Locale, type TranslationKey, translate } from "@dopusk/i18n";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -270,10 +275,14 @@ describe("audit vocabulary alignment", () => {
     );
 
     const qc = createQueryClient({ retry: false });
+    const router = createRouter({
+      routeTree: createRootRoute({ component: () => <HistoryTab entitlementId={10} /> }),
+      history: createMemoryHistory({ initialEntries: ["/"] }),
+    });
     render(
       <QueryClientProvider client={qc}>
         <I18nProvider initialLocale="en">
-          <HistoryTab entitlementId={10} />
+          <RouterProvider router={router} />
         </I18nProvider>
       </QueryClientProvider>,
     );
