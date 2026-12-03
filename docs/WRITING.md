@@ -507,7 +507,7 @@ as plain link labels.
 | сотрудник отключён | person offboarded | Requests, My access | Cancel/revoke reason `offboarding` |
 | не отозвано / не применён | Not revoked / Not applied | Catalog admin, Offboarding | Failure prefixes |
 | служебная учётная запись | service account | Connectors | Connector account in target system |
-| аварийный выключатель сверки | reconciliation override | Drift, Settings | `DOPUSK_RECONCILE_CEILING`; banner: `"Reconciliation is limited: …"` |
+| аварийный выключатель сверки | reconciliation override | Drift, Settings | `DOPUSK_RECONCILE_CEILING`; banner: `"Reconciliation is limited: …"`. In `observe` and `off`, an expired grant is closed in dopusk only and the system is not written; `off` also disables reconciliation. |
 
 ### Tone Rules
 
