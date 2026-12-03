@@ -1,0 +1,55 @@
+# Security hardening
+
+[English](SECURITY-HARDENING.md) | [Русский](ru/SECURITY-HARDENING.md)
+
+## Hybrid TLS 1.3
+
+Guidance checked on 2026-12-03. `X25519MLKEM768` combines X25519 with ML-KEM-768 to protect recorded traffic against later decryption. Each TLS connection negotiates its own group. Certificates still authenticate the peers, and a hybrid key exchange can use classical certificate signatures. [RFC 10024](https://www.rfc-editor.org/rfc/rfc10024)
+
+The pinned Bun 1.4.5 runtime offers `X25519MLKEM768` by default in `fetch` and `node:tls`. Outbound HTTPS requests from dopusk and its TLS connections to PostgreSQL and SMTP use the hybrid group when the peer negotiates it. Leave outbound group selection to the runtime so it can pick up updates to the defaults. Without peer support the default negotiation can use a classical group. [Bun TLS documentation](https://bun.com/docs/runtime/http/tls)
+
+### PostgreSQL
+
+Use PostgreSQL 18 or newer with a TLS library that supports the group, such as OpenSSL 3.5 or newer. With server TLS already enabled, set this in `postgresql.conf` or in the managed service's parameter group and apply the configuration. PostgreSQL 18 defaults to `X25519:prime256v1`. The two classical groups in the example preserve compatibility with clients that do not offer the hybrid group. [PostgreSQL `ssl_groups`](https://www.postgresql.org/docs/18/runtime-config-connection.html#GUC-SSL-GROUPS)
+
+```conf
+ssl_groups = 'X25519MLKEM768:X25519:prime256v1'
+```
+
+Keep certificate and hostname verification enabled. If a pooler terminates TLS, configure and verify the client-to-pooler and pooler-to-database connections independently. [Database TLS setup](INSTALL.md#1-database)
+
+### Ingress, Gateway and Keycloak
+
+Enable TLS 1.3 and allow `X25519MLKEM768` on the HTTPS listener that terminates the connection. For an NGINX TLS terminator built with OpenSSL 3.5 or newer, prefer the library defaults when they already negotiate the group. Where a custom group list is needed, use `ssl_conf_command Groups X25519MLKEM768:X25519:prime256v1;` in the relevant server block. On a compatible Envoy Gateway, the corresponding setting is `spec.tls.ecdhCurves` on the listener's `ClientTrafficPolicy`, with entries `X25519MLKEM768`, `X25519`, and `P-256`. Check the deployed proxy build and listener after applying the policy. [NGINX directives](https://nginx.org/en/docs/http/ngx_http_ssl_module.html#ssl_conf_command) · [Envoy TLS groups](https://www.envoyproxy.io/docs/envoy/latest/intro/arch_overview/security/ssl.html#post-quantum-cryptography-pqc) · [Envoy Gateway TLS policy](https://gateway.envoyproxy.io/docs/tasks/security/secure-gateways/#customize-gateway-tls-parameters)
+
+Use the same approach on the HTTPS listener in front of Keycloak when its runtime lacks hybrid TLS, as with the stock JDK 21 TLS provider. Point the browser and dopusk at the hybrid-capable listener and verify that the issuer URL still matches OIDC discovery. A proxy covers the TLS connection it terminates. Its separate link to Keycloak needs its own protection, and Keycloak continues to sign OIDC tokens with the configured realm key. [OpenJDK hybrid TLS](https://openjdk.org/jeps/527) · [Exposing the panel](INSTALL.md#exposing-the-panel)
+
+### SMTP relay
+
+Use STARTTLS on port 587 or implicit TLS on port 465 with a trusted relay certificate. Enable TLS 1.3 and the hybrid group on the relay's submission listener. For example, Postfix 3.10 with OpenSSL 3.5 or newer can leave `tls_eecdh_auto_curves` and `tls_ffdhe_auto_groups` both empty to use OpenSSL's group configuration. Verify the mode and port used by `worker`. This protects the connection to the relay. Each subsequent mail hop has its own TLS policy, and stored mail retains the message contents. [Email setup](INSTALL.md#email) · [Postfix 3.10 TLS changes](https://www.postfix.org/announcements/postfix-3.10.0.html) · [OpenSSL group defaults](https://docs.openssl.org/3.5/man3/SSL_CONF_cmd/)
+
+### Verify each endpoint
+
+Run the matching command with OpenSSL 3.5 or newer from the network path used by the client. Replace the example hostname and port with those of the endpoint. For a private CA, add `-CAfile /path/to/ca.pem`.
+
+```sh
+openssl s_client -connect access.example.com:443 -servername access.example.com \
+  -verify_hostname access.example.com -verify_return_error -tls1_3 \
+  -groups X25519MLKEM768 -brief </dev/null
+
+openssl s_client -connect db.example.com:5432 -starttls postgres \
+  -servername db.example.com -verify_hostname db.example.com -verify_return_error \
+  -tls1_3 -groups X25519MLKEM768 -brief </dev/null
+
+openssl s_client -connect smtp.example.com:587 -starttls smtp \
+  -servername smtp.example.com -verify_hostname smtp.example.com -verify_return_error \
+  -tls1_3 -groups X25519MLKEM768 -brief </dev/null
+```
+
+For implicit SMTP TLS use port 465 without `-starttls smtp`. Look for a completed TLS 1.3 handshake, successful certificate verification and `X25519MLKEM768` as the negotiated group. The restricted offer tests whether the endpoint can negotiate the group. Repeat without `-groups` to see what the OpenSSL client negotiates under its defaults, and verify the group in the actual client or server when its policy differs. [OpenSSL `s_client`](https://docs.openssl.org/3.5/man1/openssl-s_client/)
+
+## Upstream dependencies
+
+- **External HTTPS endpoints.** The server must support the group. Checks on 2026-12-03 negotiated it with the Google OAuth and Admin APIs and GitLab.com. GitHub's API and GHCR did not negotiate it with a hybrid-only offer. Check the hostname used by your installation, including any proxy or self-hosted GitLab instance.
+- **OIDC, GitHub App authentication and release attestations.** Hybrid TLS leaves token and artifact signing algorithms unchanged. OIDC signing depends on the IdP, GitHub App JWTs use RS256, and migration of GitHub artifact attestations depends on signing and verification support in GitHub and Sigstore. [Keycloak OIDC ML-DSA work](https://github.com/keycloak/keycloak/pull/50358) · [GitHub App JWTs](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-json-web-token-jwt-for-a-github-app) · [Sigstore ML-DSA tracking](https://github.com/sigstore/cosign/issues/5269)
+- **Planned SSH and VPN modules.** Keep signing algorithms configurable and rotate long-lived CA keys and certificate pins using `secretExpiresAt`. The SSH hybrid signature requires compatible OpenSSH clients and hosts. The VPN agent's hybrid TLS protects transport while its P-384 certificate authentication remains classical. Migration of agent authentication depends on Bun TLS client support for ML-DSA certificates. OpenVPN support depends on both peers' TLS libraries and on client support for new certificate algorithms. [SSH design](adr/0008-ssh-certificate-authority.md) · [VPN design](adr/0009-vpn-module.md#8-post-quantum)
