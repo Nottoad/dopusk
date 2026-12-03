@@ -13,6 +13,7 @@ import {
   PanelHeader,
   PillGroup,
   SearchIcon,
+  Skeleton,
   SkeletonRows,
   StatusBadge,
   Summary,
@@ -62,6 +63,23 @@ const columnHelper = createColumnHelper<typeof requestsTableFeatures, RequestLis
 
 function isUnfinishedStatus(status: RequestListItem["status"]): boolean {
   return status === "pending" || status === "in_progress" || status === "failed";
+}
+
+function SummarySkeleton() {
+  return (
+    <div className="summary sum-sk" aria-busy="true">
+      <div className="sum-top">
+        <Skeleton className="sum-sk-n" />
+        <Skeleton className="sum-sk-u" />
+      </div>
+      <div className="sbar">
+        <Skeleton />
+      </div>
+      <div className="sleg">
+        <Skeleton className="sum-sk-l" />
+      </div>
+    </div>
+  );
 }
 
 function RequestListTable({
@@ -545,12 +563,20 @@ export function RequestsListView({ search, onSearchChange }: RequestsListViewPro
     ((activeTab === "all" && !canSeeAll) ||
       (requestsQuery.error instanceof ApiError && requestsQuery.error.is("forbidden")));
 
+  // The slot keeps its size while the summary is pending, empty or unavailable.
+  const isSummaryPending =
+    !isForbidden && (meQuery.isLoading || isPermissionsLoading || summaryQuery.isLoading);
+  const summarySpacer = <div className="summary" />;
+  const summarySlot = isForbidden
+    ? summarySpacer
+    : (summaryBlock ?? (isSummaryPending ? <SummarySkeleton /> : summarySpacer));
+
   return (
-    <div className="stack">
+    <div className="stack summary-reserve">
       <PageHead
         title={t("requests.title")}
         lead={leadText}
-        summary={isForbidden ? undefined : summaryBlock}
+        summary={summarySlot}
         actions={
           <Link to={"/catalog" as "/"} className="btn s">
             {t("requests.requestAccess")}

@@ -213,6 +213,32 @@
     font-weight: 500;
   }
 
+  .sum-sk .sum-top {
+    min-height: var(--size-40);
+    align-items: center;
+  }
+
+  .sum-sk .sbar > .sk {
+    height: 100%;
+  }
+
+  .sum-sk .sleg {
+    min-height: var(--size-16);
+  }
+
+  .sum-sk-n {
+    width: var(--size-56);
+    height: var(--size-24);
+  }
+
+  .sum-sk-u {
+    width: var(--size-72);
+  }
+
+  .sum-sk-l {
+    width: var(--size-104);
+  }
+
   .ph-tabs {
     flex: none;
     padding: 0 var(--size-16);
@@ -271,5 +297,16 @@
       overflow-x: auto;
       scrollbar-width: none;
     }
+  }
+
+  /* Missing rows keep their height, so the head does not jump when the summary loads. */
+  .summary-reserve .summary:empty::before {
+    content: "";
+    height: var(--size-40);
+  }
+
+  .summary-reserve .summary:not(:has(.sbar))::after {
+    content: "";
+    height: calc(var(--size-6) * 2 + var(--size-16));
   }
 }
