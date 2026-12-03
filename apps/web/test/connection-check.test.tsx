@@ -2,6 +2,7 @@ import type { SystemLastCheck } from "@dopusk/contract";
 import {
   createAdminSettingsResponse,
   createAdminSystemSummary,
+  createErrorEnvelope,
   createMeResponse,
   createSetupState,
   createTaskAccepted,
@@ -119,3 +120,97 @@ describe.each([
     });
   },
 );
+
+describe("connection check request on the systems list", () => {
+  const checkAction = "Test connection";
+  const refreshAction = "Refresh snapshot: Keycloak";
+
+  function renderList(handlers: Parameters<typeof mockServer.use>) {
+    mockServer.use(
+      http.get("*/api/me", () => HttpResponse.json(createMeResponse({ role: "admin" }))),
+      http.get("*/api/admin/settings", () => HttpResponse.json(createAdminSettingsResponse())),
+      http.get("*/api/admin/setup", () => HttpResponse.json(createSetupState())),
+      http.get("*/api/admin/systems", () =>
+        HttpResponse.json({ items: [createAdminSystemSummary()] }),
+      ),
+      // The job stays queued, so the list keeps polling it.
+      http.get("*/api/tasks/901", () =>
+        HttpResponse.json(createTaskResponse({ operation: "check_connection", status: "queued" })),
+      ),
+      ...handlers,
+    );
+
+    const router = createRouter({
+      routeTree,
+      history: createMemoryHistory({ initialEntries: ["/admin/systems"] }),
+      context: { productName: "dopusk" },
+    });
+    render(
+      <QueryClientProvider client={createQueryClient({ retry: false })}>
+        <I18nProvider initialLocale="en">
+          <RouterProvider router={router} />
+        </I18nProvider>
+      </QueryClientProvider>,
+    );
+  }
+
+  function heldReply() {
+    let accept = () => {};
+    const held = new Promise<void>((resolve) => {
+      accept = resolve;
+    });
+    return { held, accept: () => accept() };
+  }
+
+  it("locks the check action from its request to the end of the job and keeps its label", async () => {
+    const reply = heldReply();
+    renderList([
+      http.post("*/api/admin/systems/keycloak/check", async () => {
+        await reply.held;
+        return HttpResponse.json(createTaskAccepted(), { status: 202 });
+      }),
+    ]);
+
+    fireEvent.click(await screen.findByRole("button", { name: checkAction }));
+    // The button remounts once it turns busy.
+    const action = () => screen.getByRole("button", { name: checkAction });
+    await waitFor(() => expect(action()).toHaveProperty("disabled", true));
+    expect(action().textContent).toBe(checkAction);
+
+    reply.accept();
+    await waitFor(() => expect(screen.getAllByText("Checking…").length).toBeGreaterThan(0));
+    expect(action()).toHaveProperty("disabled", true);
+    expect(action().textContent).toBe(checkAction);
+  });
+
+  it("locks the check action while the snapshot refresh request is in flight", async () => {
+    const reply = heldReply();
+    renderList([
+      http.post("*/api/admin/systems/keycloak/refresh", async () => {
+        await reply.held;
+        return HttpResponse.json(createTaskAccepted(), { status: 202 });
+      }),
+    ]);
+
+    fireEvent.click(await screen.findByRole("button", { name: refreshAction }));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: checkAction })).toHaveProperty("disabled", true),
+    );
+    expect(screen.queryAllByText("Checking…")).toHaveLength(0);
+    reply.accept();
+  });
+
+  it("unlocks the check action when its request fails", async () => {
+    renderList([
+      http.post("*/api/admin/systems/keycloak/check", () =>
+        HttpResponse.json(createErrorEnvelope("internal"), { status: 500 }),
+      ),
+    ]);
+
+    const check = await screen.findByRole("button", { name: checkAction });
+    fireEvent.click(check);
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: checkAction })).toHaveProperty("disabled", false),
+    );
+  });
+});

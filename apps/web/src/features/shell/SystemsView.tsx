@@ -109,9 +109,16 @@ export function SystemsView({ queryText = "", onQueryChange }: SystemsViewProps)
 
   const [checkTaskIds, setCheckTaskIds] = useState<Record<string, number>>({});
   const [refreshTaskIds, setRefreshTaskIds] = useState<Record<string, number>>({});
+  const [checkRequests, setCheckRequests] = useState<Record<string, boolean>>({});
+  const [refreshRequests, setRefreshRequests] = useState<Record<string, boolean>>({});
   const [checkResults, setCheckResults] = useState<Record<string, ConnectionCheckOutcome>>({});
   const [refreshErrors, setRefreshErrors] = useState<Record<string, JobFailure | null>>({});
   const failureText = useJobFailureText();
+
+  // One mutation serves every row, so the request in flight is tracked per system.
+  const isChecking = (code: string) => Boolean(checkRequests[code]) || Boolean(checkTaskIds[code]);
+  const isRefreshing = (code: string) =>
+    Boolean(refreshRequests[code]) || Boolean(refreshTaskIds[code]);
 
   const allSystems = systemsQuery.data?.items ?? [];
   const normalizedFilter = queryText.trim().toLowerCase();
@@ -142,6 +149,7 @@ export function SystemsView({ queryText = "", onQueryChange }: SystemsViewProps)
       delete next[sys.code];
       return next;
     });
+    setCheckRequests((prev) => ({ ...prev, [sys.code]: true }));
     checkMutation.mutate(sys.code, {
       onSuccess: (accepted) => {
         setCheckTaskIds((prev) => ({ ...prev, [sys.code]: accepted.taskId }));
@@ -153,17 +161,24 @@ export function SystemsView({ queryText = "", onQueryChange }: SystemsViewProps)
           [sys.code]: { kind: "failed", failure: { code } },
         }));
       },
+      onSettled: () => {
+        setCheckRequests((prev) => ({ ...prev, [sys.code]: false }));
+      },
     });
   };
 
   const handleRefreshSnapshot = (sys: AdminSystemSummary) => {
     setRefreshErrors((prev) => ({ ...prev, [sys.code]: null }));
+    setRefreshRequests((prev) => ({ ...prev, [sys.code]: true }));
     refreshMutation.mutate(sys.code, {
       onSuccess: (accepted) => {
         setRefreshTaskIds((prev) => ({ ...prev, [sys.code]: accepted.taskId }));
       },
       onError: () => {
         setRefreshErrors((prev) => ({ ...prev, [sys.code]: { code: "unknown" } }));
+      },
+      onSettled: () => {
+        setRefreshRequests((prev) => ({ ...prev, [sys.code]: false }));
       },
     });
   };
@@ -225,13 +240,12 @@ export function SystemsView({ queryText = "", onQueryChange }: SystemsViewProps)
       header: () => t("systems.colSnapshot"),
       cell: ({ row }) => {
         const sys = row.original;
-        const isRefreshing = Boolean(refreshTaskIds[sys.code]);
         const refreshFailure = refreshErrors[sys.code];
         return (
           <SnapshotData
             snapshotAt={sys.snapshotAt}
             snapshotMissing={sys.snapshotMissing}
-            isRefreshing={isRefreshing}
+            isRefreshing={isRefreshing(sys.code)}
             errorText={refreshFailure ? failureText(refreshFailure) : undefined}
             refreshAriaLabel={`${t("systems.refreshSnapshot")}: ${sys.name}`}
             onRefresh={() => handleRefreshSnapshot(sys)}
@@ -244,8 +258,7 @@ export function SystemsView({ queryText = "", onQueryChange }: SystemsViewProps)
       header: () => t("systems.colCheck"),
       cell: ({ row }) => {
         const sys = row.original;
-        const isChecking = Boolean(checkTaskIds[sys.code]);
-        if (isChecking) {
+        if (isChecking(sys.code)) {
           return <StatusBadge label={t("systems.checking")} tone="now" shape="progress" />;
         }
 
@@ -257,14 +270,12 @@ export function SystemsView({ queryText = "", onQueryChange }: SystemsViewProps)
       header: () => t("systems.colActions"),
       cell: ({ row }) => {
         const sys = row.original;
-        const isChecking = Boolean(checkTaskIds[sys.code]);
-        const isRefreshing = Boolean(refreshTaskIds[sys.code]);
         return (
           <span>
             <Button
               variant="secondary"
               size="sm"
-              busy={isChecking || isRefreshing}
+              busy={isChecking(sys.code) || isRefreshing(sys.code)}
               onClick={() => handleTestConnection(sys)}
             >
               {t("systems.testConnection")}
@@ -438,7 +449,7 @@ export function SystemsView({ queryText = "", onQueryChange }: SystemsViewProps)
                                   t("common.reconciliationMode", {
                                     mode: modeLabel(row.original.reconcileCeiling),
                                   }),
-                                  checkTaskIds[row.original.code] ? (
+                                  isChecking(row.original.code) ? (
                                     t("systems.checking")
                                   ) : (
                                     <ConnectionCheckStatus
