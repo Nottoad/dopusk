@@ -166,6 +166,12 @@ export const ROUTES = {
     access: "admin",
     caller: "admin",
   },
+  "adminEntitlements.setCovers": {
+    method: "PUT",
+    path: "/api/admin/entitlements/:id/covers",
+    access: "admin",
+    caller: "admin",
+  },
   "adminSystems.setOwners": {
     method: "PUT",
     path: "/api/admin/systems/:code/owners",

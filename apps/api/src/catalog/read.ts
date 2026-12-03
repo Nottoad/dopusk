@@ -9,6 +9,7 @@ import {
   listAdminCatalogTags,
   listCatalog,
   listCatalogTags,
+  setEntitlementCovers,
   setEntitlementOwners,
   setSystemOwners,
 } from "@dopusk/core";
@@ -28,6 +29,7 @@ export type CatalogReadHandlerKeys =
   | "adminCatalog.tags"
   | "adminEntitlements.get"
   | "adminEntitlements.setOwners"
+  | "adminEntitlements.setCovers"
   | "adminSystems.setOwners"
   | "catalog.get"
   | "catalog.list"
@@ -36,7 +38,7 @@ export type CatalogReadHandlerKeys =
 export function createCatalogReadHandlers(
   deps: CatalogReadHandlersDeps,
 ): Pick<ContractHandlers, CatalogReadHandlerKeys> {
-  const readOptions = { config: deps.config };
+  const readOptions = { config: deps.config, clock: deps.clock };
   const mutationOptions = () => ({
     clock: deps.clock,
     correlationId: getAuditCorrelationId(),
@@ -45,7 +47,7 @@ export function createCatalogReadHandlers(
 
   return {
     "catalog.list": async ({ request, query }) =>
-      listCatalog(deps.db, await deps.resolveRequestActor(request), query),
+      listCatalog(deps.db, await deps.resolveRequestActor(request), query, deps.clock),
     "catalog.tags": async ({ request, query }) =>
       listCatalogTags(deps.db, await deps.resolveRequestActor(request), query),
     "catalog.get": async ({ request, params }) =>
@@ -63,6 +65,14 @@ export function createCatalogReadHandlers(
       ),
     "adminEntitlements.setOwners": async ({ request, params, body }) =>
       setEntitlementOwners(
+        deps.db,
+        await deps.resolveRequestActor(request),
+        params.id,
+        body,
+        mutationOptions(),
+      ),
+    "adminEntitlements.setCovers": async ({ request, params, body }) =>
+      setEntitlementCovers(
         deps.db,
         await deps.resolveRequestActor(request),
         params.id,

@@ -58,6 +58,11 @@ export const REJECTION_REASONS = [
   "object_not_acceptable",
   "apply_not_supported",
   "level_not_allowed",
+  "level_below_inherited",
+  "cover_self",
+  "cover_other_system",
+  "cover_has_levels",
+  "cover_reverse_link",
   "open_grant_exists",
   "protected_account",
   "no_external_account",
@@ -346,6 +351,19 @@ export const ownerPersonSchema = z.object({
 export type OwnerPerson = z.infer<typeof ownerPersonSchema>;
 
 export const accessLevelSchema = z.string().min(1);
+
+export type CoverSource = z.infer<typeof coverSourceSchema>;
+
+const coverPositionSchema = z.object({ id: positiveIdSchema, name: z.string().min(1) });
+export const coverageSchema = z.object({
+  by: coverPositionSchema,
+  source: coverSourceSchema,
+  until: isoDatetimeSchema.optional(),
+  level: accessLevelSchema.optional(),
+});
+export type Coverage = z.infer<typeof coverageSchema>;
+
+export const coverLinkSchema = coverPositionSchema.extend({ source: coverSourceSchema });
 
 export const externalRefSchema = z
   .object({

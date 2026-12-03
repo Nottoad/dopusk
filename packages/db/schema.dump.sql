@@ -487,6 +487,21 @@ CREATE TABLE public.entitlement (
 
 
 --
+-- Name: entitlement_cover; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.entitlement_cover (
+    entitlement_id bigint NOT NULL,
+    covered_id bigint NOT NULL,
+    mode text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    created_by bigint,
+    CONSTRAINT entitlement_cover_check CHECK ((entitlement_id <> covered_id)),
+    CONSTRAINT entitlement_cover_mode_check CHECK ((mode = ANY (ARRAY['add'::text, 'remove'::text])))
+);
+
+
+--
 -- Name: entitlement_id_seq; Type: SEQUENCE; Schema: public; Owner: -
 --
 
@@ -1027,6 +1042,14 @@ ALTER TABLE ONLY public.drift_event
 
 
 --
+-- Name: entitlement_cover entitlement_cover_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.entitlement_cover
+    ADD CONSTRAINT entitlement_cover_pkey PRIMARY KEY (entitlement_id, covered_id);
+
+
+--
 -- Name: entitlement_owner entitlement_owner_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1301,6 +1324,13 @@ CREATE UNIQUE INDEX drift_event_open_object_uq ON public.drift_event USING btree
 
 
 --
+-- Name: entitlement_cover_covered_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX entitlement_cover_covered_idx ON public.entitlement_cover USING btree (covered_id);
+
+
+--
 -- Name: entitlement_object_uq; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -1539,6 +1569,30 @@ ALTER TABLE ONLY public.drift_event
 
 
 --
+-- Name: entitlement_cover entitlement_cover_covered_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.entitlement_cover
+    ADD CONSTRAINT entitlement_cover_covered_id_fkey FOREIGN KEY (covered_id) REFERENCES public.entitlement(id) ON DELETE CASCADE;
+
+
+--
+-- Name: entitlement_cover entitlement_cover_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.entitlement_cover
+    ADD CONSTRAINT entitlement_cover_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.person(id);
+
+
+--
+-- Name: entitlement_cover entitlement_cover_entitlement_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.entitlement_cover
+    ADD CONSTRAINT entitlement_cover_entitlement_id_fkey FOREIGN KEY (entitlement_id) REFERENCES public.entitlement(id) ON DELETE CASCADE;
+
+
+--
 -- Name: entitlement_owner entitlement_owner_entitlement_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1758,6 +1812,13 @@ GRANT USAGE ON SEQUENCE public.access_grant_id_seq TO dopusk_app;
 
 
 --
+-- Name: TABLE agent_token; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.agent_token TO dopusk_app;
+
+
+--
 -- Name: TABLE approval; Type: ACL; Schema: public; Owner: -
 --
 
@@ -1825,6 +1886,13 @@ GRANT USAGE ON SEQUENCE public.drift_event_id_seq TO dopusk_app;
 --
 
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.entitlement TO dopusk_app;
+
+
+--
+-- Name: TABLE entitlement_cover; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.entitlement_cover TO dopusk_app;
 
 
 --

@@ -1,3 +1,4 @@
+export { setEntitlementCovers } from "./covers";
 export {
   forbiddenSnapshotRoleIssues,
   loadForbiddenSnapshotRoles,

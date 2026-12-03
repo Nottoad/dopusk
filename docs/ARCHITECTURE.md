@@ -208,6 +208,10 @@ The admin API stores a shared role dictionary and ordered per-system naming patt
 
 Connector schemas can expose a pure `namingPath(object)` function. Keycloak uses its group path, Google Workspace uses the domain and group email's local part, and PostgreSQL uses the role name. The parser matches the end of the path with literal separators and up to four named parts. The first match wins. A position with a connector-level ladder is skipped. Positions with the same preceding path, pattern, application, environment and team are grouped together. Each higher rank covers every lower rank within that group. Equal ranks have no link.
 
+Coverage combines GitLab ancestry, inferred naming links, and manual links within a system. The `entitlement_cover` table stores manual additions and suppressions, keyed by the covering and covered entitlements. A suppression applies to an inferred naming link. Each endpoint cascades on entitlement deletion. Manual replacement is serialized with hierarchy settings updates and records the change in the audit log in the same transaction. The links describe direct coverage pairs.
+
+Coverage of a recipient is calculated from active, unexpired grants on the covering entitlements, including retired positions with active grants. Catalog and request reads check visibility using owners of the covering entitlement. New requests may include covered access. A visible grant covering the selected level for the full requested term requires justification. GitLab inheritance sets a minimum request and grant-change level. The audit event `request.sent` captures the covering entitlement at submission. Manual and naming links affect catalog and request behavior. Reconciliation follows the connector's own membership data.
+
 The admin preview compares proposed and saved name-based relationships in a read-only database transaction. It includes retired positions because their grants can still be active. Relationships are computed from the current catalog and settings. This preview leaves reconciliation, grants and requests untouched.
 
 ### MVP Connectors

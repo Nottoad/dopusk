@@ -4,6 +4,7 @@ import type {
   CancelCommentBody,
   CancelReason,
   CatalogTerm,
+  Coverage,
   CreateRequestBody,
   CreateRequestItemInput,
   RequestDetail,
@@ -24,6 +25,14 @@ import {
   flushTransactionAuditLogs,
 } from "../audit";
 import { recalculateRequestStatuses } from "../catalog";
+import {
+  bestCoverage,
+  coversLevel,
+  coversTerm,
+  isBelowInherited,
+  loadCoverageGraph,
+  loadCoveringGrants,
+} from "../catalog/coverage";
 import { resolveRequestedLevel } from "../catalog/levels";
 import { toTerm } from "../catalog/service";
 import type { Clock } from "../clock";
@@ -79,7 +88,7 @@ interface PreparedItem {
 
 interface ItemConflict {
   index: number;
-  reason: "open_grant_exists" | "already_requested";
+  reason: "open_grant_exists" | "already_requested" | "level_below_inherited";
   reference: { index: number; entitlementId: number; grantId?: number; pendingItemId?: number };
 }
 
@@ -278,7 +287,8 @@ export async function createRequest(
       }
 
       const entitlementIds = prepared.map((item) => item.entitlement.id);
-      const [grants, pendingItems] = await Promise.all([
+      const positions = prepared.map(({ entitlement }) => entitlement);
+      const [grants, pendingItems, graph] = await Promise.all([
         trx
           .selectFrom("access_grant")
           .select(["id", "entitlement_id"])
@@ -294,7 +304,20 @@ export async function createRequest(
           .where("request_item.status", "=", "pending")
           .where("request_item.entitlement_id", "in", entitlementIds)
           .execute(),
+        loadCoverageGraph(trx, [...new Set(positions.map(({ system_id }) => system_id))]),
       ]);
+      const coverage = await loadCoveringGrants(
+        trx,
+        graph,
+        positions,
+        beneficiaryId,
+        now,
+        settings,
+        caller,
+      );
+      const visibleCoverage = new Map<number, Coverage>();
+      const auditCoverage = new Map<number, Coverage>();
+      let requiresCoverageJustification = false;
       const conflicts: ItemConflict[] = [];
       for (const item of prepared) {
         const entitlementId = item.entitlement.id;
@@ -320,6 +343,28 @@ export async function createRequest(
               pendingItemId: Number(pending.id),
             },
           });
+        } else if (
+          isBelowInherited(graph, entitlementId, item.level, coverage.all.get(entitlementId))
+        ) {
+          conflicts.push({
+            index: item.index,
+            reason: "level_below_inherited",
+            reference: { index: item.index, entitlementId: Number(entitlementId) },
+          });
+        }
+
+        const applicable = (coverage.all.get(entitlementId) ?? []).filter((candidate) =>
+          coversLevel(candidate, item.level),
+        );
+        const visible = (coverage.visible.get(entitlementId) ?? []).filter((candidate) =>
+          coversLevel(candidate, item.level),
+        );
+        const covered = bestCoverage(applicable);
+        const shown = bestCoverage(visible);
+        if (covered) auditCoverage.set(Number(entitlementId), covered);
+        if (shown) visibleCoverage.set(Number(entitlementId), shown);
+        if (visible.some((candidate) => coversTerm(candidate, item.requestedUntil))) {
+          requiresCoverageJustification = true;
         }
       }
       if (conflicts.length > 0) {
@@ -329,13 +374,18 @@ export async function createRequest(
             reason: "request_unavailable",
           });
         }
-        throw new AppError("conflict", "Recipient already has requested access", {
+        throw new AppError("conflict", "Requested access conflicts with the recipient's access", {
           reason: conflicts[0]?.reason,
           issues: conflicts.map((conflict) => ({
-            path: `items.${conflict.index}.entitlementId`,
+            path: `items.${conflict.index}.${conflict.reason === "level_below_inherited" ? "level" : "entitlementId"}`,
             message: conflict.reason,
           })),
           items: conflicts.map((conflict) => conflict.reference),
+        });
+      }
+      if (justification === "" && requiresCoverageJustification) {
+        throw new AppError("validation", "Justification is required", {
+          issues: [{ path: "justification", message: "Justification is required" }],
         });
       }
 
@@ -372,6 +422,7 @@ export async function createRequest(
       const insertedByEntitlement = new Map(items.map((item) => [item.entitlement_id, item]));
       const notifiable = prepared.map((item) => ({
         id: insertedByEntitlement.get(item.entitlement.id)?.id ?? "",
+        entitlementId: Number(item.entitlement.id),
         entitlementName: item.entitlement.name,
         requestedUntil: item.requestedUntil,
         stepsTotal: stepsTotalOf(item.entitlement, settings),
@@ -383,11 +434,24 @@ export async function createRequest(
         details: {
           beneficiaryId: Number(beneficiaryId),
           personName: beneficiary.full_name,
-          items: notifiable.map((item) => ({
-            itemId: Number(item.id),
-            entitlementName: item.entitlementName,
-            requestedUntil: item.requestedUntil?.toISOString() ?? null,
-          })),
+          items: notifiable.map((item) => {
+            const cover = auditCoverage.get(item.entitlementId);
+            return {
+              itemId: Number(item.id),
+              entitlementName: item.entitlementName,
+              requestedUntil: item.requestedUntil?.toISOString() ?? null,
+              ...(cover
+                ? {
+                    coveredBy: {
+                      entitlementId: cover.by.id,
+                      entitlementName: cover.by.name,
+                      source: cover.source,
+                      ...(cover.until ? { until: cover.until } : {}),
+                    },
+                  }
+                : {}),
+            };
+          }),
         },
       });
       const automatic = await autoApproveOwnerRequest(
@@ -432,14 +496,16 @@ export async function createRequest(
         );
       }
 
-      return {
-        result: await buildRequestDetail(
-          trx,
-          automatic.decidedItemIds.size > 0 ? await lockRequestRow(trx, request.id) : request,
-          caller,
-        ),
-        audits: [receipt, ...automatic.receipts],
-      };
+      const result = await buildRequestDetail(
+        trx,
+        automatic.decidedItemIds.size > 0 ? await lockRequestRow(trx, request.id) : request,
+        caller,
+      );
+      for (const item of result.items) {
+        const covered = visibleCoverage.get(item.entitlement.id);
+        if (covered && item.status === "pending") item.covered = covered;
+      }
+      return { result, audits: [receipt, ...automatic.receipts] };
     },
   );
 }

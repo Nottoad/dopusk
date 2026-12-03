@@ -142,6 +142,12 @@ When creating (`/admin/catalog/new`) or editing (`/admin/catalog/:id`) a resourc
 
 For PostgreSQL targets in `jit` mode, set a fixed duration in days. The first grant enables sign-in. Revoking the last direct membership in the access group list disables sign-in and terminates the open sessions. The account and its `accountRoles` authentication memberships persist for the next grant.
 
+### Coverage between access items
+
+GitLab group grants cover subgroups and projects at the inherited level. For systems with naming patterns, higher roles in the same group of names cover lower roles. Review the hierarchy preview before enabling patterns. An active grant on a retired access item can still provide coverage.
+
+The [administrative entitlement API](API.md#catalog) lists which items an access item includes, which include it, and which inferred links an admin removed. An admin can replace the name-based and manual links between items in the same system without access-level ladders. GitLab ancestry is read-only. Requests for covered access are allowed. A visible grant that covers the whole requested term requires justification, and GitLab requests must meet the inherited level. Other people's coverage markers follow the setting for viewing holders of the covering access item.
+
 ### Lifecycle: apply, retire, restore, delete
 
 - If applying a Keycloak resource fails (`Not applied`), inspect the reason shown on the resource and click **Retry** after fixing the cause.
