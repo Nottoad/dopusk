@@ -118,7 +118,7 @@ So dopusk.dev is the latest release plus the site changes merged into `main` sin
 
 The maintainer configures this in the organization and repository settings:
 
-- **Release app.** An organization GitHub App with one repository permission, Contents: Read and write, and no webhook, installed on this repository only. In the `release` environment, its App ID goes to the variable `RELEASE_APP_ID` and its private key to the secret `RELEASE_APP_PRIVATE_KEY`.
+- **Release app.** An organization GitHub App with one repository permission, Contents: Read and write, and no webhook, installed on this repository only. In the `release` environment, set the variable `RELEASE_APP_CLIENT_ID` to the **Client ID** from the app's settings before running the updated workflow. The app's private key goes to the secret `RELEASE_APP_PRIVATE_KEY`.
 - **`release` environment.** Required reviewer: the maintainer. Deployment branches: `main` and `release/*`.
 - **`github-pages` environment.** Deployment branches and tags: branch `main` (push and manual runs) and tag `v*` (release runs). No required reviewers: a release is already approved, and a push to `main` is a merged pull request.
 - **Tag rulesets.**
@@ -129,6 +129,8 @@ The maintainer configures this in the organization and repository settings:
 - **Chart package.** Keep `charts/dopusk` public so anyone can install a published release. If the package needs to be set up again, set its visibility to public in Packages → `charts/dopusk` → Package settings, link the repository and inherit its access.
 
 ## Verifying a release
+
+The workflows publish signed provenance to GitHub and GHCR. They skip the optional storage records used by the organization's Linked Artifacts page.
 
 Anyone can check that an image or a chart was built by this repository from the commit of the release:
 
