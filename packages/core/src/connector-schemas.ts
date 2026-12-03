@@ -14,6 +14,12 @@ import {
   createPostgresConnectorSchema,
   POSTGRES_CONNECTOR_SCHEMA,
 } from "@dopusk/connector-postgres/schema";
+import {
+  createHeadscaleConnectorSchema,
+  createTailscaleConnectorSchema,
+  HEADSCALE_CONNECTOR_SCHEMA,
+  TAILSCALE_CONNECTOR_SCHEMA,
+} from "@dopusk/connector-tailscale/schema";
 
 interface SchemaRegistration {
   readonly schema: ConnectorSchema;
@@ -34,6 +40,14 @@ const registrations = new Map<string, SchemaRegistration>([
   [
     POSTGRES_CONNECTOR_SCHEMA.type,
     { schema: POSTGRES_CONNECTOR_SCHEMA, forConnection: createPostgresConnectorSchema },
+  ],
+  [
+    TAILSCALE_CONNECTOR_SCHEMA.type,
+    { schema: TAILSCALE_CONNECTOR_SCHEMA, forConnection: createTailscaleConnectorSchema },
+  ],
+  [
+    HEADSCALE_CONNECTOR_SCHEMA.type,
+    { schema: HEADSCALE_CONNECTOR_SCHEMA, forConnection: createHeadscaleConnectorSchema },
   ],
 ]);
 

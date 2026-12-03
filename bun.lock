@@ -304,6 +304,7 @@
         "@dopusk/connector-keycloak": "workspace:*",
         "@dopusk/connector-kit": "workspace:*",
         "@dopusk/connector-postgres": "workspace:*",
+        "@dopusk/connector-tailscale": "workspace:*",
         "@dopusk/contract": "workspace:*",
         "@dopusk/db": "workspace:*",
         "@dopusk/observability": "workspace:*",
