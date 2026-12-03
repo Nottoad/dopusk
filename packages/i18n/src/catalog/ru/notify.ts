@@ -82,7 +82,8 @@ export const notify = {
   "reason.connector.smtp_unavailable": "SMTP-сервер недоступен",
   "reason.connector.smtp_rejected": "SMTP-сервер отклонил письмо",
   "reason.connector.smtp_auth_failed": "SMTP-сервер отклонил учётные данные",
-  "reason.connector.smtp_not_configured": "отправка через SMTP отключена или настроена с\u00a0ошибкой",
+  "reason.connector.smtp_not_configured":
+    "отправка через SMTP отключена или настроена с\u00a0ошибкой",
   "reason.connector.recipient_unavailable": "у\u00a0получателя нет действительного адреса почты",
   "reason.connector.vpn_endpoint_unknown": "точка VPN отсутствует или настроена не\u00a0полностью",
   "reason.connector.vpn_address_pool_exhausted": "в\u00a0пуле VPN нет свободных адресов",
