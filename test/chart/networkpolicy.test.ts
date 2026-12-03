@@ -6,14 +6,15 @@ const EXAMPLE_VALUES = new URL("../../deploy/examples/values.example.yaml", impo
   .pathname;
 
 interface Rule {
+  from?: unknown[];
   to?: unknown[];
   ports?: Array<{ port: number }>;
 }
 
 interface Policy {
   kind: string;
-  metadata: { name: string };
-  spec: { egress: Rule[] };
+  metadata: { name: string; annotations?: Record<string, string> };
+  spec: { egress: Rule[]; ingress: Rule[]; podSelector: { matchLabels: Record<string, string> } };
 }
 
 type Values = Record<string, unknown>;
@@ -36,13 +37,16 @@ function helm(values: Values, extraArgs: string[] = []) {
   return { code: res.exitCode, stdout: res.stdout.toString(), stderr: res.stderr.toString() };
 }
 
-function policies(stdout: string): Policy[] {
+function documents(stdout: string): unknown[] {
   return stdout
     .split(/^---$/m)
     .map((part) => part.trim())
     .filter((part) => part !== "")
-    .map((part) => Bun.YAML.parse(part) as Policy)
-    .filter((doc) => doc.kind === "NetworkPolicy");
+    .map((part) => Bun.YAML.parse(part));
+}
+
+function policies(stdout: string): Policy[] {
+  return (documents(stdout) as Policy[]).filter((doc) => doc.kind === "NetworkPolicy");
 }
 
 describe("chart: NetworkPolicy peers", () => {
@@ -72,7 +76,11 @@ describe("chart: NetworkPolicy peers", () => {
         .filter((rule) => rule.ports?.some((p) => p.port === 5432))
         .map((rule) => `${policy.metadata.name}:${(rule.to ?? []).length}`),
     );
-    expect(databaseRules.sort()).toEqual(["dopusk-api:1", "dopusk-migrate:1", "dopusk-worker:1"]);
+    expect(databaseRules.sort()).toEqual([
+      "dopusk-api:1",
+      "dopusk-migrate-hook:1",
+      "dopusk-worker:1",
+    ]);
   });
 
   it("accepts the values of the installation example", () => {
@@ -101,5 +109,62 @@ describe("chart: NetworkPolicy peers", () => {
     const res = helm({ networkPolicy: { enabled: false } });
     expect(res.code).toBe(0);
     expect(policies(res.stdout)).toEqual([]);
+  });
+});
+
+describe("chart: NetworkPolicy ingress and migration", () => {
+  it("creates the migration policy before the migration Job on install and upgrade", () => {
+    const res = helm({ networkPolicy: PEERS });
+    expect(res.code).toBe(0);
+    const policy = policies(res.stdout).find((doc) =>
+      doc.metadata.name.startsWith("dopusk-migrate"),
+    );
+    const job = (
+      documents(res.stdout) as Array<{
+        kind: string;
+        metadata: { annotations: Record<string, string> };
+        spec: { template: { metadata: { labels: Record<string, string> } } };
+      }>
+    ).find((doc) => doc.kind === "Job");
+    expect(policy?.metadata.annotations?.["helm.sh/hook"]).toBe("pre-install,pre-upgrade");
+    expect(Number(policy?.metadata.annotations?.["helm.sh/hook-weight"])).toBeLessThan(
+      Number(job?.metadata.annotations["helm.sh/hook-weight"]),
+    );
+    expect(policy?.spec.podSelector.matchLabels).toEqual(job?.spec.template.metadata.labels);
+  });
+
+  it("denies ingress by default and opens only the port of each configured peer", () => {
+    const defaultRender = helm({ networkPolicy: PEERS });
+    expect(defaultRender.code).toBe(0);
+    expect(
+      policies(defaultRender.stdout)
+        .filter(({ metadata }) => /-(api|worker)$/.test(metadata.name))
+        .map(({ spec }) => spec.ingress),
+    ).toEqual([[], []]);
+
+    const gateway = {
+      namespaceSelector: { matchLabels: { "kubernetes.io/metadata.name": "gateway-data" } },
+    };
+    const scraper = {
+      namespaceSelector: { matchLabels: { "kubernetes.io/metadata.name": "monitoring" } },
+    };
+    const selected = helm({
+      networkPolicy: {
+        ...PEERS,
+        api: { ...PEERS.api, ingress: { from: [gateway] } },
+        metrics: { from: [scraper] },
+      },
+    });
+    expect(selected.code).toBe(0);
+    const metrics = { from: [scraper], ports: [{ protocol: "TCP", port: 9464 }] };
+    const api = policies(selected.stdout).find(({ metadata }) => metadata.name === "dopusk-api");
+    const worker = policies(selected.stdout).find(
+      ({ metadata }) => metadata.name === "dopusk-worker",
+    );
+    expect(api?.spec.ingress).toEqual([
+      { from: [gateway], ports: [{ protocol: "TCP", port: 3000 }] },
+      metrics,
+    ]);
+    expect(worker?.spec.ingress).toEqual([metrics]);
   });
 });

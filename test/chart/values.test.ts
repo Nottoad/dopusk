@@ -74,3 +74,29 @@ describe("chart: values schema config wiring", () => {
     expect(gitlabWrongKey.code).not.toBe(0);
   });
 });
+
+describe("chart: migration failure diagnostics", () => {
+  it("preserves terminated attempts when the Job exhausts its retries", () => {
+    const res = helm({ migrate: { backoffLimit: 1, ttlSecondsAfterFinished: 600 } });
+    expect(res.code).toBe(0);
+    const job = res.stdout
+      .split(/^---$/m)
+      .map(
+        (part) =>
+          Bun.YAML.parse(part.trim()) as {
+            kind: string;
+            metadata: { annotations?: Record<string, string> };
+            spec: {
+              backoffLimit: number;
+              ttlSecondsAfterFinished: number;
+              template: { spec: { restartPolicy: string } };
+            };
+          } | null,
+      )
+      .find((doc) => doc?.kind === "Job");
+    expect(job?.spec.template.spec.restartPolicy).toBe("Never");
+    expect(job?.spec.backoffLimit).toBe(1);
+    expect(job?.spec.ttlSecondsAfterFinished).toBe(600);
+    expect(job?.metadata.annotations?.["helm.sh/hook-delete-policy"]).toBe("before-hook-creation");
+  });
+});

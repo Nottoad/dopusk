@@ -204,9 +204,10 @@ networkPolicy:
         k8s-app: kube-dns
   # The four targets below (api.database, api.idp, worker.database, migrate.database) need a peer:
   # podSelector, namespaceSelector or ipBlock. Without one the render fails, because a rule with only
-  # a port would allow any address. See deploy/examples/values.example.yaml.
+  # a port would allow any address. See deploy/chart/values.example.yaml.
   api:
     ingress:
+      # Empty blocks access from other pods. Add the ingress controller or Gateway data plane.
       from: []
     database:
       ports:
@@ -238,6 +239,9 @@ networkPolicy:
         namespaceSelector: {}
         podSelector: {}
         ipBlock: {}
+  metrics:
+    # Empty blocks scrapers from other pods, including Prometheus.
+    from: []
   migrate:
     database:
       ports:

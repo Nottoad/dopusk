@@ -1,5 +1,7 @@
 {{- if .Values.networkPolicy.enabled -}}
 {{- $fullName := include "dopusk.fullname" . -}}
+{{- $apiFrom := .Values.networkPolicy.api.ingress.from -}}
+{{- $metricsFrom := .Values.networkPolicy.metrics.from -}}
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -13,17 +15,17 @@ spec:
   policyTypes:
     - Ingress
     - Egress
+  {{- if or $apiFrom $metricsFrom }}
   ingress:
-    - ports:
-        - protocol: TCP
-          port: {{ .Values.api.port }}
-      {{- with .Values.networkPolicy.api.ingress.from }}
-      from:
-        {{- toYaml . | nindent 8 }}
-      {{- end }}
-    - ports:
-        - protocol: TCP
-          port: {{ .Values.observability.metricsPort }}
+    {{- if $apiFrom }}
+    {{- include "dopusk.netpolIngressRule" (dict "port" .Values.api.port "from" $apiFrom) | nindent 4 }}
+    {{- end }}
+    {{- if $metricsFrom }}
+    {{- include "dopusk.netpolIngressRule" (dict "port" .Values.observability.metricsPort "from" $metricsFrom) | nindent 4 }}
+    {{- end }}
+  {{- else }}
+  ingress: []
+  {{- end }}
   egress:
     {{- include "dopusk.netpolEgressRule" (dict "name" "api.database" "target" .Values.networkPolicy.api.database) | nindent 4 }}
     {{- include "dopusk.netpolEgressRule" (dict "name" "api.idp" "target" .Values.networkPolicy.api.idp) | nindent 4 }}
@@ -44,10 +46,12 @@ spec:
   policyTypes:
     - Ingress
     - Egress
+  {{- if $metricsFrom }}
   ingress:
-    - ports:
-        - protocol: TCP
-          port: {{ .Values.observability.metricsPort }}
+    {{- include "dopusk.netpolIngressRule" (dict "port" .Values.observability.metricsPort "from" $metricsFrom) | nindent 4 }}
+  {{- else }}
+  ingress: []
+  {{- end }}
   egress:
     {{- include "dopusk.netpolEgressRule" (dict "name" "worker.database" "target" .Values.networkPolicy.worker.database) | nindent 4 }}
     {{- range .Values.networkPolicy.worker.egress }}
@@ -60,7 +64,11 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: {{ $fullName }}-migrate
+  name: {{ $fullName }}-migrate-hook
+  annotations:
+    "helm.sh/hook": pre-install,pre-upgrade
+    "helm.sh/hook-weight": "-5"
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
   labels:
     {{- include "dopusk.componentLabels" (dict "root" . "component" "migrate") | nindent 4 }}
 spec:
