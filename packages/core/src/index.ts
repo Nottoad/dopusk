@@ -64,6 +64,7 @@ export {
   listCatalog,
   listCatalogTags,
   listSystems,
+  previewHierarchy,
   recalculateRequestStatuses,
   restoreEntitlement,
   retireEntitlement,
@@ -227,11 +228,13 @@ export {
   DEFAULT_ADMIN_SETTINGS,
   getAdminSettings,
   getEffectiveSettings,
+  getHierarchySettings,
   getSettings,
   getSettingsState,
   readDefaultLanguage,
   type SettingsChangedNotifier,
   updateAdminSettings,
+  updateHierarchySettings,
 } from "./settings";
 export {
   completeSetup,

@@ -40,6 +40,7 @@ export interface ConnectorSchema<TRef extends ExternalRef = ExternalRef> {
   readonly membershipProtectedAccounts?: readonly string[];
   readonly connectionSchema?: z.ZodType;
   readonly secretKeys?: readonly string[];
+  namingPath?(object: string): string | null;
 }
 
 export interface ConnectorAccount {

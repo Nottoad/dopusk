@@ -62,6 +62,7 @@ import { createPeopleHandlers, createPeopleReadHandlers } from "./people";
 import { createRequestHandlers } from "./requests";
 import { createAdminUserHandlers } from "./roles";
 import { createSettingsHandlers } from "./settings";
+import { createHierarchyHandlers } from "./settings/hierarchy";
 import { createSetupHandlers } from "./setup";
 import { createSnapshotHandlers } from "./snapshot";
 import { createSystemHandlers } from "./systems";
@@ -495,6 +496,14 @@ export function createApp(deps: ApiDeps): ApiApp {
       resolveRequestActor,
       secretValues,
       notify: settingsNotify,
+    }),
+    ...createHierarchyHandlers({
+      db: deps.db,
+      config: deps.config,
+      clock,
+      resolveRequestActor,
+      logger,
+      secretValues,
     }),
     ...createSetupHandlers({
       db: deps.db,

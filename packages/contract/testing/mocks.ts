@@ -1,12 +1,18 @@
 import { type HttpHandler, HttpResponse, http } from "msw";
 import type {
   CurrentApprovers,
+  HierarchyResponse,
   OutboxStatus,
   RejectionReason,
   RouteKey,
   TimelineStep,
 } from "../src/index";
-import { ROUTES } from "../src/index";
+import {
+  DEFAULT_ROLE_LEVELS,
+  NAMING_PATTERN_PRESETS,
+  ROUTES,
+  updateHierarchyBodySchema,
+} from "../src/index";
 import {
   createAdminCatalogItem,
   createAdminEntitlementDetail,
@@ -176,6 +182,16 @@ export function createContractMocks(options: ContractMockOptions = {}): Contract
   let nextTaskId = 901;
   let profileLocale: "ru" | "en" = "en";
   let profileTheme: "light" | "dark" | "system" = "system";
+  let hierarchy: HierarchyResponse = {
+    levels: DEFAULT_ROLE_LEVELS.map((words) => [...words]),
+    systems: createAdminSettingsResponse().config.systems.map(({ code, type }) => ({
+      code,
+      patterns: [],
+      supportsNaming: ["keycloak", "google-workspace", "postgres"].includes(type),
+    })),
+    presets: [...NAMING_PATTERN_PRESETS],
+    revision: 1,
+  };
 
   const allocateTaskId = (): number => {
     const id = nextTaskId;
@@ -1184,6 +1200,38 @@ export function createContractMocks(options: ContractMockOptions = {}): Contract
           revision,
         }),
       );
+    }),
+
+    "hierarchy.get": http.get(url("hierarchy.get"), () => {
+      return maybeScenarioError("hierarchy.get") ?? HttpResponse.json(hierarchy);
+    }),
+
+    "hierarchy.update": http.put(url("hierarchy.update"), async ({ request }) => {
+      const error = maybeScenarioError("hierarchy.update");
+      if (error) return error;
+      const patch = updateHierarchyBodySchema.safeParse(await readJsonRecord(request));
+      if (!patch.success)
+        return HttpResponse.json(createErrorEnvelope("validation"), { status: 422 });
+      if (patch.data.revision !== hierarchy.revision) {
+        return HttpResponse.json(createErrorEnvelope("conflict", {}, "stale_revision"), {
+          status: 409,
+        });
+      }
+      const { levels, systems } = patch.data;
+      hierarchy = {
+        ...hierarchy,
+        levels: levels ?? hierarchy.levels,
+        systems: hierarchy.systems.map((system) => ({
+          ...system,
+          patterns: systems?.[system.code]?.patterns ?? system.patterns,
+        })),
+        revision: hierarchy.revision + 1,
+      };
+      return HttpResponse.json(hierarchy);
+    }),
+
+    "hierarchy.preview": http.post(url("hierarchy.preview"), () => {
+      return maybeScenarioError("hierarchy.preview") ?? HttpResponse.json({ systems: [] });
     }),
 
     "setup.get": http.get(url("setup.get"), () => {

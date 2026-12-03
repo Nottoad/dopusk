@@ -255,6 +255,10 @@ export const KEYCLOAK_CONNECTOR_SCHEMA: ConnectorSchema<KeycloakExternalRef> = {
   type: KEYCLOAK_CONNECTOR_TYPE,
   capabilities: KEYCLOAK_CONNECTOR_CAPABILITIES,
   externalRef: keycloakExternalRefSchema,
+  namingPath(object) {
+    const path = groupPathSchema.safeParse(object);
+    return path.success ? path.data.slice(1) : null;
+  },
   diffObject,
   accountDirectory: "external",
   credentialLabel: "client_secret",

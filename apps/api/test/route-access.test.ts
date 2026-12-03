@@ -12,6 +12,7 @@ import {
   type RouteKey,
 } from "@dopusk/contract";
 import { parseApiMarkdownRoutes } from "@dopusk/contract/testing";
+import { getSettingsState } from "@dopusk/core";
 import {
   createApiBoss,
   type DopuskDatabase,
@@ -1098,11 +1099,26 @@ describe("Route access matrix over the contract", () => {
       "settings.effective": any("/api/settings/effective"),
       "adminSettings.get": any("/api/admin/settings"),
       "adminSettings.update": any("/api/admin/settings", async () => {
-        const rows = await db.selectFrom("setting").select("revision").execute();
         return {
           settings: { autoCancelDays: 21 },
-          revision: Math.max(1, ...rows.map((row) => row.revision)),
+          revision: (await getSettingsState(db)).revision,
         };
+      }),
+
+      "hierarchy.get": any("/api/admin/hierarchy"),
+      "hierarchy.update": any("/api/admin/hierarchy", async () => {
+        const row = await db
+          .selectFrom("setting")
+          .select("revision")
+          .where("key", "=", "hierarchy")
+          .executeTakeFirst();
+        return {
+          systems: { keycloak: { patterns: ["{app}-{role}"] } },
+          revision: row?.revision ?? 1,
+        };
+      }),
+      "hierarchy.preview": any("/api/admin/hierarchy/preview", {
+        systems: { keycloak: { patterns: ["{app}-{role}"] } },
       }),
 
       "setup.get": any("/api/admin/setup"),

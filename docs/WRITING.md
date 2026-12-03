@@ -370,6 +370,30 @@ Source: `skipReason` on `GET /api/admin/catalog/import/preview`.
 
 ---
 
+### 4.8. Name-based hierarchy
+
+The hierarchy preview and field validation use `reason.hierarchy.<code>`. Validation issues use the code as their `message`. The form identifies the field from the issue path.
+
+| Code | EN |
+|---|---|
+| `no_match` | No naming pattern matched |
+| `unknown_role` | The role is missing from the dictionary |
+| `has_levels` | The system supplies access levels for this item |
+| `no_naming` | Name matching is unavailable |
+| `app_and_role_required` | Use the application and role parts once each |
+| `part_repeated` | Use each part at most once |
+| `unknown_part` | Use only the supported parts |
+| `parts_need_separator` | Add a separator between the parts |
+| `empty_segment` | Add text or a part between slashes |
+| `invalid_literal` | Remove control characters from the pattern |
+| `too_short` | Use at least three characters |
+| `too_long` | Use up to 64 characters |
+| `too_few` | Add the required values |
+| `too_many` | Remove some values |
+| `duplicate` | This value is already listed |
+| `invalid_word` | Use 1–32 letters or digits |
+| `unknown_system` | The system is missing from the configuration |
+
 ## 5. RU → EN Term Table and Tone
 
 Canonical equivalents for UI, notifications, and docs. Only UI copy is translated; catalog resource names and descriptions are shown verbatim. Internal code/API names (`entitlement`, `beneficiary`, `provisioned`) stay unchanged and are noted below where they differ from UI terms.

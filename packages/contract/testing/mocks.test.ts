@@ -26,6 +26,8 @@ import {
   errorEnvelopeSchema,
   externalAccountSchema,
   grantsMineResponseSchema,
+  hierarchyPreviewResponseSchema,
+  hierarchyResponseSchema,
   importGroupsApplyResponseSchema,
   importGroupsPreviewResponseSchema,
   importMembersApplyResponseSchema,
@@ -139,6 +141,9 @@ const RESPONSE_SCHEMAS: Record<RouteKey, { status: number; schema?: z.ZodType }>
   "settings.effective": { status: 200, schema: effectiveSettingsResponseSchema },
   "adminSettings.get": { status: 200, schema: adminSettingsResponseSchema },
   "adminSettings.update": { status: 200, schema: updateAdminSettingsResponseSchema },
+  "hierarchy.get": { status: 200, schema: hierarchyResponseSchema },
+  "hierarchy.update": { status: 200, schema: hierarchyResponseSchema },
+  "hierarchy.preview": { status: 200, schema: hierarchyPreviewResponseSchema },
   "setup.get": { status: 200, schema: setupStateResponseSchema },
   "setup.complete": { status: 200, schema: setupCompletionSchema },
   "audit.list": { status: 200, schema: auditListResponseSchema },
@@ -216,6 +221,10 @@ function defaultBody(method: string, path: string): unknown {
       return { personId: 1 };
     case "/api/admin/settings":
       return { settings: { autoCancelDays: 14 }, revision: 1 };
+    case "/api/admin/hierarchy":
+      return { levels: [["viewer"], ["admin"]], revision: 1 };
+    case "/api/admin/hierarchy/preview":
+      return {};
     default:
       return undefined;
   }
