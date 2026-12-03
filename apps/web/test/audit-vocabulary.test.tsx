@@ -60,6 +60,7 @@ const BACKEND_AUDIT_ACTIONS = [
   "drift.enforce_skipped",
   "drift.resolved",
   "connector.service_account",
+  "ssh_certificate.issued",
 ] as const;
 
 const BACKEND_OBJECT_TYPES = [
@@ -74,6 +75,7 @@ const BACKEND_OBJECT_TYPES = [
   "drift_event",
   "setting",
   "cli",
+  "ssh_certificate",
 ] as const;
 
 const LOCALES: readonly Locale[] = ["ru", "en"];
