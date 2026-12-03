@@ -273,6 +273,11 @@ When polling a connection check, the systems list, system detail and setup show 
 | `policy_read_only` | the network policy is read-only |
 | `policy_externally_managed` | the network policy is managed externally |
 | `policy_group_missing` | some configured groups are missing from the network policy |
+| `vpn_endpoint_missing` | a configured VPN endpoint is missing or uses a different protocol |
+| `vpn_endpoint_read_only` | a VPN endpoint is in read-only mode |
+| `vpn_revocation_dir_missing` | the OpenVPN revocation directory is missing |
+| `vpn_management_unavailable` | the OpenVPN management socket is unavailable |
+| `vpn_agent_version_mismatch` | the VPN gateway agent version differs from the supported releases |
 
 ### 4.5. Reconciliation
 

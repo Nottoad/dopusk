@@ -1,3 +1,4 @@
+import type { ConnectorSchema } from "@dopusk/connector-kit";
 import { z } from "zod";
 
 export const vpnEndpointIdSchema = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,62}$/);
@@ -11,6 +12,67 @@ export const vpnAccountSchema = z
 
 export const vpnEndpointModeSchema = z.enum(["readOnly", "enforce"]);
 export const tunnelProtocolSchema = z.enum(["wireguard", "amneziawg"]);
+
+export const VPN_CONNECTOR_TYPE = "vpn";
+export const vpnExternalRefSchema = z.strictObject({ object: vpnEndpointIdSchema });
+export type VpnExternalRef = z.output<typeof vpnExternalRefSchema>;
+
+const publicCertificate = z
+  .string()
+  .trim()
+  .regex(/^-----BEGIN CERTIFICATE-----\s+[A-Za-z0-9+/=\s]+?-----END CERTIFICATE-----$/);
+const publicCertificateBundle = z
+  .string()
+  .trim()
+  .regex(/^(?:-----BEGIN CERTIFICATE-----\s+[A-Za-z0-9+/=\s]+?-----END CERTIFICATE-----\s*)+$/);
+const vpnEndpointSchema = z.discriminatedUnion("protocol", [
+  z.strictObject({ protocol: tunnelProtocolSchema }),
+  z.strictObject({ protocol: z.literal("openvpn"), caCertificate: publicCertificate }),
+]);
+
+export const vpnConnectionSchema = z.strictObject({
+  agentUrl: z.url({ protocol: /^https$/ }).refine((value) => {
+    const url = new URL(value);
+    return !url.username && !url.password && url.href === `${url.origin}/`;
+  }, "Expected an HTTPS origin without credentials"),
+  agentServerCertificates: publicCertificateBundle,
+  agentClientCertificate: publicCertificate,
+  endpoints: z
+    .record(vpnEndpointIdSchema, vpnEndpointSchema)
+    .refine(
+      (endpoints) => Object.keys(endpoints).length > 0,
+      "Configure at least one VPN endpoint",
+    ),
+});
+export type VpnConnectionConfig = z.output<typeof vpnConnectionSchema>;
+
+export const VPN_CONNECTOR_SCHEMA: ConnectorSchema<VpnExternalRef> = {
+  type: VPN_CONNECTOR_TYPE,
+  capabilities: ["devices"],
+  externalRef: vpnExternalRefSchema,
+  accountDirectory: "derived",
+  inScope: (connection, object) => {
+    const parsed = vpnConnectionSchema.safeParse(connection);
+    return parsed.success && (object === undefined || Object.hasOwn(parsed.data.endpoints, object));
+  },
+  connectionSchema: vpnConnectionSchema,
+  secretKeys: ["agentClientKeyEnv"],
+};
+
+export function createVpnConnectorSchema(connection: unknown): ConnectorSchema<VpnExternalRef> {
+  const parsed = vpnConnectionSchema.safeParse(connection);
+  if (
+    !parsed.success ||
+    !Object.values(parsed.data.endpoints).some(({ protocol }) => protocol === "openvpn")
+  ) {
+    return VPN_CONNECTOR_SCHEMA;
+  }
+  return {
+    ...VPN_CONNECTOR_SCHEMA,
+    secretKeys: ["agentClientKeyEnv", "openvpnCaKeyEnv", "openvpnTlsCryptKeyEnv"],
+    optionalSecretKeys: ["openvpnCaKeyPassphraseEnv"],
+  };
+}
 const tunnelKeySchema = z
   .string()
   .regex(/^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$/)
@@ -22,7 +84,10 @@ export const tunnelPresharedKeySchema = tunnelKeySchema;
 const tunnelCredentialFields = { publicKey: tunnelPublicKeySchema, address: z.ipv4() };
 const openVpnCredentialFields = {
   serial: z.string().regex(/^[0-9A-Fa-f]+$/),
-  commonName: z.string().min(1),
+  commonName: z
+    .string()
+    .min(1)
+    .regex(/^[^\p{Cc}]+$/u),
   notAfter: z.iso.datetime(),
 };
 

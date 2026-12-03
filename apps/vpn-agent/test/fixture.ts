@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
+import type { Server } from "node:https";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createAgent } from "../src/agent";
@@ -14,6 +15,23 @@ export const peer = (address = "192.0.2.10") => ({
   address,
   presharedKey: key(),
 });
+
+export async function listen(server: Server) {
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("Invalid listening address");
+  return `https://127.0.0.1:${address.port}`;
+}
+
+export async function stop(server: Server) {
+  await new Promise<void>((resolve) => {
+    server.close(() => resolve());
+    server.closeAllConnections();
+  });
+}
 
 export async function fixture(mode: TunnelEndpoint["mode"] = "enforce") {
   const directory = await mkdtemp(join(tmpdir(), "vpn-agent-test-"));

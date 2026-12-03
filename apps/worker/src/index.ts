@@ -169,10 +169,11 @@ function throwConfigIssues(issues: readonly ConfigIssue[], secretValues: readonl
 function validateConfiguredSecrets(config: AppConfig, secretValues: readonly string[]): void {
   const issues: ConfigIssue[] = [];
   for (const [index, system] of config.systems.entries()) {
-    const expectedKeys = getConnectorSchema(system.type)?.secretKeys;
-    if (!expectedKeys) continue;
+    const schema = getConnectorSchema(system.type, system.connection);
+    const requiredKeys = schema?.secretKeys;
+    if (!requiredKeys) continue;
 
-    for (const key of expectedKeys) {
+    for (const key of requiredKeys) {
       if (!Object.hasOwn(system.secrets, key)) {
         issues.push({
           path: `systems.${index}.secrets`,
@@ -180,6 +181,7 @@ function validateConfiguredSecrets(config: AppConfig, secretValues: readonly str
         });
       }
     }
+    const expectedKeys = [...requiredKeys, ...(schema?.optionalSecretKeys ?? [])];
     for (const key of Object.keys(system.secrets)) {
       if (!expectedKeys.includes(key)) {
         const expected = expectedKeys.map((key) => JSON.stringify(key)).join(", ");
@@ -210,7 +212,8 @@ export function createWorker(deps: WorkerDeps): WorkerRuntime {
   const port = deps.port ?? DEFAULT_PORT;
   const hostname = deps.hostname ?? DEFAULT_HOSTNAME;
   const secretValues = collectConfigSecretValues(deps.config);
-  const connectorRegistry = deps.connectorRegistry ?? createDefaultConnectorRegistry(deps.clock);
+  const connectorRegistry =
+    deps.connectorRegistry ?? createDefaultConnectorRegistry(deps.clock, deps.config.version);
   validateConfiguredNotifyRoutes(deps.config, secretValues);
   if (!deps.registry && !deps.resolveConnector) {
     validateConfiguredConnectorTypes(deps.config, connectorRegistry);

@@ -40,6 +40,7 @@ export interface ConnectorSchema<TRef extends ExternalRef = ExternalRef> {
   readonly membershipProtectedAccounts?: readonly string[];
   readonly connectionSchema?: z.ZodType;
   readonly secretKeys?: readonly string[];
+  readonly optionalSecretKeys?: readonly string[];
   namingPath?(object: string): string | null;
 }
 
@@ -102,6 +103,11 @@ export const CONNECTION_CHECK_WARNINGS = [
   "policy_read_only",
   "policy_externally_managed",
   "policy_group_missing",
+  "vpn_endpoint_missing",
+  "vpn_endpoint_read_only",
+  "vpn_revocation_dir_missing",
+  "vpn_management_unavailable",
+  "vpn_agent_version_mismatch",
 ] as const;
 export type ConnectionCheckWarning = (typeof CONNECTION_CHECK_WARNINGS)[number];
 
@@ -148,12 +154,17 @@ export interface GrantOptions {
         readonly protocol: "wireguard" | "amneziawg";
         readonly publicKey: string;
         readonly address: string;
+        readonly presharedKey?: string;
       }
     | {
         readonly id: string;
         readonly protocol: "openvpn";
         readonly publicKey?: string;
-        readonly certificate?: { readonly serial: string; readonly notAfter: Date };
+        readonly certificate?: {
+          readonly serial: string;
+          readonly notAfter: Date;
+          readonly commonName?: string;
+        };
       }
   )[];
 }

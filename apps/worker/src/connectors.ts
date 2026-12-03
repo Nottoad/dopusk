@@ -23,9 +23,13 @@ import {
   HEADSCALE_CONNECTOR_TYPE,
   TAILSCALE_CONNECTOR_TYPE,
 } from "@dopusk/connector-tailscale";
+import { createVpnConnector, VPN_CONNECTOR_TYPE } from "@dopusk/connector-vpn";
 import type { Clock } from "@dopusk/core";
 
-export function createDefaultConnectorRegistry(clock?: Clock): ConnectorRegistry {
+export function createDefaultConnectorRegistry(
+  clock?: Clock,
+  version?: string | null,
+): ConnectorRegistry {
   return {
     [KEYCLOAK_CONNECTOR_TYPE]: (context: ConnectorContext) =>
       createKeycloakConnector(context, clock ? { clock } : undefined),
@@ -45,6 +49,7 @@ export function createDefaultConnectorRegistry(clock?: Clock): ConnectorRegistry
       createSshCaConnector(context, clock ?? systemClock),
     [TAILSCALE_CONNECTOR_TYPE]: (context: ConnectorContext) =>
       createTailscaleConnector(context, clock ? { now: () => clock.now().getTime() } : undefined),
+    [VPN_CONNECTOR_TYPE]: (context: ConnectorContext) => createVpnConnector(context, version),
   };
 }
 

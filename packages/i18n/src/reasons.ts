@@ -74,6 +74,11 @@ export const WRITING_REASON_CODES = {
     "policy_read_only",
     "policy_externally_managed",
     "policy_group_missing",
+    "vpn_endpoint_missing",
+    "vpn_endpoint_read_only",
+    "vpn_revocation_dir_missing",
+    "vpn_management_unavailable",
+    "vpn_agent_version_mismatch",
   ],
   connector: [
     "account_missing",

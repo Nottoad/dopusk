@@ -168,6 +168,14 @@ const SECRET_SINGLE_WORDS = new Set([
 ]);
 
 const SECRET_KEY_PREFIXES = new Set(["api", "private", "access", "signing", "encryption"]);
+const SECRET_KEY_NAMES = new Set([
+  "agentclientkey",
+  "headerprotectionkey",
+  "openvpncakey",
+  "openvpntlscryptkey",
+  "presharedkey",
+  "tlscryptkey",
+]);
 
 export function splitKeyWords(key: string): string[] {
   return key
@@ -187,6 +195,9 @@ export function isSecretKeyName(key: string): boolean {
   const prevWord = words[words.length - 2];
   if (lastWord === "env" || (prevWord === "expires" && lastWord === "at")) {
     return false;
+  }
+  if (SECRET_KEY_NAMES.has(words.join(""))) {
+    return true;
   }
   for (let i = 0; i < words.length; i += 1) {
     const word = words[i] ?? "";

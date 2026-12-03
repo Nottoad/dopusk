@@ -290,6 +290,28 @@ describe("packages/config", () => {
     expect(loaded.systems[0]?.connection.publicKey).toBe("pk-123");
   });
 
+  it.each([
+    "tlsCryptKey",
+    "TLS_CRYPT_KEY",
+    "headerProtectionKey",
+    "presharedKey",
+    "agentClientKey",
+    "openvpnCaKey",
+  ])("rejects a raw VPN secret under connection: %s", (key) => {
+    const yaml = `${BASE_YAML}
+  - code: vpn
+    name: VPN
+    type: vpn
+    connection:
+      endpoints:
+        gateway:
+          ${key}: fixture-value
+`;
+    expect(() => loadConfig({}, { yaml })).toThrow(
+      `systems.2.connection.endpoints.gateway.${key}: Raw secrets are forbidden`,
+    );
+  });
+
   it("accepts client ids as forbiddenRoles.clients keys and keeps the raw secret check", () => {
     const withConnection = (lines: string[]) =>
       BASE_YAML.replace(
