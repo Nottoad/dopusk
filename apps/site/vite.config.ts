@@ -33,7 +33,7 @@ function pages(): Plugin {
   };
 }
 
-// The dark palette lives only in tokens.css as `.dk.dark`; the site follows the system theme without script.
+// Reuse the token palette for the site's automatic theme.
 function systemDark(): Plugin {
   return {
     name: "dopusk-site-system-dark",
@@ -41,7 +41,7 @@ function systemDark(): Plugin {
       if (!id.split("?")[0]?.endsWith("/apps/site/src/site.css")) return null;
       const block = code.match(/\.dk\.dark\s*\{([^}]*)\}/);
       if (!block) throw new Error("tokens.css: the .dk.dark block was not found");
-      return `${code}\n@media (prefers-color-scheme: dark) { .dk { ${block[1]} } }\n`;
+      return `${code}\n@layer base { @media (prefers-color-scheme: dark) { .dk:not([data-site-theme]) { ${block[1]} } } }\n`;
     },
   };
 }
