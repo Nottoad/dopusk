@@ -45,6 +45,13 @@ export class TaskError extends Error {
   }
 }
 
+export class RetryOutboxRecovery extends Error {
+  constructor(cause: TaskError) {
+    super(cause.message, { cause });
+    this.name = "RetryOutboxRecovery";
+  }
+}
+
 export type DbId = string | number | bigint;
 
 export type OutboxPayload = Record<string, JsonValue | undefined>;
@@ -612,13 +619,13 @@ type OutboxOperationHandler<Op extends OutboxOperation = OutboxOperation> = (
 
 // Runs after the failed status commits, potentially more than once or after a newer task.
 // Implementations must be idempotent and check that the task is still the latest for its key.
-// Return a TaskError to commit completed work and retry recovery.
+// RetryOutboxRecovery commits completed work and keeps recovery pending.
 type OutboxFailureHandler<Op extends OutboxOperation = OutboxOperation> = (
   trx: Transaction<DB>,
   task: OutboxTaskFor<Op>,
   error: OutboxFailureInfo,
   ctx: { clock: Clock },
-) => Promise<TaskError | undefined> | Promise<void>;
+) => Promise<void>;
 
 export interface OutboxOperationRegistration<Op extends OutboxOperation = OutboxOperation> {
   execute: OutboxOperationHandler<Op>;
@@ -635,7 +642,7 @@ interface InternalRegisteredOperation {
     row: Selectable<OutboxTask>,
     error: OutboxFailureInfo,
     ctx: { clock: Clock },
-  ) => Promise<TaskError | undefined> | Promise<void>;
+  ) => Promise<void>;
 }
 
 export interface OutboxRegistry {
@@ -976,17 +983,17 @@ export function createWorkerRunner(deps: WorkerRunnerDeps): WorkerRunner {
             .where("id", "=", locked.id)
             .returningAll()
             .executeTakeFirstOrThrow();
-          const recoveryError = await registration.onFailure?.(trx, row, failure, {
-            clock: deps.clock,
-          });
-          if (recoveryError) {
+          try {
+            await registration.onFailure?.(trx, row, failure, { clock: deps.clock });
+          } catch (error) {
+            if (!(error instanceof RetryOutboxRecovery)) throw error;
             await trx
               .updateTable("outbox_task")
               .set({ last_error: expectedPending })
               .where("id", "=", row.id)
               .execute();
+            return error;
           }
-          return recoveryError;
         })
         .then((recoveryError) => {
           if (failureTrx) {

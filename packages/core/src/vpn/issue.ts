@@ -21,7 +21,12 @@ import {
 } from "../audit";
 import type { Clock } from "../clock";
 import { readActiveGrantDevices } from "../grants/devices";
-import { type OutboxHandlerContext, type OutboxTaskFor, TaskError } from "../outbox";
+import {
+  type OutboxHandlerContext,
+  type OutboxTaskFor,
+  RetryOutboxRecovery,
+  TaskError,
+} from "../outbox";
 import { readDefaultLanguage } from "../settings";
 
 type ProfileTask = OutboxTaskFor<"issue_vpn_profile">;
@@ -190,7 +195,7 @@ export async function recoverUndeliveredVpnProfile(
   clock: Clock,
   options: VpnProfileOptions,
   reapply: boolean,
-): Promise<TaskError | undefined> {
+): Promise<void> {
   // Keep the failure notification when the gateway cannot confirm revocation.
   await sql`SAVEPOINT revoke_undelivered_profile`.execute(trx);
   let recoveryError: TaskError | undefined;
@@ -202,7 +207,7 @@ export async function recoverUndeliveredVpnProfile(
     recoveryError = error;
   }
   await sql`RELEASE SAVEPOINT revoke_undelivered_profile`.execute(trx);
-  return recoveryError;
+  if (recoveryError) throw new RetryOutboxRecovery(recoveryError);
 }
 
 function toIpv4Number(address: string): number {
