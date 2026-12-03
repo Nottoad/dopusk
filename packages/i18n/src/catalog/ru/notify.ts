@@ -77,6 +77,10 @@ export const notify = {
   "notify.secret.rejected.body":
     "Система {system} отклонила {credentialName} {date}. Обновите секрет и\u00a0повторите.",
 
+  "notify.vpn.device_created.title": "Создано устройство VPN: {resource}",
+  "notify.vpn.device_created.body":
+    "Устройство «{deviceName}» добавлено {date}. Если вы его не\u00a0узнаёте, отзовите его в\u00a0разделе «Мои доступы».",
+
   "notify.vpn.profile_failed.title": "Профиль VPN не\u00a0отправлен: {resource}",
   "notify.vpn.profile_failed.body": "Письмо не\u00a0доставлено {date}: {reason}. {action}.",
 

@@ -2,6 +2,11 @@ import { createHash, generateKeyPairSync, randomBytes } from "node:crypto";
 import type { AppConfig } from "@dopusk/config";
 import { renderProfileQrPng } from "@dopusk/connector-vpn";
 import {
+  sealProfile,
+  tunnelPublicKeySchema,
+  VPN_PRIVATE_KEY_PLACEHOLDER,
+} from "@dopusk/connector-vpn/schema";
+import {
   createOutbox,
   issueVpnProfile,
   type OutboxRegistry,
@@ -39,6 +44,33 @@ function generateKeys() {
   };
 }
 
+async function generateBrowserKeys(publicKey: string) {
+  const invalidKey = () =>
+    new TaskError("permanent", "Invalid VPN device public key", {
+      code: "system_denied",
+    });
+  if (!tunnelPublicKeySchema.safeParse(publicKey).success) throw invalidKey();
+  const bytes = Buffer.from(publicKey, "base64");
+  const probe = await crypto.subtle.generateKey("X25519", false, ["deriveBits"]);
+  try {
+    const key = await crypto.subtle.importKey("raw", bytes, "X25519", false, []);
+    const shared = await crypto.subtle.deriveBits(
+      { name: "X25519", public: key },
+      probe.privateKey,
+      256,
+    );
+    new Uint8Array(shared).fill(0);
+  } catch {
+    throw invalidKey();
+  }
+  return {
+    publicKey,
+    privateKey: VPN_PRIVATE_KEY_PLACEHOLDER,
+    presharedKey: randomBytes(32).toString("base64"),
+    fingerprint: createHash("sha256").update(bytes).digest("hex"),
+  };
+}
+
 export function registerVpnProfileHandler(
   registry: OutboxRegistry,
   deps: VpnProfileHandlerDeps,
@@ -51,6 +83,34 @@ export function registerVpnProfileHandler(
     logger: deps.logger,
     secretValues: deps.secretValues,
     generateKeys,
+    browser: {
+      generateKeys: generateBrowserKeys,
+      async seal(profile, recipientKey, context) {
+        try {
+          return Buffer.from(
+            await sealProfile(profile, Buffer.from(recipientKey, "base64url"), context),
+          );
+        } catch {
+          throw new TaskError("permanent", "Invalid VPN profile recipient key", {
+            code: "system_denied",
+          });
+        }
+      },
+      async notifyDeviceCreated(trx, device) {
+        await deps.notifier.notify(trx, {
+          event: "vpn.device_created",
+          dedupeKey: `vpn.device_created:${device.deviceId}`,
+          recipients: [device.personId],
+          payload: {
+            grantId: device.grantId,
+            deviceId: device.deviceId,
+            deviceName: device.name,
+            resource: device.resource,
+            occurredAt: device.createdAt.toISOString(),
+          },
+        });
+      },
+    },
     async apply(systemCode, account, ref, devices, secretValues) {
       try {
         await deps.resolveConnector(systemCode).grant(account, ref, { devices });
@@ -87,14 +147,7 @@ export function registerVpnProfileHandler(
     },
   };
   registry.register("issue_vpn_profile", {
-    execute: (task, ctx) => {
-      if (task.payload?.delivery !== "email") {
-        throw new TaskError("permanent", "Unsupported VPN profile delivery", {
-          code: "vpn_profile_delivery_unsupported",
-        });
-      }
-      return issueVpnProfile(task, ctx, options);
-    },
+    execute: (task, ctx) => issueVpnProfile(task, ctx, options),
     async onFailure(trx, task, failure, { clock }) {
       if (task.payload?.delivery !== "email") return;
       const entitlement = await trx

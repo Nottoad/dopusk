@@ -83,6 +83,8 @@ Sent automatically: you take part in a request or hold access in dopusk. No repl
 
 `request.submitted` is email-only (sent to the requester, never to channels). See [ARCHITECTURE.md](ARCHITECTURE.md) §4 for recipient rules per event.
 
+`vpn.device_created` is email-only. The email names the new device and links the grant holder to My access to review or revoke it.
+
 A VPN profile email uses the recipient's language. Its title is `VPN profile: {protocol}`.
 The body says `Import the attached profile into {protocol} and use it on one device.`
 The final line says `Keep the profile private.` The profile is a `.conf` attachment for

@@ -76,6 +76,10 @@ export const notify = {
   "notify.secret.rejected.body":
     "System {system} rejected {credentialName} on {date}. Rotate the credential and retry.",
 
+  "notify.vpn.device_created.title": "VPN device created: {resource}",
+  "notify.vpn.device_created.body":
+    "Device “{deviceName}” was added on {date}. If you don’t recognize it, revoke it in My access.",
+
   "notify.vpn.profile_failed.title": "VPN profile not sent: {resource}",
   "notify.vpn.profile_failed.body": "Delivery failed on {date}: {reason}. {action}.",
 

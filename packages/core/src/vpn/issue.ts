@@ -5,6 +5,7 @@ import {
   tunnelProfileSnapshotSchema,
   type VpnExternalRef,
   type VpnProfileEndpoint,
+  type VpnProfileSealContext,
   vpnExternalRefSchema,
 } from "@dopusk/connector-vpn/schema";
 import type { DB } from "@dopusk/db";
@@ -29,9 +30,11 @@ import {
 } from "../outbox";
 import { readDefaultLanguage } from "../settings";
 import { findVpnProfileEndpoint } from "./endpoint";
+import { VPN_PICKUP_TTL_MS } from "./pickup-cleanup";
 import { activeVpnDeviceCount, vpnGrantIsActive } from "./policy";
 
 type ProfileTask = OutboxTaskFor<"issue_vpn_profile">;
+type DownloadPayload = Extract<ProfileTask["payload"], { delivery: "download" }>;
 type Devices = NonNullable<GrantOptions["devices"]>;
 
 interface ProfileKeys {
@@ -49,6 +52,22 @@ export interface VpnProfileDelivery {
   deviceId: string;
 }
 
+interface BrowserProfileOptions {
+  generateKeys: (devicePublicKey: string) => Promise<ProfileKeys>;
+  seal: (profile: string, recipientKey: string, context: VpnProfileSealContext) => Promise<Buffer>;
+  notifyDeviceCreated: (
+    trx: Transaction<DB>,
+    device: {
+      deviceId: string;
+      grantId: string;
+      personId: string;
+      name: string;
+      resource: string;
+      createdAt: Date;
+    },
+  ) => Promise<void>;
+}
+
 export interface VpnProfileOptions {
   systems: AppConfig["systems"];
   identitySystem: string;
@@ -56,6 +75,7 @@ export interface VpnProfileOptions {
   secretValues?: readonly string[];
   logger?: AuditLogger;
   generateKeys: () => ProfileKeys;
+  browser?: BrowserProfileOptions;
   apply: (
     systemCode: string,
     account: ConnectorAccount,
@@ -107,6 +127,7 @@ async function loadTarget(trx: Transaction<DB>, entitlementId: string) {
       "target_system.id",
       "target_system.code",
       "target_system.connector_type",
+      "entitlement.name",
       "entitlement.external_ref",
     ])
     .where("entitlement.id", "=", entitlementId)
@@ -118,7 +139,7 @@ async function loadTarget(trx: Transaction<DB>, entitlementId: string) {
       code: "vpn_endpoint_unknown",
     });
   }
-  return { id: row.id, code: row.code, ref: ref.data };
+  return { id: row.id, code: row.code, resource: row.name, ref: ref.data };
 }
 
 function findDevice(trx: Transaction<DB>, task: ProfileTask) {
@@ -130,6 +151,83 @@ function findDevice(trx: Transaction<DB>, task: ProfileTask) {
     .where("name", "=", deviceName(task))
     .where("revoked_at", "is", null)
     .executeTakeFirst();
+}
+
+function readProfileSettings(
+  target: Awaited<ReturnType<typeof loadTarget>>,
+  options: VpnProfileOptions,
+) {
+  const system = options.systems.find(({ code }) => code === target.code);
+  const settings = findVpnProfileEndpoint(system?.connection, target.ref.object);
+  if (!settings) {
+    throw new TaskError("permanent", "VPN profile settings are unavailable", {
+      code: "vpn_endpoint_unknown",
+    });
+  }
+  return settings;
+}
+
+async function createDevice(
+  trx: Transaction<DB>,
+  task: ProfileTask,
+  personId: string,
+  target: Awaited<ReturnType<typeof loadTarget>>,
+  settings: VpnProfileEndpoint,
+  publicKey: string,
+  clock: Clock,
+) {
+  const activeDevices = await activeVpnDeviceCount(trx, personId, target.id, target.ref.object);
+  if (activeDevices >= settings.maxDevicesPerPerson) {
+    throw new TaskError("permanent", "VPN device limit reached", { code: "vpn_device_limit" });
+  }
+
+  const unapplied = await trx
+    .selectFrom("vpn_device")
+    .leftJoin("vpn_profile_pickup", "vpn_profile_pickup.device_id", "vpn_device.id")
+    .select("vpn_device.id")
+    .where("grant_id", "=", task.grantId)
+    .where("origin", "=", "browser")
+    .where("delivered_at", "is", null)
+    .where("revoked_at", "is", null)
+    .where("vpn_profile_pickup.device_id", "is", null)
+    .executeTakeFirst();
+  if (unapplied) {
+    // Applying a full device set would require the other task's in-memory PSK.
+    throw new TaskError("retryable", "Another VPN profile is being issued", {
+      code: "system_unavailable",
+    });
+  }
+
+  const browser = task.payload?.delivery === "download" ? task.payload : undefined;
+  const address = await allocateAddress(trx, target, settings.addressPool);
+  const device = await trx
+    .insertInto("vpn_device")
+    .values({
+      grant_id: task.grantId,
+      person_id: personId,
+      system_id: target.id,
+      endpoint: target.ref.object,
+      protocol: settings.protocol,
+      name: browser?.deviceName ?? deviceName(task),
+      origin: browser ? "browser" : "emailed",
+      public_key: publicKey,
+      address,
+      created_at: clock.now(),
+    })
+    .onConflict((conflict) =>
+      conflict
+        .columns(["system_id", "endpoint", "public_key"])
+        .where("revoked_at", "is", null)
+        .doNothing(),
+    )
+    .returning("id")
+    .executeTakeFirst();
+  if (!device) {
+    throw new TaskError("retryable", "VPN public key is already in use", {
+      code: "vpn_key_in_use",
+    });
+  }
+  return { id: device.id, address };
 }
 
 async function queueKeycloakInvitation(
@@ -285,12 +383,96 @@ async function isCurrentAttempt(trx: Transaction<DB>, task: ProfileTask, attempt
   return row !== undefined;
 }
 
-export async function issueVpnProfile(
+async function reserveBrowserDevice(
   task: ProfileTask,
   { db, clock, signal, attempt }: OutboxHandlerContext,
   options: VpnProfileOptions,
+  payload: DownloadPayload,
+) {
+  const delivery = options.browser;
+  if (!delivery) throw new TaskError("permanent", "VPN browser delivery is unavailable");
+  const { result } = task;
+  if (
+    result &&
+    typeof result === "object" &&
+    "deviceId" in result &&
+    typeof result.deviceId === "string"
+  ) {
+    return {
+      id: result.deviceId,
+      keys: await delivery.generateKeys(payload.devicePublicKey),
+      delivery,
+      payload,
+    };
+  }
+
+  return db.transaction().execute(async (trx) => {
+    if (!(await isCurrentAttempt(trx, task, attempt))) return;
+    signal.throwIfAborted();
+    const { grant, person } = await lockGrant(trx, task);
+    if (person.status === "disabled" || !vpnGrantIsActive(grant, clock.now())) return;
+    const target = await loadTarget(trx, grant.entitlement_id);
+    const settings = readProfileSettings(target, options);
+    const keys = await delivery.generateKeys(payload.devicePublicKey);
+    const device = await createDevice(
+      trx,
+      task,
+      person.id,
+      target,
+      settings,
+      keys.publicKey,
+      clock,
+    );
+    // Keep the reservation through a crash after the gateway applies the public key.
+    await trx
+      .updateTable("outbox_task")
+      .set({ result: { deviceId: device.id } })
+      .where("id", "=", task.id)
+      .execute();
+    return { id: device.id, keys, delivery, payload };
+  });
+}
+
+async function loadReservedBrowserDevice(
+  trx: Transaction<DB>,
+  task: ProfileTask,
+  id: string,
+  now: Date,
+) {
+  const device = await trx
+    .selectFrom("vpn_device")
+    .select(["id", "address", "delivered_at", "created_at"])
+    .where("id", "=", id)
+    .where("grant_id", "=", task.grantId)
+    .where("origin", "=", "browser")
+    .where("revoked_at", "is", null)
+    .forUpdate()
+    .executeTakeFirst();
+  if (
+    !device?.address ||
+    (device.delivered_at === null &&
+      now.getTime() - device.created_at.getTime() >= VPN_PICKUP_TTL_MS)
+  ) {
+    throw new TaskError("permanent", "VPN device reservation has expired");
+  }
+  return { ...device, address: device.address };
+}
+
+export async function issueVpnProfile(
+  task: ProfileTask,
+  ctx: OutboxHandlerContext,
+  options: VpnProfileOptions,
 ): Promise<{ deviceId: string } | undefined> {
-  if (attempt > 1) {
+  const { db, clock, signal, attempt } = ctx;
+  const payload = task.payload;
+  if (!payload) throw new TaskError("permanent", "Invalid VPN profile delivery payload");
+  const browser =
+    payload.delivery === "download"
+      ? await reserveBrowserDevice(task, ctx, options, payload)
+      : undefined;
+  if (payload.delivery === "download" && !browser) return;
+
+  if (payload.delivery === "email" && attempt > 1) {
     await db.transaction().execute(async (trx) => {
       if (!(await isCurrentAttempt(trx, task, attempt))) return;
       signal.throwIfAborted();
@@ -306,32 +488,25 @@ export async function issueVpnProfile(
       if (!(await isCurrentAttempt(trx, task, attempt))) return;
       const { grant, person } = await lockGrant(trx, task);
       if (person.status === "disabled" || !vpnGrantIsActive(grant, clock.now())) return;
-      const previous = await findDevice(trx, task);
+      const reservedDevice = browser
+        ? await loadReservedBrowserDevice(trx, task, browser.id, clock.now())
+        : undefined;
+      const previous = reservedDevice ?? (await findDevice(trx, task));
       if (previous?.delivered_at) return { deviceId: previous.id };
 
       const email = person.email === null ? undefined : parseMailbox(person.email)?.address;
-      if (!email) {
+      if (payload.delivery === "email" && !email) {
         throw new TaskError("permanent", "VPN profile recipient is unavailable", {
           code: "recipient_unavailable",
         });
       }
       const target = await loadTarget(trx, grant.entitlement_id);
-      const system = options.systems.find(({ code }) => code === target.code);
-      const settings = findVpnProfileEndpoint(system?.connection, target.ref.object);
-      if (!settings) {
-        throw new TaskError("permanent", "VPN profile settings are unavailable", {
-          code: "vpn_endpoint_unknown",
-        });
-      }
-      const activeDevices = await activeVpnDeviceCount(
-        trx,
-        person.id,
-        target.id,
-        target.ref.object,
-      );
-      if (activeDevices >= settings.maxDevicesPerPerson) {
-        throw new TaskError("permanent", "VPN device limit reached", { code: "vpn_device_limit" });
-      }
+      const settings = readProfileSettings(target, options);
+      const keys = browser?.keys ?? options.generateKeys();
+      const device =
+        reservedDevice ??
+        (await createDevice(trx, task, person.id, target, settings, keys.publicKey, clock));
+      const { id, address } = device;
 
       const snapshot = await trx
         .selectFrom("external_object")
@@ -348,8 +523,6 @@ export async function issueVpnProfile(
         });
       }
 
-      const address = await allocateAddress(trx, target, settings.addressPool);
-      const keys = options.generateKeys();
       const secretValues = [...(options.secretValues ?? []), keys.privateKey, keys.presharedKey];
       const profile = renderTunnelProfile({
         ...settings,
@@ -357,34 +530,15 @@ export async function issueVpnProfile(
         address,
         server: parsed.data.server,
       });
-      const device = await trx
-        .insertInto("vpn_device")
-        .values({
-          grant_id: task.grantId,
-          person_id: person.id,
-          system_id: target.id,
-          endpoint: target.ref.object,
-          protocol: settings.protocol,
-          name: deviceName(task),
-          origin: "emailed",
-          public_key: keys.publicKey,
-          address,
-          created_at: clock.now(),
-        })
-        .onConflict((conflict) =>
-          conflict
-            .columns(["system_id", "endpoint", "public_key"])
-            .where("revoked_at", "is", null)
-            .doNothing(),
-        )
-        .returning("id")
-        .executeTakeFirst();
-      if (!device) {
-        throw new TaskError("retryable", "VPN public key is already in use", {
-          code: "vpn_key_in_use",
-        });
-      }
-      const { id } = device;
+      const sealed = browser
+        ? await browser.delivery.seal(profile, browser.payload.recipientKey, {
+            deviceId: id,
+            grantId: task.grantId,
+            taskId: task.id,
+            personId: person.id,
+            deviceKeyFingerprint: keys.fingerprint,
+          })
+        : undefined;
 
       const devices = await readActiveGrantDevices(trx, task.grantId);
       const account = await loadAccount(trx, target.id, person);
@@ -399,31 +553,59 @@ export async function issueVpnProfile(
         secretValues,
       );
 
-      const auth = await trx
-        .selectFrom("auth_user")
-        .select("locale")
-        .where("person_id", "=", person.id)
-        .executeTakeFirst();
-      const locale =
-        auth?.locale === "ru" || auth?.locale === "en"
-          ? auth.locale
-          : await readDefaultLanguage(trx);
-      try {
+      if (browser && sealed) {
         signal.throwIfAborted();
-        await options.send(
-          { to: email, locale, protocol: settings.protocol, profile, deviceId: id },
-          signal,
-        );
-      } catch (error) {
-        return { failure: secretSafeFailure(error, "VPN profile delivery failed", secretValues) };
-      }
+        const createdAt = clock.now();
+        await trx
+          .updateTable("vpn_device")
+          .set({ created_at: createdAt })
+          .where("id", "=", id)
+          .execute();
+        await trx
+          .insertInto("vpn_profile_pickup")
+          .values({
+            device_id: id,
+            person_id: person.id,
+            sealed,
+            expires_at: new Date(createdAt.getTime() + VPN_PICKUP_TTL_MS),
+          })
+          .execute();
+        await browser.delivery.notifyDeviceCreated(trx, {
+          deviceId: id,
+          grantId: task.grantId,
+          personId: person.id,
+          name: browser.payload.deviceName,
+          resource: target.resource,
+          createdAt,
+        });
+        signal.throwIfAborted();
+      } else if (email) {
+        const auth = await trx
+          .selectFrom("auth_user")
+          .select("locale")
+          .where("person_id", "=", person.id)
+          .executeTakeFirst();
+        const locale =
+          auth?.locale === "ru" || auth?.locale === "en"
+            ? auth.locale
+            : await readDefaultLanguage(trx);
+        try {
+          signal.throwIfAborted();
+          await options.send(
+            { to: email, locale, protocol: settings.protocol, profile, deviceId: id },
+            signal,
+          );
+        } catch (error) {
+          return { failure: secretSafeFailure(error, "VPN profile delivery failed", secretValues) };
+        }
 
-      await trx
-        .updateTable("vpn_device")
-        .set({ delivered_at: clock.now() })
-        .where("id", "=", id)
-        .execute();
-      if (!auth) await queueKeycloakInvitation(trx, person.id, options);
+        await trx
+          .updateTable("vpn_device")
+          .set({ delivered_at: clock.now() })
+          .where("id", "=", id)
+          .execute();
+        if (!auth) await queueKeycloakInvitation(trx, person.id, options);
+      }
       await audit(
         trx,
         { kind: "system", login: "worker" },
@@ -436,7 +618,9 @@ export async function issueVpnProfile(
             grantId: task.grantId,
             endpoint: target.ref.object,
             keyFingerprint: keys.fingerprint,
-            recipientDomain: email.slice(email.lastIndexOf("@") + 1).toLowerCase(),
+            ...(payload.delivery === "download"
+              ? { delivery: "download" }
+              : { recipientDomain: email?.slice(email.lastIndexOf("@") + 1).toLowerCase() }),
             ...(task.requestedBy === null ? {} : { requestedBy: task.requestedBy }),
           },
         },

@@ -329,6 +329,18 @@ function renderByEvent<K extends NotificationEventName>(
         link: buildUiLink(baseUrl, "/admin/systems"),
       };
     }
+    case "vpn.device_created": {
+      const p = payload as NotificationPayloadMap["vpn.device_created"];
+      return {
+        title: translate(locale, "notify.vpn.device_created.title", { resource: p.resource }),
+        body: renderBody(locale, "notify.vpn.device_created.body", {
+          deviceName: p.deviceName,
+          date: formatDate(p.occurredAt, locale, "long"),
+        }),
+        linkLabel: translate(locale, "notify.link.openMyAccess"),
+        link: buildUiLink(baseUrl, "/access"),
+      };
+    }
     case "vpn.profile_failed": {
       const p = payload as NotificationPayloadMap["vpn.profile_failed"];
       return {

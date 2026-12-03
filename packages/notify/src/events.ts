@@ -19,6 +19,7 @@ export const NOTIFICATION_EVENTS = [
   "drift.regrant_failed",
   "secret.expiring",
   "secret.rejected",
+  "vpn.device_created",
   "vpn.profile_failed",
   "role.granted",
   "role.removed",
@@ -43,7 +44,10 @@ export const NOTIFICATION_EVENTS = [
 export type NotificationEventName = (typeof NOTIFICATION_EVENTS)[number];
 
 // Events that reach people only by email: they get no row for a notify channel.
-export const EMAIL_ONLY_EVENTS: readonly NotificationEventName[] = ["request.submitted"];
+export const EMAIL_ONLY_EVENTS: readonly NotificationEventName[] = [
+  "request.submitted",
+  "vpn.device_created",
+];
 
 const nonEmptyString = z.string().trim().min(1);
 const idString = z.union([z.string().trim().min(1), z.number().int().positive()]);
@@ -159,6 +163,13 @@ export const notificationPayloadSchemas = {
   "secret.rejected": z.object({
     systemName: nonEmptyString,
     credentialName: nonEmptyString,
+    occurredAt: isoString,
+  }),
+  "vpn.device_created": z.object({
+    grantId: idString,
+    deviceId: idString,
+    deviceName: nonEmptyString,
+    resource: nonEmptyString,
     occurredAt: isoString,
   }),
   "vpn.profile_failed": z.object({
