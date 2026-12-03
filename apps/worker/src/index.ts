@@ -52,6 +52,11 @@ import {
   type SecretAlertDeps,
 } from "./handlers/secrets";
 import { createSnapshotRefreshSchedule, registerSnapshotHandlers } from "./handlers/snapshot";
+import {
+  createTelemetrySchedule,
+  initializeTelemetrySchedule,
+  type TelemetryFetch,
+} from "./handlers/telemetry";
 import { createWorkerHealthHandler } from "./health";
 import { createWorkerMetricsMonitor } from "./metrics";
 
@@ -95,6 +100,7 @@ export interface WorkerDeps {
   notifyTimeoutMs?: number;
   faviconFetch?: FaviconFetchFn;
   faviconTimeoutMs?: number;
+  telemetryFetch?: TelemetryFetch;
   pollingIntervalSeconds?: number;
   localConcurrency?: number;
   metricsRefreshIntervalMs?: number;
@@ -359,14 +365,21 @@ export function createWorker(deps: WorkerDeps): WorkerRuntime {
     createSecretExpirySchedule({ ...secretAlerts, resolveConnector }),
   ];
 
+  const telemetrySchedule =
+    deps.schedules === undefined && deps.config.env === "production"
+      ? workerMetricsMonitor.wrapSchedule(createTelemetrySchedule(deps.config, deps.telemetryFetch))
+      : undefined;
+  const schedules = (deps.schedules ?? defaultSchedules).map((reg) =>
+    workerMetricsMonitor.wrapSchedule(reg),
+  );
+  if (telemetrySchedule) schedules.push(telemetrySchedule);
+
   const runner = createWorkerRunner({
     db: deps.db,
     boss,
     clock: deps.clock,
     registry,
-    schedules: (deps.schedules ?? defaultSchedules).map((reg) =>
-      workerMetricsMonitor.wrapSchedule(reg),
-    ),
+    schedules,
     secretValues,
     metrics: workerMetricsMonitor.wrapOutboxMetrics(
       expiredGrantsMonitor.wrapOutboxMetrics(deps.metrics),
@@ -415,6 +428,9 @@ export function createWorker(deps: WorkerDeps): WorkerRuntime {
         secretValues,
         logger,
       });
+      if (telemetrySchedule) {
+        await initializeTelemetrySchedule(telemetrySchedule, deps.db, deps.config, deps.clock);
+      }
       await runner.start();
       queueRunning = true;
       try {

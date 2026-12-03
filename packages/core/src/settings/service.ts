@@ -16,6 +16,7 @@ import { requireAdmin, requireAuth } from "../auth";
 import type { Clock } from "../clock";
 import { AppError } from "../errors";
 import { isDelegatedAgent } from "../requests/common";
+import { clearTelemetryState, getTelemetryStatus } from "../telemetry/service";
 import {
   collectPatchedSettingKeys,
   DEFAULT_ADMIN_SETTINGS,
@@ -182,6 +183,7 @@ export async function getAdminSettings(
   db: SettingsDb,
   actor: Actor | null,
   config: AppConfig,
+  clock: Clock = systemClock,
 ): Promise<AdminSettingsResponse> {
   requireAdmin(actor);
   const [{ settings, revision }, readonlyConfig, lastChange] = await Promise.all([
@@ -193,6 +195,7 @@ export async function getAdminSettings(
     settings,
     revision,
     config: readonlyConfig,
+    telemetry: await getTelemetryStatus(db, config, clock, settings.telemetry.enabled),
     ...lastChange,
   };
 }
@@ -278,6 +281,10 @@ export async function updateAdminSettings(
         parsedInput.settings,
       );
       const nextRevision = currentRevision + 1;
+
+      if (parsedInput.settings.telemetry?.enabled === false) {
+        await clearTelemetryState(trx);
+      }
 
       const before: Record<string, unknown> = {};
       const after: Record<string, unknown> = {};

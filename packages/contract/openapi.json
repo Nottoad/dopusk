@@ -27117,6 +27117,18 @@
                             "ru",
                             "en"
                           ]
+                        },
+                        "telemetry": {
+                          "type": "object",
+                          "properties": {
+                            "enabled": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "enabled"
+                          ],
+                          "additionalProperties": false
                         }
                       },
                       "required": [
@@ -27129,7 +27141,8 @@
                         "autoCancelDays",
                         "registration",
                         "extensionWindowDays",
-                        "defaultLanguage"
+                        "defaultLanguage",
+                        "telemetry"
                       ],
                       "additionalProperties": false
                     },
@@ -27231,6 +27244,236 @@
                       ],
                       "additionalProperties": false
                     },
+                    "telemetry": {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "on",
+                            "notice",
+                            "off"
+                          ]
+                        },
+                        "reason": {
+                          "type": "string",
+                          "enum": [
+                            "stand",
+                            "config",
+                            "admin"
+                          ]
+                        },
+                        "firstSendOn": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                        },
+                        "lastAttemptOn": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                        },
+                        "lastOutcome": {
+                          "type": "string",
+                          "enum": [
+                            "sent",
+                            "unreachable",
+                            "rejected"
+                          ]
+                        },
+                        "lastPayload": {
+                          "type": "string",
+                          "maxLength": 4096
+                        },
+                        "receiver": {
+                          "type": "string",
+                          "format": "uri"
+                        },
+                        "preview": {
+                          "type": "object",
+                          "properties": {
+                            "schema": {
+                              "type": "number",
+                              "const": 1
+                            },
+                            "installationId": {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$"
+                            },
+                            "version": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "pattern": "^\\d{4}\\.\\d{1,2}\\.\\d{1,3}$"
+                            },
+                            "deployment": {
+                              "type": "string",
+                              "enum": [
+                                "helm",
+                                "compose",
+                                "other"
+                              ]
+                            },
+                            "size": {
+                              "type": "object",
+                              "properties": {
+                                "people": {
+                                  "type": "string",
+                                  "enum": [
+                                    "0",
+                                    "1-10",
+                                    "11-50",
+                                    "51-200",
+                                    "201-1000",
+                                    "1001-5000",
+                                    "5001+"
+                                  ]
+                                },
+                                "systems": {
+                                  "type": "string",
+                                  "enum": [
+                                    "0",
+                                    "1-10",
+                                    "11-50",
+                                    "51-200",
+                                    "201-1000",
+                                    "1001-5000",
+                                    "5001+"
+                                  ]
+                                },
+                                "catalogItems": {
+                                  "type": "string",
+                                  "enum": [
+                                    "0",
+                                    "1-10",
+                                    "11-50",
+                                    "51-200",
+                                    "201-1000",
+                                    "1001-5000",
+                                    "5001+"
+                                  ]
+                                },
+                                "activeGrants": {
+                                  "type": "string",
+                                  "enum": [
+                                    "0",
+                                    "1-10",
+                                    "11-50",
+                                    "51-200",
+                                    "201-1000",
+                                    "1001-5000",
+                                    "5001+"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "people",
+                                "systems",
+                                "catalogItems",
+                                "activeGrants"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "connectors": {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string",
+                                "enum": [
+                                  "github",
+                                  "gitlab",
+                                  "google-workspace",
+                                  "keycloak",
+                                  "kubernetes",
+                                  "postgres",
+                                  "other"
+                                ]
+                              },
+                              "additionalProperties": {
+                                "type": "string",
+                                "enum": [
+                                  "0",
+                                  "1-10",
+                                  "11-50",
+                                  "51-200",
+                                  "201-1000",
+                                  "1001-5000",
+                                  "5001+"
+                                ]
+                              }
+                            },
+                            "reconcile": {
+                              "type": "object",
+                              "properties": {
+                                "off": {
+                                  "type": "string",
+                                  "enum": [
+                                    "0",
+                                    "1-10",
+                                    "11-50",
+                                    "51-200",
+                                    "201-1000",
+                                    "1001-5000",
+                                    "5001+"
+                                  ]
+                                },
+                                "observe": {
+                                  "type": "string",
+                                  "enum": [
+                                    "0",
+                                    "1-10",
+                                    "11-50",
+                                    "51-200",
+                                    "201-1000",
+                                    "1001-5000",
+                                    "5001+"
+                                  ]
+                                },
+                                "enforce": {
+                                  "type": "string",
+                                  "enum": [
+                                    "0",
+                                    "1-10",
+                                    "11-50",
+                                    "51-200",
+                                    "201-1000",
+                                    "1001-5000",
+                                    "5001+"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "off",
+                                "observe",
+                                "enforce"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "required": [
+                            "schema",
+                            "installationId",
+                            "version",
+                            "deployment",
+                            "size",
+                            "connectors",
+                            "reconcile"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "previewUsesSampleId": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "receiver",
+                        "preview",
+                        "previewUsesSampleId"
+                      ],
+                      "additionalProperties": false
+                    },
                     "updatedAt": {
                       "type": "string",
                       "format": "date-time",
@@ -27264,7 +27507,8 @@
                   "required": [
                     "settings",
                     "revision",
-                    "config"
+                    "config",
+                    "telemetry"
                   ],
                   "additionalProperties": false
                 }
@@ -27519,6 +27763,18 @@
                           "ru",
                           "en"
                         ]
+                      },
+                      "telemetry": {
+                        "type": "object",
+                        "properties": {
+                          "enabled": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "enabled"
+                        ],
+                        "additionalProperties": false
                       }
                     },
                     "additionalProperties": false
@@ -27707,6 +27963,18 @@
                           "ru",
                           "en"
                         ]
+                      },
+                      "telemetry": {
+                        "type": "object",
+                        "properties": {
+                          "enabled": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "enabled"
+                        ],
+                        "additionalProperties": false
                       }
                     },
                     "additionalProperties": false
@@ -27895,6 +28163,18 @@
                           "ru",
                           "en"
                         ]
+                      },
+                      "telemetry": {
+                        "type": "object",
+                        "properties": {
+                          "enabled": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "enabled"
+                        ],
+                        "additionalProperties": false
                       }
                     },
                     "additionalProperties": false
@@ -28105,6 +28385,18 @@
                             "ru",
                             "en"
                           ]
+                        },
+                        "telemetry": {
+                          "type": "object",
+                          "properties": {
+                            "enabled": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "enabled"
+                          ],
+                          "additionalProperties": false
                         }
                       },
                       "required": [
@@ -28117,7 +28409,8 @@
                         "autoCancelDays",
                         "registration",
                         "extensionWindowDays",
-                        "defaultLanguage"
+                        "defaultLanguage",
+                        "telemetry"
                       ],
                       "additionalProperties": false
                     },

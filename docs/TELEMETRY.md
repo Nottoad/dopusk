@@ -3,8 +3,8 @@
 The worker sends an anonymous usage report once a day by default. It helps the
 dopusk maintainers decide which releases, deployment types and connectors to
 support. The first report is eligible 24 hours after the worker first starts
-with usage statistics enabled. The job runs daily at 05:00 UTC and skips the
-report if the receiver is unreachable.
+with usage statistics enabled. The worker schedules it for the next whole
+minute and skips the report if the receiver is unreachable.
 
 The worker sends the JSON over HTTPS to `https://telemetry.dopusk.dev/v1/report`.
 The receiver can determine the country from the HTTPS connection. The JSON
@@ -20,7 +20,7 @@ is limited to the following fields.
 | `size.systems` | Range for target systems |
 | `size.catalogItems` | Range for catalog items that have not been retired |
 | `size.activeGrants` | Range for grants in the active state |
-| `connectors` | One range per connector in use. Keys are `github`, `gitlab`, `google-workspace`, `keycloak`, `postgres`, or `other` |
+| `connectors` | One range per connector in use. Keys are `github`, `gitlab`, `google-workspace`, `keycloak`, `kubernetes`, `postgres`, or `other` |
 | `reconcile` | Ranges for non-retired catalog items by effective reconciliation mode. Keys are `off`, `observe`, and `enforce` |
 
 The ranges are `0`, `1-10`, `11-50`, `51-200`, `201-1000`,

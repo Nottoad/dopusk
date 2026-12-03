@@ -24,4 +24,5 @@ export * from "./schemas/requests";
 export * from "./schemas/settings";
 export * from "./schemas/setup";
 export * from "./schemas/systems";
+export * from "./schemas/telemetry";
 export * from "./schemas/users";

@@ -253,6 +253,7 @@ export {
   requestSystemCheck,
   requestSystemRefresh,
 } from "./tasks";
+export { initializeTelemetry, runTelemetryReport } from "./telemetry/service";
 export { getRequestTimelineDetail } from "./timeline";
 export {
   canPersonSee,

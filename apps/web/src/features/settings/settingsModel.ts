@@ -40,6 +40,7 @@ export interface SettingsFormValues {
   allowedDomains: string[];
   extensionWindowDays: string;
   defaultLanguage: Locale;
+  telemetryEnabled: boolean;
 }
 
 export const DEFAULT_ADMIN_SETTINGS: AdminSettings = {
@@ -71,6 +72,7 @@ export const DEFAULT_ADMIN_SETTINGS: AdminSettings = {
   },
   extensionWindowDays: 14,
   defaultLanguage: "ru",
+  telemetry: { enabled: true },
 };
 
 const positiveIntStringSchema = z
@@ -205,6 +207,7 @@ export function adminSettingsToFormValues(settings: AdminSettings): SettingsForm
     allowedDomains: [...settings.registration.allowedDomains],
     extensionWindowDays: String(settings.extensionWindowDays),
     defaultLanguage: settings.defaultLanguage,
+    telemetryEnabled: settings.telemetry.enabled,
   };
 }
 
@@ -228,7 +231,8 @@ export type SettingsFieldId =
   | "registrationMode"
   | "allowedDomains"
   | "extensionWindowDays"
-  | "defaultLanguage";
+  | "defaultLanguage"
+  | "telemetryEnabled";
 
 export interface SettingsDiffEntry {
   field: SettingsFieldId;
@@ -346,6 +350,9 @@ export function getModifiedFieldSet(
   }
   if (values.defaultLanguage !== baseline.defaultLanguage) {
     modified.add("defaultLanguage");
+  }
+  if (values.telemetryEnabled !== baseline.telemetry.enabled) {
+    modified.add("telemetryEnabled");
   }
 
   return modified;
@@ -495,6 +502,9 @@ export function buildUpdateSettingsBody(
   }
   if (modified.has("defaultLanguage")) {
     settings.defaultLanguage = values.defaultLanguage;
+  }
+  if (modified.has("telemetryEnabled")) {
+    settings.telemetry = { enabled: values.telemetryEnabled };
   }
 
   return {
