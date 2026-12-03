@@ -211,6 +211,13 @@ export const tunnelProfileSnapshotSchema = z.object({
 });
 
 export { renderTunnelProfile } from "./profile";
+export {
+  openProfile,
+  sealProfile,
+  VPN_PRIVATE_KEY_PLACEHOLDER,
+  type VpnProfileRecipient,
+  type VpnProfileSealContext,
+} from "./seal";
 export type AgentInfo = z.output<typeof agentInfoSchema>;
 export type AgentMembers = z.output<typeof agentMembersSchema>;
 export type AgentMutation = z.output<typeof agentMutationSchema>;

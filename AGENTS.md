@@ -21,7 +21,7 @@ Enforced by `bun run layers:check` (`scripts/check-layers.ts` + `scripts/package
 
 - **Tiers (bottom-up):** `0: config, i18n` → `1: observability, connector-kit, contract` → `2: db` → `3: core` → `4: connector-keycloak, connector-gitlab, notify, ui` → `apps` (`api`, `worker`, `web`, `cli`, `site`, `telemetry`).
 - **Direction:** Packages import only their own or lower tiers; dependency cycles and `apps`-to-`apps` imports are forbidden.
-- **Connectors:** `core` and `apps/api` may import from `connector-*` only the `/schema` subpath (no network code).
+- **Connectors:** `core`, `apps/api`, and `apps/web` may import from `connector-*` only the `/schema` subpath (no network code).
 - **Runtime purity:** `packages/core` forbids `Bun.*`, runtime `node:*` (type-only allowed), `fetch`, and `elysia`; `elysia` is allowed only in `packages/contract` and `apps/api`.
 - **Exports:** Packages expose only `./src/index.ts` (`connector-keycloak` and `connector-gitlab` also expose `./schema: ./src/schema.ts`; `ui` also exposes `./styles.css: ./src/styles/index.css` and `./art: ./src/art/dopusk-art.ts` for the script-free landing page); deep imports and cross-package relative imports are forbidden. A package may also expose `./testing: ./testing/index.ts` with test doubles, importable only from test files (`test/`, `*.test.ts`) and from `apps/web/src/mocks/**`, never from the rest of `src/`.
 - **Dependencies:** Inter-package imports use `@dopusk/*` with `workspace:*`; external dependencies use `catalog:`.

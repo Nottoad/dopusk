@@ -9,7 +9,7 @@ import {
 } from "@dopusk/connector-kit";
 import { FakeConnector } from "@dopusk/connector-kit/testing";
 import { renderProfileQrPng } from "@dopusk/connector-vpn";
-import { enqueueOutboxTask, TaskError } from "@dopusk/core";
+import { enqueueOutboxTask, type OutboxTaskInput, TaskError } from "@dopusk/core";
 import { createApiBoss, grantAppRolePrivileges, migratePgBoss } from "@dopusk/db";
 import type { VpnProfileEmail } from "@dopusk/notify";
 import { createTestDatabase, ManualClock, type TestDatabase } from "@dopusk/testing";
@@ -237,6 +237,7 @@ describe("VPN profile worker", () => {
     grantStatus = "active",
     retryLimit = 1,
     identityAccount?: { signedIn: boolean },
+    payload?: Extract<OutboxTaskInput, { operation: "issue_vpn_profile" }>["payload"] | null,
   ) {
     const { id: personId } = await tdb.appDb
       .insertInto("person")
@@ -295,15 +296,24 @@ describe("VPN profile worker", () => {
       })
       .returning("id")
       .executeTakeFirstOrThrow();
-    const task = await tdb.appDb.transaction().execute((trx) =>
-      enqueueOutboxTask(trx, apiBoss, {
+    const task = await tdb.appDb.transaction().execute(async (trx) => {
+      const task = await enqueueOutboxTask(trx, apiBoss, {
         operation: "issue_vpn_profile",
         grantId,
+        payload: payload ?? undefined,
         retryLimit,
         retryDelaySeconds: 0,
         retryBackoff: false,
-      }),
-    );
+      });
+      if (payload === null) {
+        await trx
+          .updateTable("outbox_task")
+          .set({ payload: {} })
+          .where("id", "=", task.id)
+          .execute();
+      }
+      return task;
+    });
     expect(task.grantId).toBe(grantId);
     return { grantId, taskId: task.id, personId };
   }
@@ -404,7 +414,10 @@ describe("VPN profile worker", () => {
     const account = "linked-profile-account";
     accountNames.set(login, account);
     const { grantId, taskId } = await issue(login);
-    expect((await awaitTask(taskId)).status).toBe("done");
+    expect(await awaitTask(taskId)).toMatchObject({
+      status: "done",
+      payload: { delivery: "email" },
+    });
 
     const mail = deliveries.get(recipient(login)) ?? [];
     expect(mail.length).toBe(1);
@@ -413,6 +426,33 @@ describe("VPN profile worker", () => {
     const [device] = await devices(grantId);
     expect(device?.delivered_at).toEqual(clock.now());
     expect(gateway.applied.get(account)).toEqual([[device?.public_key ?? "missing"]]);
+  });
+
+  it("uses email for a profile task queued before the delivery field was added", async () => {
+    const login = "profile-legacy";
+    const { taskId } = await issue(login, "pending", "active", 1, undefined, null);
+    expect(await awaitTask(taskId)).toMatchObject({ status: "done", payload: {} });
+    expect(deliveries.get(recipient(login))).toHaveLength(1);
+  });
+
+  it("permanently declines a download task without applying or emailing a device", async () => {
+    const login = "profile-download";
+    const payload = {
+      delivery: "download",
+      deviceName: "Browser device",
+      devicePublicKey: Buffer.alloc(32, 1).toString("base64"),
+      recipientKey: Buffer.alloc(1216, 2).toString("base64url"),
+    } as const;
+    const { grantId, taskId } = await issue(login, "pending", "active", 1, undefined, payload);
+    expect(await awaitTask(taskId)).toMatchObject({
+      status: "failed",
+      attempts: 1,
+      payload,
+      result: { kind: "permanent", code: "vpn_profile_delivery_unsupported" },
+    });
+    expect(await devices(grantId)).toEqual([]);
+    expect(gateway.applied.has(login)).toBe(false);
+    expect(deliveries.has(recipient(login))).toBe(false);
   });
 
   it("repeats the Keycloak invitation after profile delivery only before first sign-in", async () => {

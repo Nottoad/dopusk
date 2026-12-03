@@ -87,8 +87,16 @@ export function registerVpnProfileHandler(
     },
   };
   registry.register("issue_vpn_profile", {
-    execute: (task, ctx) => issueVpnProfile(task, ctx, options),
+    execute: (task, ctx) => {
+      if (task.payload?.delivery !== "email") {
+        throw new TaskError("permanent", "Unsupported VPN profile delivery", {
+          code: "vpn_profile_delivery_unsupported",
+        });
+      }
+      return issueVpnProfile(task, ctx, options);
+    },
     async onFailure(trx, task, failure, { clock }) {
+      if (task.payload?.delivery !== "email") return;
       const entitlement = await trx
         .selectFrom("access_grant")
         .innerJoin("entitlement", "entitlement.id", "access_grant.entitlement_id")

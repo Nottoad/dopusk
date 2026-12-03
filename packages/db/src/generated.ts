@@ -363,6 +363,13 @@ export interface VpnDevice {
   system_id: Int8;
 }
 
+export interface VpnProfilePickup {
+  device_id: Int8;
+  expires_at: Timestamp;
+  person_id: Int8;
+  sealed: Buffer;
+}
+
 export interface DB {
   access_grant: AccessGrant;
   agent_token: AgentToken;
@@ -391,4 +398,5 @@ export interface DB {
   system_owner: SystemOwner;
   target_system: TargetSystem;
   vpn_device: VpnDevice;
+  vpn_profile_pickup: VpnProfilePickup;
 }

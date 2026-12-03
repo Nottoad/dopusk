@@ -960,11 +960,11 @@ CREATE TABLE public.vpn_device (
     CONSTRAINT vpn_device_check3 CHECK (((cert_serial IS NULL) = (cert_not_after IS NULL))),
     CONSTRAINT vpn_device_check4 CHECK (((certificate IS NULL) OR (cert_serial IS NOT NULL))),
     CONSTRAINT vpn_device_check5 CHECK (((origin = 'imported'::text) OR ((certificate IS NULL) = (cert_serial IS NULL)))),
-    CONSTRAINT vpn_device_check6 CHECK (((origin = 'emailed'::text) OR (delivered_at IS NULL))),
-    CONSTRAINT vpn_device_emailed_openvpn_check CHECK (((protocol <> 'openvpn'::text) OR (origin <> 'emailed'::text) OR (cert_serial IS NOT NULL))),
+    CONSTRAINT vpn_device_check6 CHECK (((origin = ANY (ARRAY['emailed'::text, 'browser'::text])) OR (delivered_at IS NULL))),
+    CONSTRAINT vpn_device_emailed_openvpn_check CHECK (((protocol <> 'openvpn'::text) OR (origin <> ALL (ARRAY['emailed'::text, 'browser'::text])) OR (cert_serial IS NOT NULL))),
     CONSTRAINT vpn_device_name_check CHECK (((char_length(name) >= 1) AND (char_length(name) <= 64))),
     CONSTRAINT vpn_device_origin_check CHECK ((origin = ANY (ARRAY['browser'::text, 'own_key'::text, 'emailed'::text, 'imported'::text]))),
-    CONSTRAINT vpn_device_peer_origin_check CHECK (((protocol = 'openvpn'::text) OR (origin = ANY (ARRAY['emailed'::text, 'imported'::text])))),
+    CONSTRAINT vpn_device_peer_origin_check CHECK (((protocol = 'openvpn'::text) OR (origin = ANY (ARRAY['emailed'::text, 'browser'::text, 'imported'::text])))),
     CONSTRAINT vpn_device_protocol_check CHECK ((protocol = ANY (ARRAY['wireguard'::text, 'amneziawg'::text, 'openvpn'::text]))),
     CONSTRAINT vpn_device_public_key_required_check CHECK (((public_key IS NOT NULL) OR ((protocol = 'openvpn'::text) AND (origin = 'imported'::text))))
 );
@@ -982,6 +982,20 @@ ALTER TABLE public.vpn_device ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
     NO MAXVALUE
     CACHE 1
 );
+
+
+--
+-- Name: vpn_profile_pickup; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE UNLOGGED TABLE public.vpn_profile_pickup (
+    device_id bigint NOT NULL,
+    person_id bigint NOT NULL,
+    sealed bytea NOT NULL,
+    expires_at timestamp with time zone NOT NULL,
+    CONSTRAINT vpn_profile_pickup_sealed_check CHECK (((octet_length(sealed) >= 1150) AND (octet_length(sealed) <= 16384)))
+)
+WITH (autovacuum_vacuum_threshold='0', autovacuum_vacuum_scale_factor='0', toast.autovacuum_vacuum_threshold='0', toast.autovacuum_vacuum_scale_factor='0');
 
 
 --
@@ -1366,6 +1380,14 @@ ALTER TABLE ONLY public.vpn_device
 
 ALTER TABLE ONLY public.vpn_device
     ADD CONSTRAINT vpn_device_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: vpn_profile_pickup vpn_profile_pickup_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.vpn_profile_pickup
+    ADD CONSTRAINT vpn_profile_pickup_pkey PRIMARY KEY (device_id);
 
 
 --
@@ -2023,6 +2045,22 @@ ALTER TABLE ONLY public.vpn_device
 
 ALTER TABLE ONLY public.vpn_device
     ADD CONSTRAINT vpn_device_system_id_fkey FOREIGN KEY (system_id) REFERENCES public.target_system(id);
+
+
+--
+-- Name: vpn_profile_pickup vpn_profile_pickup_device_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.vpn_profile_pickup
+    ADD CONSTRAINT vpn_profile_pickup_device_id_fkey FOREIGN KEY (device_id) REFERENCES public.vpn_device(id);
+
+
+--
+-- Name: vpn_profile_pickup vpn_profile_pickup_person_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.vpn_profile_pickup
+    ADD CONSTRAINT vpn_profile_pickup_person_id_fkey FOREIGN KEY (person_id) REFERENCES public.person(id);
 
 
 --
