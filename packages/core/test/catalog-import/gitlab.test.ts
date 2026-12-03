@@ -204,9 +204,22 @@ it("imports scoped GitLab objects and matching members only, and is idempotent",
     { entitlementId: ids[1], created: 1, covered: 2 },
   ]);
   expect(imported.orphans).toEqual(membersPreview.orphans);
-  expect(
-    (await previewMemberImport(db, actor, reversedIds.slice(0, 1), options)).grants,
-  ).toMatchObject([{ entitlementId: ids[1], count: 0, covered: 2 }]);
+  await db
+    .updateTable("external_object")
+    .set({ attrs: JSON.stringify({ enabled: true, login: "pilot-alice" }) })
+    .where("system_id", "=", system.id)
+    .where("kind", "=", "account")
+    .where("external_id", "=", "1")
+    .execute();
+  const projectIds = reversedIds.slice(0, 1);
+  expect(await previewMemberImport(db, actor, projectIds, options)).toMatchObject({
+    grants: [{ entitlementId: ids[1], count: 0, covered: 2 }],
+    orphans: [],
+  });
+  expect(await applyMemberImport(db, actor, projectIds, options)).toMatchObject({
+    byEntitlement: [{ entitlementId: ids[1], created: 0, covered: 2 }],
+    orphans: [],
+  });
   expect((await applyMemberImport(db, actor, ids, options)).created).toBe(0);
 
   await applySystemSnapshot(db, {

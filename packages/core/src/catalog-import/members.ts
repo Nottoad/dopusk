@@ -76,7 +76,7 @@ interface PlannedMember {
   team: string | null;
   accountId: string | null;
   level: string | null;
-  levelAllowed: boolean;
+  orphanReason?: ImportMemberOrphan["reason"];
 }
 
 interface AccountRow {
@@ -361,12 +361,16 @@ function importOrder(
   );
 }
 
-function recordInvalidLevel(access: AccessPlan, member: PlannedMember): void {
+function recordPlannedOrphan(
+  access: AccessPlan,
+  member: PlannedMember,
+  reason: ImportMemberOrphan["reason"],
+): void {
   access.orphans.push({
     entitlementId: Number(access.row.id),
     externalId: member.externalId,
     ...(member.login === null ? {} : { login: member.login }),
-    reason: "level_not_allowed",
+    reason,
   });
 }
 
@@ -498,11 +502,12 @@ async function loadPlans(
         orphan("disabled");
         continue;
       }
-      if (rules.linkedAccountsOnly ? personId === null : email === null) {
+      const missingIdentity = rules.linkedAccountsOnly ? personId === null : email === null;
+      if (missingIdentity && (!hierarchy || personId === null)) {
         orphan("no_email");
         continue;
       }
-      if (personId !== null && openPairs.has(`${personId}:${row.id}`)) {
+      if (!missingIdentity && personId !== null && openPairs.has(`${personId}:${row.id}`)) {
         skipped += 1;
         continue;
       }
@@ -532,7 +537,7 @@ async function loadPlans(
         team: nonEmpty(attrs.team),
         accountId: account?.id ?? null,
         level: policy !== undefined ? actualLevel : null,
-        levelAllowed,
+        orphanReason: missingIdentity ? "no_email" : levelAllowed ? undefined : "level_not_allowed",
       });
     }
 
@@ -712,8 +717,8 @@ function previewGrantCounts(
       covered += 1;
       continue;
     }
-    if (!member.levelAllowed) {
-      recordInvalidLevel(access, member);
+    if (member.orphanReason) {
+      recordPlannedOrphan(access, member, member.orphanReason);
       continue;
     }
     if (matched) {
@@ -929,8 +934,8 @@ export async function applyMemberImport(
             covered += 1;
             continue;
           }
-          if (!member.levelAllowed) {
-            recordInvalidLevel(access, member);
+          if (member.orphanReason) {
+            recordPlannedOrphan(access, member, member.orphanReason);
             continue;
           }
           const resolved = await resolvePerson(trx, accesses.systemId, member, rules, people);
