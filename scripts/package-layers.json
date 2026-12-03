@@ -6,6 +6,7 @@
     ["@dopusk/core"],
     [
       "@dopusk/connector-keycloak",
+      "@dopusk/connector-github",
       "@dopusk/connector-gitlab",
       "@dopusk/connector-google-workspace",
       "@dopusk/connector-postgres",

@@ -29,6 +29,8 @@ Goal — finish the MVP quickly rather than chase coverage. Test only what is ex
   - `api` has no connector secrets, route permissions match [API.md](API.md).
 - **Connectors.** Run the shared contract suite against a fake connector, Keycloak in testcontainers (one integration test covering group, membership, account), a GitLab stub, and PostgreSQL in testcontainers. GitLab scope guards — test, because a mistake is costly on a live instance. PostgreSQL guards — test that the connector refuses an unlisted role, a protected or privileged account and a malformed name before writing, rejects an unmarked role collision by default, and reports a permanent error while another grantor's membership remains.
   - PostgreSQL JIT — test that the last revoke sets `NOLOGIN` and ends sessions, and a concurrent grant and revoke for two different roles on the same account preserve sign-in.
+  - GitHub runs the shared contract suite against a stub. GitHub scope guards — test: out-of-scope reads, grants, and revocations make zero HTTP requests.
+  - GitHub membership behavior — test: owner team grants are idempotent, role mismatches for regular members are rejected, snapshots tolerate missing team metadata and unknown invitation roles, and organization mutations reject billing managers.
 - **Frontend.** Vitest — only for non-trivial logic (role-based navigation in the app shell) and for the browser mocks shipped in the static demo: every GET route answers each demo persona with data that passes the contract's zod schema. No visual snapshots, no axe, no per-page test suites.
 - **E2E.** Three Playwright scenarios in [`apps/web/e2e/`](../apps/web/e2e/):
   1. request → approval → grant;
@@ -45,7 +47,7 @@ Goal — finish the MVP quickly rather than chase coverage. Test only what is ex
 
 - Tests live outside `src/` (`<pkg>/test/*.test.ts` or `<pkg>/*.test.ts`); `@dopusk/testing` is a `devDependency` imported only from tests, never from `src/`.
 - A new test counts only if it fails on its own defect; an import error or a timeout is not a failure.
-- Tests never hit the network: PostgreSQL and Keycloak run in testcontainers, GitLab is a stub.
+- Tests never hit the network: PostgreSQL and Keycloak run in testcontainers, GitLab and GitHub use stubs.
 
 ```sh
 bun run check          # Biome, layer boundaries, i18n checks, and web token lint

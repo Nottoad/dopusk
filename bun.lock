@@ -132,6 +132,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@dopusk/config": "workspace:*",
+        "@dopusk/connector-github": "workspace:*",
         "@dopusk/connector-gitlab": "workspace:*",
         "@dopusk/connector-google-workspace": "workspace:*",
         "@dopusk/connector-keycloak": "workspace:*",
@@ -154,6 +155,18 @@
       "version": "0.0.0",
       "dependencies": {
         "yaml": "catalog:",
+        "zod": "catalog:",
+      },
+      "devDependencies": {
+        "@types/bun": "catalog:",
+        "typescript": "catalog:",
+      },
+    },
+    "packages/connector-github": {
+      "name": "@dopusk/connector-github",
+      "version": "0.0.0",
+      "dependencies": {
+        "@dopusk/connector-kit": "workspace:*",
         "zod": "catalog:",
       },
       "devDependencies": {
@@ -247,6 +260,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@dopusk/config": "workspace:*",
+        "@dopusk/connector-github": "workspace:*",
         "@dopusk/connector-gitlab": "workspace:*",
         "@dopusk/connector-google-workspace": "workspace:*",
         "@dopusk/connector-keycloak": "workspace:*",
@@ -536,6 +550,8 @@
     "@dopusk/cli": ["@dopusk/cli@workspace:apps/cli"],
 
     "@dopusk/config": ["@dopusk/config@workspace:packages/config"],
+
+    "@dopusk/connector-github": ["@dopusk/connector-github@workspace:packages/connector-github"],
 
     "@dopusk/connector-gitlab": ["@dopusk/connector-gitlab@workspace:packages/connector-gitlab"],
 
