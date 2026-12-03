@@ -40,6 +40,10 @@
     width: 25%;
   }
 
+  .people-card-grants:has(.st-detail) th:nth-child(4) {
+    width: var(--size-160);
+  }
+
   @variant app-mobile {
     .people-card-table td[data-label]::before {
       content: attr(data-label) ": ";
