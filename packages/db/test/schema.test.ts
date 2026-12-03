@@ -28,6 +28,8 @@ const EXPECTED_TABLES = [
   "request",
   "request_item",
   "setting",
+  "ssh_certificate",
+  "ssh_certificate_grant",
   "system_owner",
   "target_system",
 ];
