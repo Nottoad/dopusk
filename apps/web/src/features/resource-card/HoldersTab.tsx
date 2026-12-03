@@ -171,15 +171,12 @@ export function HoldersTab({
           }
           if (status === "revoking") {
             return lastRevokeError ? (
-              <div className="cell-wrap [&_svg]:shrink-0">
-                <StatusBadge
-                  label={t("status.notRevoked", {
-                    reason: getReasonText(locale, "connector", lastRevokeError),
-                  })}
-                  tone="err"
-                  shape="cross"
-                />
-              </div>
+              <StatusBadge
+                label={t("status.notRevokedLabel")}
+                reason={getReasonText(locale, "connector", lastRevokeError)}
+                tone="err"
+                shape="cross"
+              />
             ) : (
               <StatusBadge label={t("status.revoking")} tone="now" shape="progress" />
             );

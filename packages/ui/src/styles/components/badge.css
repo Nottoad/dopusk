@@ -62,6 +62,24 @@
     color: var(--muted);
   }
 
+  .st > svg {
+    flex: none;
+  }
+
+  .st-detail {
+    display: grid;
+    min-inline-size: 0;
+    max-inline-size: var(--table-cell-max-width);
+  }
+
+  .st-reason {
+    color: var(--muted);
+    font-size: var(--size-12);
+    line-height: var(--size-16);
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
   .cnt {
     flex: none;
     min-width: var(--size-20);

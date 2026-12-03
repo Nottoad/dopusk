@@ -91,7 +91,7 @@ export function DecidedTable({ items }: DecidedTableProps) {
         const { decision, item } = row.original;
         const comment = row.original.comment?.trim();
         return (
-          <div className="cell-cut cell-wrap">
+          <div className="col cell-wrap">
             {decision === "rejected" ? (
               <StatusBadge label={t("status.rejected")} tone="err" shape="cross" />
             ) : item.stepsTotal === 2 && item.step === 1 ? (
@@ -100,9 +100,11 @@ export function DecidedTable({ items }: DecidedTableProps) {
               <StatusBadge label={t("approvals.decidedGranting")} tone="default" shape="check" />
             )}
             {comment ? (
-              <span className="sm mu cut" title={comment}>
-                {comment}
-              </span>
+              <div className="cell-cut">
+                <span className="sm mu cut" title={comment}>
+                  {comment}
+                </span>
+              </div>
             ) : null}
           </div>
         );

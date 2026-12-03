@@ -24,6 +24,14 @@
     border-top: var(--line-thin) solid var(--line);
   }
 
+  .tbl td:has(.st-detail) {
+    min-inline-size: var(--size-160);
+
+    @variant app-mobile {
+      min-inline-size: 0;
+    }
+  }
+
   .tbl th:first-child,
   .tbl td:first-child {
     padding-left: var(--size-16);
@@ -154,10 +162,6 @@
 
   .tbl .cell-wrap {
     max-width: var(--table-cell-max-width);
-  }
-
-  .tbl .cell-wrap .st {
-    white-space: normal;
   }
 
   .tbl-meta {

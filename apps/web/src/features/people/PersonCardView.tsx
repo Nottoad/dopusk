@@ -339,7 +339,18 @@ function GrantsTable({
         id: "status",
         header: () => t("people.colStatus"),
         cell: ({ row }) => {
-          const badge = getGrantStatusBadge(row.original.status);
+          const { status, lastRevokeError } = row.original;
+          if (status === "revoking" && lastRevokeError) {
+            return (
+              <StatusBadge
+                label={t("status.notRevokedLabel")}
+                reason={getReasonText(locale, "connector", lastRevokeError)}
+                tone="err"
+                shape="cross"
+              />
+            );
+          }
+          const badge = getGrantStatusBadge(status);
           return <StatusBadge label={t(badge.labelKey)} tone={badge.tone} shape={badge.shape} />;
         },
       }),

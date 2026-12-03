@@ -402,7 +402,7 @@ export function SystemsView({ queryText = "", onQueryChange }: SystemsViewProps)
                           className={
                             header.column.id === "actions"
                               ? "act col-fit"
-                              : header.column.id === "ceiling" || header.column.id === "check"
+                              : header.column.id === "ceiling"
                                 ? "col-p-med"
                                 : undefined
                           }
@@ -423,7 +423,7 @@ export function SystemsView({ queryText = "", onQueryChange }: SystemsViewProps)
                             ? "col-main"
                             : colId === "actions"
                               ? "act col-fit"
-                              : colId === "ceiling" || colId === "check"
+                              : colId === "ceiling"
                                 ? "col-p-med"
                                 : undefined;
                         const label =
@@ -443,15 +443,6 @@ export function SystemsView({ queryText = "", onQueryChange }: SystemsViewProps)
                                   t("common.reconciliationMode", {
                                     mode: modeLabel(row.original.reconcileCeiling),
                                   }),
-                                  isChecking(row.original.code) ? (
-                                    t("systems.checking")
-                                  ) : (
-                                    <ConnectionCheckStatus
-                                      lastCheck={row.original.lastCheck}
-                                      outcome={checkResults[row.original.code]}
-                                      compact
-                                    />
-                                  ),
                                 ]}
                               />
                             ) : null}

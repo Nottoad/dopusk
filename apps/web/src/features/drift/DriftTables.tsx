@@ -193,20 +193,16 @@ export function DriftItemsTable({
               ) : null}
               {effectiveError ? (
                 <div className="col gap-ui-4">
-                  <div className="row gap-ui-8 flex-wrap">
-                    <StatusBadge
-                      tone="err"
-                      shape="cross"
-                      label={
-                        item.kind === "missing"
-                          ? t("status.notGranted")
-                          : t("drift.status.notEnforced")
-                      }
-                    />
-                    <span className="sm err-tx">
-                      {getReasonText(locale, "connector", effectiveError)}
-                    </span>
-                  </div>
+                  <StatusBadge
+                    tone="err"
+                    shape="cross"
+                    label={
+                      item.kind === "missing"
+                        ? t("status.notGranted")
+                        : t("drift.status.notEnforced")
+                    }
+                    reason={getReasonText(locale, "connector", effectiveError)}
+                  />
                   {actionHint ? <span className="sm mu">{actionHint}</span> : null}
                   {isGroupIssue ? (
                     <Link
@@ -576,16 +572,12 @@ export function ReconcileRunsTable({ runs }: ReconcileRunsTableProps) {
           }
           if (run.status === "failed") {
             return (
-              <div className="cell-cut">
-                <div className="col gap-ui-4">
-                  <StatusBadge tone="err" shape="cross" label={t("drift.runs.statusFailed")} />
-                  {run.error ? (
-                    <span className="sm hint err-tx cut" title={run.error}>
-                      {run.error}
-                    </span>
-                  ) : null}
-                </div>
-              </div>
+              <StatusBadge
+                tone="err"
+                shape="cross"
+                label={t("drift.runs.statusFailed")}
+                reason={run.error}
+              />
             );
           }
           return <StatusBadge tone="default" shape="check" label={t("drift.runs.statusDone")} />;

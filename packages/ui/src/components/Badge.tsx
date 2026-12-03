@@ -31,16 +31,31 @@ const STATUS_CLASS: Record<StatusTone, string> = {
 
 export interface StatusBadgeProps {
   label: string;
+  reason?: string;
   tone?: StatusTone;
   shape?: StatusShape;
 }
 
-export function StatusBadge({ label, tone = "default", shape = "circle" }: StatusBadgeProps) {
-  return (
+export function StatusBadge({
+  label,
+  reason,
+  tone = "default",
+  shape = "circle",
+}: StatusBadgeProps) {
+  const badge = (
     <span className={STATUS_CLASS[tone]}>
       <StatusIcon kind={shape} />
       <span>{label}</span>
     </span>
+  );
+
+  return reason ? (
+    <span className="st-detail">
+      {badge}
+      <span className="st-reason">{reason}</span>
+    </span>
+  ) : (
+    badge
   );
 }
 
