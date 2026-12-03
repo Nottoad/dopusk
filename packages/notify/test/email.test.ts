@@ -388,7 +388,7 @@ describe("@dopusk/notify email delivery over SMTP", () => {
       /<(img|link|style|script|iframe|object|embed|video|audio)\b|src=|url\(/i,
     );
     expect([...html.matchAll(/href="([^"]*)"/g)].map((match) => match[1])).toEqual([
-      "https://dopusk.example.com/",
+      "https://dopusk.example.com/access",
     ]);
   });
 
