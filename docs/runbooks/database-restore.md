@@ -136,6 +136,7 @@ SELECT
   s.code AS system_code,
   e.code AS entitlement_code,
   g.status AS grant_status,
+  g.revoke_reason,
   g.expires_at
 FROM access_grant g
 JOIN person p ON p.id = g.person_id
@@ -149,7 +150,8 @@ ORDER BY g.expires_at, g.id;
 
 Decide which grants genuinely expired and which were extended after the backup timestamp:
 
-- Once `worker` starts, its expiry schedule (`lifecycle.expiryEvery`, default `5m`) transitions `active` grants with `expires_at <= now()` to `revoking` and revokes them in target systems.
+- Once `worker` starts, its expiry schedule (`lifecycle.expiryEvery`, default `5m`) processes every `active` grant with `expires_at <= now()` according to the effective mode of its access item. In `observe` the grant is closed in dopusk only: it becomes `revoked` with reason `expired` (recorded in the audit log), the membership stays in the target system, and the next reconciliation reports it as `extra` drift (step 4). In `off` (item mode `Off` or system ceiling `off`) the grant goes to `revoking` and the membership is revoked in the target system.
+- When the `sync_grant` task kept in step 2 for a listed `revoking` grant runs, reason `expired` follows the rule above; any other reason revokes the membership in the target system in every mode.
 - If any listed grant was extended after the backup timestamp, note it so you can re-request or re-grant it after checking drift (or update `access_grant.expires_at` to the new future timestamp in PostgreSQL before `worker` starts if the grant is still `active` and the extension request is absent from the copy).
 - Also identify any people who were offboarded after the backup timestamp and offboard them again in **People** (`Offboard person`) before enabling `enforce`.
 
@@ -164,7 +166,9 @@ kubectl -n dopusk rollout status deploy/dopusk-worker
 
 Open **Systems** and run **Refresh snapshot** (or wait for `snapshot.interval`), then open **Reconciliation -> Drift**:
 
-- **Extra access** (`extra`): people who received valid access after the backup -> click **Accept** to create an imported access record, or **Enforce** to remove unwanted access.
+- **Extra access** (`extra`). Two kinds of item end up here; check each against the step 3 list and the person card:
+  - **Access granted after the backup**: the person has no grant for this access item that dopusk closed as `revoked` with reason `expired`. Click **Accept** to create an imported access record, or **Enforce** to remove unwanted access.
+  - **Membership left by an expired grant**: the person has a grant for this access item that dopusk closed as `revoked` with reason `expired`. Do not click **Accept**: it creates an imported access record with the default duration and returns the expired access without an approval. Click **Enforce** to remove the membership, or leave the item open until step 5 removes the override: for an access item in `enforce` mode the next reconciliation run removes the membership, and in `observe` mode the item stays open until you click **Enforce**. For a grant that was extended after the backup, leave the item open and re-request or re-grant the access as noted in step 3.
 - **Missing access** (`missing`): grants revoked after the backup -> revoke them in dopusk on the person or resource card (or **Grant again** if the access should exist).
 
 ### 5. Remove the emergency override
