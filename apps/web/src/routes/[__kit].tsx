@@ -15,6 +15,9 @@ import {
   CountBadge,
   DateField,
   EmptyState,
+  ExternalLinkIcon,
+  GroupHeader,
+  HomeIcon,
   MiniProgress,
   MoreHorizontalIcon,
   PageHead,
@@ -24,8 +27,11 @@ import {
   PanelFooter,
   PanelHeader,
   PillGroup,
+  PinIcon,
   ProgressSteps,
   RadioGroup,
+  ResourceTile,
+  ResourceTiles,
   SelectField,
   StatusBadge,
   Summary,
@@ -241,6 +247,248 @@ const SAMPLE_ROWS: readonly SampleGrantRow[] = [
     status: "active",
   },
 ];
+
+interface SampleResourceTile {
+  id: string;
+  name: string;
+  host: string;
+  href: string;
+  group: "apps" | "gitlab";
+  glyph: number;
+  rolesCount: number;
+  expiringDays: number | null;
+}
+
+const SAMPLE_TILES: readonly SampleResourceTile[] = [
+  {
+    id: "grafana",
+    name: "Grafana",
+    host: "grafana.example.com",
+    href: "https://grafana.example.com",
+    group: "apps",
+    glyph: 7,
+    rolesCount: 2,
+    expiringDays: 3,
+  },
+  {
+    id: "airflow",
+    name: "Airflow",
+    host: "airflow.example.com",
+    href: "https://airflow.example.com",
+    group: "apps",
+    glyph: 4,
+    rolesCount: 1,
+    expiringDays: null,
+  },
+  {
+    id: "kibana-prod",
+    name: "Kibana — prod",
+    host: "kibana.prod.example.com",
+    href: "https://kibana.prod.example.com",
+    group: "apps",
+    glyph: 6,
+    rolesCount: 1,
+    expiringDays: null,
+  },
+  {
+    id: "kibana-stage",
+    name: "Kibana — stage",
+    host: "kibana.stage.example.com",
+    href: "https://kibana.stage.example.com",
+    group: "apps",
+    glyph: 6,
+    rolesCount: 1,
+    expiringDays: null,
+  },
+  {
+    id: "long-service",
+    name: "Observability metrics and tracing portal",
+    host: "observability-metrics.example.com/dashboards/overview",
+    href: "https://observability-metrics.example.com/dashboards/overview",
+    group: "apps",
+    glyph: 9,
+    rolesCount: 3,
+    expiringDays: null,
+  },
+  {
+    id: "gl-api",
+    name: "platform/api",
+    host: "git.example.com/platform/api",
+    href: "https://git.example.com/platform/api",
+    group: "gitlab",
+    glyph: 3,
+    rolesCount: 1,
+    expiringDays: 5,
+  },
+  {
+    id: "gl-deploy",
+    name: "tools/deploy",
+    host: "git.example.com/tools/deploy",
+    href: "https://git.example.com/tools/deploy",
+    group: "gitlab",
+    glyph: 3,
+    rolesCount: 1,
+    expiringDays: null,
+  },
+];
+
+function ResourceTilesShowcase() {
+  const { t, locale } = useI18n();
+  const [tilesMode, setTilesMode] = useState<"tiles" | "skeleton" | "empty">("tiles");
+  const [pinnedIds, setPinnedIds] = useState<readonly string[]>(["grafana", "gl-api"]);
+
+  const togglePin = (id: string) => {
+    setPinnedIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
+    );
+  };
+
+  const renderTile = (tile: SampleResourceTile) => {
+    const pinned = pinnedIds.includes(tile.id);
+    const expiringDaysText =
+      tile.expiringDays !== null ? formatUnitDays(tile.expiringDays, locale) : undefined;
+    const rolesLabel =
+      tile.rolesCount > 1
+        ? selectPlural(tile.rolesCount, locale, {
+            one: t("kit.tiles.rolesOne", { count: tile.rolesCount }),
+            few: t("kit.tiles.rolesFew", { count: tile.rolesCount }),
+            many: t("kit.tiles.rolesOther", { count: tile.rolesCount }),
+            other: t("kit.tiles.rolesOther", { count: tile.rolesCount }),
+          })
+        : undefined;
+
+    return (
+      <ResourceTile
+        key={tile.id}
+        name={tile.name}
+        host={tile.host}
+        href={tile.href}
+        openLabel={t("kit.tiles.openAria", { resource: tile.name })}
+        glyph={tile.glyph}
+        expiringLabel={expiringDaysText}
+        expiringTitle={
+          expiringDaysText ? t("kit.tiles.expiringTitle", { days: expiringDaysText }) : undefined
+        }
+        rolesLabel={rolesLabel}
+        pinned={pinned}
+        pinLabel={
+          pinned
+            ? t("kit.tiles.unpinAria", { resource: tile.name })
+            : t("kit.tiles.pinAria", { resource: tile.name })
+        }
+        pinTitle={pinned ? t("kit.tiles.unpinTitle") : t("kit.tiles.pinTitle")}
+        onTogglePin={() => togglePin(tile.id)}
+      />
+    );
+  };
+
+  const pinnedTiles = SAMPLE_TILES.filter((tile) => pinnedIds.includes(tile.id));
+  const appTiles = SAMPLE_TILES.filter(
+    (tile) => tile.group === "apps" && !pinnedIds.includes(tile.id),
+  );
+  const gitlabTiles = SAMPLE_TILES.filter(
+    (tile) => tile.group === "gitlab" && !pinnedIds.includes(tile.id),
+  );
+
+  const groups = [
+    {
+      id: "pinned",
+      title: t("kit.tiles.grpPinned"),
+      note: t("kit.tiles.grpPinnedNote"),
+      tiles: pinnedTiles,
+    },
+    {
+      id: "apps",
+      title: t("kit.tiles.grpApps"),
+      note: t("kit.tiles.grpAppsNote"),
+      tiles: appTiles,
+    },
+    {
+      id: "gitlab",
+      title: t("kit.tiles.grpGitlab"),
+      note: t("kit.tiles.grpGitlabNote"),
+      tiles: gitlabTiles,
+    },
+  ].filter((group) => group.tiles.length > 0);
+
+  return (
+    <Panel>
+      <PanelHeader
+        title={t("kit.section.tiles")}
+        subtitle={t("kit.section.tilesSub")}
+        actions={
+          <div className="acts">
+            <Button
+              variant={tilesMode === "tiles" ? "secondary" : "tertiary"}
+              size="sm"
+              onClick={() => setTilesMode("tiles")}
+            >
+              {t("kit.tiles.toggleTiles")}
+            </Button>
+            <Button
+              variant={tilesMode === "empty" ? "secondary" : "tertiary"}
+              size="sm"
+              onClick={() => setTilesMode("empty")}
+            >
+              {t("kit.tiles.toggleEmpty")}
+            </Button>
+            <Button
+              variant={tilesMode === "skeleton" ? "secondary" : "tertiary"}
+              size="sm"
+              onClick={() => setTilesMode("skeleton")}
+            >
+              {t("kit.tiles.toggleSkeleton")}
+            </Button>
+          </div>
+        }
+      />
+      <PanelBody>
+        {tilesMode === "tiles" ? (
+          groups.map((group, idx) => (
+            <div key={group.id}>
+              <GroupHeader
+                title={group.title}
+                count={group.tiles.length}
+                note={group.note}
+                first={idx === 0}
+              />
+              <ResourceTiles>{group.tiles.map(renderTile)}</ResourceTiles>
+            </div>
+          ))
+        ) : (
+          <ResourceTiles
+            loading={tilesMode === "skeleton"}
+            skeletonCount={6}
+            empty={
+              <EmptyState
+                art="empty"
+                title={t("kit.tiles.emptyTitle")}
+                description={t("kit.tiles.emptyBody")}
+                action={
+                  <Button variant="primary" size="sm">
+                    {t("kit.tiles.emptyAction")}
+                  </Button>
+                }
+              />
+            }
+          />
+        )}
+      </PanelBody>
+      <PanelFooter
+        count={t("kit.tiles.footerCount", { count: SAMPLE_TILES.length })}
+        note={t("kit.tiles.footerNote")}
+        actions={
+          <div className="row gap-ui-12" aria-hidden="true">
+            <HomeIcon size={16} />
+            <ExternalLinkIcon size={16} />
+            <PinIcon size={16} />
+            <PinIcon size={16} filled />
+          </div>
+        }
+      />
+    </Panel>
+  );
+}
 
 function SummaryShowcase() {
   const { t } = useI18n();
@@ -506,7 +754,7 @@ function KitPage() {
               void navigate({ search: (prev) => ({ ...prev, tab: nextTab }) })
             }
             items={[
-              { value: "all", label: t("kit.tabs.all"), count: 10 },
+              { value: "all", label: t("kit.tabs.all"), count: 11 },
               { value: "long", label: t("kit.tabs.long"), count: longTags.length },
             ]}
           />
@@ -799,6 +1047,8 @@ function KitPage() {
             </PanelBody>
             <PanelFooter count={t("kit.table.footerCount")} note={t("kit.table.footerNote")} />
           </Panel>
+
+          <ResourceTilesShowcase />
 
           <Panel>
             <PanelHeader title={t("kit.section.overlays")} />
