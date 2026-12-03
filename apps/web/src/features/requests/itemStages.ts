@@ -1,11 +1,14 @@
 import type { RequestDetail, RequestItemDetail } from "@dopusk/contract";
 import { formatDateTime, formatUtcDate, getReasonText, type Locale } from "@dopusk/i18n";
 import type { StepState } from "@dopusk/ui";
+import type { ReactNode } from "react";
 import {
   formatApproverRole,
   formatAttemptsCount,
   formatEscalationReason,
   formatGrantOutcome,
+  formatRequestEntityText,
+  formatRequestParticipants,
   getApproversEscalation,
   getCancelReasonText,
   type TranslatorFn,
@@ -16,6 +19,7 @@ type StageState = "done" | "waiting" | "running" | "failed" | "closed" | "upcomi
 export interface StageRow {
   label: string;
   detail?: string;
+  detailContent?: ReactNode;
   at?: string;
 }
 
@@ -68,7 +72,6 @@ export function buildItemStages(
   const waitingSince = lastDecision?.at ?? submissionAt;
   const approvers = awaiting?.approvers ?? item.currentApprovers;
   const waitingEscalation = getApproversEscalation(approvers);
-  const approverNames = approvers?.people?.map((person) => person.fullName).join(", ");
   const waitingFor = approvers?.noApprover
     ? t("requests.nowNoApprover")
     : t(
@@ -82,25 +85,32 @@ export function buildItemStages(
               ? "requests.waitingForOwnersOrAdmins"
               : "requests.waitingForAdmins",
       );
-  const waitingDetail = [waitingFor, approverNames].filter(Boolean).join(" · ");
+  const waitingPeople = approvers?.people ?? [];
+  const waitingDetail = formatRequestEntityText(
+    [waitingFor, ...waitingPeople.flatMap((person, index) => [index === 0 ? " · " : ", ", person])],
+    "",
+  );
   const escalationRow = (reason: "no_other_owner"): StageRow => ({
     label: t("requests.stageEscalated"),
     detail: formatEscalationReason(reason, t),
   });
-  const decisionRows = decisions.map((step) => ({
-    label: t("requests.stageStep", { step: step.step }),
-    detail: [
-      step.actor.fullName,
-      step.role && formatApproverRole(step.role, t),
-      (item.status === "pending" || decisions.length > 1) &&
-        t(step.stage === "approved" ? "requests.activityApproved" : "requests.activityRejected"),
-      step.comment && t("requests.quotedComment", { comment: step.comment }),
-    ]
-      .filter(Boolean)
-      .join(" · "),
-    at: step.at,
-    escalation: step.escalation,
-  }));
+  const decisionRows = decisions.map((step) => {
+    const detail = formatRequestEntityText([
+      step.actor,
+      step.role ? formatApproverRole(step.role, t) : "",
+      item.status === "pending" || decisions.length > 1
+        ? t(step.stage === "approved" ? "requests.activityApproved" : "requests.activityRejected")
+        : "",
+      step.comment ? t("requests.quotedComment", { comment: step.comment }) : "",
+    ]);
+    return {
+      label: t("requests.stageStep", { step: step.step }),
+      detail: detail.text,
+      detailContent: detail.content,
+      at: step.at,
+      escalation: step.escalation,
+    };
+  });
   const decisionStepRows: StageRow[] = decisionRows.flatMap(({ escalation, ...row }) =>
     escalation ? [row, escalationRow(escalation)] : [row],
   );
@@ -121,6 +131,7 @@ export function buildItemStages(
     label: t("requests.activityApproved"),
     state: "done",
     detail: decisionRows.length === 1 ? lastDecisionRow?.detail : undefined,
+    detailContent: decisionRows.length === 1 ? lastDecisionRow?.detailContent : undefined,
     at: decisionRows.length === 1 ? lastDecisionRow?.at : undefined,
     steps:
       decisionRows.length > 1
@@ -148,12 +159,14 @@ export function buildItemStages(
       approval.label = t("requests.stepApproval");
       approval.state = "waiting";
       approval.detail = t("requests.nowStepOf", { step: approvalStep, total: stepsTotal });
+      approval.detailContent = undefined;
       approval.at = undefined;
       approval.steps = [
         ...decisionStepRows,
         {
           label: t("requests.stageStep", { step: approvalStep }),
-          detail: waitingDetail,
+          detail: waitingDetail.text,
+          detailContent: waitingDetail.content,
           at: waitingSince,
         },
         ...(waitingEscalation ? [escalationRow(waitingEscalation)] : []),
@@ -179,6 +192,7 @@ export function buildItemStages(
       approval.label = t("requests.stepCancelled");
       approval.state = "closed";
       approval.detail = cancelDetail;
+      approval.detailContent = undefined;
       approval.at = cancelled?.at;
       approval.steps = decisionStepRows;
       summary = summarize(approval.label, cancelReason, stamp(cancelled?.at));
@@ -253,15 +267,14 @@ export function buildItemStages(
     ];
   }
 
+  const submissionDetail = formatRequestParticipants(submitter, request.beneficiary, t);
   const stages: ItemStage[] = [
     {
       id: "submitted",
       label: t("requests.stepSent"),
       state: "done",
-      detail:
-        submitter.id === request.beneficiary.id
-          ? `${submitter.fullName} · ${t("requests.forThemselves")}`
-          : `${submitter.fullName} → ${request.beneficiary.fullName}`,
+      detail: submissionDetail.text,
+      detailContent: submissionDetail.content,
       at: submissionAt,
     },
     approval,

@@ -20,6 +20,10 @@ import {
   type TranslationParams,
 } from "@dopusk/i18n";
 import type { ActivityLogEntry, AvatarKind, StatusShape, StatusTone } from "@dopusk/ui";
+import { useQuery } from "@tanstack/react-query";
+import { createElement, Fragment } from "react";
+import { meQueryOptions, useEffectiveSettings } from "../../services";
+import { PersonLink, ResourceLink } from "../links";
 import { accessLevelLabel } from "../request-form/accessLevel";
 
 export type TranslatorFn = (key: TranslationKey, params?: TranslationParams) => string;
@@ -293,13 +297,74 @@ export function formatActivityShowMoreLabel(
   return t(key, { count });
 }
 
-interface RawActivityEvent {
-  id: string;
+type RequestEntityTextPart =
+  | string
+  | PersonSummary
+  | Pick<RequestItemDetail["entitlement"], "id" | "name">;
+
+function RequestEntityText({
+  parts,
+  separator,
+}: {
+  parts: readonly RequestEntityTextPart[];
+  separator: string;
+}) {
+  const me = useQuery(meQueryOptions()).data;
+  const settings = useEffectiveSettings().data;
+  const viewer = { me, settings };
+  const content = parts.flatMap((part, index) => {
+    const node =
+      typeof part === "string"
+        ? part
+        : "fullName" in part
+          ? createElement(PersonLink, {
+              key: `person-${part.id}`,
+              person: part,
+              viewer,
+              variant: "inline",
+            })
+          : createElement(ResourceLink, {
+              key: `resource-${part.id}`,
+              resource: part,
+              viewer,
+              variant: "inline",
+            });
+    return index > 0 ? [separator, node] : [node];
+  });
+  return createElement(Fragment, null, content);
+}
+
+export function formatRequestEntityText(
+  parts: readonly RequestEntityTextPart[],
+  separator = " · ",
+) {
+  const nonEmptyParts = parts.filter(Boolean);
+  const text = nonEmptyParts
+    .map((part) =>
+      typeof part === "string" ? part : "fullName" in part ? part.fullName : part.name,
+    )
+    .join(separator);
+  return {
+    text,
+    content: nonEmptyParts.every((part) => typeof part === "string")
+      ? text
+      : createElement(RequestEntityText, { parts: nonEmptyParts, separator }),
+  };
+}
+
+export function formatRequestParticipants(
+  author: PersonSummary,
+  beneficiary: PersonSummary,
+  t: TranslatorFn,
+) {
+  return author.id === beneficiary.id
+    ? formatRequestEntityText([author, t("requests.forThemselves")])
+    : formatRequestEntityText([author, beneficiary], " → ");
+}
+
+interface RawActivityEvent extends Pick<ActivityLogEntry, "id" | "marker" | "title" | "subtitle"> {
   itemId?: number;
   at: string;
-  marker: ActivityLogEntry["marker"];
-  title: string;
-  subtitle?: string;
 }
 
 export function buildRequestActivity(
@@ -317,10 +382,7 @@ export function buildRequestActivity(
       detail.items.length > 0
         ? `${t("requests.activitySent")} · ${formatItemsCountLabel(detail.items.length, locale, t)}`
         : t("requests.activitySent"),
-    subtitle:
-      detail.author.id === detail.beneficiary.id
-        ? `${detail.author.fullName} · ${t("requests.forThemselves")}`
-        : `${detail.author.fullName} → ${detail.beneficiary.fullName}`,
+    subtitle: formatRequestParticipants(detail.author, detail.beneficiary, t).content,
   });
 
   if (detail.accountStep?.createdAt) {
@@ -346,42 +408,28 @@ export function buildRequestActivity(
   }
 
   for (const item of detail.items) {
-    const itemName = item.entitlement.name;
+    const itemTitle = (key: TranslationKey) =>
+      formatRequestEntityText([t(key), item.entitlement]).content;
     for (const [idx, step] of item.timeline.entries()) {
       if (step.stage === "submitted" || step.stage === "awaiting_approval") {
         continue;
       }
-      if (step.stage === "approved") {
+      if (step.stage === "approved" || step.stage === "rejected") {
+        const approved = step.stage === "approved";
         const subParts = [
-          step.actor.fullName,
+          step.actor,
           step.role ? formatApproverRole(step.role, t) : "",
           t("requests.nowStepOf", { step: step.step, total: item.stepsTotal }),
           step.escalation ? formatEscalationReason(step.escalation, t) : "",
           step.comment ? t("requests.quotedComment", { comment: step.comment }) : "",
-        ].filter(Boolean);
+        ];
         events.push({
-          id: `item-${item.id}-approved-${step.step}-${idx}`,
+          id: `item-${item.id}-${step.stage}-${step.step}-${idx}`,
           itemId: item.id,
           at: step.at,
-          marker: "human",
-          title: `${t("requests.activityApproved")} · ${itemName}`,
-          subtitle: subParts.join(" · "),
-        });
-      } else if (step.stage === "rejected") {
-        const subParts = [
-          step.actor.fullName,
-          step.role ? formatApproverRole(step.role, t) : "",
-          t("requests.nowStepOf", { step: step.step, total: item.stepsTotal }),
-          step.escalation ? formatEscalationReason(step.escalation, t) : "",
-          step.comment ? t("requests.quotedComment", { comment: step.comment }) : "",
-        ].filter(Boolean);
-        events.push({
-          id: `item-${item.id}-rejected-${step.step}-${idx}`,
-          itemId: item.id,
-          at: step.at,
-          marker: "error",
-          title: `${t("requests.activityRejected")} · ${itemName}`,
-          subtitle: subParts.join(" · "),
+          marker: approved ? "human" : "error",
+          title: itemTitle(approved ? "requests.activityApproved" : "requests.activityRejected"),
+          subtitle: formatRequestEntityText(subParts).content,
         });
       } else if (step.stage === "provisioning" && step.at) {
         events.push({
@@ -389,7 +437,9 @@ export function buildRequestActivity(
           itemId: item.id,
           at: step.at,
           marker: "system",
-          title: `${t(item.kind === "level" ? "requests.levelApplying" : "requests.activityGranting")} · ${itemName}`,
+          title: itemTitle(
+            item.kind === "level" ? "requests.levelApplying" : "requests.activityGranting",
+          ),
           subtitle: [
             t("requests.activityAutomatically"),
             item.entitlement.system.name,
@@ -407,7 +457,9 @@ export function buildRequestActivity(
           itemId: item.id,
           at: step.at,
           marker: "system",
-          title: `${t(item.kind === "level" ? "requests.levelApplied" : "requests.activityGranted")} · ${itemName}`,
+          title: itemTitle(
+            item.kind === "level" ? "requests.levelApplied" : "requests.activityGranted",
+          ),
           subtitle: [
             t("requests.activityAutomatically"),
             item.entitlement.system.name,
@@ -425,7 +477,7 @@ export function buildRequestActivity(
           itemId: item.id,
           at: step.at,
           marker: "error",
-          title: `${t("requests.activityFailed")} · ${itemName}`,
+          title: itemTitle("requests.activityFailed"),
           subtitle: [
             t("requests.activityAutomatically"),
             item.entitlement.system.name,
@@ -438,21 +490,19 @@ export function buildRequestActivity(
       } else if (step.stage === "cancelled") {
         const reasonText = getCancelReasonText(step.reason, locale);
         const actorLabel =
-          step.reason === "author_cancelled"
-            ? detail.author.fullName
-            : t("requests.activityAutomatically");
+          step.reason === "author_cancelled" ? detail.author : t("requests.activityAutomatically");
         const subParts = [
           actorLabel,
           reasonText,
           step.comment ? t("requests.quotedComment", { comment: step.comment }) : "",
-        ].filter(Boolean);
+        ];
         events.push({
           id: `item-${item.id}-cancelled-${idx}`,
           itemId: item.id,
           at: step.at ?? detail.createdAt,
           marker: step.reason === "author_cancelled" ? "human" : "system",
-          title: `${t("requests.activityCancelled")} · ${itemName}`,
-          subtitle: subParts.join(" · "),
+          title: itemTitle("requests.activityCancelled"),
+          subtitle: formatRequestEntityText(subParts).content,
         });
       }
     }

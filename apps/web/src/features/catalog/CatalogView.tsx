@@ -590,7 +590,13 @@ export function CatalogView({
         if (owners.length === 0) {
           return <span className="sm mu">{t("catalog.ownersAdmins")}</span>;
         }
-        return <OwnerNames owners={owners} href={`/catalog/${row.original.id}`} />;
+        return (
+          <OwnerNames
+            owners={owners}
+            resourceId={row.original.id}
+            viewer={{ me, settings: effectiveSettings }}
+          />
+        );
       },
     }),
     columnHelper.display({

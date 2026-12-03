@@ -43,6 +43,7 @@ import {
   applyEntitlementMutationOptions,
   catalogKeys,
   deleteEntitlementMutationOptions,
+  effectiveSettingsQueryOptions,
   meQueryOptions,
   restoreEntitlementMutationOptions,
   retireEntitlementMutationOptions,
@@ -172,6 +173,7 @@ export function CatalogAdminListView({ filters, onFiltersChange }: CatalogAdminL
 
   const meQuery = useQuery(meQueryOptions());
   const me = meQuery.data;
+  const settings = useQuery(effectiveSettingsQueryOptions()).data;
   const isAdmin = me?.role === "admin";
   const canViewSection = Boolean(me && (me.role === "admin" || me.owns.length > 0));
   const tagsQuery = useQuery({
@@ -632,7 +634,9 @@ export function CatalogAdminListView({ filters, onFiltersChange }: CatalogAdminL
           if (owners.length === 0) {
             return <Tag tone="warn">{t("catalogAdmin.noOwnersBadge")}</Tag>;
           }
-          return <OwnerNames owners={owners} href={`/catalog/${row.original.id}`} />;
+          return (
+            <OwnerNames owners={owners} resourceId={row.original.id} viewer={{ me, settings }} />
+          );
         },
       }),
       columnHelper.display({
@@ -793,10 +797,12 @@ export function CatalogAdminListView({ filters, onFiltersChange }: CatalogAdminL
     handleToggleTag,
     isAdmin,
     locale,
+    me,
     navigate,
     selectableItems,
     selectedIds,
     selectedItems.length,
+    settings,
     t,
   ]);
 
