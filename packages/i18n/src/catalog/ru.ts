@@ -12,6 +12,7 @@ import { common } from "./ru/common";
 import { demo } from "./ru/demo";
 import { drift } from "./ru/drift";
 import { email } from "./ru/email";
+import { home } from "./ru/home";
 import { kit } from "./ru/kit";
 import { metrics } from "./ru/metrics";
 import { myAccess } from "./ru/myAccess";
@@ -46,6 +47,7 @@ export const ru = {
   ...demo,
   ...drift,
   ...email,
+  ...home,
   ...kit,
   ...metrics,
   ...myAccess,

@@ -10,6 +10,7 @@ import { common } from "./en/common";
 import { demo } from "./en/demo";
 import { drift } from "./en/drift";
 import { email } from "./en/email";
+import { home } from "./en/home";
 import { kit } from "./en/kit";
 import { metrics } from "./en/metrics";
 import { myAccess } from "./en/myAccess";
@@ -44,6 +45,7 @@ export const en = {
   ...demo,
   ...drift,
   ...email,
+  ...home,
   ...kit,
   ...metrics,
   ...myAccess,
