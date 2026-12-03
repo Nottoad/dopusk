@@ -62,6 +62,12 @@ export const settings = {
   "settings.approvals.mode.ownerOrAdmin": "Owner or admin",
   "settings.approvals.mode.ownerOnly": "Owner only",
   "settings.approvals.mode.ownerThenAdmin": "Owner, then admin",
+  "settings.approvals.ownerAutoApproval.label": "Automatic approval of owner requests",
+  "settings.approvals.ownerAutoApproval.desc":
+    "Counts as the first approval when a system or access owner requests standard access they own for someone else. A second step still requires another approver.",
+  "settings.approvals.ownerAutoApproval.enable": "Enable automatic approval",
+  "settings.approvals.ownerAutoApproval.on": "On",
+  "settings.approvals.ownerAutoApproval.off": "Off",
   "settings.justification.label": "Required justification",
   "settings.justification.desc": "The Justification field in a request. Default: always.",
   "settings.justification.always": "Always",

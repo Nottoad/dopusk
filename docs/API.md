@@ -83,6 +83,8 @@ For GitLab, a catalog `externalRef` includes the canonical `object`, a default `
 | GET | `/api/approvals/decided` | owner, admin | decided by me: `{ item, decision, comment, decidedAt }` |
 | POST | `/api/request-items/:id/decision` | current step approver (not author, not beneficiary, not prior step) | `{ decision: approved|rejected, comment? }` (`comment` required on rejection) → item, `step` |
 
+When `settings.approvals.autoApproveOwnerRequests` is enabled, `POST /api/requests` records step 1 as approved for each standard access item that the signed-in requester owns directly or through its system and requests for another person. One-step items enter provisioning in the same transaction. Two-step items remain pending for a different approver. The `request_item.decided` audit event has a system actor and `details.reason: owner_request_auto_approved`. Privileged items, requests for oneself, and delegated agent requests use the regular approval rules.
+
 Catalog items for systems with access levels include `levels` in ascending privilege order and `defaultLevel`. An omitted request item level uses the default. With `externalRef.maxLevel` configured, the range runs from the lowest supported level through that maximum. Without a maximum, the default is the only allowed level. A level outside the range, or one supplied for a system without levels, returns `422 validation` with `level_not_allowed` at `items.<index>.level`. Onboarding uses the same item input. Final approval stores the selected level on the grant.
 
 On the request list, `systems` contains the first two distinct system summaries in request-item order. Each summary has `code`, `name`, `mark`, and optional `iconAt`. `systemsCount` counts all distinct systems. A request without items returns an empty list and a count of zero.
@@ -166,6 +168,8 @@ PostgreSQL connection checks report role, permission and provider conditions usi
 | POST | `/api/external-accounts/:id/link` | admin (not self, matching email) | `{ personId }` → account |
 
 ## Settings
+
+Admin settings include the boolean `approvals.autoApproveOwnerRequests`, which defaults to `false`. Update it with `PUT /api/admin/settings` using the current `revision` and `settings: { approvals: { autoApproveOwnerRequests: true } }`.
 
 | Method | Path | Caller | DTO |
 |---|---|---|---|

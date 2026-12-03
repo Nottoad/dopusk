@@ -29,6 +29,7 @@ export const DEFAULT_ADMIN_SETTINGS: AdminSettings = {
   approvals: {
     standardMode: "owner_or_admin",
     privilegedRequired: 1,
+    autoApproveOwnerRequests: false,
   },
   justification: "always",
   terms: {
@@ -97,7 +98,9 @@ export function collectPatchedSettingKeys(
   if (patch.requestVisibility !== undefined) keys.push("requestVisibility");
   if (
     patch.approvals !== undefined &&
-    (patch.approvals.standardMode !== undefined || patch.approvals.privilegedRequired !== undefined)
+    (patch.approvals.standardMode !== undefined ||
+      patch.approvals.privilegedRequired !== undefined ||
+      patch.approvals.autoApproveOwnerRequests !== undefined)
   ) {
     keys.push("approvals");
   }
@@ -132,6 +135,8 @@ export function mergeAdminSettings(
       standardMode: patch.approvals?.standardMode ?? current.approvals.standardMode,
       privilegedRequired:
         patch.approvals?.privilegedRequired ?? current.approvals.privilegedRequired,
+      autoApproveOwnerRequests:
+        patch.approvals?.autoApproveOwnerRequests ?? current.approvals.autoApproveOwnerRequests,
     },
     justification: patch.justification ?? current.justification,
     terms: {

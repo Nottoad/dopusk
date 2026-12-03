@@ -947,6 +947,7 @@ export function createAdminSettings(overrides: Partial<AdminSettings> = {}): Adm
     approvals: {
       standardMode: "owner_or_admin",
       privilegedRequired: 1,
+      autoApproveOwnerRequests: false,
     },
     justification: "privileged",
     terms: {

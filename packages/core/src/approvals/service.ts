@@ -1,5 +1,6 @@
 import { systemClock } from "@dopusk/config";
 import type {
+  AdminSettings,
   ApprovalQueueItem,
   ApprovalsDecidedResponse,
   ApprovalsListResponse,
@@ -11,14 +12,16 @@ import type {
   RequestKind,
 } from "@dopusk/contract";
 import { DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT, requestItemKindSchema } from "@dopusk/contract";
-import type { DB, DopuskDatabase } from "@dopusk/db";
-import { sql, type Transaction } from "kysely";
+import type { DB, DopuskDatabase, Entitlement, RequestItem } from "@dopusk/db";
+import { type Selectable, sql, type Transaction } from "kysely";
 import type { Actor } from "../actor";
 import {
   AUDIT_ACTION,
   AUDIT_OBJECT_TYPE,
+  type AuditedTransactionContext,
   type AuditLogger,
   type AuditReceipt,
+  audit,
   auditedTransaction,
 } from "../audit";
 import type { UserActor } from "../auth";
@@ -36,10 +39,12 @@ import {
   PERSON_COLUMNS,
   type PersonSummaryRow,
   type RequestPrincipal,
+  type RequestRow,
   requireRequestPrincipal,
   toCaller,
   toPersonSummary,
 } from "../requests/common";
+import type { RequestNotifier } from "../requests/notifications";
 import { assertCanReadRequest, buildRequestDetail, stepsTotalOf } from "../requests/read";
 import { getSettings } from "../settings";
 import {
@@ -641,6 +646,181 @@ function participantIds(request: { author_id: string; beneficiary_id: string }):
   return [...new Set([Number(request.author_id), Number(request.beneficiary_id)])];
 }
 
+async function approveGrant(
+  trx: Transaction<DB>,
+  request: RequestRow,
+  item: Selectable<RequestItem>,
+  approval: { step: 1 | 2; personId: number; now: Date; comment?: string },
+  outbox: OutboxService,
+) {
+  const grant = await trx
+    .insertInto("access_grant")
+    .values({
+      person_id: request.beneficiary_id,
+      entitlement_id: item.entitlement_id,
+      request_item_id: item.id,
+      origin: "request",
+      status: "pending",
+      valid_from: approval.now,
+      expires_at: item.requested_until,
+      level: item.level,
+    })
+    .onConflict((oc) =>
+      oc
+        .columns(["person_id", "entitlement_id"])
+        .where("status", "in", ["pending", "active", "revoking"])
+        .doNothing(),
+    )
+    .returning(["id", "expires_at"])
+    .executeTakeFirst();
+  if (!grant) return undefined;
+
+  await insertApprovalRecord(trx, {
+    request_item_id: item.id,
+    step: approval.step,
+    approver_id: String(approval.personId),
+    decision: "approved",
+    comment: approval.comment ?? null,
+    decided_at: approval.now,
+  });
+  await trx
+    .updateTable("request_item")
+    .set({ status: "approved" })
+    .where("id", "=", item.id)
+    .execute();
+  await outbox.enqueue(trx, {
+    operation: "sync_grant",
+    grantId: grant.id,
+    grantStatus: "pending",
+    expiresAt: grant.expires_at,
+    requestedBy: approval.personId,
+  });
+  return grant;
+}
+
+interface OwnerRequestApproval {
+  request: RequestRow;
+  requesterName: string;
+  items: readonly Selectable<RequestItem>[];
+  entitlements: ReadonlyMap<string, Selectable<Entitlement>>;
+  settings: AdminSettings;
+  now: Date;
+  notify: RequestNotifier;
+  outbox?: OutboxService;
+  secretValues?: readonly string[];
+}
+
+export async function autoApproveOwnerRequest(
+  context: Pick<AuditedTransactionContext, "trx" | "actor" | "clock" | "correlationId">,
+  input: OwnerRequestApproval,
+) {
+  const { trx, actor, clock, correlationId } = context;
+  const { request, requesterName, items, entitlements, settings, now, notify, outbox } = input;
+  const decidedItemIds = new Set<string>();
+  const receipts: AuditReceipt[] = [];
+  if (
+    !settings.approvals.autoApproveOwnerRequests ||
+    actor.kind !== "user" ||
+    request.kind !== "access" ||
+    request.author_id !== String(actor.personId) ||
+    request.author_id === request.beneficiary_id
+  ) {
+    return { decidedItemIds, receipts };
+  }
+
+  const ownersByEntitlement = await loadActiveOwnersByEntitlement(trx, [...entitlements.values()]);
+  const record: AuditedTransactionContext["audit"] = (entry) =>
+    audit(trx, { kind: "system", login: "system" }, entry, {
+      clock,
+      correlationId,
+      secretValues: input.secretValues,
+    });
+
+  for (const item of items) {
+    const entitlement = entitlements.get(item.entitlement_id);
+    if (entitlement?.approval_class !== "standard" || item.kind !== "grant") continue;
+    const owners = ownersByEntitlement.get(entitlement.id);
+    const isOwner = [...(owners?.owners ?? []), ...(owners?.systemOwners ?? [])].some(
+      (owner) => owner.id === request.author_id,
+    );
+    if (!isOwner) continue;
+
+    decidedItemIds.add(item.id);
+    const stepsTotal = stepsTotalOf(entitlement, settings);
+    const event = {
+      requestId: Number(request.id),
+      itemId: Number(item.id),
+      resource: entitlement.name,
+    };
+    let grantId: number | undefined;
+    if (stepsTotal === 2) {
+      await insertApprovalRecord(trx, {
+        request_item_id: item.id,
+        step: 1,
+        approver_id: request.author_id,
+        decision: "approved",
+        comment: null,
+        decided_at: now,
+      });
+      await notifyStep2AwaitingApproval(trx, notify, {
+        ...event,
+        requesterName,
+        expiresAt: item.requested_until,
+        clock,
+      });
+    } else {
+      if (!outbox) throw new AppError("internal", "Grant queue is unavailable");
+      const grant = await approveGrant(
+        trx,
+        request,
+        item,
+        { step: 1, personId: actor.personId, now },
+        outbox,
+      );
+      if (!grant) {
+        receipts.push(
+          await cancelItemOnApproval(trx, record, {
+            itemId: item.id,
+            requestId: request.id,
+            entitlementName: entitlement.name,
+            reason: "already_granted",
+            now,
+          }),
+        );
+        continue;
+      }
+      grantId = Number(grant.id);
+      await notifyItemApproved(trx, notify, {
+        ...event,
+        recipientId: actor.personId,
+        recipients: participantIds(request),
+        approverName: requesterName,
+        decidedAt: now,
+      });
+    }
+
+    receipts.push(
+      await record({
+        action: AUDIT_ACTION.DECISION_RECORDED,
+        objectType: AUDIT_OBJECT_TYPE.REQUEST_ITEM,
+        objectId: event.itemId,
+        details: {
+          requestId: event.requestId,
+          entitlementName: event.resource,
+          approverId: actor.personId,
+          step: 1,
+          stepsTotal,
+          decision: "approved",
+          reason: "owner_request_auto_approved",
+          ...(grantId !== undefined ? { grantId } : {}),
+        },
+      }),
+    );
+  }
+  if (decidedItemIds.size > 0) await recalculateRequestStatuses(trx, [request.id], now);
+  return { decidedItemIds, receipts };
+}
+
 export async function decideRequestItem(
   db: DopuskDatabase,
   actor: Actor | null,
@@ -1029,26 +1209,18 @@ export async function decideRequestItem(
           now,
         });
       } else {
-        const insertedGrant = await trx
-          .insertInto("access_grant")
-          .values({
-            person_id: request.beneficiary_id,
-            entitlement_id: item.entitlement_id,
-            request_item_id: item.id,
-            origin: "request",
-            status: "pending",
-            valid_from: now,
-            expires_at: item.requested_until,
-            level: item.level,
-          })
-          .onConflict((oc) =>
-            oc
-              .columns(["person_id", "entitlement_id"])
-              .where("status", "in", ["pending", "active", "revoking"])
-              .doNothing(),
-          )
-          .returningAll()
-          .executeTakeFirst();
+        const insertedGrant = await approveGrant(
+          trx,
+          request,
+          item,
+          {
+            step,
+            personId: principal.personId,
+            now,
+            ...(comment !== undefined ? { comment } : {}),
+          },
+          options.outbox,
+        );
 
         if (!insertedGrant) {
           receipt = await cancelItemOnApproval(trx, record, {
@@ -1059,27 +1231,6 @@ export async function decideRequestItem(
             now,
           });
         } else {
-          await insertApprovalRecord(trx, {
-            request_item_id: item.id,
-            step,
-            approver_id: actorPersonIdStr,
-            decision: "approved",
-            comment: comment ?? null,
-            decided_at: now,
-          });
-          await trx
-            .updateTable("request_item")
-            .set({ status: "approved" })
-            .where("id", "=", item.id)
-            .execute();
-          await options.outbox.enqueue(trx, {
-            operation: "sync_grant",
-            grantId: insertedGrant.id,
-            grantStatus: "pending",
-            expiresAt: insertedGrant.expires_at,
-            requestedBy: principal.personId,
-          });
-
           if (
             principal.kind === "user" &&
             request.kind === "onboarding" &&

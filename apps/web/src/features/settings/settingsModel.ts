@@ -30,6 +30,7 @@ export interface SettingsFormValues {
   requestVisibility: RequestVisibility;
   standardMode: StandardApproverMode;
   privilegedRequired: "1" | "2";
+  autoApproveOwnerRequests: boolean;
   justification: JustificationPolicy;
   standardTerm: ClassTermFormValues;
   privilegedTerm: ClassTermFormValues;
@@ -47,6 +48,7 @@ export const DEFAULT_ADMIN_SETTINGS: AdminSettings = {
   approvals: {
     standardMode: "owner_or_admin",
     privilegedRequired: 1,
+    autoApproveOwnerRequests: false,
   },
   justification: "always",
   terms: {
@@ -193,6 +195,7 @@ export function adminSettingsToFormValues(settings: AdminSettings): SettingsForm
     requestVisibility: settings.requestVisibility,
     standardMode: settings.approvals.standardMode,
     privilegedRequired: settings.approvals.privilegedRequired === 2 ? "2" : "1",
+    autoApproveOwnerRequests: settings.approvals.autoApproveOwnerRequests,
     justification: settings.justification,
     standardTerm: classTermToFormValues(settings.terms.standard),
     privilegedTerm: classTermToFormValues(settings.terms.privileged),
@@ -210,6 +213,7 @@ export type SettingsFieldId =
   | "requestVisibility"
   | "privilegedRequired"
   | "standardMode"
+  | "autoApproveOwnerRequests"
   | "justification"
   | "standardTerm.perpetualDefault"
   | "standardTerm.defaultDays"
@@ -283,6 +287,9 @@ export function getModifiedFieldSet(
   }
   if (values.standardMode !== baseline.approvals.standardMode) {
     modified.add("standardMode");
+  }
+  if (values.autoApproveOwnerRequests !== baseline.approvals.autoApproveOwnerRequests) {
+    modified.add("autoApproveOwnerRequests");
   }
   if (values.justification !== baseline.justification) {
     modified.add("justification");
@@ -412,6 +419,9 @@ export function buildUpdateSettingsBody(
   }
   if (modified.has("privilegedRequired")) {
     approvalsPatch.privilegedRequired = values.privilegedRequired === "2" ? 2 : 1;
+  }
+  if (modified.has("autoApproveOwnerRequests")) {
+    approvalsPatch.autoApproveOwnerRequests = values.autoApproveOwnerRequests;
   }
   if (Object.keys(approvalsPatch).length > 0) {
     settings.approvals = approvalsPatch;
