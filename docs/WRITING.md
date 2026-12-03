@@ -237,7 +237,6 @@ When polling a connection check, the systems list, system detail and setup show 
 | `no_response` | the system did not respond |
 | `realm_not_found` | the realm was not found in the sign-in system |
 | `version_unsupported` | the system version is below the minimum supported one |
-| `version_unknown` | the system version is unknown |
 | `fine_grained_permissions_disabled` | fine-grained admin permissions are disabled in the sign-in system |
 | `admin_permissions_disabled` | admin permissions are not enabled on the realm |
 | `token_details_unavailable` | the system does not expose token details |
