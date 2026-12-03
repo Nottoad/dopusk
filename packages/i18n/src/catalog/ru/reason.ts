@@ -93,9 +93,9 @@ export const reason = {
     "ADMIN OPTION для всех настроенных групповых ролей PostgreSQL",
   "reason.checkPermission.postgres_role_isolation":
     "INHERIT FALSE и SET FALSE для всех настроенных групповых ролей PostgreSQL",
-  "reason.checkPermission.policy_view": "просматривать политику сети",
-  "reason.checkPermission.policy_manage": "изменять политику сети",
-  "reason.checkPermission.users_manage": "управлять пользователями",
+  "reason.checkPermission.policy_view": "просмотр политики сети",
+  "reason.checkPermission.policy_manage": "изменение политики сети",
+  "reason.checkPermission.users_manage": "управление пользователями",
   "reason.checkWarning.server_error": "система не обработала запрос",
   "reason.checkWarning.response_forbidden": "система отклонила запрос служебной учётной записи",
   "reason.checkWarning.unexpected_response": "система вернула нестандартный ответ",

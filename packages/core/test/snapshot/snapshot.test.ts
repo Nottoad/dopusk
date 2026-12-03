@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { loadConfig } from "@dopusk/config";
 import type { ExternalMember, ExternalObject } from "@dopusk/connector-kit";
 import { FakeConnector } from "@dopusk/connector-kit/testing";
+import { adminSystemsListResponseSchema, type SystemLastCheck } from "@dopusk/contract";
 import { grantAppRolePrivileges, migratePgBoss } from "@dopusk/db";
 import { createTestDatabase, ManualClock, type TestDatabase } from "@dopusk/testing";
 import {
@@ -753,6 +754,75 @@ describe("core snapshot storage, reconciliation, and queries", () => {
       warnings: [],
     });
     expect(JSON.stringify(adminList)).not.toContain("super-secret-kc-value");
+  });
+
+  it("returns Tailscale diagnostics in the last connection check", async () => {
+    const config = loadConfig(
+      {},
+      {
+        yaml: `
+env: test
+app:
+  baseUrl: https://dopusk.example.com
+auth:
+  issuer: https://idp.example.com/realms/main
+  clientId: dopusk-web
+  identitySystem: keycloak-idp
+systems:
+  - code: keycloak-idp
+    name: Keycloak IdP
+    type: keycloak
+  - code: tailnet
+    name: Tailnet
+    type: tailscale
+    connection:
+      oauthClientId: example-client
+`,
+      },
+    );
+    const { id } = await tdb.ownerDb
+      .insertInto("target_system")
+      .values({ code: "tailnet", name: "Tailnet", connector_type: "tailscale", mark: 0 })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    const checkedAt = "2026-08-02T12:00:00.000Z";
+
+    const checks: SystemLastCheck[] = [
+      { ok: true, checkedAt, warnings: ["policy_group_missing", "policy_externally_managed"] },
+      {
+        ok: false,
+        checkedAt,
+        error: { code: "system_denied" },
+        missingPermissions: ["policy_manage", "users_manage"],
+        warnings: ["policy_read_only"],
+      },
+      {
+        ok: false,
+        checkedAt,
+        error: { code: "system_denied" },
+        missingPermissions: ["policy_view"],
+        warnings: ["response_forbidden"],
+      },
+    ];
+    for (const [index, check] of checks.entries()) {
+      await tdb.ownerDb
+        .insertInto("outbox_task")
+        .values({
+          operation: "check_connection",
+          system_id: id,
+          idempotency_key: `tailnet-check-${index}`,
+          status: "done",
+          attempts: 1,
+          result: JSON.stringify(check),
+          finished_at: new Date(checkedAt),
+        })
+        .execute();
+
+      const response = adminSystemsListResponseSchema.parse(
+        await listAdminSystems(tdb.appDb, ADMIN_ACTOR, config),
+      );
+      expect(response.items.find((item) => item.code === "tailnet")?.lastCheck).toEqual(check);
+    }
   });
 
   it("returns the codes of the last connection check, drops an unknown warning code and rejects a stored result without the others", async () => {

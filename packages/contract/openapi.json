@@ -23452,7 +23452,10 @@
                                         "permissions_excessive",
                                         "level_roles_missing",
                                         "postgres_provider_connector_required",
-                                        "postgres_role_writable"
+                                        "postgres_role_writable",
+                                        "policy_read_only",
+                                        "policy_externally_managed",
+                                        "policy_group_missing"
                                       ]
                                     }
                                   }
@@ -23524,7 +23527,10 @@
                                         "postgres_sql_role_management",
                                         "postgres_group_role",
                                         "postgres_role_admin_option",
-                                        "postgres_role_isolation"
+                                        "postgres_role_isolation",
+                                        "policy_view",
+                                        "policy_manage",
+                                        "users_manage"
                                       ]
                                     }
                                   },
@@ -23548,7 +23554,10 @@
                                         "permissions_excessive",
                                         "level_roles_missing",
                                         "postgres_provider_connector_required",
-                                        "postgres_role_writable"
+                                        "postgres_role_writable",
+                                        "policy_read_only",
+                                        "policy_externally_managed",
+                                        "policy_group_missing"
                                       ]
                                     }
                                   }
