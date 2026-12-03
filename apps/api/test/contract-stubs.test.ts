@@ -1,6 +1,11 @@
 import { describe, expect, it } from "bun:test";
 import { type AppConfig, loadConfig } from "@dopusk/config";
-import { errorEnvelopeSchema, NOT_IMPLEMENTED_ENVELOPE, ROUTES } from "@dopusk/contract";
+import {
+  authProviderResponseSchema,
+  errorEnvelopeSchema,
+  NOT_IMPLEMENTED_ENVELOPE,
+  ROUTES,
+} from "@dopusk/contract";
 import type { Actor } from "@dopusk/core";
 import { createKysely, createServicePool, type DopuskDatabase } from "@dopusk/db";
 import { createApp } from "../src/index";
@@ -122,11 +127,12 @@ function defaultBodyFor(method: string, path: string): unknown {
 }
 
 describe("API contract stubs and validation", () => {
-  it("returns 401 unauthenticated for every /api route except sign-in when no session is present", async () => {
+  it("serves public routes and requires a session for every other API route", async () => {
     const db = createFakeDb();
+    const config = makeTestConfig();
     const app = createApp({
       boss: createIdleBoss(),
-      config: makeTestConfig(),
+      config,
       db,
       checkReady: async () => false,
     });
@@ -157,19 +163,31 @@ describe("API contract stubs and validation", () => {
           }),
         );
 
-        if (route.path === "/api/auth/*") {
-          expect(res.status).toBe(501);
-        } else {
-          expect(res.status).toBe(401);
-          expect(errorEnvelopeSchema.parse(await res.json()).code).toBe("unauthenticated");
+        if (route.access === "public") {
+          switch (route.path) {
+            case "/api/auth/*":
+              expect(res.status).toBe(501);
+              break;
+            case "/api/auth/provider":
+              expect(res.status).toBe(200);
+              expect(authProviderResponseSchema.parse(await res.json())).toEqual({
+                providerId: config.auth.providerId,
+              });
+              break;
+            default:
+              throw new Error(`Unexpected public API route: ${method} ${url}`);
+          }
+          continue;
         }
+        expect(res.status).toBe(401);
+        expect(errorEnvelopeSchema.parse(await res.json()).code).toBe("unauthenticated");
       }
     } finally {
       await db.destroy();
     }
   });
 
-  it("returns 401 unauthenticated before body parsing or input validation for every /api route except sign-in when no session is present", async () => {
+  it("requires a session before parsing or validating input for every non-public API route", async () => {
     const db = createFakeDb();
     const app = createApp({
       boss: createIdleBoss(),
@@ -180,7 +198,7 @@ describe("API contract stubs and validation", () => {
 
     try {
       for (const route of Object.values(ROUTES)) {
-        if (route.path === "/healthz" || route.path === "/readyz" || route.path === "/api/auth/*") {
+        if (route.access === "public") {
           continue;
         }
 

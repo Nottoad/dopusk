@@ -33,6 +33,12 @@ export const ROUTES = {
     access: "public",
     caller: "public",
   },
+  "auth.provider": {
+    method: "GET",
+    path: "/api/auth/provider",
+    access: "public",
+    caller: "public",
+  },
   "auth.handler": {
     method: "*",
     path: "/api/auth/*",

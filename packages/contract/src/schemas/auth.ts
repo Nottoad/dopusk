@@ -14,6 +14,11 @@ import {
 export const themeSchema = z.enum(["light", "dark", "system"]);
 export type Theme = z.infer<typeof themeSchema>;
 
+export const authProviderResponseSchema = z.object({
+  providerId: z.string().min(1),
+});
+export type AuthProviderResponse = z.infer<typeof authProviderResponseSchema>;
+
 export const meResponseSchema = z.object({
   email: z.string().min(1),
   person: personSummarySchema,

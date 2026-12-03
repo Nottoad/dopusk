@@ -7,6 +7,7 @@ import {
   approvalsDecidedResponseSchema,
   approvalsListResponseSchema,
   auditListResponseSchema,
+  authProviderResponseSchema,
   catalogDetailSchema,
   catalogListResponseSchema,
   driftListResponseSchema,
@@ -47,6 +48,7 @@ type GetRouteKey = {
 const GET_SCHEMAS: Record<GetRouteKey, z.ZodType | null> = {
   "probes.healthz": null,
   "probes.readyz": null,
+  "auth.provider": authProviderResponseSchema,
   "me.get": meResponseSchema,
   "me.sessions": mySessionsResponseSchema,
   "tasks.get": taskResponseSchema,

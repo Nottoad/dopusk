@@ -3,7 +3,6 @@ import { mutationOptions, queryOptions } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import { parseApiError, unwrapEden } from "../lib/errors";
 
-const OIDC_PROVIDER_ID = "keycloak";
 const SIGN_IN_ERROR_CALLBACK_URL = "/login";
 
 export const meKeys = {
@@ -50,12 +49,13 @@ export interface SignInWithSsoResult {
 export function signInWithSsoMutationOptions() {
   return mutationOptions({
     mutationFn: async (callbackURL: string): Promise<SignInWithSsoResult> => {
+      const { providerId } = unwrapEden(await api.api.auth.provider.get());
       const response = await fetch("/api/auth/sign-in/social", {
         method: "POST",
         headers: { "content-type": "application/json" },
         credentials: "include",
         body: JSON.stringify({
-          provider: OIDC_PROVIDER_ID,
+          provider: providerId,
           callbackURL,
           errorCallbackURL: SIGN_IN_ERROR_CALLBACK_URL,
         }),

@@ -18,6 +18,8 @@ import {
   metricsReportResponseSchema,
 } from "./schemas/audit";
 import {
+  type AuthProviderResponse,
+  authProviderResponseSchema,
   type MeResponse,
   meResponseSchema,
   type TaskResponse,
@@ -225,6 +227,7 @@ type RouteHandlerWithRawResponse<TCtx extends HandlerBaseContext, TRes> = (
 ) => TRes | Promise<TRes> | Response | Promise<Response>;
 
 export interface ContractHandlers {
+  "auth.provider"?: RouteHandler<HandlerBaseContext, AuthProviderResponse>;
   "auth.handler"?: RouteHandler<HandlerBaseContext, Response>;
   "me.get"?: RouteHandler<HandlerBaseContext, MeResponse>;
   "me.update"?: RouteHandler<HandlerBaseContext & { body: UpdateMeBody }, MeResponse>;
@@ -485,6 +488,19 @@ function withErrors<const S extends 200 | 201 | 202, T extends z.ZodType>(
 export function createApp(handlers?: ContractHandlers) {
   return new Elysia({ prefix: "/api" })
     .model("ErrorEnvelope", errorEnvelopeSchema)
+    .get(
+      "/auth/provider",
+      ({ request, headers, status }) => {
+        const handler = handlers?.["auth.provider"];
+        if (handler) {
+          return handler({ request, headers });
+        }
+        return status(501, NOT_IMPLEMENTED_ENVELOPE);
+      },
+      {
+        response: withErrors(200, authProviderResponseSchema),
+      },
+    )
     .all(
       "/auth/*",
       async ({ request, headers, status }) => {

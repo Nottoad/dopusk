@@ -412,10 +412,19 @@ export const rawConfigSchema = z
     auth: z
       .object({
         issuer: httpBaseUrlSchema,
+        providerId: z
+          .string()
+          .regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/)
+          .default("keycloak"),
         clientId: z.string().trim().min(1, "OIDC clientId is required"),
         clientSecretEnv: envVarNameSchema.default(`${ENV_PREFIX}OIDC_CLIENT_SECRET`),
         sessionSecretEnv: envVarNameSchema.default(`${ENV_PREFIX}AUTH_SECRET`),
         identitySystem: z.string().trim().min(1, "auth.identitySystem is required"),
+        hostedDomain: z
+          .hostname()
+          .transform((domain) => domain.toLowerCase())
+          .optional(),
+        scopes: z.array(z.string().regex(/^\S+$/)).min(1).default(["openid", "profile", "email"]),
         sessionLifetime: durationMsSchema.default(DEFAULT_SESSION_LIFETIME_MS),
       })
       .strict(),

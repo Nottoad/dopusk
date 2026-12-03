@@ -24,10 +24,21 @@ import { admin, genericOAuth } from "better-auth/plugins";
 import { createAccessControl } from "better-auth/plugins/access";
 import { defaultStatements, userAc } from "better-auth/plugins/admin/access";
 import type { PgBoss } from "pg-boss";
+import { z } from "zod";
 import { getAuditCorrelationId, resolveAuditCorrelationUuid } from "./audit";
 import type { ErrorLogger } from "./http/errors";
 
 const SAFE_IP_ADDRESS_RE = /^[0-9a-fA-F:.]{2,45}$/;
+
+const oidcClaimsSchema = z.object({
+  sub: z.string().min(1),
+  email: z.string().min(1),
+  email_verified: z.unknown().optional(),
+  name: z.string().optional(),
+  picture: z.string().optional(),
+  preferred_username: z.unknown().optional(),
+  hd: z.unknown().optional(),
+});
 
 const adminAccessControl = createAccessControl(defaultStatements);
 const readOnlyAdminRole = adminAccessControl.newRole({
@@ -75,6 +86,26 @@ function buildOidcDiscoveryUrl(issuer: string): string {
     return issuer;
   }
   return `${issuer}${discoveryPath}`;
+}
+
+// Generic OAuth verifies the ID token before calling this profile mapper.
+async function getIdTokenProfile({ idToken }: { idToken?: string }) {
+  const payload = idToken?.split(".")[1];
+  if (!payload) {
+    return null;
+  }
+  const result = oidcClaimsSchema.safeParse(
+    JSON.parse(Buffer.from(payload, "base64url").toString("utf8")),
+  );
+  if (!result.success) {
+    return null;
+  }
+  const { email_verified, picture, ...claims } = result.data;
+  return {
+    ...claims,
+    emailVerified: email_verified === true || email_verified === "true",
+    image: picture,
+  };
 }
 
 function extractRequestHeader(context: unknown, name: string): string | null {
@@ -145,6 +176,7 @@ export function createBossReadyGuard(bossReady: () => Promise<boolean>): () => P
 
 export function createApiAuth(options: CreateApiAuthOptions) {
   const { config, db, clock } = options;
+  const { providerId, hostedDomain, scopes } = config.auth;
   const sessionSecret = config.secrets.sessionSecret;
   const oidcClientSecret = config.secrets.oidcClientSecret;
   if (!sessionSecret || !oidcClientSecret) {
@@ -254,6 +286,12 @@ export function createApiAuth(options: CreateApiAuthOptions) {
       },
       async validateUserInfo(data, ctx) {
         const profile = data.source.method === "oauth" ? data.source.oauth?.profile : undefined;
+        if (
+          hostedDomain &&
+          (typeof profile?.hd !== "string" || profile.hd.toLowerCase() !== hostedDomain)
+        ) {
+          return { error: "domain_not_allowed" };
+        }
         const sub =
           typeof profile?.sub === "string"
             ? profile.sub
@@ -320,11 +358,13 @@ export function createApiAuth(options: CreateApiAuthOptions) {
       genericOAuth({
         config: [
           {
-            providerId: "keycloak",
+            providerId,
             discoveryUrl,
             clientId: config.auth.clientId,
             clientSecret: oidcClientSecret,
-            scopes: ["openid", "profile", "email"],
+            scopes,
+            authorizationUrlParams: hostedDomain ? { hd: hostedDomain } : undefined,
+            getUserInfo: hostedDomain ? getIdTokenProfile : undefined,
             pkce: true,
             requireIdTokenVerification: true,
           },
@@ -462,7 +502,7 @@ export function createApiAuth(options: CreateApiAuthOptions) {
                   .selectFrom("auth_account")
                   .select(["account_id"])
                   .where("user_id", "=", session.userId)
-                  .where("provider_id", "=", "keycloak")
+                  .where("provider_id", "=", providerId)
                   .executeTakeFirst();
                 sub = accountRow?.account_id ?? null;
               }
