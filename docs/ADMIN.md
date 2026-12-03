@@ -166,7 +166,9 @@ Use **Import groups and memberships** (`/admin/catalog` -> **Import groups**, or
 
 For GitLab, configure at least one of `connection.scope.groups`, `connection.scope.projects`, or `connection.scope.groupTrees` before importing. A tree includes its root and all subgroups, including ones discovered on later snapshot refreshes. Set `connection.scope.treeProjects: true` to include the projects in a tree. You can also list individual projects in `connection.scope.projects`.
 
-The preview suggests the most frequent supported level among direct human members as the catalog default. An object without a supported member level needs an explicit selection. When `connection.scope.usernamePrefix` is set, the preview and import use only matching member logins. Planner and Security Manager are not supported.
+The preview shows groups and projects beneath their nearest visible ancestor. **Direct** counts direct members. The other columns describe eligible direct memberships: **Covered by parent** means an ancestor grants the same or a higher level, **Above parent** means the member has a higher level here, and **Only here** means the member has no matching ancestor membership. **Recommended** marks new objects suggested for import. You can choose other objects individually.
+
+The preview suggests the most frequent eligible level that adds access beyond an ancestor as the catalog default. An object without a suggestion needs an explicit level selection. When `connection.scope.usernamePrefix` is set, the suggestions, coverage counts, and import use only matching member logins. Planner and Security Manager are not supported.
 
 Member import skips accounts GitLab identifies as bots or internal users. They count toward **Grants skipped**. Reconciliation also skips their memberships.
 
