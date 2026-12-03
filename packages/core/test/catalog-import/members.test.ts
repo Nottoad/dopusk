@@ -2,12 +2,20 @@ import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { type AppConfig, loadConfig } from "@dopusk/config";
 import type { ExternalMember, ExternalObject } from "@dopusk/connector-kit";
 import type { ImportMemberOrphan } from "@dopusk/contract";
-import { type DopuskDatabase, type Json, syncTargetSystems } from "@dopusk/db";
+import {
+  createApiBoss,
+  type DopuskDatabase,
+  grantAppRolePrivileges,
+  type Json,
+  migratePgBoss,
+  syncTargetSystems,
+} from "@dopusk/db";
 import { createTestDatabase, ManualClock, type TestDatabase } from "@dopusk/testing";
 import {
   type Actor,
   applyMemberImport,
   applySystemSnapshot,
+  createOutbox,
   previewMemberImport,
   updateAdminSettings,
 } from "../../src/index";
@@ -869,6 +877,16 @@ describe("core member import: people resolution", () => {
     });
 
     const entitlementId = Number(access.id);
+    for (const { login } of members) {
+      const { id: personId } = await insertPerson(login, `${login}@example.com`);
+      await db
+        .updateTable("external_account")
+        .set({ person_id: personId })
+        .where("system_id", "=", system.id)
+        .where("external_id", "=", `oidc:${login}`)
+        .executeTakeFirstOrThrow();
+    }
+
     const orphans = [
       {
         entitlementId,
@@ -881,7 +899,20 @@ describe("core member import: people resolution", () => {
       grants: [{ entitlementId, count: 1 }],
       orphans,
     });
-    expect(await apply([entitlementId])).toMatchObject({ created: 1, orphans });
+    await migratePgBoss(tdb.url);
+    await grantAppRolePrivileges(tdb.ownerDb);
+    const boss = createApiBoss(tdb.appUrl);
+    try {
+      await boss.start();
+      expect(
+        await applyMemberImport(db, ADMIN, [entitlementId], {
+          ...options,
+          outbox: createOutbox({ boss }),
+        }),
+      ).toMatchObject({ created: 1, orphans });
+    } finally {
+      await boss.stop();
+    }
     expect(
       await db
         .selectFrom("access_grant")
