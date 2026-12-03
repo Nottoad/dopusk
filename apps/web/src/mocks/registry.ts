@@ -7,6 +7,7 @@ import { getMockController } from "./controller";
 import { createDemoMockHandlers } from "./demoHandlers";
 import { createDriftDevHandlers } from "./driftHandlers";
 import { githubMockHandlers } from "./githubHandlers";
+import { hierarchyMockHandlers } from "./hierarchyHandlers";
 import { kubernetesMockHandlers } from "./kubernetes";
 import { createMetricsMockHandlers } from "./metrics";
 import { createMyAccessMock } from "./myAccessHandlers";
@@ -27,6 +28,7 @@ export const browserMockHandlers = [
   ...approvalsDevHandlers,
   ...createDriftDevHandlers(),
   ...githubMockHandlers,
+  ...hierarchyMockHandlers,
   ...kubernetesMockHandlers,
   ...catalogAdminMock.handlers,
   ...adminDevHandlers,

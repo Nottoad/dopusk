@@ -43,6 +43,7 @@ import {
 import { linkInText, PersonLink } from "../links";
 import { SetupStatusPanel } from "../setup/SetupStatusPanel";
 import { BlockErrorState, LostConnectionBanner, NoAccessState } from "../shell/StateScreens";
+import { RoleLevelsPanel } from "./RoleLevelsPanel";
 import {
   type ServerDomainError,
   SignInGroup,
@@ -90,6 +91,7 @@ export function SettingsView() {
 
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [submitAttempted, setSubmitAttempted] = useState(false);
+  const [roleLevelsDirty, setRoleLevelsDirty] = useState(false);
   const [dialogError, setDialogError] = useState<string | undefined>(undefined);
   const [conflictState, setConflictState] = useState<ConflictBannerState | null>(null);
   const [showServerComparison, setShowServerComparison] = useState(false);
@@ -384,7 +386,8 @@ export function SettingsView() {
   }, [modifiedFields, serverData, serverSettings, values, locale, t]);
 
   const dirtyCount = diffEntries.length;
-  const hasUnsavedChanges = dirtyCount > 0 && !allowNextNavigationRef.current;
+  const unsavedCount = dirtyCount + Number(roleLevelsDirty);
+  const hasUnsavedChanges = unsavedCount > 0 && !allowNextNavigationRef.current;
 
   const blocker = useBlocker({
     shouldBlockFn: () => hasUnsavedChanges,
@@ -1398,6 +1401,12 @@ export function SettingsView() {
           </Panel>
           <SetupStatusPanel />
         </aside>
+        {isAdmin ? (
+          <RoleLevelsPanel
+            systemNames={new Map(config?.systems.map(({ code, name }) => [code, name]))}
+            onDirtyChange={setRoleLevelsDirty}
+          />
+        ) : null}
       </div>
 
       <ConfirmDialog
@@ -1453,7 +1462,7 @@ export function SettingsView() {
           }
         }}
         title={t("settings.leaveTitle")}
-        description={t("settings.leaveBody", { count: dirtyCount })}
+        description={t("settings.leaveBody", { count: unsavedCount })}
         confirmLabel={t("settings.leaveConfirm")}
         cancelLabel={t("common.back")}
         onConfirm={() => {
