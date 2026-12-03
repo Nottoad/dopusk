@@ -60,31 +60,28 @@ connection once dependencies are installed.
 ## Deployment
 
 The [deployment workflow](../../.github/workflows/telemetry.yml) runs on
-pushes to `main` that touch this app and can also be started manually on
-`main`. It tests the receiver, applies pending remote D1 migrations, and
-deploys the Worker in that order.
-
-One-time maintainer setup:
+pushes to `main` that change the receiver, the workflow, or its pinned inputs.
+It also runs manually on `main`. It tests the receiver, finds the D1 database
+named `dopusk-telemetry`, applies pending migrations, and deploys the Worker.
+A routine deploy stops before migrations if the database is missing or the name
+is ambiguous.
 
 1. In the Cloudflare account that owns the active `dopusk.dev` zone, create a
-   D1 database named `dopusk-telemetry` without a jurisdiction restriction.
-   The custom domain `telemetry.dopusk.dev` needs to be available in that zone.
-2. Create a Cloudflare API token scoped to that account and zone. Grant
-   account-level Workers administration for the initial Worker creation,
-   account-level D1 Edit for migrations, and zone-level Workers Routes Write
-   for the custom domain. After the Worker exists, scope its deployment
-   access to Workers Editor. See the [Workers permissions reference](https://developers.cloudflare.com/workers/authorization/workers/)
-   and [Cloudflare token permissions](https://developers.cloudflare.com/fundamentals/api/reference/permissions/).
-3. In the repository's GitHub settings, create the `cloudflare` environment
-   restricted to `main`. Set `CLOUDFLARE_API_TOKEN` and
-   `CLOUDFLARE_ACCOUNT_ID` as environment secrets and
-   `TELEMETRY_D1_DATABASE_ID` as an environment variable. The checked-in
-   Wrangler config uses a placeholder D1 ID.
-4. Run the workflow from `main`. In Cloudflare, verify the custom domain,
-   the disabled Workers logs, and the 00:20 UTC cron trigger. Add a WAF
-   rate-limiting rule on `telemetry.dopusk.dev` that blocks more than ten
-   requests per IP in ten seconds. Cloudflare applies the WAF rule at the
-   edge, before requests reach the Worker.
+   Worker named `dopusk-telemetry` in **Workers & Pages** if it is missing.
+   Create a dedicated receiver API token scoped to that account with
+   **Account → D1 → Edit** and **Account → Workers Scripts → Edit**.
+2. In GitHub **Settings → Environments → cloudflare**, allow deployments from
+   `main` and add the environment secrets `CLOUDFLARE_TELEMETRY_API_TOKEN`
+   (the receiver token) and `CLOUDFLARE_ACCOUNT_ID` (the Cloudflare account ID).
+3. In GitHub **Actions → Deploy telemetry receiver → Run workflow**, select
+   `main`. Enable `create_database` if the database is missing. The workflow
+   reuses the database when it already exists and resolves the UUID on every run.
+4. In the `dopusk.dev` zone, configure a [WAF rate-limiting rule](https://developers.cloudflare.com/waf/rate-limiting-rules/create-zone-dashboard/)
+   matching the path `/v1/report` across the zone. Count by IP with a threshold
+   of ten requests in ten seconds and a ten-second **Block** action.
+5. In the Worker dashboard under **Settings → Domains & Routes**, verify or add
+   the Custom Domain `telemetry.dopusk.dev`. Verify that Workers logs are
+   disabled and that the 00:20 UTC cron trigger is active.
 
 The maintainer can smoke-test the deployment from this directory. Remove the
 fixture row in D1 after confirming the `204`.
