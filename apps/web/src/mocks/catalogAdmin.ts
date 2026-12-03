@@ -1,15 +1,16 @@
-import type {
-  AdminCatalogItem,
-  AdminEntitlementDetail,
-  AdminSystemSummary,
-  ApprovalClass,
-  ImportGroupPreviewItem,
-  ImportGroupSkipReason,
-  ImportMemberOrphan,
-  OwnerPerson,
-  PersonDirectoryItem,
-  ReconcileMode,
-  SnapshotObject,
+import {
+  type AdminCatalogItem,
+  type AdminEntitlementDetail,
+  type AdminSystemSummary,
+  type ApprovalClass,
+  catalogTagsInputSchema,
+  type ImportGroupPreviewItem,
+  type ImportGroupSkipReason,
+  type ImportMemberOrphan,
+  type OwnerPerson,
+  type PersonDirectoryItem,
+  type ReconcileMode,
+  type SnapshotObject,
 } from "@dopusk/contract";
 import {
   createAdminEntitlementDetail,
@@ -25,9 +26,12 @@ import {
   MOCK_NOW,
 } from "@dopusk/contract/testing";
 import { type HttpHandler, HttpResponse, http } from "msw";
+import { canonicalCatalogTags } from "../features/catalog/catalogTags";
+import { readTagFilter, tagCounts, tagValidationError } from "./catalogTags";
 import { getMockScenario } from "./controller";
 import { demoPersonId } from "./demoPeople";
 import { getMockPersonById } from "./people";
+import { getMockActor } from "./sessionHandlers";
 
 function computeEffectiveMode(mode: ReconcileMode, ceiling: ReconcileMode): ReconcileMode {
   const rank: Record<ReconcileMode, number> = { off: 0, observe: 1, enforce: 2 };
@@ -141,6 +145,7 @@ function createInitialEntitlements(): AdminEntitlementDetail[] {
       code: "grafana-editor",
       name: "Grafana Editor",
       description: "Editor role in Grafana via Keycloak group",
+      tags: ["monitoring", "ops", "prod", "shared"],
       details: [
         "For engineers who maintain **team dashboards**.",
         "",
@@ -186,6 +191,7 @@ function createInitialEntitlements(): AdminEntitlementDetail[] {
       code: "gitlab-core",
       name: "Core Repository",
       description: "Maintainer access to core engineering group",
+      tags: ["prod", "source"],
       externalObject: "group:engineering/core",
       externalRef: {
         object: "group:engineering/core",
@@ -246,6 +252,7 @@ function createInitialEntitlements(): AdminEntitlementDetail[] {
       code: "vpn-ops",
       name: "VPN Operations",
       description: undefined,
+      tags: ["network", "review"],
       externalObject: "/vpn/ops",
       externalRef: {
         object: "/vpn/ops",
@@ -668,6 +675,22 @@ export function createCatalogAdminMock(): CatalogAdminMockController {
       return HttpResponse.json(createAdminSettingsResponse());
     }),
 
+    http.get("*/api/admin/catalog/tags", ({ request }) => {
+      if (getMockScenario() !== "default") return undefined;
+      if (getMockActor().role !== "admin") {
+        return HttpResponse.json({ code: "forbidden", message: "Admin required" }, { status: 403 });
+      }
+      const search = new URL(request.url).searchParams;
+      const system = search.get("system");
+      const retired = search.get("retired");
+      const items = entitlements.filter(
+        (item) =>
+          (!system || item.system.code === system) &&
+          (retired === null || item.retired === (retired === "true")),
+      );
+      return HttpResponse.json(tagCounts(items));
+    }),
+
     http.get("*/api/admin/catalog", ({ request }) => {
       if (getMockScenario() !== "default") return undefined;
       advancePendingApply();
@@ -680,6 +703,10 @@ export function createCatalogAdminMock(): CatalogAdminMockController {
       const noDescription = url.searchParams.get("noDescription");
       const notApplied = url.searchParams.get("notApplied");
       const retired = url.searchParams.get("retired");
+      const noTags = url.searchParams.get("noTags");
+      const tags = readTagFilter(url.searchParams);
+      const validatedTags = catalogTagsInputSchema.safeParse(tags);
+      if (!validatedTags.success) return tagValidationError(validatedTags.error, "tag");
 
       const me = createMeResponse();
       const items = entitlements
@@ -695,11 +722,14 @@ export function createCatalogAdminMock(): CatalogAdminMockController {
           if (notApplied === "true" && item.applyState !== "failed") return false;
           if (retired === "false" && item.retired) return false;
           if (retired === "true" && !item.retired) return false;
+          if (noTags !== null && (item.tags.length === 0) !== (noTags === "true")) return false;
+          if (!tags.every((tag) => item.tags.includes(tag))) return false;
           if (q) {
             return (
               item.name.toLowerCase().includes(q) ||
               item.code.toLowerCase().includes(q) ||
               item.externalObject.toLowerCase().includes(q) ||
+              item.tags.some((tag) => tag.includes(q)) ||
               item.description?.toLowerCase().includes(q) === true
             );
           }
@@ -734,7 +764,12 @@ export function createCatalogAdminMock(): CatalogAdminMockController {
 
     http.post("*/api/admin/entitlements", async ({ request }) => {
       if (getMockScenario() !== "default") return undefined;
+      if (getMockActor().role !== "admin") {
+        return HttpResponse.json({ code: "forbidden", message: "Admin required" }, { status: 403 });
+      }
       const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+      const tags = catalogTagsInputSchema.optional().safeParse(body.tags);
+      if (!tags.success) return tagValidationError(tags.error, "tags");
       const systemCode = typeof body.system === "string" ? body.system : "keycloak";
       const code = typeof body.code === "string" ? body.code : "";
       const name = typeof body.name === "string" ? body.name : "";
@@ -800,6 +835,7 @@ export function createCatalogAdminMock(): CatalogAdminMockController {
         name,
         description: typeof body.description === "string" ? body.description : undefined,
         details: typeof body.details === "string" ? body.details : undefined,
+        tags: canonicalCatalogTags(tags.data ?? []),
         externalObject: externalRef.object,
         externalRef,
         owners: [...(SYSTEM_INHERITED_OWNERS[sys.code] ?? [])],
@@ -841,12 +877,17 @@ export function createCatalogAdminMock(): CatalogAdminMockController {
 
     http.patch("*/api/admin/entitlements/:id", async ({ params, request }) => {
       if (getMockScenario() !== "default") return undefined;
+      if (getMockActor().role !== "admin") {
+        return HttpResponse.json({ code: "forbidden", message: "Admin required" }, { status: 403 });
+      }
       const id = Number(params.id);
       const current = entitlements.find((e) => e.id === id);
       if (!current) {
         return HttpResponse.json({ code: "not_found", message: "Not found" }, { status: 404 });
       }
       const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+      const tags = catalogTagsInputSchema.optional().safeParse(body.tags);
+      if (!tags.success) return tagValidationError(tags.error, "tags");
       if (body.revision !== current.revision) {
         return HttpResponse.json(
           {
@@ -923,6 +964,7 @@ export function createCatalogAdminMock(): CatalogAdminMockController {
       const updated: AdminEntitlementDetail = {
         ...current,
         name: typeof body.name === "string" ? body.name : current.name,
+        tags: tags.data ? canonicalCatalogTags(tags.data) : current.tags,
         description:
           body.description === null
             ? undefined

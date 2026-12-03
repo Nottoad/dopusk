@@ -1,9 +1,10 @@
-import type {
-  AdminEntitlementDetail,
-  CatalogItem,
-  EntitlementHolder,
-  PersonDirectoryItem,
-  SystemSummaryRef,
+import {
+  type AdminEntitlementDetail,
+  type CatalogItem,
+  catalogTagsInputSchema,
+  type EntitlementHolder,
+  type PersonDirectoryItem,
+  type SystemSummaryRef,
 } from "@dopusk/contract";
 import {
   createCatalogDetail,
@@ -19,8 +20,10 @@ import {
   createSystemSummaryRef,
 } from "@dopusk/contract/testing";
 import { HttpResponse, http } from "msw";
+import { readTagFilter, tagCounts, tagValidationError } from "./catalogTags";
 import { getMockScenario } from "./controller";
 import { getMockPersonById } from "./people";
+import { getMockActor } from "./sessionHandlers";
 
 const SONAR_SYSTEM: SystemSummaryRef = {
   code: "sonarqube",
@@ -191,6 +194,7 @@ export const BASE_CATALOG_ITEMS: readonly CatalogItem[] = [
     code: "sonar-analysts",
     name: "SonarQube Quality Analyst",
     description: "Review quality gates and security hotspots",
+    tags: ["quality", "shared"],
     owners: [OWNER_MARIA],
     term: { perpetual: true },
     approvalClass: "standard",
@@ -271,6 +275,15 @@ function enrichCatalogForPerson(item: CatalogItem, personId: number): CatalogIte
   };
 }
 
+function visibleTags(
+  item: CatalogItem,
+  getAdminEntitlement: (id: number) => AdminEntitlementDetail | undefined,
+): string[] {
+  const detail = getAdminEntitlement(item.id);
+  if (!detail) return item.tags;
+  return detail.isRequestable && !detail.retired ? detail.tags : [];
+}
+
 export const createCatalogMockHandlers = (
   getAdminEntitlement: (id: number) => AdminEntitlementDetail | undefined,
 ) => [
@@ -281,11 +294,23 @@ export const createCatalogMockHandlers = (
     });
   }),
 
+  http.get("*/api/catalog/tags", ({ request }) => {
+    if (getMockScenario() !== "default") return undefined;
+    const system = new URL(request.url).searchParams.get("system");
+    const items = BASE_CATALOG_ITEMS.filter((item) => !system || item.system.code === system);
+    return HttpResponse.json(
+      tagCounts(items.map((item) => ({ tags: visibleTags(item, getAdminEntitlement) }))),
+    );
+  }),
+
   http.get("*/api/catalog", ({ request }) => {
     if (getMockScenario() !== "default") return undefined;
     const search = new URL(request.url).searchParams;
     const systemFilter = search.get("system")?.trim();
     const queryFilter = search.get("q")?.trim().toLowerCase();
+    const tags = readTagFilter(search);
+    const validatedTags = catalogTagsInputSchema.safeParse(tags);
+    if (!validatedTags.success) return tagValidationError(validatedTags.error, "tag");
     const forRaw = search.get("for");
     const forPersonId =
       forRaw && Number.isInteger(Number(forRaw)) && Number(forRaw) > 0 ? Number(forRaw) : 1;
@@ -294,13 +319,17 @@ export const createCatalogMockHandlers = (
     const cursorRaw = Number(search.get("cursor") ?? "0");
     const offset = Number.isInteger(cursorRaw) && cursorRaw >= 0 ? cursorRaw : 0;
 
-    const filtered = BASE_CATALOG_ITEMS.map((item) =>
-      enrichCatalogForPerson(item, forPersonId),
-    ).filter((item) => {
+    const filtered = BASE_CATALOG_ITEMS.map((item) => ({
+      ...enrichCatalogForPerson(item, forPersonId),
+      tags: visibleTags(item, getAdminEntitlement),
+    })).filter((item) => {
       if (systemFilter && item.system.code !== systemFilter) return false;
+      if (!tags.every((tag) => item.tags.includes(tag))) return false;
       if (queryFilter) {
-        const hay = `${item.name} ${item.code} ${item.description ?? ""}`.toLowerCase();
-        if (!hay.includes(queryFilter)) return false;
+        const externalObject = getAdminEntitlement(item.id)?.externalObject ?? "";
+        return [item.name, item.code, item.description ?? "", externalObject, ...item.tags].some(
+          (field) => field.toLowerCase().includes(queryFilter),
+        );
       }
       return true;
     });
@@ -321,6 +350,7 @@ export const createCatalogMockHandlers = (
     const found = BASE_CATALOG_ITEMS.find((item) => item.id === id);
     if (!found) return undefined;
     const adminDetail = getAdminEntitlement(id);
+    const { role, owns } = getMockActor();
     return HttpResponse.json(
       createCatalogDetail({
         ...found,
@@ -329,6 +359,7 @@ export const createCatalogMockHandlers = (
         ...(adminDetail && {
           description: adminDetail.description,
           details: adminDetail.details,
+          tags: adminDetail.draft && role !== "admin" && !owns.includes(id) ? [] : adminDetail.tags,
           applyState: adminDetail.applyState,
           lastApplyError: adminDetail.lastApplyError,
         }),

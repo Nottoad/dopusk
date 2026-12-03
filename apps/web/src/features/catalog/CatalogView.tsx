@@ -28,6 +28,7 @@ import { useI18n } from "../../lib/i18n";
 import {
   canRequestForOthers,
   catalogListQueryOptions,
+  catalogTagsQueryOptions,
   effectiveSettingsQueryOptions,
   meQueryOptions,
   personDetailQueryOptions,
@@ -39,6 +40,8 @@ import { useInfiniteList } from "../lists/useInfiniteList";
 import { isExpiringSoon } from "../my-access/grantDates";
 import { BlockErrorState, LostConnectionBanner } from "../shell/StateScreens";
 import { CartPanel } from "./CartPanel";
+import { CatalogRowTags, CatalogTagFilter } from "./CatalogTagChips";
+import { selectedCatalogTags, toggleCatalogTag } from "./catalogTags";
 import { catalogItemToDraftItem, type DraftPerson, useRequestDraft } from "./draftStore";
 import {
   CATALOG_GROUP_MODE_STORAGE_KEY,
@@ -54,6 +57,7 @@ import { HoldersPanel } from "./HoldersPanel";
 export interface CatalogViewSearchState {
   q?: string;
   system?: string;
+  tag?: string | string[];
   hideOwned?: boolean;
   for?: number;
   panel?: "cart" | "holders";
@@ -137,6 +141,14 @@ export function CatalogView({
   const effectiveSettings = settingsQuery.data;
   const requestForOthers = canRequestForOthers(effectiveSettings, me);
   const systems = systemsQuery.data?.items ?? [];
+  const tagsQuery = useQuery(catalogTagsQueryOptions({ system: search.system }));
+  const selectedTags = selectedCatalogTags(search.tag);
+  const handleToggleTag = (tag: string) => {
+    onUpdateSearch((prev) => ({
+      ...prev,
+      tag: toggleCatalogTag(selectedCatalogTags(prev.tag), tag),
+    }));
+  };
 
   const { draft, updateDraft, clearDraft } = useRequestDraft(userId);
   const [draftUserId, setDraftUserId] = useState(userId);
@@ -257,12 +269,15 @@ export function CatalogView({
     () => ({
       q: search.q || undefined,
       system: search.system || undefined,
+      tag: search.tag,
       for: activeRecipientId,
     }),
-    [search.q, search.system, activeRecipientId],
+    [search.q, search.system, search.tag, activeRecipientId],
   );
 
-  const hasServerFilters = Boolean(listQueryParams.q || listQueryParams.system);
+  const hasServerFilters = Boolean(
+    listQueryParams.q || listQueryParams.system || search.tag?.length,
+  );
   const getCatalogItemKey = useCallback((item: CatalogItem) => item.id, []);
   const {
     query: catalogQuery,
@@ -560,6 +575,7 @@ export function CatalogView({
                   {item.description}
                 </span>
               ) : null}
+              <CatalogRowTags tags={item.tags} selected={selectedTags} onToggle={handleToggleTag} />
               <span className="tbl-meta tbl-meta-med" aria-hidden="true" />
             </div>
           </div>
@@ -680,7 +696,7 @@ export function CatalogView({
     });
   }, [shouldGroup, tableRows, groupMode, otherGroupLabel]);
 
-  const hasActiveFilters = Boolean(search.q || search.system || search.hideOwned);
+  const hasActiveFilters = hasServerFilters || Boolean(search.hideOwned);
   const isCatalogEmpty =
     !catalogQuery.isLoading && !catalogQuery.isError && rawItems.length === 0 && !hasActiveFilters;
   const isFilterEmpty =
@@ -696,6 +712,7 @@ export function CatalogView({
         ...prev,
         q: undefined,
         system: undefined,
+        tag: undefined,
         hideOwned: undefined,
       }),
       { replace: true },
@@ -791,6 +808,12 @@ export function CatalogView({
           />
         )
       ) : null}
+
+      <CatalogTagFilter
+        options={tagsQuery.data?.items}
+        selected={selectedTags}
+        onToggle={handleToggleTag}
+      />
 
       {!picker ? (
         <Checkbox

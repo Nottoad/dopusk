@@ -225,6 +225,24 @@ export function ResourceSidebar({
               <dt>{t("resourceCard.sidebar.code")}</dt>
               <dd className="mono13">{detail.code}</dd>
             </div>
+            {detail.tags.length ? (
+              <div>
+                <dt>{t("catalog.tags.label")}</dt>
+                <dd className="catalog-tags">
+                  {detail.tags.map((tag) => (
+                    <Link
+                      key={tag}
+                      to="/catalog"
+                      search={{ tag }}
+                      className="tag catalog-tag-action"
+                      title={tag}
+                    >
+                      <span className="cut">{tag}</span>
+                    </Link>
+                  ))}
+                </dd>
+              </div>
+            ) : null}
             <div>
               <dt>{t("resourceCard.sidebar.approvalClass")}</dt>
               <dd>{getApprovalClassLabel(detail.approvalClass, t)}</dd>
