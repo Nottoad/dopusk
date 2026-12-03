@@ -14,6 +14,7 @@ request → approval → automatic grant → expiry or extension → revocation 
 English · [Русский](README.ru.md)
 
 [![CI](https://github.com/Nottoad/dopusk/actions/workflows/ci.yml/badge.svg)](https://github.com/Nottoad/dopusk/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/Nottoad/dopusk)](https://github.com/Nottoad/dopusk/releases)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![DCO](https://img.shields.io/badge/DCO-required-brightgreen.svg)](https://developercertificate.org/)
 [![Conventional Commits](https://img.shields.io/badge/Conventional%20Commits-1.0.0-fe5196.svg?logo=conventionalcommits&logoColor=white)](https://www.conventionalcommits.org/)
@@ -96,6 +97,10 @@ Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 | Delivery | container image on GHCR, Helm chart, Docker Compose |
 
 Exact pins: [docs/STACK.md](docs/STACK.md).
+
+## Status
+
+dopusk publishes regular CalVer releases (`YYYY.M.MICRO`). Find published versions and release notes in [GitHub Releases](https://github.com/Nottoad/dopusk/releases).
 
 ## Quick start
 
