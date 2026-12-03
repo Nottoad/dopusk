@@ -413,7 +413,7 @@ async function loadPlans(
         continue;
       }
       if (rules.linkedAccountsOnly ? personId === null : email === null) {
-        orphan("no_email");
+        orphan(rules.materializeImportedGrants ? "unlinked_account" : "no_email");
         continue;
       }
       if (personId !== null && openPairs.has(`${personId}:${row.id}`)) {

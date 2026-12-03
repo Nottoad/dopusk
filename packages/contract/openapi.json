@@ -27243,6 +27243,7 @@
                             "enum": [
                               "disabled",
                               "no_email",
+                              "unlinked_account",
                               "level_not_allowed",
                               "external_member"
                             ]
@@ -27521,6 +27522,7 @@
                             "enum": [
                               "disabled",
                               "no_email",
+                              "unlinked_account",
                               "level_not_allowed",
                               "external_member"
                             ]

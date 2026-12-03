@@ -614,7 +614,11 @@ function GroupsStepInner({
       <Panel>
         <PanelHeader
           title={t(
-            isGitLab ? "catalogImport.step1.gitLabPanelTitle" : "catalogImport.step1.panelTitle",
+            isGitLab
+              ? "catalogImport.step1.gitLabPanelTitle"
+              : isKubernetes
+                ? "catalogImport.step1.kubernetesPanelTitle"
+                : "catalogImport.step1.panelTitle",
           )}
           actions={
             <SnapshotData
@@ -948,7 +952,9 @@ function GroupsStepInner({
               total: selectableCount,
             })}
             note={t(
-              isGitLab ? "catalogImport.step1.gitLabFooterNote" : "catalogImport.step1.footerNote",
+              showAccessLevels
+                ? "catalogImport.step1.accessLevelFooterNote"
+                : "catalogImport.step1.footerNote",
             )}
           />
         ) : null}

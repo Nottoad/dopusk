@@ -1,12 +1,15 @@
 export const catalogImport = {
   // Мастер импорта групп и членства (32_catalog-import)
   "catalogImport.title": "Импорт групп и\u00a0членства",
+  "catalogImport.kubernetesTitle": "Импорт пространств имён и\u00a0участников",
   "catalogImport.lead":
-    "Начальное заполнение каталога из\u00a0снимка системы. Внешние системы не\u00a0изменяются.",
+    "Создавайте черновики позиций и\u00a0импортируйте участников из\u00a0снимка системы.",
   "catalogImport.crumbsCurrent": "Импорт",
   "catalogImport.stepsAria": "Шаги импорта",
   "catalogImport.step.groups": "Группы",
   "catalogImport.step.groupsCaption": "Выбор групп из\u00a0снимка",
+  "catalogImport.step.namespaces": "Пространства имён",
+  "catalogImport.step.namespacesCaption": "Выбор пространств имён из\u00a0снимка",
   "catalogImport.step.members": "Участники",
   "catalogImport.step.membersCaption": "Предпросмотр грантов и\u00a0сроков",
   "catalogImport.step.summary": "Итог",
@@ -14,19 +17,20 @@ export const catalogImport = {
   "catalogImport.stepAnnounce": "Шаг {step}\u00a0из\u00a03: {label}",
   "catalogImport.snapshotMissingTitle": "Снимок ещё не\u00a0получен",
   "catalogImport.snapshotMissingBody":
-    "Обновите снимок, чтобы загрузить группы и\u00a0участников из\u00a0{system}.",
+    "Обновите снимок, чтобы загрузить объекты и\u00a0участников из\u00a0{system}.",
   "catalogImport.refresh.inProgress": "Обновляем снимок",
   "catalogImport.refresh.failed": "Снимок не\u00a0обновлён",
   "catalogImport.selectRowLabel": "Выбрать",
   "catalogImport.step1.panelTitle": "Группы из\u00a0снимка",
   "catalogImport.step1.gitLabPanelTitle": "Группы и\u00a0проекты из\u00a0снимка",
-  "catalogImport.step1.searchPlaceholder": "Название группы, путь или роль",
-  "catalogImport.step1.searchAria": "Поиск групп в\u00a0снимке",
-  "catalogImport.step1.filterStateAria": "Фильтр по\u00a0состоянию группы",
+  "catalogImport.step1.kubernetesPanelTitle": "Пространства имён из\u00a0снимка",
+  "catalogImport.step1.searchPlaceholder": "Название, путь или роль",
+  "catalogImport.step1.searchAria": "Поиск в\u00a0снимке",
+  "catalogImport.step1.filterStateAria": "Фильтр по\u00a0состоянию",
   "catalogImport.step1.filterNew": "Новые",
   "catalogImport.step1.filterExists": "Уже в\u00a0каталоге",
   "catalogImport.step1.filterExcluded": "Исключены",
-  "catalogImport.step1.selectAllAria": "Выбрать все доступные группы",
+  "catalogImport.step1.selectAllAria": "Выбрать все доступные объекты",
   "catalogImport.step1.selectRowAria": "Выбрать группу: {name}",
   "catalogImport.step1.selectGitLabRowAria": "Выбрать объект GitLab: {name}",
   "catalogImport.step1.colGroup": "Группа",
@@ -50,17 +54,16 @@ export const catalogImport = {
   "catalogImport.step1.grpExcludedNote": "исключены по\u00a0конфигурации",
   "catalogImport.skipReason.forbidden_role":
     "Не\u00a0импортирована: в\u00a0группе запрещённая роль. Уберите роль в\u00a0системе или добавьте группу в\u00a0список исключений.",
-  "catalogImport.step1.emptyTitle": "В\u00a0снимке нет групп",
+  "catalogImport.step1.emptyTitle": "В\u00a0снимке нет объектов",
   "catalogImport.step1.emptyBody": "Обновите снимок или выберите другую систему.",
   "catalogImport.step1.selectionCount": "Выбрано {selected}\u00a0из\u00a0{total}\u00a0доступных",
   "catalogImport.step1.footerNote":
     "Предпросмотр ничего не\u00a0создаёт. Выбранные новые группы создаются черновиками с\u00a0ролями.",
-  "catalogImport.step1.gitLabFooterNote":
-    "Для каждой новой группы или проекта создаётся черновик с\u00a0выбранным уровнем доступа.",
+  "catalogImport.step1.accessLevelFooterNote":
+    "Для каждого нового объекта создаётся черновик с\u00a0выбранным уровнем доступа.",
   "catalogImport.step1.submit": "Импортировать",
-  "catalogImport.err.selectGroups": "Выберите хотя бы одну группу.",
-  "catalogImport.err.selectAccessLevels":
-    "Выберите уровень доступа для каждой выбранной группы или проекта GitLab.",
+  "catalogImport.err.selectGroups": "Выберите хотя бы один объект.",
+  "catalogImport.err.selectAccessLevels": "Укажите уровень доступа для каждого выбранного объекта.",
   "catalogImport.err.selectResources": "Выберите хотя бы один ресурс для импорта участников.",
   "catalogImport.toast.groupsImported": "Создано черновиков: {created}, пропущено: {skipped}",
   "catalogImport.step2.grantsTitle": "Будущие доступы",
@@ -77,18 +80,21 @@ export const catalogImport = {
   "catalogImport.step2.orphansEmpty": "Все участники сопоставлены с\u00a0сотрудниками.",
   "catalogImport.step2.orphansNote":
     "Эти учётные записи не\u00a0будут импортированы. Включите учётку, исправьте почту или проверьте уровень доступа в\u00a0системе.",
+  "catalogImport.step2.kubernetesOrphansNote":
+    "Проверьте, что учётные записи связаны с\u00a0людьми в\u00a0dopusk, а\u00a0их уровни доступа разрешены в\u00a0позиции каталога.",
   "catalogImport.step2.colAccount": "Учётная запись",
   "catalogImport.step2.colReason": "Причина",
   "catalogImport.orphanReason.disabled": "Отключена в\u00a0источнике",
   "catalogImport.orphanReason.no_email": "Нет почты",
+  "catalogImport.orphanReason.unlinked_account": "Не\u00a0связана с\u00a0человеком",
   "catalogImport.warning.nested_groups": "Непрямые участники · Только наблюдение",
   "catalogImport.warning.external_members": "Внешние участники · Проверьте в разделе «Сверка»",
   "catalogImport.orphanReason.external_member": "Внешний участник",
   "catalogImport.orphanReason.level_not_allowed": "Недопустимый уровень доступа",
   "catalogImport.step2.noSelectionTitle": "Ресурсы не\u00a0выбраны",
   "catalogImport.step2.noSelectionBody":
-    "Выберите группы на\u00a0шаге 1, чтобы посмотреть и\u00a0импортировать участников.",
-  "catalogImport.step2.backToGroups": "Назад к\u00a0группам",
+    "Выберите объекты на\u00a0шаге 1, чтобы посмотреть и\u00a0импортировать участников.",
+  "catalogImport.step2.backToGroups": "Назад к\u00a0выбору",
   "catalogImport.step2.skipMembers": "Завершить без участников",
   "catalogImport.step2.submit": "Импортировать участников",
   "catalogImport.step2.confirmTitleOne": "Импортировать {count}\u00a0доступ?",
@@ -96,6 +102,8 @@ export const catalogImport = {
   "catalogImport.step2.confirmTitleOther": "Импортировать {count}\u00a0доступов?",
   "catalogImport.step2.confirmBody":
     "Ресурсов: {resources}\u00a0— будут созданы действующие доступы (происхождение «импорт»). Сверка переключится в\u00a0«Наблюдение», повторный импорт дублей не\u00a0создаст.",
+  "catalogImport.step2.kubernetesConfirmBody":
+    "Для каждой импортированной выдачи dopusk создаст RoleBinding с\u00a0той же ClusterRole, что в\u00a0исходной привязке. Сохраняйте исходные привязки до\u00a0проверки новых.",
   "catalogImport.step2.toastMembersImported": "Создано доступов: {created}, пропущено: {skipped}",
   "catalogImport.summary.doneBodyBoth":
     "Создано черновиков: {drafts}, доступов: {grants}. Подробности\u00a0— в\u00a0отчёте ниже.",

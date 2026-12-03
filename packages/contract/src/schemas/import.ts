@@ -68,7 +68,13 @@ const importMemberOrphanSchema = z.object({
   entitlementId: positiveIdSchema,
   externalId: z.string().min(1),
   login: z.string().optional(),
-  reason: z.enum(["disabled", "no_email", "level_not_allowed", "external_member"]),
+  reason: z.enum([
+    "disabled",
+    "no_email",
+    "unlinked_account",
+    "level_not_allowed",
+    "external_member",
+  ]),
 });
 export type ImportMemberOrphan = z.infer<typeof importMemberOrphanSchema>;
 
