@@ -1,3 +1,5 @@
+import { preparePublicRollup } from "./public-aggregate.ts";
+
 export async function aggregateReports(db: D1Database, scheduledTime: number): Promise<void> {
   const today = new Date(scheduledTime).toISOString().slice(0, 10);
   await db.batch([
@@ -34,6 +36,7 @@ export async function aggregateReports(db: D1Database, scheduledTime: number): P
         )
       `)
       .bind(today),
+    preparePublicRollup(db, today),
     db.prepare("DELETE FROM report WHERE day < date(?, '-90 days')").bind(today),
   ]);
 }

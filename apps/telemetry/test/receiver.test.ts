@@ -96,7 +96,7 @@ test("rejects malformed or out-of-contract reports without writing rows", async 
 });
 
 test("checks path, method, content type, length, and the 4096-byte boundary", async () => {
-  assert.equal((await receiver.fetch("https://telemetry.dopusk.dev/")).status, 404);
+  assert.equal((await receiver.fetch("https://telemetry.dopusk.dev/missing")).status, 404);
   const wrongMethod = await receiver.fetch(reportUrl);
   assert.equal(wrongMethod.status, 405);
   assert.equal(wrongMethod.headers.get("allow"), "POST");
@@ -123,6 +123,82 @@ test("checks path, method, content type, length, and the 4096-byte boundary", as
 
   const payload = JSON.stringify(example);
   assert.equal((await post(payload.padEnd(4096))).status, 204);
+});
+
+test("the public snapshot counts distinct installations and hides small cohorts and identifiers", async () => {
+  const scheduledTime = new Date();
+  const utcDay = (offset: number) => {
+    const date = new Date(scheduledTime);
+    date.setUTCDate(date.getUTCDate() + offset);
+    return date.toISOString().slice(0, 10);
+  };
+  const insert = env.DB.prepare(
+    "INSERT INTO report (installation_id, day, schema, body, country) VALUES (?, ?, 1, ?, ?)",
+  );
+  const ids = Array.from({ length: 10 }, () => crypto.randomUUID());
+  const rareIds = [installationId, crypto.randomUUID(), crypto.randomUUID()];
+  const common = {
+    ...body,
+    version: "2026.12.3",
+    deployment: "compose",
+    connectors: { keycloak: "1-10" },
+  };
+  const alternate = {
+    ...body,
+    version: "2026.12.4",
+    deployment: "helm",
+    connectors: { github: "1-10" },
+  };
+  const rare = {
+    ...body,
+    version: "2026.1.99",
+    deployment: "other",
+    connectors: { gitlab: "1-10", postgres: "1-10", kubernetes: "0" },
+  };
+  await env.DB.batch([
+    ...ids.slice(0, 5).map((id) => insert.bind(id, utcDay(-1), JSON.stringify(common), "DE")),
+    ...ids.slice(5).map((id) => insert.bind(id, utcDay(-30), JSON.stringify(alternate), "FR")),
+    ...rareIds.map((id) => insert.bind(id, utcDay(-1), JSON.stringify(rare), "NL")),
+    ...[-2, -3, -4, -5].map((offset) =>
+      insert.bind(installationId, utcDay(offset), JSON.stringify(rare), "NL"),
+    ),
+    insert.bind(installationId, utcDay(-6), JSON.stringify(common), "DE"),
+    insert.bind(secondId, utcDay(-31), JSON.stringify(common), "DE"),
+    insert.bind(thirdId, utcDay(0), JSON.stringify(common), "DE"),
+  ]);
+  const event = await receiver.scheduled({ cron: "20 0 * * *", scheduledTime });
+  assert.equal(event.outcome, "ok");
+
+  const page = await receiver.fetch("https://telemetry.dopusk.dev/");
+  assert.equal(page.status, 200);
+  const html = await page.text();
+  for (const hidden of [
+    "2026.1.99",
+    "Netherlands",
+    "GitLab",
+    "PostgreSQL",
+    "Kubernetes",
+    ...ids,
+    ...rareIds,
+    secondId,
+    thirdId,
+  ]) {
+    assert.ok(!html.includes(hidden), `Unexpected public value: ${hidden}`);
+  }
+  assert.match(html, /<dd>13<\/dd>/u);
+  for (const label of ["2026.12.4", "Helm", "France", "Keycloak", "GitHub"]) {
+    assert.ok(html.includes(`<th scope="row">${label}</th><td>5</td>`), `Missing group: ${label}`);
+  }
+  assert.match(html, /<th scope="row">Other<\/th><td>8<\/td>/u);
+  assert.match(html, /<th scope="row">Other<\/th><td>Withheld<\/td>/u);
+  assert.equal(page.headers.get("cache-control"), "public, max-age=3600");
+  assert.match(page.headers.get("content-security-policy") ?? "", /default-src 'none'/u);
+  assert.doesNotMatch(html, /<script\b/iu);
+
+  const translated = await receiver.fetch("https://telemetry.dopusk.dev/ru/");
+  assert.equal(translated.status, 200);
+  assert.equal(translated.headers.get("content-language"), "ru");
+  assert.match(await translated.text(), /<html lang="ru">/u);
 });
 
 test("replaces a report on the UTC day and clears an unknown country", async () => {
