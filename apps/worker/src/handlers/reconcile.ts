@@ -26,13 +26,16 @@ export interface ReconcileHandlerDeps {
   logger?: WorkerLogger;
 }
 
-function isSnapshotTokenAccount(attrs: Json | null | undefined): boolean {
+function isSnapshotAccountFlag(
+  attrs: Json | null | undefined,
+  flag: "bot" | "tokenAccount",
+): boolean {
   return (
     attrs !== null &&
     attrs !== undefined &&
     typeof attrs === "object" &&
     !Array.isArray(attrs) &&
-    attrs.tokenAccount === true
+    attrs[flag] === true
   );
 }
 
@@ -53,6 +56,7 @@ export interface DefaultProtectedAccounts {
   readonly adminPersonIds: ReadonlySet<string>;
   readonly adminEmails: ReadonlySet<string>;
   readonly tokenAccountExternalIds: ReadonlySet<string>;
+  readonly botAccountExternalIds: ReadonlySet<string>;
 }
 
 export async function loadDefaultProtectedAccounts(
@@ -132,8 +136,12 @@ export async function loadDefaultProtectedAccounts(
   }
 
   const tokenAccountExternalIds = new Set<string>();
+  const botAccountExternalIds = new Set<string>();
   for (const row of snapshotAccountRows) {
-    if (!isSnapshotTokenAccount(row.attrs)) {
+    if (isSnapshotAccountFlag(row.attrs, "bot")) {
+      botAccountExternalIds.add(row.external_id);
+    }
+    if (!isSnapshotAccountFlag(row.attrs, "tokenAccount")) {
       continue;
     }
     tokenAccountExternalIds.add(row.external_id);
@@ -156,6 +164,7 @@ export async function loadDefaultProtectedAccounts(
     adminPersonIds,
     adminEmails,
     tokenAccountExternalIds,
+    botAccountExternalIds,
   };
 }
 
@@ -195,6 +204,7 @@ export function withReconcileAfterSnapshot(
     const schema = getConnectorSchema(systemConfig.type, systemConfig.connection);
     const membershipProtectedAccounts = [
       ...defaults.tokenAccountExternalIds,
+      ...defaults.botAccountExternalIds,
       ...(schema?.membershipProtectedAccounts ?? []),
     ];
 

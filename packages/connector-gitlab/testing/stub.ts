@@ -12,6 +12,7 @@ interface GitLabStubUser {
   state: "active" | "blocked" | "deactivated";
   email: string | null;
   identities: GitLabStubIdentity[];
+  bot?: boolean;
 }
 
 interface GitLabStubGroup {
@@ -445,6 +446,9 @@ export function createGitLabStub(options: GitLabStubOptions = {}): GitLabStub {
       const providerFilter = parsedUrl.searchParams.get("provider")?.trim();
 
       let filtered = [...state.users.values()].sort((a, b) => a.id - b.id);
+      if (parsedUrl.searchParams.get("exclude_humans") === "true") {
+        filtered = filtered.filter((user) => user.bot === true);
+      }
       if (usernameFilter) {
         filtered = filtered.filter((user) => user.username.toLowerCase() === usernameFilter);
       }
@@ -461,7 +465,11 @@ export function createGitLabStub(options: GitLabStubOptions = {}): GitLabStub {
       if (state.failOnPage === paged.page) {
         return jsonResponse({ message: "500 Internal Server Error" }, 500);
       }
-      return jsonResponse(paged.slice, 200, paged.headers);
+      return jsonResponse(
+        paged.slice.map(({ bot: _bot, ...user }) => user),
+        200,
+        paged.headers,
+      );
     }
 
     if (segments.length === 1 && segments[0] === "users" && req.method === "POST") {
@@ -581,6 +589,33 @@ export function createGitLabStub(options: GitLabStubOptions = {}): GitLabStub {
         return jsonResponse({ message: "404 Group Not Found" }, 404);
       }
       return jsonResponse(group);
+    }
+
+    if (segments[0] === "groups" && segments.length === 3 && req.method === "GET") {
+      const group = findGroup(state, segments[1] ?? "");
+      const collection = segments[2];
+      if (group && collection === "descendant_groups") {
+        const descendants = [...state.groups.values()].filter((candidate) =>
+          candidate.full_path.startsWith(`${group.full_path}/`),
+        );
+        const paged = paginate(descendants, pageParam, perPageParam);
+        return jsonResponse(paged.slice, 200, paged.headers);
+      }
+      if (group && collection === "projects") {
+        const includeSubgroups = parsedUrl.searchParams.get("include_subgroups") === "true";
+        const projects = [...state.projects.values()].filter((project) => {
+          const namespace = project.path_with_namespace.slice(
+            0,
+            project.path_with_namespace.lastIndexOf("/"),
+          );
+          return (
+            namespace === group.full_path ||
+            (includeSubgroups && namespace.startsWith(`${group.full_path}/`))
+          );
+        });
+        const paged = paginate(projects, pageParam, perPageParam);
+        return jsonResponse(paged.slice, 200, paged.headers);
+      }
     }
 
     if (segments.length === 1 && segments[0] === "projects" && req.method === "GET") {
