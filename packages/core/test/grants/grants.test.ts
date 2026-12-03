@@ -217,6 +217,7 @@ describe("core grants sync, retry, and close", () => {
     const fakeNoAcct = new FakeConnector({ groups: { "/alpha": "Alpha" } });
     await expect(
       executeSyncGrant(ctx, task, {
+        reconcileConfig: { systems: [] },
         resolveConnector: () => fakeNoAcct,
         outbox,
         notify: async (_trx, event) => {
@@ -238,6 +239,7 @@ describe("core grants sync, retry, and close", () => {
     });
     await expect(
       executeSyncGrant(ctx, task, {
+        reconcileConfig: { systems: [] },
         resolveConnector: () => creatorConnector,
         outbox,
         notify: async (_trx, event) => {
@@ -315,6 +317,7 @@ describe("core grants sync, retry, and close", () => {
       },
       task,
       {
+        reconcileConfig: { systems: [] },
         resolveConnector: () => spyConnector,
         outbox: createOutbox({ boss }),
         notify: async (_trx, event) => {
@@ -399,6 +402,7 @@ describe("core grants sync, retry, and close", () => {
       },
       activeTask,
       {
+        reconcileConfig: { systems: [] },
         resolveConnector: () => fake,
         outbox,
         notify: async () => {},
@@ -451,6 +455,7 @@ describe("core grants sync, retry, and close", () => {
       },
       activeTask,
       {
+        reconcileConfig: { systems: [] },
         resolveConnector: () => {
           throw new ConnectorError("permanent", "unknown", "Should not be called");
         },
@@ -528,6 +533,7 @@ describe("core grants sync, retry, and close", () => {
     };
 
     const first = await executeSyncGrant(ctx, task, {
+      reconcileConfig: { systems: [] },
       resolveConnector: () => fake,
       outbox,
       notify: async () => {},
@@ -536,6 +542,7 @@ describe("core grants sync, retry, and close", () => {
 
     // Redelivery of the same task before outbox marks it done must not create a second grant.granted event.
     const second = await executeSyncGrant(ctx, task, {
+      reconcileConfig: { systems: [] },
       resolveConnector: () => fake,
       outbox,
       notify: async () => {},
@@ -601,6 +608,7 @@ describe("core grants sync, retry, and close", () => {
       },
       task,
       {
+        reconcileConfig: { systems: [] },
         resolveConnector: () => connector,
         outbox,
         notify: async () => {},
@@ -654,6 +662,7 @@ describe("core grants sync, retry, and close", () => {
       },
       revokeTask as OutboxTaskFor<"sync_grant">,
       {
+        reconcileConfig: { systems: [] },
         resolveConnector: () => connector,
         outbox,
         notify: async () => {},
@@ -826,6 +835,7 @@ describe("core grants sync, retry, and close", () => {
       retryLimit: 3,
     };
     const deps = {
+      reconcileConfig: { systems: [] },
       resolveConnector: () => connector,
       outbox: createOutbox({ boss }),
       notify: async (_trx: unknown, event: GrantNotifierEvent) => {

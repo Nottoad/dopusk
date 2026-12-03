@@ -467,7 +467,7 @@ describe("worker expiry schedule and revoke_grant flow", () => {
         .where("operation", "=", "sync_grant")
         .where("grant_id", "=", grant.id)
         .execute();
-      expect(revokeTasks).toHaveLength(mode === "observe" ? 0 : 1);
+      expect(revokeTasks).toHaveLength(mode === "enforce" ? 1 : 0);
       await waitUntil(async () => {
         const row = await tdb.appDb
           .selectFrom("access_grant")
@@ -477,9 +477,9 @@ describe("worker expiry schedule and revoke_grant flow", () => {
         return row?.status === "revoked";
       });
       expect(connector.revokedObjects.filter((object) => object === path)).toHaveLength(
-        mode === "observe" ? 0 : 1,
+        mode === "enforce" ? 1 : 0,
       );
-      expect(connector.memberships.get(path)?.has("u-wr-holder")).toBe(mode === "observe");
+      expect(connector.memberships.get(path)?.has("u-wr-holder")).toBe(mode !== "enforce");
 
       const revoked = await tdb.appDb
         .selectFrom("access_grant")
@@ -488,7 +488,7 @@ describe("worker expiry schedule and revoke_grant flow", () => {
         .executeTakeFirstOrThrow();
       expect(revoked).toEqual({ revoke_reason: "expired", revoked_at: now });
 
-      if (mode === "observe") {
+      if (mode !== "enforce") {
         const audit = await tdb.appDb
           .selectFrom("audit_event")
           .select("details")
@@ -496,8 +496,14 @@ describe("worker expiry schedule and revoke_grant flow", () => {
           .where("object_id", "=", grant.id)
           .where("action", "=", AUDIT_ACTION.GRANT_REVOKED)
           .executeTakeFirstOrThrow();
-        expect(audit.details).toMatchObject({ status: "revoked", reason: "expired" });
+        expect(audit.details).toMatchObject({
+          status: "revoked",
+          reason: "expired",
+          effectiveMode: mode,
+        });
+      }
 
+      if (mode === "observe") {
         const outbox = createOutbox({ boss: apiBoss, outboxConfig: config.outbox });
         const snapshot = await tdb.appDb
           .transaction()

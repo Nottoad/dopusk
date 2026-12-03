@@ -29,7 +29,7 @@ import {
   type OutboxTaskFor,
   TaskError,
 } from "../outbox";
-import { type ExpiryReconcileConfig, observesGrantExpiry, transitionExpiredGrant } from "./expiry";
+import { type ExpiryReconcileConfig, getGrantExpiryMode, transitionExpiredGrant } from "./expiry";
 import {
   type GrantNotifier,
   notifyDriftRegrantFailed,
@@ -64,7 +64,7 @@ export interface SyncGrantDeps {
   resolveConnector: (systemCode: string) => Connector;
   outbox: OutboxService;
   notify: GrantNotifier;
-  reconcileConfig?: ExpiryReconcileConfig;
+  reconcileConfig: ExpiryReconcileConfig;
   supportsAccountCreation?: (systemCode: string, connector: Connector) => boolean;
   onSecretRejected?: (systemCode: string, error: unknown) => Promise<void>;
   onApprovalToGrantingDuration?: (durationSeconds: number, systemCode: string) => void;
@@ -330,13 +330,14 @@ export async function executeSyncGrant(
             grant.expires_at.getTime() <= now.getTime()
           ? "expired"
           : undefined;
-    if (
-      (withdrawReason === "expired" ||
-        (grant.status === "revoking" && grant.revoke_reason === "expired")) &&
-      observesGrantExpiry(entitlement, deps.reconcileConfig)
-    ) {
+    const expiryMode =
+      withdrawReason === "expired" ||
+      (grant.status === "revoking" && grant.revoke_reason === "expired")
+        ? getGrantExpiryMode(entitlement, deps.reconcileConfig)
+        : undefined;
+    if (expiryMode !== undefined && expiryMode !== "enforce") {
       const options = { clock: ctx.clock, now, secretValues, notify: deps.notify };
-      await transitionExpiredGrant(trx, loaded, "revoked", options);
+      await transitionExpiredGrant(trx, loaded, expiryMode, options);
       if (grant.status === "pending") {
         await cancelUndeliveredItems(trx, [grant.id], "term_passed", {
           now,

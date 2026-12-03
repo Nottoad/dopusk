@@ -1,4 +1,4 @@
-import { type AppConfig, type SystemConfig, systemClock } from "@dopusk/config";
+import { type AppConfig, type ReconcileMode, type SystemConfig, systemClock } from "@dopusk/config";
 import type { DB, DopuskDatabase } from "@dopusk/db";
 import type { Selectable, Transaction } from "kysely";
 import type { Actor } from "../actor";
@@ -28,7 +28,7 @@ export interface ExpiryRunOptions {
   secretValues?: readonly string[];
   outbox: OutboxService;
   notify?: ExtensionNotifier & GrantNotifier;
-  reconcileConfig?: ExpiryReconcileConfig;
+  reconcileConfig: ExpiryReconcileConfig;
 }
 
 export interface ExpiryRunResult {
@@ -44,19 +44,16 @@ type ExpiryEntitlement = Pick<
   system_name: string;
 };
 
-export function observesGrantExpiry(
+export function getGrantExpiryMode(
   entitlement: Pick<ExpiryEntitlement, "reconcile_mode" | "system_code">,
-  config: ExpiryReconcileConfig | undefined,
-): boolean {
-  return (
-    config !== undefined &&
-    resolveEffectiveReconcileMode({
-      entitlementMode: entitlement.reconcile_mode,
-      systemCeiling: config.systems.find((system) => system.code === entitlement.system_code)
-        ?.reconcileCeiling,
-      globalCeiling: config.reconcileCeiling,
-    }).mode === "observe"
-  );
+  config: ExpiryReconcileConfig,
+): ReconcileMode {
+  return resolveEffectiveReconcileMode({
+    entitlementMode: entitlement.reconcile_mode,
+    systemCeiling: config.systems.find((system) => system.code === entitlement.system_code)
+      ?.reconcileCeiling,
+    globalCeiling: config.reconcileCeiling,
+  }).mode;
 }
 
 export async function transitionExpiredGrant(
@@ -67,7 +64,7 @@ export async function transitionExpiredGrant(
     person: Pick<Selectable<DB["person"]>, "id" | "login" | "full_name">;
     requestItem?: { request_id: string };
   },
-  status: "revoked" | "revoking",
+  effectiveMode: ReconcileMode,
   options: {
     now: Date;
     clock: Clock;
@@ -75,8 +72,9 @@ export async function transitionExpiredGrant(
     secretValues?: readonly string[];
     notify?: GrantNotifier;
   },
-): Promise<void> {
+): Promise<"revoked" | "revoking"> {
   const { grant, entitlement, person, requestItem } = target;
+  const status = effectiveMode === "enforce" ? "revoking" : "revoked";
   await trx
     .updateTable("access_grant")
     .set({
@@ -106,7 +104,7 @@ export async function transitionExpiredGrant(
         personName: person.full_name,
         status,
         reason: "expired",
-        ...(status === "revoked" ? { effectiveMode: "observe" } : {}),
+        ...(status === "revoked" ? { effectiveMode } : {}),
         ...(requestItem ? { requestId: Number(requestItem.request_id) } : {}),
       },
     },
@@ -123,6 +121,8 @@ export async function transitionExpiredGrant(
       reasonCode: "expired",
     });
   }
+
+  return status;
 }
 
 async function expireSingleGrant(
@@ -187,16 +187,19 @@ async function expireSingleGrant(
         .executeTakeFirstOrThrow(),
     ]);
 
-    const status = observesGrantExpiry(entitlement, options.reconcileConfig)
-      ? "revoked"
-      : "revoking";
-    await transitionExpiredGrant(trx, { grant, entitlement, person }, status, {
-      now,
-      clock,
-      correlationId,
-      secretValues: options.secretValues,
-      notify: options.notify,
-    });
+    const effectiveMode = getGrantExpiryMode(entitlement, options.reconcileConfig);
+    const status = await transitionExpiredGrant(
+      trx,
+      { grant, entitlement, person },
+      effectiveMode,
+      {
+        now,
+        clock,
+        correlationId,
+        secretValues: options.secretValues,
+        notify: options.notify,
+      },
+    );
     if (status === "revoking") {
       await options.outbox.enqueue(trx, {
         operation: "sync_grant",

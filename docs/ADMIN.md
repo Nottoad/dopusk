@@ -195,7 +195,7 @@ Effective reconciliation mode for an access item is the lowest of three levels (
 > [!WARNING]
 > Before switching any group or system to `enforce`, keep it in `observe` first (at least 3 days for initial pilot groups) and resolve every open drift item. `enforce` has no safety brake: on the next reconciliation run it automatically removes extra access in target systems and re-grants missing access.
 
-When a grant expires in effective `observe` mode, dopusk closes it and records the expiry in the audit log. Any membership that remains in the target system appears as extra access on the next reconciliation. In `enforce` and `off`, dopusk queues the revocation in the target system. `Off` disables reconciliation.
+When a grant expires, dopusk queues a revocation in the target system only in effective `enforce` mode. In `observe` and `off`, dopusk leaves the membership in place, closes the grant locally, and records the expiry in the audit log. In `observe`, any remaining membership appears as extra access on the next reconciliation. `Off` disables reconciliation for the access item.
 
 ### Reviewing drift
 
