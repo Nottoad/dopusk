@@ -1,8 +1,32 @@
 import type { GrantOptions } from "@dopusk/connector-kit";
 import type { DB } from "@dopusk/db";
-import type { Transaction } from "kysely";
+import type { Insertable, Transaction } from "kysely";
+import { externalObject } from "../catalog/external-ref";
 
 type GrantDevice = NonNullable<GrantOptions["devices"]>[number];
+
+export async function insertGrantDevice(
+  trx: Transaction<DB>,
+  device: Insertable<DB["vpn_device"]>,
+) {
+  const grant = await trx
+    .selectFrom("access_grant")
+    .innerJoin("entitlement", "entitlement.id", "access_grant.entitlement_id")
+    .select(["access_grant.person_id", "entitlement.system_id", "entitlement.external_ref"])
+    .where("access_grant.id", "=", String(device.grant_id))
+    .forShare()
+    .executeTakeFirst();
+  if (
+    !grant ||
+    grant.person_id !== String(device.person_id) ||
+    grant.system_id !== String(device.system_id) ||
+    externalObject(grant.external_ref) !== device.endpoint
+  ) {
+    throw new Error(`VPN device does not match grant ${device.grant_id}`);
+  }
+
+  return trx.insertInto("vpn_device").values(device).returning("id").executeTakeFirstOrThrow();
+}
 
 export async function readActiveGrantDevices(
   trx: Transaction<DB>,

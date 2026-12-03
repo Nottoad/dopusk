@@ -48,7 +48,7 @@ export async function up<T>(db: Kysely<T>): Promise<void> {
       origin         text NOT NULL CHECK (origin IN ('browser', 'own_key', 'emailed', 'imported')),
       public_key     text,
       address        inet,
-      cert_serial    text UNIQUE,
+      cert_serial    text,
       certificate    text,
       cert_not_after timestamptz,
       cert_issuer    text,
@@ -67,11 +67,20 @@ export async function up<T>(db: Kysely<T>): Promise<void> {
       CHECK (origin = 'imported' OR (certificate IS NULL) = (cert_serial IS NULL)),
       CHECK (origin = 'emailed' OR delivered_at IS NULL),
       CONSTRAINT vpn_device_emailed_openvpn_check
-        CHECK (protocol <> 'openvpn' OR origin <> 'emailed' OR cert_serial IS NOT NULL)
+        CHECK (protocol <> 'openvpn' OR origin <> 'emailed' OR cert_serial IS NOT NULL),
+      CONSTRAINT vpn_device_active_imported_openvpn_check
+        CHECK (
+          protocol <> 'openvpn' OR origin <> 'imported' OR revoked_at IS NOT NULL OR (
+            NULLIF(btrim(cert_serial), '') IS NOT NULL AND cert_not_after IS NOT NULL
+            AND NULLIF(btrim(cert_issuer), '') IS NOT NULL
+          )
+        )
     )
   `.execute(db);
 
   await sql`
+    CREATE UNIQUE INDEX vpn_device_cert_issuer_serial_uq ON vpn_device (cert_issuer, cert_serial)
+      NULLS NOT DISTINCT WHERE cert_serial IS NOT NULL;
     CREATE UNIQUE INDEX vpn_device_active_address_uq ON vpn_device (system_id, endpoint, address)
       WHERE revoked_at IS NULL;
     CREATE UNIQUE INDEX vpn_device_active_public_key_uq ON vpn_device (system_id, endpoint, public_key)

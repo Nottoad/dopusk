@@ -949,6 +949,7 @@ CREATE TABLE public.vpn_device (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     delivered_at timestamp with time zone,
     revoked_at timestamp with time zone,
+    CONSTRAINT vpn_device_active_imported_openvpn_check CHECK (((protocol <> 'openvpn'::text) OR (origin <> 'imported'::text) OR (revoked_at IS NOT NULL) OR ((NULLIF(btrim(cert_serial), ''::text) IS NOT NULL) AND (cert_not_after IS NOT NULL) AND (NULLIF(btrim(cert_issuer), ''::text) IS NOT NULL)))),
     CONSTRAINT vpn_device_check CHECK (((protocol = 'openvpn'::text) = (address IS NULL))),
     CONSTRAINT vpn_device_check1 CHECK (((protocol = 'openvpn'::text) OR (cert_serial IS NULL))),
     CONSTRAINT vpn_device_check2 CHECK (((protocol = 'openvpn'::text) OR (public_key ~ '^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$'::text))),
@@ -1348,14 +1349,6 @@ ALTER TABLE ONLY public.target_system
 
 
 --
--- Name: vpn_device vpn_device_cert_serial_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.vpn_device
-    ADD CONSTRAINT vpn_device_cert_serial_key UNIQUE (cert_serial);
-
-
---
 -- Name: vpn_device vpn_device_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1585,6 +1578,13 @@ CREATE INDEX vpn_device_active_grant_idx ON public.vpn_device USING btree (grant
 --
 
 CREATE UNIQUE INDEX vpn_device_active_public_key_uq ON public.vpn_device USING btree (system_id, endpoint, public_key) WHERE (revoked_at IS NULL);
+
+
+--
+-- Name: vpn_device_cert_issuer_serial_uq; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX vpn_device_cert_issuer_serial_uq ON public.vpn_device USING btree (cert_issuer, cert_serial) NULLS NOT DISTINCT WHERE (cert_serial IS NOT NULL);
 
 
 --
