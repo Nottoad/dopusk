@@ -393,6 +393,10 @@ async function enqueueDescendantSyncs(
   }
 }
 
+export function isCascadeGrantSyncKey(key: string, grantId: string): boolean {
+  return /^sync_grant:([0-9]+):cascade:[0-9]+$/.exec(key)?.[1] === grantId;
+}
+
 export async function executeSyncGrant(
   ctx: OutboxHandlerContext,
   task: OutboxTaskFor<"sync_grant">,
@@ -439,7 +443,7 @@ export async function executeSyncGrant(
     }
     if (
       grant.status === "active" &&
-      task.idempotencyKey?.startsWith(`sync_grant:${grant.id}:cascade:`) &&
+      isCascadeGrantSyncKey(task.idempotencyKey, grant.id) &&
       grant.expires_at !== null &&
       grant.expires_at <= now
     ) {
