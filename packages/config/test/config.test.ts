@@ -99,7 +99,7 @@ describe("packages/config", () => {
     const standPath = resolve(import.meta.dir, "../../../deploy/compose/config.stand.yaml");
     const standCfg = loadConfig({ DOPUSK_CONFIG: standPath });
     expect(standCfg.env).toBe("stand");
-    expect(standCfg.systems.map((s) => s.code)).toEqual(["keycloak"]);
+    expect(standCfg.systems.map((s) => s.code)).toEqual(["keycloak", "kubernetes"]);
   });
 
   it("applies defaults and rejects invalid values with field paths", () => {

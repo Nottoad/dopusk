@@ -36,6 +36,18 @@ systems:
       clientSecretEnv: DOPUSK_KEYCLOAK_CLIENT_SECRET
     mark: 0
     reconcileCeiling: observe
+  - code: kubernetes
+    name: Kubernetes
+    type: kubernetes
+    connection:
+      server: http://kubernetes-stub:8094
+      subject: { claim: sub, prefix: "oidc:" }
+      levels: [view, edit, admin]
+      scope: { namespaces: [team-a, team-b] }
+      denyNamespaces: [ingress]
+    secrets:
+      tokenEnv: DOPUSK_KUBERNETES_TOKEN
+    reconcileCeiling: enforce
 
 lifecycle:
   expiryEvery: 1m

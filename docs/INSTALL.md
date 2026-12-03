@@ -438,6 +438,19 @@ Set `accounts: jit` to create accounts with `NOLOGIN` and enable sign-in during 
 
 Use `accountRoles` for pre-existing authentication roles without data access. These roles and the requestable group list `roles` are disjoint. Give the connector `ADMIN OPTION` on each authentication role with `INHERIT FALSE, SET FALSE`, as for the access groups. For AWS RDS IAM authentication, set `accountRoles: [rds_iam]` and enable RDS IAM authentication on the cluster. In IAM, grant `rds-db:connect` for each person and their exact PostgreSQL login. dopusk adds the SQL membership when it creates the account. [AWS RDS database authentication](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/database-authentication.html)
 
+## Connecting a Kubernetes cluster
+
+Each target cluster is a separate `kubernetes` system and requires Kubernetes 1.30 or later. Set up human authentication through the same issuer as dopusk and verify the username mapping before granting access. See [Kubernetes access](ADMIN.md#kubernetes-access).
+
+1. In the target cluster, choose the managed namespaces and create a namespace for the connector's ServiceAccount if needed. Adapt [rbac.yaml](../deploy/kubernetes/rbac.yaml) and [fence.yaml](../deploy/kubernetes/fence.yaml) together. The ServiceAccount name and namespace must match the identity in `fence.yaml`. Keep its namespace and all infrastructure namespaces out of the managed set. Use one namespaced RoleBinding for each managed namespace and keep the `bind` rule restricted to the named ClusterRoles.
+2. Set `connection.scope.namespaces` to the same managed namespaces, `connection.levels` to the same ClusterRoles in ascending order, and `connection.subject.prefix` to the prefix in the admission policy and the API server's OIDC mapping. Reserve that prefix for human users of the configured issuer. Review the actual permissions of each ClusterRole, including aggregated rules. Add infrastructure namespaces to `connection.denyNamespaces` and break-glass usernames to `connection.protectedSubjects`.
+3. Apply the admission policy and its binding to the target cluster using a cluster administrator context. Then apply the RBAC manifest. The policy uses `Deny` and covers this ServiceAccount's RoleBinding writes, including validation of the stored binding on delete.
+4. Request an expiring API token for the dedicated ServiceAccount with `kubectl create token dopusk-connector -n dopusk --duration=24h`. Pipe its output directly into your secret store. Use the actual expiration granted by the API server when scheduling renewal. Map `systems[].secrets.tokenEnv` to `DOPUSK_KUBERNETES_TOKEN` and expose that key only to `worker` with `worker.extraEnv` or `worker.extraEnvFrom`. Restart `worker` on rotation so it picks up the new token.
+5. Set `connection.server` to the target's HTTPS API URL. For a private CA, set `connection.caCert` to the PEM CA bundle. Allow egress from `worker` to the endpoint and port in `networkPolicy.worker.egress`. Run `dopusk config print` to validate the configuration, then run `dopusk migrate` to sync the system.
+6. In **Systems**, test the connection and resolve permission warnings. Refresh the snapshot and check the namespaces and access levels. Start with `reconcileCeiling: observe` and use the [reconciliation rollout](ADMIN.md#reconciliation-and-drift) before enabling enforcement.
+
+For Kubernetes RBAC and admission details, see the [Kubernetes RBAC reference](https://kubernetes.io/docs/reference/access-authn-authz/rbac/) and the [ValidatingAdmissionPolicy reference](https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/).
+
 ## Connecting an SSH certificate authority
 
 Generate a separate Ed25519 CA key pair for each trust zone and store the private key in the installation's secret store. Inject its complete unencrypted OpenSSH or PKCS#8 PEM value into the `worker` environment only.

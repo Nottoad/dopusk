@@ -101,6 +101,7 @@ const TEST_ENV: Record<string, string> = {
   DOPUSK_OIDC_CLIENT_SECRET: "api-route-access-oidc-secret",
   KC_ROUTES_SECRET: "",
   GL_ROUTES_TOKEN: "",
+  KUBERNETES_ROUTES_TOKEN: "kubernetes-route-access-fixture",
 };
 
 const TEST_YAML = `
@@ -128,6 +129,16 @@ systems:
       baseUrl: https://gitlab.example.com
     secrets:
       token: GL_ROUTES_TOKEN
+    reconcileCeiling: observe
+  - code: kubernetes
+    name: Kubernetes
+    type: kubernetes
+    connection:
+      server: https://kubernetes.example.com
+      subject: { claim: sub, prefix: "oidc:" }
+      scope: { namespaces: [team-a] }
+    secrets:
+      tokenEnv: KUBERNETES_ROUTES_TOKEN
     reconcileCeiling: observe
 notify:
   channels:
@@ -1154,8 +1165,32 @@ describe("Route access matrix over the contract", () => {
     );
   }
 
-  it("runs the api with empty connector secrets", () => {
-    expect(config.secrets.connectors).toEqual({});
+  it("runs the api with empty connector secrets", async () => {
+    expect(Object.keys(config.secrets.connectors)).toEqual([]);
+
+    const body = {
+      system: "kubernetes",
+      code: "routes-kubernetes",
+      name: "Routes Kubernetes",
+      approvalClass: "standard",
+      termPolicy: "class",
+      isRequestable: false,
+      reconcileMode: "observe",
+    };
+    const create = (object: string) =>
+      call("adminEntitlements.create", "admin", {
+        kind: "any",
+        path: "/api/admin/entitlements",
+        body: { ...body, externalRef: { object, level: "view", maxLevel: "edit" } },
+      });
+
+    expect((await create("ns:team-a")).status).toBe(201);
+    const denied = await create("ns:team-b");
+    expect(denied.status).toBe(422);
+    expect(errorEnvelopeSchema.parse(await denied.json())).toMatchObject({
+      code: "validation",
+      details: { issues: [{ path: "externalRef.object" }] },
+    });
   });
 
   it("documents every contract route in docs/API.md with the caller the contract enforces", () => {

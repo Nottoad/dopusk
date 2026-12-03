@@ -71,6 +71,20 @@ systems:
     mark: 1
     reconcileCeiling: observe
 
+  # Optional Kubernetes target. Install the RBAC and admission policy in deploy/kubernetes/ first.
+  # - code: kubernetes
+  #   name: Kubernetes
+  #   type: kubernetes
+  #   connection:
+  #     server: https://kubernetes.example.com
+  #     subject: { claim: sub, prefix: "oidc:" }
+  #     levels: [view, edit, admin]
+  #     scope: { namespaces: [team-a, team-b] }
+  #     denyNamespaces: [dopusk, ingress]
+  #   secrets:
+  #     tokenEnv: DOPUSK_KUBERNETES_TOKEN
+  #   reconcileCeiling: observe
+
   # Optional PostgreSQL target. Configure the URL in the worker environment before enabling it.
   # - code: pg-dev
   #   name: Development database

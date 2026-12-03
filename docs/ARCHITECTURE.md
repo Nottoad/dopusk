@@ -26,8 +26,8 @@ One image (`dopusk`) runs five subcommands:
 ```text
 Browser ──HTTPS──> api ──SQL──> PostgreSQL <──SQL── worker ──> Keycloak (groups, roles, accounts)
                     │          (state, sessions,      ├──────> GitLab (members, accounts)
-                    │           outbox, pg-boss,      └──────> Messenger / SMTP
-                    └─OIDC──> IdP   snapshot, audit)
+                    │           outbox, pg-boss,      ├──────> Kubernetes API (namespace RoleBindings)
+                    └─OIDC──> IdP   snapshot, audit)  └──────> Messenger / SMTP
                     (sign-in only)
 ```
 
@@ -226,6 +226,8 @@ The admin preview compares proposed and saved name-based relationships in a read
 - **Keycloak (`@dopusk/connector-keycloak`, Keycloak >= 26.8.2).** Manages groups, realm/client role mappings, group membership, account creation (`UPDATE_PASSWORD` action email), and account disable + session logout via a confidential service client under FGAP v2 ([ADR-0002](adr/0002-keycloak-service-client.md)). Enforces built-in and configured `forbiddenRoles` using whitespace-trimmed canonical role names (`canonicalRoleName`), both at catalog validation time and against transitive composite role closures marked during snapshot refresh.
 - **GitLab (`@dopusk/connector-gitlab`).** Manages `group:<path>` and `project:<path>` memberships with `expires_at` and a default `level` (`guest`..`owner`) per entitlement and an optional `maxLevel` at or above it, plus optional OIDC-linked account creation and user blocking. Uses a dedicated admin PAT (`api`, plus `admin_mode` when enabled) with defense-in-depth `connection.scope` (`groups`, `projects`, `usernamePrefix`) and `protectedAccounts` for account operations (ordinary memberships of active administrators and configured accounts remain reconcilable; `root` and the token account also remain protected from membership changes) ([ADR-0003](adr/0003-gitlab-admin-token.md)).
 
+- **Kubernetes (`@dopusk/connector-kubernetes`, Kubernetes >= 1.30).** Each cluster is a target system. A catalog item identifies an allowlisted namespace with `ns:<namespace>` and uses the configured ClusterRole ladder. The connector derives the Kubernetes username from the person's OIDC `sub` or email and the cluster's prefix. The worker uses a dedicated ServiceAccount token to manage its RoleBindings. The snapshot reports direct user bindings to ladder roles, including manual bindings. Namespaced RBAC and a `ValidatingAdmissionPolicy` restrict writes to the configured scope. See [ADR-0007](adr/0007-kubernetes-rbac.md).
+
 ### PostgreSQL targets
 
 - **PostgreSQL (`@dopusk/connector-postgres`, PostgreSQL >= 16).** Each target is a separate system with a worker-only connection URL and a pool of up to two sessions. A catalog item's `external_ref.object` names a pre-existing, allowlisted group role. The worker creates passwordless roles, sets up configured authentication memberships at creation, and manages direct access group memberships. Personal roles keep sign-in after the last revoke. JIT roles start at `NOLOGIN` and allow sign-in while they hold an access group. A per-account advisory lock serializes changes. The worker commits `NOLOGIN` before terminating sessions and releases the lock after termination, so a concurrent grant cannot re-enable sign-in before cleanup. The snapshot uses the existing account, group and membership kinds, including direct members that cannot sign in. The deployment configures authentication and the privileges of each group role. See [ADR-0004](adr/0004-database-access.md).
@@ -260,6 +262,8 @@ The admin preview compares proposed and saved name-based relationships in a read
 7. **Manual offboarding trigger.** There is no HRIS integration in MVP; an administrator initiates offboarding manually.
 8. **Cross-origin guard scope.** Browsers that send neither `Sec-Fetch-Site` nor `Origin` on unsafe requests pass the cross-origin guard alongside non-browser clients.
 9. **PostgreSQL expiry depends on the worker.** PostgreSQL role memberships have no expiry timestamp. If the worker is down at expiry, access and JIT sign-in remain available until it processes the last revoke and terminates sessions. A personal account can still sign in after its last membership is revoked, until offboarding disables it. The `expired_to_revoked_duration_seconds` metric measures completed revocation delay. `DopuskExpiredGrantsUnrevoked` alerts on grants still pending revocation after expiry. See the [connector failure and queue backlog runbook](runbooks/connector-failure-queue-backlog.md).
+
+10. **Kubernetes expiry and delegation.** RoleBindings have no expiry and stay in force until the worker removes them. Open `exec`, `attach`, `port-forward` and `watch` streams may continue after removal. The built-in `edit` role can read Secrets and run pods under ServiceAccounts in the namespace, so credentials obtained before revocation can outlive it. The built-in `admin` role can delegate access through namespaced RBAC. Reconciliation covers direct user RoleBindings to roles in the configured ladder. Group membership, ClusterRoleBindings, namespace Roles and roles outside the ladder can give independent access.
 
 ---
 
