@@ -305,9 +305,15 @@ const notifyEmailConfigSchema = z
         port: z.number().int().min(1).max(65535).default(587),
         security: z.enum(SMTP_SECURITY_MODES).default("starttls"),
         user: z.string().trim().min(1).optional(),
+        userEnv: envVarNameSchema.optional(),
         passwordEnv: envVarNameSchema.default(`${ENV_PREFIX}SMTP_PASSWORD`),
       })
       .strict()
+      .refine((smtp) => smtp.user === undefined || smtp.userEnv === undefined, {
+        path: ["userEnv"],
+        message: "Set only one of user and userEnv",
+        params: { code: "smtp_user_source_conflict" },
+      })
       .optional(),
   })
   .strict()

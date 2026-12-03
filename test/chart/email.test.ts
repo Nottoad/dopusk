@@ -3,6 +3,7 @@ import { describe, expect, it } from "bun:test";
 // Renders the chart with the installed helm; run with `bun test test/chart`.
 const CHART = new URL("../../deploy/chart", import.meta.url).pathname;
 const SMTP_ENV = "DOPUSK_SMTP_PASSWORD";
+const SMTP_USER_ENV = "DOPUSK_SMTP_USER";
 
 interface EnvVar {
   name: string;
@@ -51,6 +52,17 @@ const EMAIL_ON: Values = {
   },
 };
 
+const EMAIL_USER_ENV: Values = {
+  notify: {
+    email: {
+      enabled: true,
+      from: "noreply@example.com",
+      smtp: { host: "smtp.example.com", userEnv: SMTP_USER_ENV },
+    },
+  },
+  secrets: { worker: { smtp: { enabled: true } } },
+};
+
 function helm(values: Values): { code: number; stdout: string; stderr: string } {
   // These tests are not about the network policy, which needs explicit peers; see networkpolicy.test.ts.
   const effective =
@@ -91,7 +103,14 @@ interface ConfigYaml {
     email?: {
       enabled: boolean;
       from: string;
-      smtp: { host: string; port: number; security: string; user?: string; passwordEnv?: string };
+      smtp: {
+        host: string;
+        port: number;
+        security: string;
+        user?: string;
+        userEnv?: string;
+        passwordEnv?: string;
+      };
     };
   };
 }
@@ -158,6 +177,43 @@ describe("chart: email on", () => {
       valueFrom: { secretKeyRef: { name: "mail-secrets", key: "relay-password" } },
     });
     expect(configOf(custom).notify.email?.smtp.passwordEnv).toBe("MAIL_RELAY_PASSWORD");
+  });
+
+  it("passes the configured SMTP user and password from the worker Secret only", () => {
+    const rendered = render(EMAIL_USER_ENV);
+    expect(configOf(rendered).notify.email?.smtp).toMatchObject({
+      userEnv: SMTP_USER_ENV,
+      passwordEnv: SMTP_ENV,
+    });
+    expect(configOf(rendered).notify.email?.smtp?.user).toBeUndefined();
+    const credentials = [SMTP_USER_ENV, SMTP_ENV];
+    for (const envName of credentials) {
+      expect(envOf(rendered, "Deployment", "dopusk-worker")).toContainEqual({
+        name: envName,
+        valueFrom: { secretKeyRef: { name: "dopusk-worker-secrets", key: envName } },
+      });
+    }
+    for (const [kind, name] of [
+      ["Deployment", "dopusk-api"],
+      ["Job", "dopusk-migrate"],
+    ] as const) {
+      expect(
+        envOf(rendered, kind, name).filter((entry) => credentials.includes(entry.name)),
+      ).toEqual([]);
+    }
+  });
+
+  it("supports an SMTP user key with a different name in the relay Secret", () => {
+    const rendered = render({
+      ...EMAIL_USER_ENV,
+      secrets: {
+        worker: { smtp: { enabled: true, existingSecret: "mail-secrets", userKey: "relay-login" } },
+      },
+    });
+    expect(envOf(rendered, "Deployment", "dopusk-worker")).toContainEqual({
+      name: SMTP_USER_ENV,
+      valueFrom: { secretKeyRef: { name: "mail-secrets", key: "relay-login" } },
+    });
   });
 
   it("omits the password variable for a relay without authentication", () => {
@@ -305,6 +361,45 @@ describe("chart: secrets.create", () => {
     });
     expect(res.code).toBe(0);
   });
+
+  it("requires the user key only in the Secret that supplies it", () => {
+    const withoutKey = helm({
+      ...EMAIL_USER_ENV,
+      secrets: {
+        ...created,
+        worker: {
+          smtp: { enabled: true },
+          stringData: { DOPUSK_DATABASE_URL: "x", [SMTP_ENV]: "relay-password" },
+        },
+      },
+    });
+    expect(withoutKey.code).not.toBe(0);
+    expect(withoutKey.stderr).toContain(`must carry a value for the key ${SMTP_USER_ENV}`);
+
+    const external = helm({
+      ...EMAIL_USER_ENV,
+      secrets: {
+        ...created,
+        worker: {
+          smtp: { enabled: true, existingSecret: "mail-secrets" },
+          stringData: { DOPUSK_DATABASE_URL: "x" },
+        },
+      },
+    });
+    expect(external.code).toBe(0);
+  });
+
+  it("drops the stored SMTP user when email is disabled", () => {
+    const rendered = render({
+      notify: { email: { enabled: false, smtp: { userEnv: SMTP_USER_ENV } } },
+      secrets: {
+        ...created,
+        worker: { stringData: { DOPUSK_DATABASE_URL: "x", [SMTP_USER_ENV]: "relay-account" } },
+      },
+    });
+    expect(rendered.text).not.toContain("relay-account");
+    expect(rendered.text.toLowerCase()).not.toContain("smtp");
+  });
 });
 
 describe("chart: values schema", () => {
@@ -329,5 +424,19 @@ describe("chart: values schema", () => {
     expect(helm(email({ security: "ssl" })).code).not.toBe(0);
     expect(helm(email({ port: 70000 })).code).not.toBe(0);
     expect(helm(email({ password: "plain" })).code).not.toBe(0);
+  });
+
+  it("rejects both SMTP user sources together", () => {
+    const res = helm({
+      notify: {
+        email: {
+          enabled: true,
+          from: "noreply@example.com",
+          smtp: { host: "smtp.example.com", user: "mailer", userEnv: SMTP_USER_ENV },
+        },
+      },
+    });
+    expect(res.code).not.toBe(0);
+    expect(res.stderr).toMatch(/notify[./]email[./]smtp.*\bnot\b.*(?:failed|validat)/i);
   });
 });

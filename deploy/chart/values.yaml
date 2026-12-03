@@ -62,8 +62,10 @@ notify:
       port: 587
       # starttls, tls or none.
       security: starttls
-      # Empty means no authentication. With a user, enable secrets.worker.smtp for the password.
+      # Set user or userEnv for authentication, and enable secrets.worker.smtp for the password.
       user: ""
+      # Name of the worker environment variable holding the user. Both empty means no authentication.
+      userEnv: ""
 
 secrets:
   create: false
@@ -77,13 +79,16 @@ secrets:
     existingSecret: "dopusk-worker-secrets"
     databaseUrlKey: "DOPUSK_DATABASE_URL"
     connectorKeys: {}
-    # SMTP password for notify.email.smtp.user, passed to worker only. Used while notify.email.enabled is true.
+    # SMTP credentials, passed to worker only while notify.email.enabled is true.
     smtp:
+      # Enable the password mapping. Setting notify.email.smtp.userEnv enables the user mapping.
       enabled: false
-      # Empty reads the key from secrets.worker.existingSecret.
+      # Empty reads the credentials from secrets.worker.existingSecret.
       existingSecret: ""
       key: "DOPUSK_SMTP_PASSWORD"
       envName: "DOPUSK_SMTP_PASSWORD"
+      # Empty uses notify.email.smtp.userEnv as the Secret key.
+      userKey: ""
     stringData: {}
   migrate:
     existingSecret: "dopusk-migrate-secrets"
