@@ -271,6 +271,82 @@
                 }
               }
             }
+          },
+          {
+            "if": {
+              "properties": { "type": { "const": "github" } },
+              "required": ["type"]
+            },
+            "then": {
+              "required": ["secrets"],
+              "properties": {
+                "secrets": {
+                  "type": "object",
+                  "required": ["privateKeyEnv"],
+                  "properties": {
+                    "privateKeyEnv": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]*$" }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": { "type": { "const": "postgres" } },
+              "required": ["type"]
+            },
+            "then": {
+              "required": ["secrets"],
+              "properties": {
+                "secrets": {
+                  "type": "object",
+                  "required": ["urlEnv"],
+                  "properties": {
+                    "urlEnv": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]*$" }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": { "type": { "const": "tailscale" } },
+              "required": ["type"]
+            },
+            "then": {
+              "required": ["secrets"],
+              "properties": {
+                "secrets": {
+                  "type": "object",
+                  "required": ["oauthClientSecretEnv"],
+                  "properties": {
+                    "oauthClientSecretEnv": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]*$" }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": { "type": { "const": "headscale" } },
+              "required": ["type"]
+            },
+            "then": {
+              "required": ["secrets"],
+              "properties": {
+                "secrets": {
+                  "type": "object",
+                  "required": ["apiKeyEnv"],
+                  "properties": {
+                    "apiKeyEnv": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]*$" }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
           }
         ]
       }

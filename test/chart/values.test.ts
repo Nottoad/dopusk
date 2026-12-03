@@ -5,6 +5,11 @@ const CHART = new URL("../../deploy/chart", import.meta.url).pathname;
 
 type Values = Record<string, unknown>;
 
+interface EnvVar {
+  name: string;
+  valueFrom?: { secretKeyRef?: { name: string; key: string } };
+}
+
 interface PodSpec {
   serviceAccountName: string;
   automountServiceAccountToken: boolean;
@@ -12,12 +17,16 @@ interface PodSpec {
     name: string;
     projected?: { sources: Array<{ serviceAccountToken?: unknown }> };
   }>;
-  containers: Array<{ volumeMounts: Array<{ name: string }> }>;
+  containers: Array<{
+    env?: EnvVar[];
+    volumeMounts: Array<{ name: string; mountPath: string; readOnly?: boolean }>;
+  }>;
 }
 
 interface Manifest {
   kind: string;
   metadata: { name: string; annotations?: Record<string, string> };
+  data?: Record<string, string>;
   automountServiceAccountToken?: boolean;
   spec?: { template?: { spec: PodSpec } };
 }
@@ -34,6 +43,37 @@ const PEERS = {
     database: { podSelector: { matchLabels: { "app.kubernetes.io/name": "postgres" } } },
   },
 };
+
+const CONNECTOR_SYSTEMS = [
+  {
+    code: "github",
+    name: "GitHub",
+    type: "github",
+    connection: { org: "example", appId: 1 },
+    secrets: { privateKeyEnv: "DOPUSK_GITHUB_PRIVATE_KEY" },
+  },
+  {
+    code: "postgres",
+    name: "PostgreSQL",
+    type: "postgres",
+    connection: { roles: ["app_ro"] },
+    secrets: { urlEnv: "DOPUSK_PG_DEV_URL" },
+  },
+  {
+    code: "tailscale",
+    name: "Tailscale",
+    type: "tailscale",
+    connection: { tailnet: "-", oauthClientId: "example-client", scope: { groups: ["staff"] } },
+    secrets: { oauthClientSecretEnv: "DOPUSK_TAILSCALE_OAUTH_CLIENT_SECRET" },
+  },
+  {
+    code: "headscale",
+    name: "Headscale",
+    type: "headscale",
+    connection: { baseUrl: "https://headscale.example.com", scope: { groups: ["staff"] } },
+    secrets: { apiKeyEnv: "DOPUSK_HEADSCALE_API_KEY" },
+  },
+];
 
 function helm(values: Values) {
   const res = Bun.spawnSync(["helm", "template", "dopusk", CHART, "-f", "-"], {
@@ -54,10 +94,10 @@ function render(values: Values): Manifest[] {
     .map((part) => Bun.YAML.parse(part) as Manifest);
 }
 
-function podOf(manifests: Manifest[], name: string): PodSpec {
-  const pod = manifests.find((m) => m.kind === "Deployment" && m.metadata.name === name)?.spec
-    ?.template?.spec;
-  if (!pod) throw new Error(`Deployment/${name} has no pod spec`);
+function podOf(manifests: Manifest[], name: string, kind = "Deployment"): PodSpec {
+  const pod = manifests.find((m) => m.kind === kind && m.metadata.name === name)?.spec?.template
+    ?.spec;
+  if (!pod) throw new Error(`${kind}/${name} has no pod spec`);
   return pod;
 }
 
@@ -107,6 +147,60 @@ describe("chart: values schema config wiring", () => {
     });
     expect(gitlabWrongKey.code).not.toBe(0);
   });
+
+  it("renders connector systems and passes their secret references only to the worker", () => {
+    const manifests = render({
+      systems: CONNECTOR_SYSTEMS,
+      secrets: {
+        worker: {
+          connectorKeys: {
+            DOPUSK_HEADSCALE_API_KEY: { existingSecret: "headscale-credentials", key: "api-key" },
+          },
+        },
+      },
+    });
+    const config = manifests.find((m) => m.kind === "ConfigMap" && m.metadata.name === "dopusk")
+      ?.data?.["config.yaml"];
+    if (!config) throw new Error("ConfigMap/dopusk has no config.yaml");
+    expect(Bun.YAML.parse(config)).toMatchObject({ systems: CONNECTOR_SYSTEMS });
+
+    const worker = podOf(manifests, "dopusk-worker").containers.flatMap(({ env }) => env ?? []);
+    const otherProcesses = [
+      ...podOf(manifests, "dopusk-api").containers,
+      ...podOf(manifests, "dopusk-migrate", "Job").containers,
+    ].flatMap(({ env }) => env ?? []);
+    const references = [
+      ["DOPUSK_GITHUB_PRIVATE_KEY", "dopusk-worker-secrets", "DOPUSK_GITHUB_PRIVATE_KEY"],
+      ["DOPUSK_PG_DEV_URL", "dopusk-worker-secrets", "DOPUSK_PG_DEV_URL"],
+      [
+        "DOPUSK_TAILSCALE_OAUTH_CLIENT_SECRET",
+        "dopusk-worker-secrets",
+        "DOPUSK_TAILSCALE_OAUTH_CLIENT_SECRET",
+      ],
+      ["DOPUSK_HEADSCALE_API_KEY", "headscale-credentials", "api-key"],
+    ] as const;
+    for (const [name, secretName, key] of references) {
+      expect(worker.filter((variable) => variable.name === name)).toEqual([
+        { name, valueFrom: { secretKeyRef: { name: secretName, key } } },
+      ]);
+      expect(otherProcesses.some((variable) => variable.name === name)).toBe(false);
+    }
+  });
+
+  it.each(CONNECTOR_SYSTEMS)(
+    "requires the connector secret key for $type",
+    ({ secrets, ...system }) => {
+      const missing = helm({ systems: [system] });
+      expect(missing.code).not.toBe(0);
+      expect(missing.stderr).toContain("missing property 'secrets'");
+
+      const wrong = helm({
+        systems: [{ ...system, secrets: { tokenEnv: "WRONG_CONNECTOR_KEY" } }],
+      });
+      expect(wrong.code).not.toBe(0);
+      expect(wrong.stderr).toContain(`missing property '${Object.keys(secrets)[0]}'`);
+    },
+  );
 });
 
 describe("chart: worker workload identity", () => {
@@ -156,15 +250,16 @@ describe("chart: worker workload identity", () => {
     const tokenVolume = worker.volumes.find((volume) =>
       volume.projected?.sources.some((source) => source.serviceAccountToken),
     );
-    expect(tokenVolume?.projected?.sources).toEqual([
+    if (!tokenVolume) throw new Error("Worker has no projected service account token");
+    expect(tokenVolume.projected?.sources).toEqual([
       { serviceAccountToken: { audience, path: "cloud.jwt" } },
     ]);
     expect(worker.containers[0]?.volumeMounts).toContainEqual({
-      name: tokenVolume?.name,
+      name: tokenVolume.name,
       mountPath: "/var/run/identity",
       readOnly: true,
     });
-    expect(api.containers[0]?.volumeMounts.some((mount) => mount.name === tokenVolume?.name)).toBe(
+    expect(api.containers[0]?.volumeMounts.some((mount) => mount.name === tokenVolume.name)).toBe(
       false,
     );
   });
