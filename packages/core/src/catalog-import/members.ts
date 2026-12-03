@@ -1,4 +1,5 @@
 import { type AppConfig, type SystemConfig, systemClock } from "@dopusk/config";
+import type { ConnectorSchema } from "@dopusk/connector-kit";
 import type {
   AdminSettings,
   CatalogTerm,
@@ -75,6 +76,7 @@ interface PlannedMember {
   team: string | null;
   accountId: string | null;
   level: string | null;
+  orphanReason?: ImportMemberOrphan["reason"];
 }
 
 interface AccountRow {
@@ -97,6 +99,12 @@ interface ImportPlan {
   plans: AccessPlan[];
   accounts: ReadonlyMap<string, AccountRow>;
   openPairs: Set<string>;
+}
+
+interface ImportHierarchy {
+  schema: ConnectorSchema;
+  existingLevels: Map<string, string>;
+  importedLevels: Map<string, string>;
 }
 
 interface PersonRef {
@@ -267,6 +275,105 @@ function memberLevel(attrs: Json | undefined): string | null {
   return isPlainRecord(attrs) ? nonEmpty(attrs.level) : null;
 }
 
+async function loadImportHierarchy(
+  db: ImportDb,
+  accesses: LoadedAccesses,
+  rules: ImportRules,
+  now: Date,
+): Promise<ImportHierarchy | undefined> {
+  const schema = getConnectorSchema(accesses.connectorType, rules.connection);
+  if (!schema?.ancestors || !schema.levels) return undefined;
+  const ancestors = new Set(
+    accesses.rows.flatMap((row) => schema.ancestors?.(externalObject(row) ?? "") ?? []),
+  );
+  if (ancestors.size === 0) return undefined;
+
+  const object = sql<string>`${sql.ref("entitlement.external_ref")} ->> 'object'`;
+  const grants = await db
+    .selectFrom("access_grant")
+    .innerJoin("entitlement", "entitlement.id", "access_grant.entitlement_id")
+    .select([
+      "access_grant.person_id",
+      object.as("object"),
+      sql<
+        string | null
+      >`coalesce(${sql.ref("access_grant.level")}, ${sql.ref("entitlement.external_ref")} ->> 'level')`.as(
+        "level",
+      ),
+    ])
+    .where("entitlement.system_id", "=", accesses.systemId)
+    .where(object, "in", [...ancestors])
+    .where("access_grant.status", "=", "active")
+    .where("access_grant.valid_from", "<=", now)
+    .where((eb) => eb.or([eb("expires_at", "is", null), eb("expires_at", ">", now)]))
+    .execute();
+  return {
+    schema,
+    existingLevels: new Map(
+      grants.flatMap((grant) =>
+        grant.level === null ? [] : [[`${grant.person_id}:${grant.object}`, grant.level]],
+      ),
+    ),
+    importedLevels: new Map(),
+  };
+}
+
+function isCovered(
+  hierarchy: ImportHierarchy | undefined,
+  access: AccessPlan,
+  member: PlannedMember,
+  personId: string | undefined,
+): boolean {
+  const object = externalObject(access.row);
+  if (!hierarchy || object === null || member.level === null) return false;
+  const ladder = hierarchy.schema.levels?.(object) ?? [];
+  const rank = ladder.indexOf(member.level);
+  return (
+    rank >= 0 &&
+    (hierarchy.schema.ancestors?.(object) ?? []).some((ancestor) => {
+      const imported = hierarchy.importedLevels.get(`${ancestor}:${member.externalId}`);
+      const existing = hierarchy.existingLevels.get(`${personId}:${ancestor}`);
+      return ladder.indexOf(imported ?? existing ?? "") >= rank;
+    })
+  );
+}
+
+function recordImportedLevel(
+  hierarchy: ImportHierarchy | undefined,
+  access: AccessPlan,
+  member: PlannedMember,
+): void {
+  const object = externalObject(access.row);
+  if (hierarchy && object !== null && member.level !== null) {
+    hierarchy.importedLevels.set(`${object}:${member.externalId}`, member.level);
+  }
+}
+
+function importOrder(
+  rows: readonly AccessRow[],
+  hierarchy: ImportHierarchy | undefined,
+): readonly AccessRow[] {
+  const ancestors = hierarchy?.schema.ancestors;
+  if (!ancestors) return rows;
+  return [...rows].sort(
+    (left, right) =>
+      ancestors(externalObject(left) ?? "").length - ancestors(externalObject(right) ?? "").length,
+  );
+}
+
+function recordPlannedOrphan(
+  access: AccessPlan,
+  member: PlannedMember,
+  reason: ImportMemberOrphan["reason"],
+): void {
+  access.orphans.push({
+    entitlementId: Number(access.row.id),
+    externalId: member.externalId,
+    ...(member.login === null ? {} : { login: member.login }),
+    reason,
+  });
+}
+
 async function loadPlans(
   db: ImportDb,
   systemId: string,
@@ -275,6 +382,7 @@ async function loadPlans(
   rows: readonly AccessRow[],
   settings: AdminSettings,
   rules: ImportRules,
+  hierarchy: ImportHierarchy | undefined,
 ): Promise<ImportPlan> {
   const objects = [
     ...new Set(rows.map(externalObject).filter((object): object is string => object !== null)),
@@ -343,7 +451,7 @@ async function loadPlans(
   const accountByExternalId = new Map(accountRows.map((row) => [row.external_id, row]));
   const openPairs = new Set(openGrantRows.map((row) => `${row.person_id}:${row.entitlement_id}`));
 
-  const plans = rows.map((row) => {
+  const plans = importOrder(rows, hierarchy).map((row) => {
     const object = externalObject(row);
     const members =
       object !== null && !isForbiddenGroup(rules.forbiddenGroups, object, groupAttrs.get(object))
@@ -395,11 +503,12 @@ async function loadPlans(
         orphan("disabled");
         continue;
       }
-      if (rules.linkedAccountsOnly ? personId === null : email === null) {
+      const missingIdentity = rules.linkedAccountsOnly ? personId === null : email === null;
+      if (missingIdentity && (!hierarchy || personId === null)) {
         orphan("no_email");
         continue;
       }
-      if (personId !== null && openPairs.has(`${personId}:${row.id}`)) {
+      if (!missingIdentity && personId !== null && openPairs.has(`${personId}:${row.id}`)) {
         skipped += 1;
         continue;
       }
@@ -410,10 +519,9 @@ async function loadPlans(
       const expectedRole = isPlainRecord(row.external_ref)
         ? (nonEmpty(row.external_ref.memberRole) ?? "MEMBER")
         : "MEMBER";
-      if (
-        (policy !== undefined && (actualLevel === null || !policy.levels.includes(actualLevel))) ||
-        (actualRole !== null && actualRole !== expectedRole)
-      ) {
+      const levelAllowed =
+        policy === undefined || (actualLevel !== null && policy.levels.includes(actualLevel));
+      if ((!levelAllowed && !hierarchy) || (actualRole !== null && actualRole !== expectedRole)) {
         orphan("level_not_allowed");
         continue;
       }
@@ -430,6 +538,7 @@ async function loadPlans(
         team: nonEmpty(attrs.team),
         accountId: account?.id ?? null,
         level: policy !== undefined ? actualLevel : null,
+        orphanReason: missingIdentity ? "no_email" : levelAllowed ? undefined : "level_not_allowed",
       });
     }
 
@@ -592,14 +701,27 @@ function matchExistingPerson(
   return null;
 }
 
-function previewGrantCount(
+function previewGrantCounts(
   access: AccessPlan,
   openPairs: ReadonlySet<string>,
   people: PeopleContext,
-): number {
+  hierarchy: ImportHierarchy | undefined,
+): { count: number; covered?: number } {
   let count = 0;
+  let covered = 0;
   for (const member of access.toImport) {
     const matched = matchExistingPerson(member, people);
+    if (
+      matched?.person.status !== "disabled" &&
+      isCovered(hierarchy, access, member, matched?.person.id)
+    ) {
+      covered += 1;
+      continue;
+    }
+    if (member.orphanReason) {
+      recordPlannedOrphan(access, member, member.orphanReason);
+      continue;
+    }
     if (matched) {
       if (matched.person.status === "disabled") {
         continue;
@@ -615,8 +737,9 @@ function previewGrantCount(
       continue;
     }
     count += 1;
+    recordImportedLevel(hierarchy, access, member);
   }
-  return count;
+  return { count, ...(covered > 0 ? { covered } : {}) };
 }
 
 // A person has at most one account per system. A disabled person gets neither the account nor
@@ -707,6 +830,12 @@ export async function previewMemberImport(
     };
   }
 
+  const hierarchy = await loadImportHierarchy(
+    db,
+    accesses,
+    rules,
+    (options.clock ?? systemClock).now(),
+  );
   const plan = await loadPlans(
     db,
     accesses.systemId,
@@ -715,6 +844,7 @@ export async function previewMemberImport(
     accesses.rows,
     await getSettings(db),
     rules,
+    hierarchy,
   );
   const people = await loadPeople(db, accesses.systemId, plan, false);
   const days = plan.plans.flatMap((access) =>
@@ -728,7 +858,7 @@ export async function previewMemberImport(
     grants: plan.plans.map((access) => ({
       entitlementId: Number(access.row.id),
       entitlementName: access.row.name,
-      count: previewGrantCount(access, plan.openPairs, people),
+      ...previewGrantCounts(access, plan.openPairs, people, hierarchy),
       perpetual: access.term.perpetual,
       ...(!access.term.perpetual && access.term.defaultDays !== undefined
         ? { defaultDays: access.term.defaultDays }
@@ -766,6 +896,7 @@ export async function applyMemberImport(
           { reason: "snapshot_missing" },
         );
       }
+      const hierarchy = await loadImportHierarchy(trx, accesses, rules, now);
       const plan = await loadPlans(
         trx,
         accesses.systemId,
@@ -774,6 +905,7 @@ export async function applyMemberImport(
         accesses.rows,
         await getSettings(trx),
         rules,
+        hierarchy,
       );
       const people = await loadPeople(trx, accesses.systemId, plan);
 
@@ -793,7 +925,20 @@ export async function applyMemberImport(
           : new Date(now.getTime() + (access.term.defaultDays ?? 0) * DAY_MS);
         let createdCount = 0;
         let skippedCount = access.skipped;
+        let covered = 0;
         for (const member of access.toImport) {
+          const matched = hierarchy ? matchExistingPerson(member, people) : null;
+          if (
+            matched?.person.status !== "disabled" &&
+            isCovered(hierarchy, access, member, matched?.person.id)
+          ) {
+            covered += 1;
+            continue;
+          }
+          if (member.orphanReason) {
+            recordPlannedOrphan(access, member, member.orphanReason);
+            continue;
+          }
           const resolved = await resolvePerson(trx, accesses.systemId, member, rules, people);
           if (resolved === null) {
             skippedCount += 1;
@@ -820,6 +965,7 @@ export async function applyMemberImport(
             .returning("id")
             .executeTakeFirstOrThrow();
           plan.openPairs.add(pair);
+          recordImportedLevel(hierarchy, access, member);
           createdCount += 1;
           report.created += 1;
           receipts.push(
@@ -855,6 +1001,7 @@ export async function applyMemberImport(
           entitlementId,
           created: createdCount,
           skipped: skippedCount,
+          ...(covered > 0 ? { covered } : {}),
         });
         report.orphans.push(...access.orphans);
         if (access.memberCount === 0) {
@@ -870,6 +1017,7 @@ export async function applyMemberImport(
               code: access.row.code,
               created: createdCount,
               skipped: skippedCount,
+              ...(covered > 0 ? { covered } : {}),
               orphans: access.orphans.length,
               empty: access.memberCount === 0,
               ...(modeSwitched

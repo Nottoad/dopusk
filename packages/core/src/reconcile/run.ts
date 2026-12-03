@@ -244,12 +244,46 @@ function extraKey(entitlementId: string, accountId: string): string {
   return `${entitlementId}:${accountId}`;
 }
 
+async function loadAncestorLevels(
+  trx: Trx,
+  systemId: string,
+  objects: readonly string[],
+  now: Date,
+): Promise<Map<string, string>> {
+  if (objects.length === 0) return new Map();
+  const object = sql<string>`${sql.ref("entitlement.external_ref")} ->> 'object'`;
+  const rows = await trx
+    .selectFrom("access_grant")
+    .innerJoin("entitlement", "entitlement.id", "access_grant.entitlement_id")
+    .select([
+      "access_grant.person_id",
+      object.as("object"),
+      sql<
+        string | null
+      >`coalesce(${sql.ref("access_grant.level")}, ${sql.ref("entitlement.external_ref")} ->> 'level')`.as(
+        "level",
+      ),
+    ])
+    .where("entitlement.system_id", "=", systemId)
+    .where(object, "in", objects)
+    .where("access_grant.status", "=", "active")
+    .where("access_grant.valid_from", "<=", now)
+    .where((eb) => eb.or([eb("expires_at", "is", null), eb("expires_at", ">", now)]))
+    .execute();
+  return new Map(
+    rows.flatMap((row) =>
+      row.level === null ? [] : [[pairKey(row.person_id, row.object), row.level]],
+    ),
+  );
+}
+
 async function observeDrift(
   trx: Trx,
   systemId: string,
   targets: readonly ReconcileTarget[],
   protectedSet: ReadonlySet<string>,
   options: ReconcileRunOptions,
+  now: Date,
 ): Promise<{
   extra: Map<string, ExtraObservation>;
   missing: Map<string, MissingObservation>;
@@ -269,8 +303,12 @@ async function observeDrift(
   }
   const objects = [...groupIds];
   const entitlementIds = targets.map((target) => target.id);
+  const ancestorsByObject = new Map(
+    objects.map((object) => [object, options.schema?.ancestors?.(object) ?? []]),
+  );
+  const ancestors = [...new Set([...ancestorsByObject.values()].flat())];
 
-  const [snapshotAccountRows, accountRows, grantRows] = await Promise.all([
+  const [snapshotAccountRows, accountRows, grantRows, ancestorLevels] = await Promise.all([
     trx
       .selectFrom("external_object")
       .select(["external_id", "attrs"])
@@ -304,6 +342,7 @@ async function observeDrift(
       .where("entitlement_id", "in", entitlementIds)
       .where("status", "in", ["pending", "active", "revoking"])
       .execute(),
+    loadAncestorLevels(trx, systemId, ancestors, now),
   ]);
   const groupRows =
     objects.length > 0
@@ -368,6 +407,8 @@ async function observeDrift(
   for (const target of targets) {
     const members = target.object === null ? undefined : membersByObject.get(target.object);
     const groupMissing = target.object === null || !groups.has(target.object);
+    const ancestors = target.object === null ? [] : (ancestorsByObject.get(target.object) ?? []);
+    const ladder = target.object === null ? undefined : options.schema?.levels?.(target.object);
 
     if (members) {
       for (const [externalId, attrs] of members) {
@@ -378,16 +419,30 @@ async function observeDrift(
         ) {
           continue;
         }
-        if (account.person_id !== null) {
-          const pair = pairKey(account.person_id, target.id);
+        const actualLevel = stringAttribute(attrs, "level");
+        const personId = account.person_id;
+        if (personId !== null) {
+          const pair = pairKey(personId, target.id);
           if (inFlightPairs.has(pair) || activePairs.has(pair)) {
+            continue;
+          }
+          const actualRank = ladder?.indexOf(actualLevel ?? "") ?? -1;
+          if (
+            actualRank >= 0 &&
+            ancestors.some((ancestor) => {
+              const parentLevel = ancestorLevels.get(pairKey(personId, ancestor));
+              return (
+                parentLevel !== undefined && (ladder?.indexOf(parentLevel) ?? -1) >= actualRank
+              );
+            })
+          ) {
             continue;
           }
         }
         extra.set(extraKey(target.id, account.id), {
           entitlementId: target.id,
           accountId: account.id,
-          actualLevel: stringAttribute(attrs, "level"),
+          actualLevel,
           notify: !target.leadManaged,
         });
       }
@@ -753,7 +808,7 @@ export async function runSystemReconcile(
       };
       let enforced = 0;
       if (targets.length > 0) {
-        const observed = await observeDrift(trx, systemId, targets, protectedSet, options);
+        const observed = await observeDrift(trx, systemId, targets, protectedSet, options, now);
         counts = await applyObservations(trx, {
           runId: run.id,
           entitlementIds: targets.map((target) => target.id),

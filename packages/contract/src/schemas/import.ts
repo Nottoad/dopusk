@@ -26,6 +26,12 @@ const importGroupPreviewItemSchema = z.object({
   members: z.number().int().nonnegative(),
   warnings: z.array(z.enum(["nested_groups", "external_members"])).optional(),
   suggestedAccessLevel: z.literal([...gitlabImportAccessLevelSchema.options, null]).optional(),
+  suggestedMaxLevel: z.literal([...gitlabImportAccessLevelSchema.options, null]).optional(),
+  parentPath: z.string().nullable().optional(),
+  covered: z.number().int().nonnegative().optional(),
+  elevated: z.number().int().nonnegative().optional(),
+  onlyHere: z.number().int().nonnegative().optional(),
+  recommended: z.boolean().optional(),
   // Set when apply skips the group although its state is new.
   skipReason: importGroupSkipReasonSchema.optional(),
 });
@@ -43,6 +49,7 @@ export const importGroupsApplyBodySchema = z.object({
   system: z.string().min(1),
   paths: z.array(z.string().min(1)).min(1),
   accessLevels: z.record(z.string().min(1), gitlabImportAccessLevelSchema).optional(),
+  maxAccessLevels: z.record(z.string().min(1), gitlabImportAccessLevelSchema).optional(),
 });
 export type ImportGroupsApplyBody = z.infer<typeof importGroupsApplyBodySchema>;
 
@@ -77,6 +84,7 @@ export const importMembersPreviewResponseSchema = z.object({
       entitlementId: positiveIdSchema,
       entitlementName: z.string(),
       count: z.number().int().nonnegative(),
+      covered: z.number().int().positive().optional(),
       perpetual: z.boolean(),
       defaultDays: z.number().int().positive().optional(),
     }),
@@ -107,6 +115,7 @@ export const importMembersApplyResponseSchema = z.object({
       entitlementId: positiveIdSchema,
       created: z.number().int().nonnegative(),
       skipped: z.number().int().nonnegative(),
+      covered: z.number().int().positive().optional(),
     }),
   ),
   orphans: z.array(importMemberOrphanSchema),

@@ -79,6 +79,13 @@ class SpyRevokeConnector extends FakeConnector {
   }
 }
 
+class CascadingConnector extends FakeConnector {
+  override async revoke(account: ConnectorAccount, ref: ExternalRef) {
+    this.memberships.get("group:tree/child")?.delete(account.externalId);
+    return super.revoke(account, ref);
+  }
+}
+
 describe("core grants sync, retry, and close", () => {
   let tdb: TestDatabase;
   let boss: PgBoss;
@@ -1087,6 +1094,110 @@ describe("core grants sync, retry, and close", () => {
     expect(attemptCount).toBeGreaterThanOrEqual(1);
     expect(loggedEvents.filter((entry) => entry.message === "audit.event")).toHaveLength(0);
   });
+  it("restores separately granted GitLab memberships after a cascading revoke", async () => {
+    const db = tdb.appDb;
+    const system = await db
+      .insertInto("target_system")
+      .values({ code: "grant-gitlab", name: "GitLab", connector_type: "gitlab", mark: 0 })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    await db
+      .insertInto("external_account")
+      .values({
+        system_id: system.id,
+        external_id: "1",
+        person_id: holderPersonId,
+      })
+      .execute();
+    const seed = async (
+      path: string,
+      status: "active" | "revoking",
+      expiresAt: Date | null = null,
+    ) => {
+      const entitlement = await db
+        .insertInto("entitlement")
+        .values({
+          system_id: system.id,
+          code: path.replaceAll(/[/:]/g, "-"),
+          name: path,
+          external_ref: JSON.stringify({ object: path, level: "developer" }),
+        })
+        .returning("id")
+        .executeTakeFirstOrThrow();
+      return db
+        .insertInto("access_grant")
+        .values({
+          person_id: holderPersonId,
+          entitlement_id: entitlement.id,
+          origin: "import",
+          status,
+          valid_from: new Date(clock.now().getTime() - 1),
+          expires_at: expiresAt,
+        })
+        .returning("id")
+        .executeTakeFirstOrThrow();
+    };
+    const parent = await seed("group:tree", "revoking");
+    const child = await seed("group:tree/child", "active");
+    await seed("project:tree/expired", "active", clock.now());
+    await seed("group:tree-other/child", "active");
+    const connector = new CascadingConnector({
+      accounts: [{ externalId: "1" }],
+      groups: { "group:tree": "Tree", "group:tree/child": "Child" },
+      members: { "group:tree": ["1"], "group:tree/child": ["1"] },
+    });
+    const outbox = createOutbox({ boss });
+    const task = await db.transaction().execute((trx) =>
+      outbox.enqueue(trx, {
+        operation: "sync_grant",
+        grantId: parent.id,
+        grantStatus: "revoking",
+      }),
+    );
+    const ctx = {
+      db,
+      clock,
+      signal: new AbortController().signal,
+      attempt: 1,
+      retryCount: 0,
+      retryLimit: 3,
+    };
+    const deps = {
+      resolveConnector: () => connector,
+      outbox,
+      reconcileConfig: { systems: [] },
+      notify: async () => {},
+    };
+    expect(await executeSyncGrant(ctx, task as OutboxTaskFor<"sync_grant">, deps)).toEqual({
+      status: "revoked",
+      result: "changed",
+    });
+    expect(connector.memberships.get("group:tree/child")?.has("1")).toBe(false);
+    const jobs = await db
+      .selectFrom("outbox_task")
+      .innerJoin("access_grant", "access_grant.id", "outbox_task.grant_id")
+      .innerJoin("entitlement", "entitlement.id", "access_grant.entitlement_id")
+      .select(["outbox_task.id", "outbox_task.grant_id", "outbox_task.idempotency_key"])
+      .where("entitlement.system_id", "=", system.id)
+      .where("outbox_task.grant_id", "!=", parent.id)
+      .execute();
+    expect(jobs.map((job) => job.grant_id)).toEqual([child.id]);
+    const job = jobs[0];
+    if (!job) throw new Error("Missing descendant sync");
+    await executeSyncGrant(
+      ctx,
+      {
+        ...task,
+        id: job.id,
+        grantId: child.id,
+        idempotencyKey: job.idempotency_key,
+      } as OutboxTaskFor<"sync_grant">,
+      deps,
+    );
+    expect(connector.memberships.get("group:tree")?.has("1")).toBe(false);
+    expect(connector.memberships.get("group:tree/child")?.has("1")).toBe(true);
+  });
+
   it("emails the holder and the request author about an active grant, and the holder about a revoked one", async () => {
     const holder = await tdb.ownerDb
       .insertInto("person")

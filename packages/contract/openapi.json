@@ -26806,6 +26806,40 @@
                               null
                             ]
                           },
+                          "suggestedMaxLevel": {
+                            "enum": [
+                              "guest",
+                              "reporter",
+                              "developer",
+                              "maintainer",
+                              "owner",
+                              null
+                            ]
+                          },
+                          "parentPath": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "covered": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "elevated": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "onlyHere": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "recommended": {
+                            "type": "boolean"
+                          },
                           "skipReason": {
                             "type": "string",
                             "enum": [
@@ -26947,6 +26981,23 @@
                         "owner"
                       ]
                     }
+                  },
+                  "maxAccessLevels": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "additionalProperties": {
+                      "type": "string",
+                      "enum": [
+                        "guest",
+                        "reporter",
+                        "developer",
+                        "maintainer",
+                        "owner"
+                      ]
+                    }
                   }
                 },
                 "required": [
@@ -26989,6 +27040,23 @@
                         "owner"
                       ]
                     }
+                  },
+                  "maxAccessLevels": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "additionalProperties": {
+                      "type": "string",
+                      "enum": [
+                        "guest",
+                        "reporter",
+                        "developer",
+                        "maintainer",
+                        "owner"
+                      ]
+                    }
                   }
                 },
                 "required": [
@@ -27016,6 +27084,23 @@
                     }
                   },
                   "accessLevels": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "additionalProperties": {
+                      "type": "string",
+                      "enum": [
+                        "guest",
+                        "reporter",
+                        "developer",
+                        "maintainer",
+                        "owner"
+                      ]
+                    }
+                  },
+                  "maxAccessLevels": {
                     "type": "object",
                     "propertyNames": {
                       "type": "string",
@@ -27215,6 +27300,11 @@
                           "count": {
                             "type": "integer",
                             "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "covered": {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
                             "maximum": 9007199254740991
                           },
                           "perpetual": {
@@ -27502,6 +27592,11 @@
                           "skipped": {
                             "type": "integer",
                             "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "covered": {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
                             "maximum": 9007199254740991
                           }
                         },

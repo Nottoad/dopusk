@@ -124,6 +124,7 @@ export {
   retryGrant,
   revokeGrant,
 } from "./grants";
+export { isCascadeGrantSyncKey } from "./grants/sync";
 export type { ListPage } from "./list";
 export {
   listMySessions,

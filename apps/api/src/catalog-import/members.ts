@@ -7,9 +7,13 @@ export type CatalogImportMembersHandlerKeys = "import.membersPreview" | "import.
 
 // The same rows as `byEntitlement` of the JSON report.
 function toCsvResponse(report: ImportMembersApplyResponse): Response {
+  const showCovered = report.byEntitlement.some((row) => row.covered !== undefined);
   const lines = [
-    "entitlementId,created,skipped",
-    ...report.byEntitlement.map((row) => `${row.entitlementId},${row.created},${row.skipped}`),
+    showCovered ? "entitlementId,created,skipped,covered" : "entitlementId,created,skipped",
+    ...report.byEntitlement.map(
+      (row) =>
+        `${row.entitlementId},${row.created},${row.skipped}${showCovered ? `,${row.covered ?? 0}` : ""}`,
+    ),
   ];
   return new Response(`${lines.join("\n")}\n`, {
     status: 200,
