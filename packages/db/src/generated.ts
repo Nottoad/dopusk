@@ -294,6 +294,28 @@ export interface Setting {
   value: Json;
 }
 
+export interface SshCertificate {
+  ca_fingerprint: string;
+  certificate: string;
+  issued_at: Timestamp;
+  key_fingerprint: string;
+  key_id: string;
+  key_type: string;
+  person_id: Int8;
+  principals: string[];
+  public_key: string;
+  serial: Int8;
+  system_id: Int8;
+  task_id: Int8;
+  valid_after: Timestamp;
+  valid_before: Timestamp;
+}
+
+export interface SshCertificateGrant {
+  grant_id: Int8;
+  serial: Int8;
+}
+
 export interface SystemOwner {
   assigned_at: Generated<Timestamp>;
   person_id: Int8;
@@ -333,6 +355,8 @@ export interface DB {
   request: Request;
   request_item: RequestItem;
   setting: Setting;
+  ssh_certificate: SshCertificate;
+  ssh_certificate_grant: SshCertificateGrant;
   system_owner: SystemOwner;
   target_system: TargetSystem;
 }

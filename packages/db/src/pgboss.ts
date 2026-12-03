@@ -9,6 +9,7 @@ export const OUTBOX_OPERATIONS = [
   "check_connection",
   "notify",
   "resolve_drift",
+  "issue_ssh_certificate",
 ] as const;
 
 export type OutboxOperation = (typeof OUTBOX_OPERATIONS)[number];

@@ -52,6 +52,7 @@ import {
   type SecretAlertDeps,
 } from "./handlers/secrets";
 import { createSnapshotRefreshSchedule, registerSnapshotHandlers } from "./handlers/snapshot";
+import { registerSshHandler } from "./handlers/ssh";
 import { createWorkerHealthHandler } from "./health";
 import { createWorkerMetricsMonitor } from "./metrics";
 
@@ -310,6 +311,14 @@ export function createWorker(deps: WorkerDeps): WorkerRuntime {
         reportSecretRejected(secretAlerts, systemCode, error),
       faviconFetch: deps.faviconFetch,
       faviconTimeoutMs: deps.faviconTimeoutMs,
+    });
+    registerSshHandler(registry, {
+      config: deps.config,
+      resolveConnector,
+      secretValues,
+      logger,
+      onSecretRejected: (systemCode, error) =>
+        reportSecretRejected(secretAlerts, systemCode, error),
     });
     registry = withReconcileAfterSnapshot(registry, {
       config: deps.config,

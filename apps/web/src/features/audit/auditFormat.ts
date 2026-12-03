@@ -78,6 +78,7 @@ export const AUDIT_ACTION_KEYS: Readonly<Record<AuditAction, TranslationKey>> = 
   [AUDIT_ACTION.DRIFT_ENFORCE_SKIPPED]: "audit.action.driftEnforceSkipped",
   [AUDIT_ACTION.DRIFT_RESOLVED]: "audit.action.driftResolved",
   [AUDIT_ACTION.CONNECTOR_SERVICE_ACCOUNT_OP]: "audit.action.connectorServiceAccountOp",
+  [AUDIT_ACTION.SSH_CERTIFICATE_ISSUED]: "audit.action.sshCertificateIssued",
 };
 
 export const FILTERABLE_AUDIT_ACTIONS: readonly AuditAction[] = AUDIT_ACTIONS;
@@ -94,6 +95,7 @@ export const AUDIT_OBJECT_TYPE_KEYS: Readonly<Record<AuditObjectType, Translatio
   [AUDIT_OBJECT_TYPE.DRIFT_EVENT]: "audit.object.driftEvent",
   [AUDIT_OBJECT_TYPE.SETTING]: "audit.object.setting",
   [AUDIT_OBJECT_TYPE.CLI]: "audit.object.cli",
+  [AUDIT_OBJECT_TYPE.SSH_CERTIFICATE]: "audit.object.sshCertificate",
 };
 
 export const FILTERABLE_OBJECT_TYPES: readonly AuditObjectType[] = AUDIT_OBJECT_TYPES;

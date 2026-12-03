@@ -263,6 +263,9 @@ export const connectorErrorReasonSchema = z.enum([
   "email_mismatch",
   "mail_not_configured",
   "system_unavailable",
+  "ssh_grant_inactive",
+  "ssh_key_unsupported",
+  "ssh_ca_algorithm_unavailable",
   "unknown",
 ]);
 export type ConnectorErrorReason = z.infer<typeof connectorErrorReasonSchema>;
@@ -276,6 +279,7 @@ export const outboxOperationSchema = z.enum([
   "check_connection",
   "notify",
   "resolve_drift",
+  "issue_ssh_certificate",
 ]);
 export type OutboxOperation = z.infer<typeof outboxOperationSchema>;
 

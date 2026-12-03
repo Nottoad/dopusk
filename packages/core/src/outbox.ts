@@ -125,6 +125,16 @@ type OutboxTaskSubject =
       systemId?: never;
       entitlementId?: never;
       notificationId?: never;
+    }
+  | {
+      operation: "issue_ssh_certificate";
+      personId: DbId;
+      systemId: DbId;
+      idempotencyKey: string;
+      grantId?: never;
+      entitlementId?: never;
+      notificationId?: never;
+      driftEventId?: never;
     };
 
 interface OutboxRetryConfig {
@@ -197,6 +207,11 @@ interface OutboxTaskByOperation {
   check_connection: OutboxTaskBase & { operation: "check_connection"; systemId: string };
   notify: OutboxTaskBase & { operation: "notify"; notificationId: string };
   resolve_drift: OutboxTaskBase & { operation: "resolve_drift"; driftEventId: string };
+  issue_ssh_certificate: OutboxTaskBase & {
+    operation: "issue_ssh_certificate";
+    personId: string;
+    systemId: string;
+  };
 }
 
 export type OutboxTaskFor<Op extends OutboxOperation> = OutboxTaskByOperation[Op];
@@ -280,6 +295,8 @@ function deriveIdempotencyKey(task: OutboxTaskInput): string {
       return outboxIdempotencyKey.notify(task.notificationId);
     case "resolve_drift":
       return outboxIdempotencyKey.resolveDrift(task.driftEventId);
+    case "issue_ssh_certificate":
+      throw new AppError("validation", "SSH certificate issuance requires an idempotency key");
   }
 }
 
@@ -394,6 +411,12 @@ const TASK_BUILDERS: {
     operation: "resolve_drift",
     driftEventId: assertSubjectId(row.drift_event_id, "drift_event_id", "resolve_drift"),
   }),
+  issue_ssh_certificate: (row) => ({
+    ...mapBaseRow(row),
+    operation: "issue_ssh_certificate",
+    personId: assertSubjectId(row.person_id, "person_id", "issue_ssh_certificate"),
+    systemId: assertSubjectId(row.system_id, "system_id", "issue_ssh_certificate"),
+  }),
 };
 
 function toTaskForOperation<Op extends OutboxOperation>(
@@ -432,6 +455,7 @@ function subjectColumnsForInput(task: OutboxTaskInput): {
       return { ...base, grant_id: String(task.grantId) };
     case "ensure_account":
     case "disable_account":
+    case "issue_ssh_certificate":
       return {
         ...base,
         person_id: String(task.personId),

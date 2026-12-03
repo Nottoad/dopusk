@@ -46,6 +46,7 @@ export const AUDIT_ACTION = {
   DRIFT_ENFORCE_SKIPPED: "drift.enforce_skipped",
   DRIFT_RESOLVED: "drift.resolved",
   CONNECTOR_SERVICE_ACCOUNT_OP: "connector.service_account",
+  SSH_CERTIFICATE_ISSUED: "ssh_certificate.issued",
 } as const;
 
 export type AuditAction = (typeof AUDIT_ACTION)[keyof typeof AUDIT_ACTION];
@@ -86,6 +87,7 @@ export const AUDIT_ACTIONS = [
   AUDIT_ACTION.DRIFT_ENFORCE_SKIPPED,
   AUDIT_ACTION.DRIFT_RESOLVED,
   AUDIT_ACTION.CONNECTOR_SERVICE_ACCOUNT_OP,
+  AUDIT_ACTION.SSH_CERTIFICATE_ISSUED,
 ] as const;
 
 export const auditActionSchema = z.enum(AUDIT_ACTIONS);
@@ -102,6 +104,7 @@ export const AUDIT_OBJECT_TYPE = {
   DRIFT_EVENT: "drift_event",
   SETTING: "setting",
   CLI: "cli",
+  SSH_CERTIFICATE: "ssh_certificate",
 } as const;
 
 export type AuditObjectType = (typeof AUDIT_OBJECT_TYPE)[keyof typeof AUDIT_OBJECT_TYPE];
@@ -118,6 +121,7 @@ export const AUDIT_OBJECT_TYPES = [
   AUDIT_OBJECT_TYPE.DRIFT_EVENT,
   AUDIT_OBJECT_TYPE.SETTING,
   AUDIT_OBJECT_TYPE.CLI,
+  AUDIT_OBJECT_TYPE.SSH_CERTIFICATE,
 ] as const;
 
 export const auditObjectTypeSchema = z.enum(AUDIT_OBJECT_TYPES);

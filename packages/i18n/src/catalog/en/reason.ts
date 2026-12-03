@@ -46,6 +46,8 @@ export const reason = {
   "reason.connector.ssh_grant_inactive.action": "Select active SSH access and try again",
   "reason.connector.ssh_key_unsupported": "this SSH public key cannot be used",
   "reason.connector.ssh_key_unsupported.action": "Choose a supported SSH public key and try again",
+  "reason.connector.ssh_ca_algorithm_unavailable": "the SSH CA signing algorithm is unavailable",
+  "reason.connector.ssh_ca_algorithm_unavailable.action": "Check the SSH CA configuration",
   "reason.connector.unknown": "cause not identified",
   "reason.connector.unknown.action": "See the audit log for details",
   "reason.check.invalidResult": "Could not read the connection check result",
