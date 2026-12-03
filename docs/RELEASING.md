@@ -21,6 +21,7 @@ Releases use CalVer `YYYY.M.MICRO`: `2026.12.1`, `2026.12.2`, `2027.1.1`.
 Image tags:
 
 - `latest` is the last release from `main`. A fix of a past series does not move it.
+- The Codespaces dev container runs `docker pull` for `ghcr.io/nottoad/dopusk:latest` before starting the stand. Each release from `main` reaches new and restarted codespaces that use this configuration.
 - `main` and `sha-<short>` are snapshots of `main` for development, not for installations.
 - The full commit hash is the tag the Release workflow promotes.
 
@@ -56,9 +57,10 @@ The notes are built from the Conventional Commits between the previous release r
 - **Breaking changes**: `type!:` headers and commits with a `BREAKING CHANGE:` footer;
 - **Features** (`feat`), **Fixes** (`fix`), **Performance** (`perf`);
 - **Maintenance**, collapsed: every other type and headers that are not Conventional Commits;
-- a line naming the added migrations: rolling back over them needs a restore from a backup.
+- a line naming the added migrations: rolling back over them needs a restore from a backup;
+- `Rollback without restore: yes` or `Rollback without restore: no` for the previous release. Use `yes` only after verifying that the new release adds no dopusk migrations, leaves the pg-boss schema unchanged and supports rolling back to that release with the upgraded database. Use `no` if any of these conditions is unverified.
 
-The first release says "First public release." Commit headers become the lines of the notes, so write them for the people who install dopusk.
+Commit headers become the lines of the notes, so write them for the people who install dopusk. Read the notes for published versions in [GitHub Releases](https://github.com/Nottoad/dopusk/releases).
 
 ## Fixing a past series
 
@@ -74,7 +76,7 @@ A `release/YYYY.M` branch exists only when an installation needs a fix without t
      -f sha="$(git rev-parse 'v2026.11.4^{commit}')"
    ```
 
-3. Backport on a branch from `release/YYYY.M`, for example `fix/<issue>-backport-2026.11`. Run `git cherry-pick -x -s -S <commit>`: `-x` records the original commit, `-s` and `-S` add the sign-off and the signature. Open a pull request into `release/2026.11`.
+3. The maintainer backports on a branch from `release/YYYY.M`, for example `fix/<issue>-backport-2026.11`. Run `git cherry-pick -x -s -S <commit>`: `-x` records the original commit, `-s` and `-S` add the sign-off and the signature. Open a pull request into `release/2026.11`.
 4. After the merge, the push to the branch runs **CI** and **Container Image**, which publishes the image of the commit.
 5. Run **Release** from `release/2026.11`. It ships the next `MICRO` of that series, for example `v2026.11.5`, and does not touch `latest`.
 
@@ -122,9 +124,9 @@ The maintainer configures this in the organization and repository settings:
 - **Tag rulesets.**
   - Creation of `v*`: bypass for the release app only, with no administrator bypass, so a release tag has one path.
   - Update, deletion and non-fast-forward of `v*`: no bypass.
-- **Branch ruleset for `release/*`.** The same as `main` (pull requests, required checks, signatures, no deletion or force-push). Creation is limited to the maintainer.
+- **Branch rulesets.** `main CI` requires the [four CI checks](../CONTRIBUTING.md#required-checks) on `main`. The `release/*` ruleset requires pull requests, the same four checks with the branch up to date, and verified signatures. It also blocks deletion and force-push. Only the maintainer can create release branches.
 - **Immutable releases.** Enabled: a published release and its tag no longer move.
-- **Chart package.** The first release creates `charts/dopusk` as a private package, and GitHub does not change visibility through the API. Once, in Packages → `charts/dopusk` → Package settings: change the visibility to public, link the repository and inherit its access.
+- **Chart package.** Keep `charts/dopusk` public so anyone can install a published release. If the package needs to be set up again, set its visibility to public in Packages → `charts/dopusk` → Package settings, link the repository and inherit its access.
 
 ## Verifying a release
 
@@ -137,4 +139,4 @@ gh attestation verify oci://ghcr.io/nottoad/charts/dopusk:2026.12.1 --repo Notto
   --signer-workflow Nottoad/dopusk/.github/workflows/release.yml
 ```
 
-After the first release, check the chart anonymously: `HELM_REGISTRY_CONFIG=/dev/null helm show chart oci://ghcr.io/nottoad/charts/dopusk --version 2026.12.1`.
+To check the published chart anonymously, run `HELM_REGISTRY_CONFIG=/dev/null helm show chart oci://ghcr.io/nottoad/charts/dopusk --version 2026.12.1` with the version you want to verify.

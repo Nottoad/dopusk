@@ -2,12 +2,15 @@
 
 ## Supported versions
 
-dopusk is in early development and has not published a stable release yet. Security fixes are applied to the `main` branch (and, once releases begin, to the latest release series).
+dopusk publishes regular CalVer releases (`YYYY.M.MICRO`) listed in [GitHub Releases](https://github.com/Nottoad/dopusk/releases). Security fixes are applied to the `main` branch and to the latest release series.
 
 | Version | Supported |
 |---|---|
 | `main` | Yes |
-| Older commits / snapshots | No |
+| Latest release series (`YYYY.M`) | Yes |
+| Older release series, older commits, snapshots | No |
+
+A fix to an older release series is the maintainer's decision ([docs/RELEASING.md](docs/RELEASING.md#fixing-a-past-series)).
 
 ## Reporting a vulnerability
 

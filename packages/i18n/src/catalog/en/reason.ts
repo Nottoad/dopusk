@@ -46,7 +46,6 @@ export const reason = {
   "reason.connector.unknown.action": "See the audit log for details",
   "reason.check.invalidResult": "Could not read the connection check result",
   "reason.check.missingPermissions": "Missing permissions ({details})",
-  "reason.check.warnings": "Warnings ({details})",
   "reason.checkPermission.authentication": "valid credentials for the service account",
   "reason.checkPermission.api": "API scope of the token",
   "reason.checkPermission.admin_mode": "Admin Mode scope of the token",
@@ -78,7 +77,6 @@ export const reason = {
   "reason.checkWarning.realm_not_found": "the realm was not found in the sign-in system",
   "reason.checkWarning.version_unsupported":
     "the system version is below the minimum supported one",
-  "reason.checkWarning.version_unknown": "the system version is unknown",
   "reason.checkWarning.fine_grained_permissions_disabled":
     "fine-grained admin permissions are disabled in the sign-in system",
   "reason.checkWarning.admin_permissions_disabled":

@@ -1,6 +1,6 @@
-import { systemClock } from "@dopusk/config";
+import { type AppConfig, type ReconcileMode, type SystemConfig, systemClock } from "@dopusk/config";
 import type { DB, DopuskDatabase } from "@dopusk/db";
-import type { Transaction } from "kysely";
+import type { Selectable, Transaction } from "kysely";
 import type { Actor } from "../actor";
 import {
   AUDIT_ACTION,
@@ -16,8 +16,14 @@ import {
   type ExtensionNotifier,
 } from "../extension";
 import type { OutboxService } from "../outbox";
+import { resolveEffectiveReconcileMode } from "../reconcile/mode";
+import { type GrantNotifier, notifyGrantRevoked } from "./notifications";
 
 const SYSTEM_ACTOR: Actor = { kind: "system", login: "system" };
+
+export interface ExpiryReconcileConfig extends Pick<AppConfig, "reconcileCeiling"> {
+  systems: readonly Pick<SystemConfig, "code" | "reconcileCeiling">[];
+}
 
 export interface ExpiryRunOptions {
   clock?: Clock;
@@ -25,12 +31,107 @@ export interface ExpiryRunOptions {
   logger?: AuditLogger;
   secretValues?: readonly string[];
   outbox: OutboxService;
-  notify?: ExtensionNotifier;
+  notify?: ExtensionNotifier & GrantNotifier;
+  reconcileConfig: ExpiryReconcileConfig;
 }
 
 export interface ExpiryRunResult {
   scanned: number;
   transitioned: number;
+}
+
+type ExpiryEntitlement = Pick<
+  Selectable<DB["entitlement"]>,
+  "id" | "code" | "name" | "reconcile_mode"
+> & {
+  system_code: string;
+  system_name: string;
+};
+
+export function getGrantExpiryMode(
+  entitlement: Pick<ExpiryEntitlement, "reconcile_mode" | "system_code">,
+  config: ExpiryReconcileConfig,
+): ReconcileMode {
+  return resolveEffectiveReconcileMode({
+    entitlementMode: entitlement.reconcile_mode,
+    systemCeiling: config.systems.find((system) => system.code === entitlement.system_code)
+      ?.reconcileCeiling,
+    globalCeiling: config.reconcileCeiling,
+  }).mode;
+}
+
+export async function transitionExpiredGrant(
+  trx: Transaction<DB>,
+  target: {
+    grant: Pick<Selectable<DB["access_grant"]>, "id" | "person_id">;
+    entitlement: ExpiryEntitlement;
+    person: Pick<Selectable<DB["person"]>, "id" | "login" | "full_name">;
+    requestItem?: { request_id: string };
+  },
+  effectiveMode: ReconcileMode,
+  options: {
+    now: Date;
+    clock: Clock;
+    correlationId?: string;
+    secretValues?: readonly string[];
+    notify?: ExtensionNotifier & GrantNotifier;
+  },
+): Promise<"revoked" | "revoking"> {
+  const { grant, entitlement, person, requestItem } = target;
+  const status = effectiveMode === "enforce" ? "revoking" : "revoked";
+  await cancelPendingGrantChanges(trx, grant.id, {
+    now: options.now,
+    notify: options.notify,
+    record: (input) => audit(trx, SYSTEM_ACTOR, input, options),
+  });
+  await trx
+    .updateTable("access_grant")
+    .set({
+      status,
+      revoke_reason: "expired",
+      ...(status === "revoked" ? { revoked_at: options.now } : {}),
+    })
+    .where("id", "=", grant.id)
+    .execute();
+
+  await audit(
+    trx,
+    SYSTEM_ACTOR,
+    {
+      action: AUDIT_ACTION.GRANT_REVOKED,
+      objectType: AUDIT_OBJECT_TYPE.ACCESS_GRANT,
+      objectId: Number(grant.id),
+      correlationId: options.correlationId,
+      details: {
+        systemCode: entitlement.system_code,
+        systemName: entitlement.system_name,
+        entitlementId: Number(entitlement.id),
+        entitlementCode: entitlement.code,
+        entitlementName: entitlement.name,
+        personId: Number(person.id),
+        personLogin: person.login,
+        personName: person.full_name,
+        status,
+        reason: "expired",
+        ...(status === "revoked" ? { effectiveMode } : {}),
+        ...(requestItem ? { requestId: Number(requestItem.request_id) } : {}),
+      },
+    },
+    options,
+  );
+
+  if (status === "revoked" && options.notify) {
+    await notifyGrantRevoked(trx, options.notify, {
+      grantId: grant.id,
+      recipientId: Number(grant.person_id),
+      resource: entitlement.name,
+      holderName: person.full_name,
+      revokedAt: options.now,
+      reasonCode: "expired",
+    });
+  }
+
+  return status;
 }
 
 async function expireSingleGrant(
@@ -61,31 +162,6 @@ async function expireSingleGrant(
       return false;
     }
 
-    await trx
-      .updateTable("access_grant")
-      .set({ status: "revoking", revoke_reason: "expired" })
-      .where("id", "=", grant.id)
-      .execute();
-
-    await options.outbox.enqueue(trx, {
-      operation: "sync_grant",
-      grantId: grant.id,
-      grantStatus: "revoking",
-      expiresAt: grant.expires_at,
-      requestedBy: null,
-    });
-
-    await cancelPendingGrantChanges(trx, grant.id, {
-      now,
-      notify: options.notify,
-      record: (input) =>
-        audit(trx, SYSTEM_ACTOR, input, {
-          clock,
-          correlationId,
-          secretValues: options.secretValues,
-        }),
-    });
-
     const [entitlement, person] = await Promise.all([
       trx
         .selectFrom("entitlement")
@@ -94,6 +170,7 @@ async function expireSingleGrant(
           "entitlement.id",
           "entitlement.code",
           "entitlement.name",
+          "entitlement.reconcile_mode",
           eb.ref("target_system.code").as("system_code"),
           eb.ref("target_system.name").as("system_name"),
         ])
@@ -106,33 +183,28 @@ async function expireSingleGrant(
         .executeTakeFirstOrThrow(),
     ]);
 
-    await audit(
+    const effectiveMode = getGrantExpiryMode(entitlement, options.reconcileConfig);
+    const status = await transitionExpiredGrant(
       trx,
-      SYSTEM_ACTOR,
+      { grant, entitlement, person },
+      effectiveMode,
       {
-        action: AUDIT_ACTION.GRANT_REVOKED,
-        objectType: AUDIT_OBJECT_TYPE.ACCESS_GRANT,
-        objectId: Number(grant.id),
-        correlationId,
-        details: {
-          systemCode: entitlement.system_code,
-          systemName: entitlement.system_name,
-          entitlementId: Number(entitlement.id),
-          entitlementCode: entitlement.code,
-          entitlementName: entitlement.name,
-          personId: Number(person.id),
-          personLogin: person.login,
-          personName: person.full_name,
-          status: "revoking",
-          reason: "expired",
-        },
-      },
-      {
+        now,
         clock,
         correlationId,
         secretValues: options.secretValues,
+        notify: options.notify,
       },
     );
+    if (status === "revoking") {
+      await options.outbox.enqueue(trx, {
+        operation: "sync_grant",
+        grantId: grant.id,
+        grantStatus: status,
+        expiresAt: grant.expires_at,
+        requestedBy: null,
+      });
+    }
 
     return true;
   });

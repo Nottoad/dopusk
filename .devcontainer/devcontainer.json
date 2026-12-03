@@ -11,7 +11,7 @@
     }
   },
   "containerEnv": {
-    "DOPUSK_STAND_IMAGE": "ghcr.io/nottoad/dopusk:main",
+    "DOPUSK_STAND_IMAGE": "ghcr.io/nottoad/dopusk:latest",
     "DOPUSK_STAND_SKIP_BUILD": "1"
   },
   "forwardPorts": [3000, 8080, 8025],
@@ -22,5 +22,5 @@
   },
   "otherPortsAttributes": { "onAutoForward": "ignore" },
   "postCreateCommand": "bun install --frozen-lockfile",
-  "postStartCommand": "timeout 120 sh -c 'until docker info > /dev/null 2>&1; do sleep 2; done' && bun run stand:up && bun run stand:seed"
+  "postStartCommand": "timeout 120 sh -c 'until docker info > /dev/null 2>&1; do sleep 2; done' && timeout 180 docker pull \"$DOPUSK_STAND_IMAGE\" && bun run stand:up && bun run stand:seed"
 }

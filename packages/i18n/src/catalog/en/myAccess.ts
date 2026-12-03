@@ -1,7 +1,7 @@
 export const myAccess = {
   // My access (/)
   "myAccess.title": "My access",
-  "myAccess.leadEmpty": "Your active access with expiry dates and extension requests.",
+  "myAccess.lead": "Your active access with expiry dates and extension requests.",
   "myAccess.summary.unit": "active",
   "myAccess.summary.aria": "Active access summary",
   "myAccess.summary.noExpiry": "with no expiry",

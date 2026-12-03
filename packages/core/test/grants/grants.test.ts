@@ -12,6 +12,7 @@ import { FAKE_CONNECTOR_SCHEMA, FakeConnector } from "@dopusk/connector-kit/test
 import { createApiBoss, createWorkerBoss, grantAppRolePrivileges, migratePgBoss } from "@dopusk/db";
 import { createTestDatabase, ManualClock, type TestDatabase } from "@dopusk/testing";
 import type { PgBoss } from "pg-boss";
+import type { ExtensionNotifierEvent } from "../../src/extension";
 import {
   closeGrant,
   executeSyncGrant,
@@ -242,7 +243,12 @@ describe("core grants sync, retry, and close", () => {
         retryLimit: 3,
       },
       task,
-      { resolveConnector: () => connector, outbox: createOutbox({ boss }), notify: async () => {} },
+      {
+        reconcileConfig: { systems: [] },
+        resolveConnector: () => connector,
+        outbox: createOutbox({ boss }),
+        notify: async () => {},
+      },
     );
 
     expect(levels).toEqual(["reporter"]);
@@ -251,7 +257,7 @@ describe("core grants sync, retry, and close", () => {
   it("throws permanent account_missing when account is missing and connector cannot create accounts, and enqueues ensure_account + retryable when it can", async () => {
     const { grant, task } = await seedPendingGrantWithRequest(holderNoAcctPersonId);
     const outbox = createOutbox({ boss });
-    const notifications: GrantNotifierEvent[] = [];
+    const notifications: (GrantNotifierEvent | ExtensionNotifierEvent)[] = [];
     const ctx = {
       db: tdb.appDb,
       clock,
@@ -264,6 +270,7 @@ describe("core grants sync, retry, and close", () => {
     const fakeNoAcct = new FakeConnector({ groups: { "/alpha": "Alpha" } });
     await expect(
       executeSyncGrant(ctx, task, {
+        reconcileConfig: { systems: [] },
         resolveConnector: () => fakeNoAcct,
         outbox,
         notify: async (_trx, event) => {
@@ -285,6 +292,7 @@ describe("core grants sync, retry, and close", () => {
     });
     await expect(
       executeSyncGrant(ctx, task, {
+        reconcileConfig: { systems: [] },
         resolveConnector: () => creatorConnector,
         outbox,
         notify: async (_trx, event) => {
@@ -328,7 +336,7 @@ describe("core grants sync, retry, and close", () => {
     const spyConnector = new SpyRevokeConnector({
       groups: { "/alpha": "Alpha" },
     });
-    const notifications: GrantNotifierEvent[] = [];
+    const notifications: (GrantNotifierEvent | ExtensionNotifierEvent)[] = [];
     const { grant, task } = await tdb.appDb.transaction().execute(async (trx) => {
       const created = await trx
         .insertInto("access_grant")
@@ -362,6 +370,7 @@ describe("core grants sync, retry, and close", () => {
       },
       task,
       {
+        reconcileConfig: { systems: [] },
         resolveConnector: () => spyConnector,
         outbox: createOutbox({ boss }),
         notify: async (_trx, event) => {
@@ -446,6 +455,7 @@ describe("core grants sync, retry, and close", () => {
       },
       activeTask,
       {
+        reconcileConfig: { systems: [] },
         resolveConnector: () => fake,
         outbox,
         notify: async () => {},
@@ -498,6 +508,7 @@ describe("core grants sync, retry, and close", () => {
       },
       activeTask,
       {
+        reconcileConfig: { systems: [] },
         resolveConnector: () => {
           throw new ConnectorError("permanent", "unknown", "Should not be called");
         },
@@ -575,6 +586,7 @@ describe("core grants sync, retry, and close", () => {
     };
 
     const first = await executeSyncGrant(ctx, task, {
+      reconcileConfig: { systems: [] },
       resolveConnector: () => fake,
       outbox,
       notify: async () => {},
@@ -583,6 +595,7 @@ describe("core grants sync, retry, and close", () => {
 
     // Redelivery of the same task before outbox marks it done must not create a second grant.granted event.
     const second = await executeSyncGrant(ctx, task, {
+      reconcileConfig: { systems: [] },
       resolveConnector: () => fake,
       outbox,
       notify: async () => {},
@@ -648,6 +661,7 @@ describe("core grants sync, retry, and close", () => {
       },
       task,
       {
+        reconcileConfig: { systems: [] },
         resolveConnector: () => connector,
         outbox,
         notify: async () => {},
@@ -701,6 +715,7 @@ describe("core grants sync, retry, and close", () => {
       },
       revokeTask as OutboxTaskFor<"sync_grant">,
       {
+        reconcileConfig: { systems: [] },
         resolveConnector: () => connector,
         outbox,
         notify: async () => {},
@@ -863,7 +878,7 @@ describe("core grants sync, retry, and close", () => {
       accounts: [{ externalId: "u-mail", login: "grant.mail" }],
       groups: { "/alpha": "Alpha" },
     });
-    const notifications: GrantNotifierEvent[] = [];
+    const notifications: (GrantNotifierEvent | ExtensionNotifierEvent)[] = [];
     const ctx = {
       db: tdb.appDb,
       clock,
@@ -873,9 +888,10 @@ describe("core grants sync, retry, and close", () => {
       retryLimit: 3,
     };
     const deps = {
+      reconcileConfig: { systems: [] },
       resolveConnector: () => connector,
       outbox: createOutbox({ boss }),
-      notify: async (_trx: unknown, event: GrantNotifierEvent) => {
+      notify: async (_trx: unknown, event: GrantNotifierEvent | ExtensionNotifierEvent) => {
         notifications.push(event);
       },
     };

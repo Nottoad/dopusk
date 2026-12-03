@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import { afterAll, beforeAll, describe, expect, it, mock } from "bun:test";
 import { type ConnectorAccount, ConnectorError, type ExternalRef } from "@dopusk/connector-kit";
 import { FakeConnector } from "@dopusk/connector-kit/testing";
 import { createApiBoss, type DB, grantAppRolePrivileges, migratePgBoss } from "@dopusk/db";
@@ -38,6 +38,7 @@ class SpyConnector extends FakeConnector {
 }
 
 describe("grant withdrawn before it is granted", () => {
+  const enforceConfig = { systems: [{ code: "life-sys", reconcileCeiling: "enforce" }] } as const;
   let tdb: TestDatabase;
   let boss: PgBoss;
   let outbox: OutboxService;
@@ -96,6 +97,7 @@ describe("grant withdrawn before it is granted", () => {
         .values({
           system_id: systemId,
           code: "life-ent",
+          reconcile_mode: "enforce",
           name: "Life Access",
           external_ref: JSON.stringify({ object: "/life" }),
           term_policy: "fixed",
@@ -357,6 +359,7 @@ describe("grant withdrawn before it is granted", () => {
       };
       await executeSyncGrant(syncCtx(), seeded.task, {
         resolveConnector: () => holder.connector,
+        reconcileConfig: enforceConfig,
         notify: async () => {},
         outbox,
       });
@@ -383,16 +386,55 @@ describe("grant withdrawn before it is granted", () => {
     },
   );
 
+  it.each(["observe", "off"] as const)(
+    "closes an expired grant and cancels its approved level change in %s mode",
+    async (ceiling) => {
+      const holder = await createHolder();
+      const seeded = await seedLevelChange(holder.personId);
+      const expiresAt = new Date(clock.now().getTime() + 60_000);
+      await tdb.appDb
+        .updateTable("access_grant")
+        .set({ expires_at: expiresAt })
+        .where("id", "=", seeded.grantId)
+        .execute();
+      clock.set(expiresAt);
+      const resolveConnector = mock(() => holder.connector);
+
+      const outcome = await executeSyncGrant(syncCtx(), seeded.task, {
+        resolveConnector,
+        notify: async () => {},
+        outbox,
+        reconcileConfig: { systems: [{ code: "life-sys", reconcileCeiling: ceiling }] },
+      });
+
+      expect(outcome).toEqual({ status: "revoked", result: "noop" });
+      expect(resolveConnector).not.toHaveBeenCalled();
+      expect(await readLevel(seeded.grantId)).toBe("developer");
+      const state = await readState(seeded);
+      expect(state.grant).toEqual({ status: "revoked", revoke_reason: "expired" });
+      expect(state.item).toEqual({ status: "cancelled", cancel_reason: "grant_revoked" });
+      expect(state.request.status).toBe("cancelled");
+      const tasks = await tdb.appDb
+        .selectFrom("outbox_task")
+        .select("id")
+        .where("grant_id", "=", seeded.grantId)
+        .where("operation", "=", "sync_grant")
+        .execute();
+      expect(tasks).toEqual([{ id: seeded.task.id }]);
+    },
+  );
+
   it("keeps the original level and fails the request on permanent connector failure", async () => {
     const holder = await createHolder();
     const seeded = await seedLevelChange(holder.personId);
     holder.connector.grant = async () => {
       throw new ConnectorError("permanent", "unknown", "Membership update refused");
     };
-    const events: GrantNotifierEvent[] = [];
+    const events: (GrantNotifierEvent | ExtensionNotifierEvent)[] = [];
     const deps = {
       resolveConnector: () => holder.connector,
-      notify: async (_trx: unknown, event: GrantNotifierEvent) => {
+      reconcileConfig: enforceConfig,
+      notify: async (_trx: unknown, event: GrantNotifierEvent | ExtensionNotifierEvent) => {
         events.push(event);
       },
       outbox,
@@ -440,6 +482,7 @@ describe("grant withdrawn before it is granted", () => {
               const queued = await outbox.enqueue(trx, task);
               sync = executeSyncGrant(syncCtx(), seeded.task, {
                 resolveConnector: () => holder.connector,
+                reconcileConfig: enforceConfig,
                 notify: async () => {},
                 outbox,
               });
@@ -474,6 +517,7 @@ describe("grant withdrawn before it is granted", () => {
     };
     const sync = executeSyncGrant(syncCtx(), seeded.task, {
       resolveConnector: () => holder.connector,
+      reconcileConfig: enforceConfig,
       notify: async () => {},
       outbox,
     });
@@ -533,6 +577,7 @@ describe("grant withdrawn before it is granted", () => {
     // The delayed grant job finds the grant revoking and revokes; the item stays closed.
     await executeSyncGrant(syncCtx(), seeded.task, {
       resolveConnector: () => holder.connector,
+      reconcileConfig: enforceConfig,
       outbox,
       notify: async () => {},
     });
@@ -550,11 +595,12 @@ describe("grant withdrawn before it is granted", () => {
       new Date(clock.now().getTime() + 60 * 60 * 1000),
     );
 
-    const notifications: GrantNotifierEvent[] = [];
+    const notifications: (GrantNotifierEvent | ExtensionNotifierEvent)[] = [];
     const deps = {
       resolveConnector: () => holder.connector,
+      reconcileConfig: enforceConfig,
       outbox,
-      notify: async (_trx: unknown, event: GrantNotifierEvent) => {
+      notify: async (_trx: unknown, event: GrantNotifierEvent | ExtensionNotifierEvent) => {
         notifications.push(event);
       },
     };
@@ -629,6 +675,42 @@ describe("grant withdrawn before it is granted", () => {
     expect(notifications.map((event) => event.event)).toEqual(["grant.revoked"]);
   }, 20_000);
 
+  it.each(["observe", "off"] as const)(
+    "closes an expired pending grant in %s mode without another sync task",
+    async (ceiling) => {
+      const holder = await createHolder();
+      const expiresAt = new Date(clock.now().getTime() + 60_000);
+      const seeded = await seedApprovedItem(holder.personId, expiresAt);
+      clock.set(expiresAt);
+      const connectorResolutions: string[] = [];
+
+      const outcome = await executeSyncGrant(syncCtx(), seeded.task, {
+        resolveConnector: (systemCode) => {
+          connectorResolutions.push(systemCode);
+          return holder.connector;
+        },
+        outbox,
+        notify: async () => {},
+        reconcileConfig: { systems: [{ code: "life-sys", reconcileCeiling: ceiling }] },
+      });
+
+      const state = await readState(seeded);
+      expect(state.grant).toEqual({ status: "revoked", revoke_reason: "expired" });
+      expect(state.item).toEqual({ status: "cancelled", cancel_reason: "term_passed" });
+      expect(state.request.status).toBe("cancelled");
+      const tasks = await tdb.appDb
+        .selectFrom("outbox_task")
+        .select("id")
+        .where("grant_id", "=", seeded.grantId)
+        .where("operation", "=", "sync_grant")
+        .execute();
+      expect(tasks).toEqual([{ id: seeded.task.id }]);
+      expect(connectorResolutions).toEqual([]);
+      expect(outcome).toEqual({ status: "revoked", result: "noop" });
+    },
+    20_000,
+  );
+
   it("does not grant to a disabled holder and revokes the pending or active grant instead", async () => {
     const holder = await createHolder();
     const seeded = await seedApprovedItem(holder.personId);
@@ -671,7 +753,12 @@ describe("grant withdrawn before it is granted", () => {
       .set({ status: "disabled", disabled_at: clock.now() })
       .where("id", "=", holder.personId)
       .execute();
-    const deps = { resolveConnector: () => holder.connector, outbox, notify: async () => {} };
+    const deps = {
+      resolveConnector: () => holder.connector,
+      reconcileConfig: enforceConfig,
+      outbox,
+      notify: async () => {},
+    };
 
     const pendingOutcome = await executeSyncGrant(syncCtx(), seeded.task, deps);
     const activeOutcome = await executeSyncGrant(syncCtx(), activeTask, deps);

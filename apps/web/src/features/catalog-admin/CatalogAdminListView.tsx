@@ -24,7 +24,6 @@ import {
   SearchIcon,
   SkeletonRows,
   StatusBadge,
-  Summary,
   SystemMark,
   TableCheckbox,
   Tag,
@@ -186,11 +185,13 @@ export function CatalogAdminListView({ filters, onFiltersChange }: CatalogAdminL
 
   const prevPendingIdsRef = useRef<Set<number>>(new Set());
   const getCatalogItemKey = useCallback((item: AdminCatalogItem) => item.id, []);
-  const applyRefetchInterval = useApplyWait<InfiniteData<AdminCatalogListResponse>>({
-    isPending: (data) =>
+  const applyWaitOptions = {
+    isPending: (data: InfiniteData<AdminCatalogListResponse> | undefined) =>
       data?.pages.some((page) => page.items.some(isEntitlementApplyPending)) ?? false,
     ...ENTITLEMENT_APPLY_WAIT_LIMITS,
-  });
+  };
+  const applyRefetchInterval = useApplyWait(applyWaitOptions);
+  const summaryRefetchInterval = useApplyWait(applyWaitOptions);
 
   const {
     query: catalogQuery,
@@ -201,6 +202,24 @@ export function CatalogAdminListView({ filters, onFiltersChange }: CatalogAdminL
     getItemKey: getCatalogItemKey,
     enabled: canViewSection,
     refetchInterval: applyRefetchInterval,
+  });
+
+  const hasActiveFilters = Boolean(
+    filters.q ||
+      filters.system ||
+      filters.draft ||
+      filters.notRequestable ||
+      filters.noOwners ||
+      filters.noDescription ||
+      filters.notApplied ||
+      filters.retired,
+  );
+
+  const summaryCatalog = useInfiniteList({
+    getOptions: (cursor) => adminCatalogQueryOptions({ retired: false, cursor }),
+    getItemKey: getCatalogItemKey,
+    enabled: isAdmin && hasActiveFilters,
+    refetchInterval: summaryRefetchInterval,
   });
 
   const systemsQuery = useQuery({
@@ -262,17 +281,6 @@ export function CatalogAdminListView({ filters, onFiltersChange }: CatalogAdminL
       toast.showSuccess(t("catalogAdmin.toast.applied"));
     }
   }, [applyTaskIds, items, t, toast]);
-
-  const hasActiveFilters = Boolean(
-    filters.q ||
-      filters.system ||
-      filters.draft ||
-      filters.notRequestable ||
-      filters.noOwners ||
-      filters.noDescription ||
-      filters.notApplied ||
-      filters.retired,
-  );
 
   const quickFilter = QUICK_FILTER_KEYS.find((key) => filters[key]) ?? "all";
 
@@ -446,7 +454,7 @@ export function CatalogAdminListView({ filters, onFiltersChange }: CatalogAdminL
     );
   };
 
-  const readyCount = items.filter(
+  const readyCount = summaryCatalog.items.filter(
     (item) =>
       !item.retired &&
       !applyTaskIds[item.id] &&
@@ -454,10 +462,10 @@ export function CatalogAdminListView({ filters, onFiltersChange }: CatalogAdminL
         item.applyState === "imported" ||
         item.applyState === "not_needed"),
   ).length;
-  const pendingCount = items.filter(
+  const pendingCount = summaryCatalog.items.filter(
     (i) => !i.retired && (isApplyPending(i.applyState) || Boolean(applyTaskIds[i.id])),
   ).length;
-  const failedCount = items.filter(
+  const failedCount = summaryCatalog.items.filter(
     (i) => !i.retired && i.applyState === "failed" && !applyTaskIds[i.id],
   ).length;
 
@@ -808,35 +816,32 @@ export function CatalogAdminListView({ filters, onFiltersChange }: CatalogAdminL
         title={isAdmin ? t("catalogAdmin.title") : t("catalogAdmin.ownerTitle")}
         lead={!isAdmin ? t("catalogAdmin.ownerLead") : undefined}
         summary={
-          isAdmin && items.length > 0 ? (
-            <Summary
-              figure={formatCountWithMore(items.length, canLoadMore, t)}
-              unit={t("catalogAdmin.summaryUnit")}
-              tone={failedCount > 0 ? "err" : "default"}
-              ariaLabel={t("catalogAdmin.summaryUnit")}
-              segments={
-                canLoadMore
-                  ? []
-                  : [
-                      {
-                        tone: "ink" as const,
-                        value: readyCount,
-                        label: t("catalogAdmin.summaryReady"),
-                      },
-                      {
-                        tone: "now" as const,
-                        value: pendingCount,
-                        label: t("catalogAdmin.summaryPending"),
-                      },
-                      {
-                        tone: "err" as const,
-                        value: failedCount,
-                        label: t("catalogAdmin.summaryFailed"),
-                      },
-                    ].filter((seg) => seg.value > 0)
-              }
-            />
-          ) : undefined
+          meQuery.isLoading || (isAdmin && summaryCatalog.query.isLoading)
+            ? { state: "loading", label: t("catalogAdmin.summaryUnit") }
+            : !isAdmin || summaryCatalog.query.isError || summaryCatalog.items.length === 0
+              ? { state: "unavailable", label: t("catalogAdmin.summaryUnit") }
+              : {
+                  state: "ready",
+                  label: t("catalogAdmin.summaryUnit"),
+                  figure: formatCountWithMore(
+                    summaryCatalog.items.length,
+                    summaryCatalog.canLoadMore,
+                    t,
+                  ),
+                  unit: t("catalogAdmin.summaryUnit"),
+                  tone: failedCount > 0 ? "err" : "default",
+                  segments: summaryCatalog.canLoadMore
+                    ? undefined
+                    : [
+                        { tone: "ink", value: readyCount, label: t("catalogAdmin.summaryReady") },
+                        {
+                          tone: "now",
+                          value: pendingCount,
+                          label: t("catalogAdmin.summaryPending"),
+                        },
+                        { tone: "err", value: failedCount, label: t("catalogAdmin.summaryFailed") },
+                      ],
+                }
         }
         actions={
           isAdmin ? (

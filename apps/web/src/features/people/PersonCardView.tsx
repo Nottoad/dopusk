@@ -18,6 +18,7 @@ import {
   EmptyState,
   MoreHorizontalIcon,
   PageHead,
+  PageHeadSkeleton,
   Panel,
   PanelBody,
   PanelFooter,
@@ -25,7 +26,6 @@ import {
   PopoverMenu,
   SkeletonRows,
   StatusBadge,
-  Summary,
   SystemMark,
   type TabItem,
   Tabs,
@@ -783,9 +783,26 @@ export function PersonCardView({ personId, tab, onTabChange }: PersonCardViewPro
     }
   }
 
+  const summaryLabel = t("people.tab.access");
+  const headerClass = isAdminUser ? "person-page-head person-page-head-admin" : "person-page-head";
+
   if (personQuery.isLoading) {
     return (
       <div className="stack">
+        <PageHeadSkeleton
+          className={headerClass}
+          summaryLabel={summaryLabel}
+          titleMark="person"
+          crumbs
+          lead
+          who
+          actions={
+            isAdminUser ||
+            meQuery.data?.person.id === personId ||
+            canRequestForOthers(settingsQuery.data, meQuery.data)
+          }
+          tabs
+        />
         <Panel>
           <SkeletonRows rows={4} />
         </Panel>
@@ -796,6 +813,10 @@ export function PersonCardView({ personId, tab, onTabChange }: PersonCardViewPro
   if (personQuery.isError && !personQuery.data) {
     return (
       <div className="stack">
+        <PageHead
+          title={t("people.title")}
+          summary={{ state: "unavailable", label: summaryLabel }}
+        />
         <Panel>
           <BlockErrorState
             description={getErrorDisplay(personQuery.error, locale).description}
@@ -941,6 +962,7 @@ export function PersonCardView({ personId, tab, onTabChange }: PersonCardViewPro
   return (
     <div className={["stack", isCompact ? "gap-ui-16" : "gap-ui-24"].join(" ")}>
       <PageHead
+        className={headerClass}
         crumbs={
           <>
             <Link to="/people">{t("nav.people")}</Link>
@@ -960,6 +982,7 @@ export function PersonCardView({ personId, tab, onTabChange }: PersonCardViewPro
           </span>
         }
         lead={leadText}
+        reserveLead
         who={
           <>
             <StatusBadge
@@ -974,18 +997,19 @@ export function PersonCardView({ personId, tab, onTabChange }: PersonCardViewPro
           </>
         }
         summary={
-          showSummary ? (
-            <Summary
-              figure={activeGrants.length}
-              unit={selectPlural(activeGrants.length, locale, {
-                one: t("people.accessSummary.unitOne"),
-                other: t("people.accessSummary.unitOther"),
-              })}
-              tone={expiringSoonCount > 0 ? "warn" : "default"}
-              segments={summarySegments}
-              ariaLabel={t("people.tab.access")}
-            />
-          ) : undefined
+          personQuery.isError || !showSummary
+            ? { state: "unavailable", label: summaryLabel }
+            : {
+                state: "ready",
+                label: summaryLabel,
+                figure: activeGrants.length,
+                unit: selectPlural(activeGrants.length, locale, {
+                  one: t("people.accessSummary.unitOne"),
+                  other: t("people.accessSummary.unitOther"),
+                }),
+                tone: expiringSoonCount > 0 ? "warn" : "default",
+                segments: summarySegments,
+              }
         }
         actions={headerActions}
         tabs={

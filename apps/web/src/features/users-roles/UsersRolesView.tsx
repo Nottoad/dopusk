@@ -17,7 +17,6 @@ import {
   SearchIcon,
   SkeletonRows,
   StatusBadge,
-  Summary,
   Tag,
 } from "@dopusk/ui";
 import { useQuery } from "@tanstack/react-query";
@@ -100,6 +99,12 @@ export function UsersRolesView({
     loadAll: blockedOnly,
   });
 
+  const summaryUsers = useInfiniteList({
+    getOptions: (cursor) => adminUsersQueryOptions({ cursor }),
+    getItemKey: getUsersItemKey,
+    enabled: isAdmin && Boolean(normalizedQuery || roleFilter),
+  });
+
   const [grantTarget, setGrantTarget] = useState<AdminUser | null>(null);
   const [revokeTarget, setRevokeTarget] = useState<AdminUser | null>(null);
   const [roleChange, setRoleChange] = useState<AdminRoleChange | null>(null);
@@ -120,6 +125,7 @@ export function UsersRolesView({
     () => sortedUsers.filter((user) => user.role === "admin").length,
     [sortedUsers],
   );
+
   const regularCount = sortedUsers.length - adminsCount;
 
   const isOnlyOneAdmin =
@@ -436,19 +442,23 @@ export function UsersRolesView({
     </tr>
   );
 
-  const summaryUnit = selectPlural(sortedUsers.length, locale, {
+  const summaryLabel = t("users.summary.aria");
+  const userCount = summaryUsers.items.length;
+  const summaryAdmins = summaryUsers.items.filter((user) => user.role === "admin").length;
+  const summaryRegular = userCount - summaryAdmins;
+  const summaryUnit = selectPlural(userCount, locale, {
     one: t("users.summary.unitOne"),
     few: t("users.summary.unitFew"),
     many: t("users.summary.unitOther"),
     other: t("users.summary.unitOther"),
   });
-  const summaryAdminsLabel = selectPlural(adminsCount, locale, {
+  const summaryAdminsLabel = selectPlural(summaryAdmins, locale, {
     one: t("users.summary.adminsOne"),
     few: t("users.summary.adminsFew"),
     many: t("users.summary.adminsOther"),
     other: t("users.summary.adminsOther"),
   });
-  const summaryRegularLabel = selectPlural(regularCount, locale, {
+  const summaryRegularLabel = selectPlural(summaryRegular, locale, {
     one: t("users.summary.regularOne"),
     few: t("users.summary.regularFew"),
     many: t("users.summary.regularOther"),
@@ -461,31 +471,22 @@ export function UsersRolesView({
         title={t("users.title")}
         lead={t("users.lead")}
         summary={
-          !hasActiveFilter && sortedUsers.length > 0 ? (
-            <Summary
-              ariaLabel={t("users.summary.aria")}
-              figure={formatCountWithMore(sortedUsers.length, canLoadMore, t)}
-              unit={summaryUnit}
-              segments={
-                canLoadMore
-                  ? []
-                  : [
-                      ...(adminsCount > 0
-                        ? [{ tone: "ink" as const, value: adminsCount, label: summaryAdminsLabel }]
-                        : []),
-                      ...(regularCount > 0
-                        ? [
-                            {
-                              tone: "neutral" as const,
-                              value: regularCount,
-                              label: summaryRegularLabel,
-                            },
-                          ]
-                        : []),
-                    ]
-              }
-            />
-          ) : undefined
+          meQuery.isLoading || summaryUsers.query.isLoading
+            ? { state: "loading", label: summaryLabel }
+            : !isAdmin || summaryUsers.query.isError || userCount === 0
+              ? { state: "unavailable", label: summaryLabel }
+              : {
+                  state: "ready",
+                  label: summaryLabel,
+                  figure: formatCountWithMore(userCount, summaryUsers.canLoadMore, t),
+                  unit: summaryUnit,
+                  segments: summaryUsers.canLoadMore
+                    ? undefined
+                    : [
+                        { tone: "ink", value: summaryAdmins, label: summaryAdminsLabel },
+                        { tone: "neutral", value: summaryRegular, label: summaryRegularLabel },
+                      ],
+                }
         }
       />
 

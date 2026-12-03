@@ -118,31 +118,7 @@ services:
 
 configs:
   dopusk-config:
-    content: |
-      env: production
-      app:
-        baseUrl: "${DOPUSK_APP_URL:?}"
-      auth:
-        issuer: "${DOPUSK_KEYCLOAK_URL:?}/realms/${DOPUSK_KEYCLOAK_REALM:?}"
-        clientId: "${DOPUSK_OIDC_CLIENT_ID:?}"
-        identitySystem: keycloak
-      systems:
-        - code: keycloak
-          name: Keycloak
-          type: keycloak
-          connection:
-            baseUrl: "${DOPUSK_KEYCLOAK_URL:?}"
-            realm: "${DOPUSK_KEYCLOAK_REALM:?}"
-            clientId: "${DOPUSK_KEYCLOAK_CLIENT_ID:?}"
-          secrets:
-            clientSecretEnv: DOPUSK_KEYCLOAK_CLIENT_SECRET
-        - code: gitlab
-          name: GitLab
-          type: gitlab
-          connection:
-            baseUrl: "${DOPUSK_GITLAB_URL:?}"
-          secrets:
-            tokenEnv: GITLAB_ADMIN_TOKEN
+    file: ./config.yaml
   app-role-init:
     # A psql variable is quoted by psql itself; spliced into the SQL, a password with a quote
     # fails the statement and the server logs it with the password.

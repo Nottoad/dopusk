@@ -67,18 +67,26 @@ export function ConnectionCheckStatus({
             .join(", "),
         })
       : undefined;
-  const warnings = check?.warnings.length
-    ? t("reason.check.warnings", {
-        details: check.warnings
-          .map((code) => getReasonText(locale, "checkWarning", code))
-          .join(", "),
-      })
-    : undefined;
+  const warnings = (check?.warnings ?? []).map((code) => ({
+    code,
+    text: getReasonText(locale, "checkWarning", code),
+  }));
 
-  if (compact) return [label, summary, permissions, warnings].filter(Boolean).join(" · ");
+  if (compact) {
+    return (
+      <>
+        {[label, summary, permissions].filter(Boolean).join(" · ")}
+        {warnings.map(({ code, text }) => (
+          <span key={code} className="cut block" title={text}>
+            {text}
+          </span>
+        ))}
+      </>
+    );
+  }
 
   return (
-    <div className="col gap-1">
+    <div className="col gap-1 max-w-52">
       <div className="row flex-wrap gap-2">
         <StatusBadge
           label={label}
@@ -88,7 +96,16 @@ export function ConnectionCheckStatus({
         {summary ? <span className={ok ? "sm mu mono" : "sm mu"}>{summary}</span> : null}
       </div>
       {permissions ? <span className="sm mu">{permissions}</span> : null}
-      {warnings ? <span className="sm mu">{warnings}</span> : null}
+      {warnings.length > 0 ? (
+        // One line per warning: the grid keeps them from widening the column's minimum.
+        <div className="cell-cut gap-1">
+          {warnings.map(({ code, text }) => (
+            <span key={code} className="sm mu cut" title={text}>
+              {text}
+            </span>
+          ))}
+        </div>
+      ) : null}
     </div>
   );
 }

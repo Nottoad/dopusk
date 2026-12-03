@@ -110,18 +110,19 @@ export {
   SidePanel,
   type SidePanelProps,
 } from "./components/SidePanel";
+export { Skeleton } from "./components/Skeleton";
+export { Summary, type SummaryProps, type SummarySegment } from "./components/Summary";
 export {
   Banner,
   GroupHeader,
   PageHead,
+  PageHeadSkeleton,
+  type PageHeadSkeletonProps,
   Panel,
   PanelBody,
   PanelFooter,
   PanelHeader,
-  Skeleton,
   SkeletonRows,
-  Summary,
-  type SummarySegment,
   TermBar,
 } from "./components/Surface";
 export {

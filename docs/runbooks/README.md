@@ -42,4 +42,4 @@ kubectl -n dopusk exec deploy/dopusk-api -- dopusk admin reactivate <login>
 - `dopusk_secret_expiry_days` — days remaining until `secretExpiresAt` (or GitLab token expiry); `dopusk_secret_expiry_date_missing` is `1` when the date is unset.
 - `dopusk_open_drift` — open drift items per target system and `kind` (`DopuskNewDrift` warns on growth; `DopuskOpenDriftRemaining` is `info` while drift remains open).
 - `dopusk_notifications_sent_total`, `dopusk_notifications_failed_total` — delivered and failed notifications by `event`, `channel` and `adapter`; email is `channel="email"`, `adapter="smtp"`.
-- `DOPUSK_RECONCILE_CEILING=observe|off` — emergency global reconciliation override (`reconcileCeiling` in Helm values). Lowers every system's effective ceiling without editing each system entry.
+- `DOPUSK_RECONCILE_CEILING=observe|off` — emergency global reconciliation override (`reconcileCeiling` in Helm values). Lowers every system's effective ceiling without editing each system entry. Both settings close expired grants locally and leave target-system membership in place. `off` also disables reconciliation.

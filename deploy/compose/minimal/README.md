@@ -1,6 +1,6 @@
 # dopusk minimal deployment
 
-Docker Compose project for one host: PostgreSQL 18, a one-shot `migrate`, `api` and `worker`, all from one image. Addresses and secrets come from a single `.env` file; the configuration file of dopusk and the database init script are defined inside [`compose.yaml`](compose.yaml). The processes and their secrets are the ones of the Helm chart ([docs/INSTALL.md](../../../docs/INSTALL.md)); for Kubernetes use the chart.
+Docker Compose project for one host with PostgreSQL 18 and one dopusk image for `migrate`, `api` and `worker`. Set the image version, host port, bootstrap administrator and secrets in `.env`. Set public URLs and client IDs in `config.yaml`. The processes and their secrets are the ones of the Helm chart ([docs/INSTALL.md](../../../docs/INSTALL.md)).
 
 ## Prerequisites
 
@@ -11,9 +11,10 @@ Docker Compose project for one host: PostgreSQL 18, a one-shot `migrate`, `api` 
 
 ## Start
 
-1. Copy `.env.example` to `.env`, run `chmod 600 .env` and replace every placeholder. Generate the secrets with the `openssl rand` commands named there. Keep `.env` out of git.
-2. Validate: `docker compose config -q` exits with `0` when every variable is set; a missing or empty one fails it with its name.
-3. Start: `docker compose up -d`. Compose pulls the images, starts PostgreSQL, runs `migrate` (schema, queues, the first administrator) and starts `api` and `worker` once `migrate` has exited with `0`.
+1. Copy `.env.example` to `.env`, run `chmod 600 .env` and replace every placeholder. Generate the secrets with the `openssl rand` commands named there.
+2. Run `install -m 644 config.example.yaml config.yaml`. Set the panel URL, Keycloak issuer, realm and client IDs, and GitLab URL in `config.yaml`. Keep secret values in `.env`.
+3. Run `docker compose config -q` to check the Compose model and required variables.
+4. Run `docker compose up -d`. Compose pulls the images, starts PostgreSQL and runs `migrate`, which validates `config.yaml` and prepares the schema, queues and first administrator. Once `migrate` exits with `0`, Compose starts `api` and `worker`.
 
 `migrate`, `api` and `worker` run with a read-only root filesystem, a `tmpfs` at `/tmp`, no Linux capabilities and `no-new-privileges`, like the pods of the chart.
 
@@ -23,27 +24,32 @@ The two database passwords are applied on the first start only. Changing one in 
 
 ## Check
 
-- `docker compose ps`: `postgres`, `api` and `worker` are `healthy`, `migrate` has exited with `0`. `docker compose logs migrate` shows a failed migration.
-- `curl -fsS http://127.0.0.1:3000/readyz` returns `200`.
+- `docker compose ps -a` shows `postgres`, `api` and `worker` as `healthy` and `migrate` as `Exited (0)`. `docker compose logs migrate` shows a failed migration.
+- `curl -fsS http://127.0.0.1:3000/readyz` returns HTTP `200`. Use the value of `DOPUSK_HTTP_PORT` if you changed it.
 - In the panel, "Check connection" of Keycloak and of GitLab is green and a snapshot arrives.
 
 ## First sign-in
 
-1. Open `DOPUSK_APP_URL` and sign in through Keycloak as the user whose verified email equals `DOPUSK_BOOTSTRAP_ADMIN`: while the system has no administrator, this user receives the `admin` role.
+1. Open the public address set in `app.baseUrl` and sign in through Keycloak as the user whose verified email equals `DOPUSK_BOOTSTRAP_ADMIN`: while the system has no administrator, this user receives the `admin` role.
 2. Continue with [docs/INSTALL.md, step 8](../../../docs/INSTALL.md#8-first-sign-in): the second administrator, the deny permission of the service client and the sign-in mode.
 
 The emergency commands run with `docker compose exec api dopusk admin <command>` ([docs/INSTALL.md](../../../docs/INSTALL.md#emergency-commands)).
 
 ## TLS
 
-TLS is terminated in front of dopusk. `api` serves plain HTTP on `127.0.0.1:3000` of the host and nothing else is published: the reverse proxy on the host holds the certificate and forwards `DOPUSK_APP_URL` to that port. `DOPUSK_APP_URL` is the public `https://` address; links in notifications and the redirect URI of the sign-in client (`{DOPUSK_APP_URL}/api/auth/callback/keycloak`) are built from it. Do not publish the port of `api` on other interfaces.
+The reverse proxy on the host holds the TLS certificate and forwards requests to `api` over plain HTTP at `127.0.0.1:3000` (or `DOPUSK_HTTP_PORT`). Set `app.baseUrl` to the public `https://` address in `config.yaml`. dopusk uses that address for notification links and the sign-in redirect URI (`{app.baseUrl}/api/auth/callback/keycloak`). Keep the port of `api` bound to loopback.
 
 ## Upgrade
 
 1. Take a backup ([Backup](#backup)).
-2. Set the new `DOPUSK_VERSION` in `.env`.
+2. Set the new `DOPUSK_VERSION` in `.env`. When upgrading from a Compose file with inline dopusk configuration, create `config.yaml` as described in [Start](#start) and copy the corresponding URLs, realm and client IDs from the old `.env` into it.
 3. `docker compose up -d`: `api` and `worker` are stopped and recreated on the new image, and `migrate` runs on it before they start; the panel is down until then. `migrate` validates the configuration (including `systems[].connection`) before running migrations, so a refused configuration leaves the database untouched. If `migrate` fails, they stay stopped (`created` in `docker compose ps`, the reason in `docker compose logs migrate`; `worker` also refuses to start and exits on a schema older than its migrations, and its `/healthz` returns `503` if the queue stops while running).
-4. To roll back, set the previous `DOPUSK_VERSION` in `.env` and run `docker compose up -d` again. If the failed migration changed the schema or data written by the new version must be undone, restore the pre-upgrade backup first by following [database-restore.md](../../../docs/runbooks/database-restore.md).
+
+## Rollback
+
+Set the previous `DOPUSK_VERSION` in `.env` and use the configuration for that release. Follow the restore steps in [Backup](#backup) with the backup taken before the upgrade.
+
+Run `docker compose up -d` without restoring the database only if the release notes explicitly say `Rollback without restore: yes` for the previous release. This requires that the upgrade added no dopusk migrations and left the pg-boss schema unchanged.
 
 ## Backup
 
@@ -57,4 +63,4 @@ Restore by following [database-restore.md](../../../docs/runbooks/database-resto
 
 ## Configuration
 
-The configuration file of dopusk is the `content` of `dopusk-config` in `compose.yaml`; the keys are in the [settings reference](../../../docs/INSTALL.md#settings-reference). By default no notification channel is configured and every system reconciles in `observe`; add `notify`, `secretExpiresAt`, `forbiddenRoles` or the GitLab `scope` there.
+Edit `config.yaml` beside `compose.yaml`. See the [settings reference](../../../docs/INSTALL.md#settings-reference) for the available keys. By default no notification channel is configured and every system reconciles in `observe`; add `notify`, `secretExpiresAt`, `forbiddenRoles` or the GitLab `scope` there.

@@ -145,16 +145,19 @@ stateDiagram-v2
 
     pending --> active : sync_grant provisioned membership
     pending --> failed : retries exhausted or permanent error
-    pending --> revoking : early revoke, offboarding, or expired before sync / enqueue revoke
+    pending --> revoking : early revoke, offboarding, or expired before sync in enforce / enqueue revoke
+    pending --> revoked : expired before sync in observe or off / close locally
 
     failed --> pending : admin retry / enqueue sync_grant
     failed --> revoking : admin close or offboarding / enqueue revoke
 
-    active --> active : extension approved, level changed by connector, expiry reminder, or missing-drift re-grant
-    active --> revoking : expired, manual revoke, holder giveUp, or offboarding / enqueue revoke
+    active --> active : extension approved (expires_at updated), level changed by connector, expiry reminder, or missing-drift re-grant
+    active --> revoking : expired in enforce, manual revoke, holder giveUp, or offboarding / enqueue revoke
+    active --> revoked : expired in observe or off / close locally
 
     revoking --> revoking : connector retryable error / retry with backoff
     revoking --> revoked : connector revoked membership or account absent
+    revoking --> revoked : queued expiry revocation executes in observe or off / close locally
 
     revoked --> [*]
 ```
@@ -164,10 +167,10 @@ stateDiagram-v2
 ## 4. Reliability Guarantees
 
 - **Transactional outbox.** State mutations, `audit_event`, `notification`, and `pg-boss` job enqueue (`apiBoss.send(name, data, { db: fromKysely(trx) })`) execute in one Kysely transaction ([ADR-0001](adr/0001-better-auth-and-pg-boss.md)). `outbox_task` is the durable log and result table for `202 { taskId }` -> `GET /api/tasks/:id` polling. Uniqueness on `idempotency_key` applies only while `status = 'queued'`, so completed or failed tasks can be retried cleanly.
-- **Convergent `sync_grant` and lock-guarded `ensure_account`.** `sync_grant` locks the `access_grant` row (`FOR UPDATE`) and converges external state to the DB status (`pending` -> grant; `active` -> re-grant / update expiry; `revoking` -> revoke, or mark `revoked` if the external account does not exist). If the holder is disabled, `pending`/`active` grants switch to `revoking` (`offboarding`) instead of granting; if a `pending` grant's `expires_at` passed before execution, it switches to `revoking` (`expired`) and cancels the item (`term_passed`). `ensure_account` checks `person.status` under lock so an in-flight onboarding never creates an account after offboarding.
-- **Level changes and withdrawal.** A per-grant advisory lock orders connector writes. The level worker releases its initial grant row lock before connector I/O so a concurrent revocation can commit. It rechecks the grant and item under the row lock before writing the new level. Revocation, expiry and offboarding cancel open changes.
+- **Convergent `sync_grant` and lock-guarded `ensure_account`.** `sync_grant` locks the `access_grant` row (`FOR UPDATE`) and converges external state to the DB status (`pending` -> grant; `active` -> re-grant / update expiry; `revoking` -> revoke, or mark `revoked` if the external account does not exist). If the holder is disabled, `pending`/`active` grants switch to `revoking` (`offboarding`) instead of granting. If a `pending` grant expires before execution, `sync_grant` applies the expiry rules below and cancels the item (`term_passed`). `ensure_account` checks `person.status` under lock so an in-flight onboarding never creates an account after offboarding.
+- **Level changes and withdrawal.** A per-grant advisory lock orders connector writes. The level worker releases its initial grant row lock before connector I/O so a concurrent revocation can commit. It rechecks the grant and item under the row lock before writing the new level. Revocation, expiry and offboarding cancel open changes. An expiry detected by the level worker follows the same effective-mode rules as scheduled expiry.
 - **Retries and error classification.** `retryable` connector errors retry with exponential backoff (up to 10 retries, `outbox.retryLimit`; delay from 30s to 10m, `outbox.retryDelay` and `outbox.retryDelayMax`) before marking `failed` and notifying admins; `permanent` errors fail immediately without retries.
-- **Strict expiry.** Scheduled expiry checks run every 5 minutes (configurable) and revoke expired grants without confirmation. Perpetual grants (`expires_at IS NULL`) are revoked only manually, by holder `giveUp`, or by offboarding (reconciliation never revokes grants in `dopusk`).
+- **Strict expiry.** Scheduled expiry checks run every 5 minutes (configurable). Expiry revokes membership through the connector only in effective `enforce` mode. In `observe` and `off`, dopusk closes expired grants locally. The same rule applies when a pending grant expires before sync or a queued expiry revocation executes. In `observe`, the next reconciliation reports any remaining membership as extra access. In `off`, reconciliation is disabled for the entitlement. Perpetual grants (`expires_at IS NULL`) are revoked only manually, by holder `giveUp`, or by offboarding (reconciliation never revokes grants in `dopusk`).
 - **At-least-once email and deduped notifications.** `notification.dedupe_key` prevents duplicate notifications after restarts. When `notify.email.enabled` is true, participant emails are written in the same transaction as the domain change and sent by `worker`: people without an email or not `active` receive none, shared lowercase mailboxes collapse to one email, panel visibility (`canPersonSee`) is re-checked at send time, and SMTP delivery is at-least-once (preserving `Message-ID` on crash recovery). SMTP `4xx`/network/timeout errors retry; `5xx`/auth errors fail as `permanent`, recording only the error class and reply code (never raw server responses).
   - `request.submitted` -> `author` only (email-only event; never sent to a channel)
   - `request.for_recipient` -> `beneficiary` (when submitted for another person)

@@ -17,10 +17,12 @@ import {
   grantsMineResponseSchema,
   importGroupsPreviewResponseSchema,
   importMembersPreviewResponseSchema,
+  type Locale,
   meResponseSchema,
   metricsReportResponseSchema,
   mySessionsResponseSchema,
   onboardingCheckResponseSchema,
+  type PersonSummary,
   peopleListResponseSchema,
   personCardSchema,
   ROUTES,
@@ -39,7 +41,7 @@ import { getResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { z } from "zod";
 import { chooseDemoPersona, DEMO_PERSONAS, type DemoPersona } from "../../src/features/demo/demo";
-import { browserMockHandlers } from "../../src/mocks/registry";
+import { demoMockHandlers } from "../../src/mocks/registry";
 
 type GetRouteKey = {
   [K in RouteKey]: (typeof ROUTES)[K]["method"] extends "GET" ? K : never;
@@ -90,7 +92,7 @@ const TASK_ID = 901;
 
 async function call(path: string, init?: RequestInit): Promise<{ status: number; body: unknown }> {
   const response = await getResponse(
-    browserMockHandlers,
+    demoMockHandlers,
     new Request(`http://localhost${path}`, init),
   );
   if (!response) throw new Error(`No browser mock answers ${init?.method ?? "GET"} ${path}`);
@@ -98,9 +100,9 @@ async function call(path: string, init?: RequestInit): Promise<{ status: number;
 }
 
 /** The demo opens signed out; the persona button stores the persona and signs in. */
-async function signInAs(persona: DemoPersona): Promise<void> {
+async function signInAs(persona: DemoPersona, locale: Locale): Promise<void> {
   expect((await call("/api/me")).status).toBe(401);
-  chooseDemoPersona(persona, "en");
+  chooseDemoPersona(persona, locale);
   const signIn = await call("/api/auth/sign-in/social", {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -183,13 +185,121 @@ afterEach(() => {
 });
 
 describe("browser mocks shipped in the demo", () => {
-  it.each(DEMO_PERSONAS)(
-    "answer every GET route with contract data once signed in as the %s",
-    async (persona) => {
-      await signInAs(persona);
+  const localizedPersonas = DEMO_PERSONAS.flatMap((persona) =>
+    (["en", "ru"] as const).map((locale) => [persona, locale] as const),
+  );
+
+  it.each(localizedPersonas)(
+    "answer every GET route with contract data signed in as %s in %s",
+    async (persona, locale) => {
+      await signInAs(persona, locale);
       const me = meResponseSchema.parse((await call("/api/me")).body);
       expect({ role: me.role, owner: me.owns.length > 0 }).toEqual(EXPECTED_PROFILE[persona]);
       expect(await contractViolations()).toEqual([]);
+    },
+  );
+
+  it("serves built-in system marks throughout the catalog and systems list", async () => {
+    await signInAs("admin", "en");
+    const catalog = catalogListResponseSchema.parse((await call("/api/catalog")).body);
+    const systems = adminSystemsListResponseSchema.parse((await call("/api/admin/systems")).body);
+    for (const { system } of catalog.items) {
+      expect(system.iconAt).toBeUndefined();
+      const configured = systems.items.find(({ code }) => code === system.code);
+      if (configured) expect(system.mark).toEqual(configured.mark);
+    }
+    for (const system of systems.items) {
+      expect(system.iconAt).toBeUndefined();
+      const icon = new Request(`http://localhost/api/systems/${system.code}/icon`);
+      expect(await getResponse(demoMockHandlers, icon)).toBeUndefined();
+    }
+  });
+
+  it("uses the profile locale and the same identity in people, requests and users", async () => {
+    await signInAs("admin", "en");
+
+    async function expectPerson(
+      query: string,
+      expected: Pick<PersonSummary, "fullName" | "login" | "title" | "team">,
+    ) {
+      const me = meResponseSchema.parse((await call("/api/me")).body);
+      expect(me.person).toMatchObject(expected);
+      const search = `?q=${encodeURIComponent(query)}`;
+      const person = await first(`/api/people${search}`, peopleListResponseSchema);
+      expect(person).toMatchObject(me.person);
+
+      const requests = requestsListResponseSchema.parse(
+        (await call(`/api/requests${search}`)).body,
+      );
+      expect(
+        requests.items.some(({ author, beneficiary }) =>
+          [author, beneficiary].some(
+            ({ id, fullName, login, team, title }) =>
+              id === person.id &&
+              fullName === person.fullName &&
+              login === person.login &&
+              team === person.team &&
+              title === person.title,
+          ),
+        ),
+      ).toBe(true);
+
+      const user = await first(`/api/admin/users${search}`, adminUsersListResponseSchema);
+      expect(user.name).toBe(person.fullName);
+      expect(user.person).toMatchObject(me.person);
+    }
+
+    await expectPerson("Christofi", {
+      fullName: "Leni Christofi",
+      login: "leni.christofi",
+      team: "Platform",
+      title: "Staff Engineer",
+    });
+    expect(
+      await call("/api/me", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ locale: "ru" }),
+      }),
+    ).toMatchObject({ status: 200 });
+    await expectPerson("Соколова", {
+      fullName: "Елена Соколова",
+      login: "elena.sokolova",
+      team: "Платформа",
+      title: "Ведущий инженер",
+    });
+  });
+
+  it("links a request participant to the matching person card", async () => {
+    await signInAs("admin", "en");
+    const request = await first("/api/requests?q=andreo", requestsListResponseSchema);
+    const participant = [request.author, request.beneficiary].find(
+      (person) => person.login === "nikos.andreou",
+    );
+    expect(participant).toBeDefined();
+    const card = personCardSchema.parse((await call(`/api/people/${participant?.id}`)).body);
+    expect(card.person).toMatchObject(participant ?? {});
+  });
+
+  it.each([
+    ["en", "Theo Georgiou", "theo.georgiou"],
+    ["ru", "Олег Кузнецов", "oleg.kuznetsov"],
+  ] as const)(
+    "shows the localized approver in audit details in %s",
+    async (locale, fullName, login) => {
+      await signInAs("admin", locale);
+      const approver = personCardSchema.parse((await call("/api/people/2")).body).person;
+      expect(approver).toMatchObject({ fullName, login });
+
+      const audit = auditListResponseSchema.parse((await call("/api/audit")).body);
+      const approvalEvents = audit.items.filter(
+        ({ details }) => typeof details.approvedBy === "string",
+      );
+      expect(approvalEvents.length).toBeGreaterThan(0);
+      for (const { details } of approvalEvents) {
+        expect(details.approvedBy).toBe(approver.fullName);
+      }
+      expect(approvalEvents.some(({ actorLogin }) => actorLogin === approver.login)).toBe(true);
     },
   );
 });

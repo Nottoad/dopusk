@@ -2,6 +2,7 @@ import { AUDIT_ACTION, AUDIT_OBJECT_TYPE, type AuditEvent } from "@dopusk/contra
 import { createAuditEvent } from "@dopusk/contract/testing";
 import { HttpResponse, http } from "msw";
 import { getMockScenario } from "./controller";
+import { matchesMockPersonSearch } from "./demoPeople";
 
 const CORR_CHAIN_ACCESS_214 = "00000000-0000-4000-8000-000000000214";
 const CORR_CHAIN_FAIL_215 = "00000000-0000-4000-8000-000000000215";
@@ -396,12 +397,11 @@ export function createAuditMockHandlers(events: readonly AuditEvent[] = MOCK_AUD
         if (fromMs !== null && ts < fromMs) return false;
         if (toMs !== null && ts > toMs) return false;
         if (actorParam) {
-          const matchesLogin = event.actorLogin.toLowerCase().includes(actorParam);
           const actorName =
-            typeof event.details.actorName === "string"
-              ? event.details.actorName.toLowerCase()
-              : "";
-          if (!matchesLogin && !actorName.includes(actorParam)) return false;
+            typeof event.details.actorName === "string" ? event.details.actorName : undefined;
+          if (!matchesMockPersonSearch(actorParam, { actorLogin: event.actorLogin, actorName })) {
+            return false;
+          }
         }
         if (actorKindParam && event.actorKind !== actorKindParam) return false;
         if (actionParam && event.action !== actionParam) return false;

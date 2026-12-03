@@ -79,20 +79,6 @@ export function ApprovalsQueueTable({
             onCheckedChange={onToggleAll}
           />
         ),
-        cell: ({ row }) => {
-          const item = row.original;
-          if (isOwnApprovalItem(item, me)) {
-            return null;
-          }
-          return (
-            <TableCheckbox
-              ariaLabel={t("approvals.selectItem", { resource: item.entitlement.name })}
-              checked={selectedIds.has(item.itemId)}
-              disabled={bulkBusy || pendingItemIds.has(item.itemId)}
-              onCheckedChange={(checked) => onToggleItem(item.itemId, checked)}
-            />
-          );
-        },
       }),
       columnHelper.display({
         id: "access",
@@ -124,13 +110,9 @@ export function ApprovalsQueueTable({
                 />
                 <div className="col flex-1 min-w-0">
                   <div className="row gap-ui-8 min-w-0">
-                    <Link
-                      to={`/requests/${item.requestId}` as "/"}
-                      className={own ? "b mu cut row-link" : "b cut row-link"}
-                      title={entitlement.name}
-                    >
+                    <span className={own ? "b mu cut" : "b cut"} title={entitlement.name}>
                       {entitlement.name}
-                    </Link>
+                    </span>
                     {entitlement.approvalClass === "privileged" ? (
                       <Tag>{t("common.privileged")}</Tag>
                     ) : null}
@@ -258,11 +240,9 @@ export function ApprovalsQueueTable({
       someSelected,
       actionableItems.length,
       bulkBusy,
-      selectedIds,
       pendingItemIds,
       selectionMode,
       onToggleAll,
-      onToggleItem,
       onApprove,
       onReject,
     ],
@@ -379,7 +359,7 @@ export function ApprovalsQueueTable({
                         <div className="row whitespace-nowrap gap-ui-8 flex-none">
                           <Link
                             to={`/requests/${group.requestId}` as "/"}
-                            className="nom"
+                            className="nom underline"
                             aria-label={`${t("approvals.requestLinkAria")} ${requestNo}`}
                           >
                             {locale === "ru" ? "№\u00a0" : "#"}
@@ -400,12 +380,45 @@ export function ApprovalsQueueTable({
                   const tableRow = rowsByItemId.get(item.itemId);
                   if (!tableRow) return null;
                   const own = isOwnApprovalItem(item, me);
+                  const selectable = !own && !bulkBusy && !pendingItemIds.has(item.itemId);
+                  const toggleSelection = () =>
+                    onToggleItem(item.itemId, !selectedIds.has(item.itemId));
                   return (
                     <tr
                       key={tableRow.id}
                       data-item-id={item.itemId}
                       tabIndex={-1}
-                      className={own ? "mu" : undefined}
+                      className={own ? "mu" : selectable ? "cursor-pointer" : undefined}
+                      onClick={(event) => {
+                        const { target, currentTarget } = event;
+                        if (
+                          !selectable ||
+                          event.defaultPrevented ||
+                          !(target instanceof Element) ||
+                          !currentTarget.contains(target) ||
+                          target.closest('a, button, input, [role="checkbox"]')
+                        ) {
+                          return;
+                        }
+                        currentTarget
+                          .querySelector<HTMLElement>('[role="checkbox"]')
+                          ?.focus({ preventScroll: true });
+                        toggleSelection();
+                      }}
+                      onKeyDown={(event) => {
+                        if (!selectable || event.defaultPrevented) return;
+                        const { target, currentTarget, key } = event;
+                        const rowFocused = target === currentTarget;
+                        const checkboxFocused =
+                          target instanceof Element && target.matches('[role="checkbox"]');
+                        if (
+                          (key === "Enter" && (rowFocused || checkboxFocused)) ||
+                          (key === " " && rowFocused)
+                        ) {
+                          event.preventDefault();
+                          if (!event.repeat) toggleSelection();
+                        }
+                      }}
                     >
                       {tableRow.getAllCells().map((cell) => {
                         const meta = columnMeta[cell.column.id];
@@ -421,7 +434,20 @@ export function ApprovalsQueueTable({
                             className={cell.column.id === "access" ? "col-main" : cls}
                             data-label={meta?.label}
                           >
-                            <table.FlexRender cell={cell} />
+                            {cell.column.id === "select" ? (
+                              own ? null : (
+                                <TableCheckbox
+                                  ariaLabel={t("approvals.selectItem", {
+                                    resource: item.entitlement.name,
+                                  })}
+                                  checked={selectedIds.has(item.itemId)}
+                                  disabled={!selectable}
+                                  onCheckedChange={(checked) => onToggleItem(item.itemId, checked)}
+                                />
+                              )
+                            ) : (
+                              <table.FlexRender cell={cell} />
+                            )}
                             {cell.column.id === "access" ? (
                               <TableMeta
                                 low={[

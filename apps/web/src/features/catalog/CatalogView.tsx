@@ -58,6 +58,7 @@ export interface CatalogViewSearchState {
   for?: number;
   panel?: "cart" | "holders";
   holdersId?: number;
+  items?: number[];
 }
 
 interface CatalogPickerProps {
@@ -132,11 +133,17 @@ export function CatalogView({
   );
 
   const me = meQuery.data;
+  const userId = me?.person.id;
   const effectiveSettings = settingsQuery.data;
   const requestForOthers = canRequestForOthers(effectiveSettings, me);
   const systems = systemsQuery.data?.items ?? [];
 
-  const { draft, updateDraft, clearDraft } = useRequestDraft(me?.person.id);
+  const { draft, updateDraft, clearDraft } = useRequestDraft(userId);
+  const [draftUserId, setDraftUserId] = useState(userId);
+  // The draft hook restores storage in an effect when the signed-in user changes.
+  useEffect(() => {
+    setDraftUserId(userId);
+  }, [userId]);
   const [recipientResetNotice, setRecipientResetNotice] = useState(false);
   const [searchInput, setSearchInput] = useState(search.q ?? "");
   const [groupMode, setGroupMode] = useState<CatalogGroupMode>(() =>
@@ -175,7 +182,7 @@ export function CatalogView({
 
   // Sync ?for=<id> entry from a person's page into draft when permitted.
   useEffect(() => {
-    if (picker || !me || !effectiveSettings) return;
+    if (picker || !me || draftUserId !== me.person.id || !effectiveSettings) return;
 
     if (!requestForOthers) {
       if (draft.recipientMode === "other" || draft.recipient !== null) {
@@ -234,21 +241,17 @@ export function CatalogView({
     requestForOthers,
     search.for,
     urlForPersonQuery.data,
+    draftUserId,
     draft.recipientMode,
     draft.recipient,
     updateDraft,
     onUpdateSearch,
   ]);
 
-  const activeRecipientId =
-    !picker && requestForOthers && draft.recipientMode === "other" && draft.recipient
-      ? draft.recipient.id
-      : undefined;
-
-  const activeRecipientName =
-    !picker && requestForOthers && draft.recipientMode === "other" && draft.recipient
-      ? draft.recipient.fullName
-      : me?.person.fullName;
+  const activeRecipient =
+    !picker && requestForOthers && draft.recipientMode === "other" ? draft.recipient : null;
+  const activeRecipientId = activeRecipient?.id;
+  const activeRecipientName = activeRecipient?.fullName ?? me?.person.fullName;
 
   const listQueryParams = useMemo(
     () => ({
@@ -259,6 +262,7 @@ export function CatalogView({
     [search.q, search.system, activeRecipientId],
   );
 
+  const hasServerFilters = Boolean(listQueryParams.q || listQueryParams.system);
   const getCatalogItemKey = useCallback((item: CatalogItem) => item.id, []);
   const {
     query: catalogQuery,
@@ -269,6 +273,23 @@ export function CatalogView({
     getItemKey: getCatalogItemKey,
     loadAll: Boolean(search.hideOwned),
   });
+  const summaryCatalog = useInfiniteList({
+    getOptions: (cursor) => catalogListQueryOptions({ for: activeRecipientId, cursor }),
+    getItemKey: getCatalogItemKey,
+    enabled: hasServerFilters,
+  });
+
+  const requestAgainIds = search.items;
+  const draftRecipientId = draft.recipientMode === "me" ? userId : activeRecipientId;
+  const requestAgainRecipientReady =
+    userId !== undefined &&
+    draftUserId === userId &&
+    settingsQuery.isSuccess &&
+    (!requestForOthers ||
+      (draftRecipientId !== undefined &&
+        (search.for === undefined || search.for === draftRecipientId)));
+  const canReconcile =
+    !picker && (requestAgainIds?.length ? requestAgainRecipientReady : draft.items.length > 0);
 
   // The draft check loads every page, so it keeps a cache entry apart from the visible list.
   const { query: reconciliationQuery, items: reconciliationItems } = useInfiniteList({
@@ -283,21 +304,22 @@ export function CatalogView({
       };
     },
     getItemKey: getCatalogItemKey,
-    enabled: Boolean(!picker && draft.items.length > 0),
+    enabled: canReconcile,
     loadAll: true,
   });
 
   const catalogItemsById = useMemo(() => {
     const map = new Map<number, CatalogItem>();
-    if (!reconciliationQuery.isPlaceholderData) {
+    if (canReconcile && !reconciliationQuery.isPlaceholderData) {
       for (const item of reconciliationItems) {
         map.set(item.id, item);
       }
     }
     return map;
-  }, [reconciliationItems, reconciliationQuery.isPlaceholderData]);
+  }, [canReconcile, reconciliationItems, reconciliationQuery.isPlaceholderData]);
 
   const catalogReconciledLoaded =
+    canReconcile &&
     reconciliationQuery.isSuccess &&
     !reconciliationQuery.isPlaceholderData &&
     !reconciliationQuery.hasNextPage &&
@@ -335,6 +357,61 @@ export function CatalogView({
       onUpdateSearch((prev) => ({ ...prev, panel: "cart", holdersId: undefined }));
     }
   };
+
+  // "Request again" arrives as ?items=<ids>: the items the recipient can still request join the draft,
+  // then step 1 opens.
+  const requestAgainKey = requestAgainIds?.join(",");
+  const handledRequestAgainRef = useRef<string | undefined>(undefined);
+  // Step 1 must not move on with the draft as it was before the refill.
+  const requestAgainPending =
+    Boolean(requestAgainKey) && handledRequestAgainRef.current !== requestAgainKey;
+  const requestAgainRecipientQuery = !settingsQuery.isSuccess
+    ? settingsQuery
+    : requestForOthers && search.for !== undefined
+      ? urlForPersonQuery
+      : undefined;
+  const requestAgainRecipientError =
+    requestAgainPending &&
+    !requestAgainRecipientReady &&
+    requestAgainRecipientQuery?.isError === true;
+
+  useEffect(() => {
+    if (!requestAgainIds?.length) {
+      handledRequestAgainRef.current = undefined;
+      return;
+    }
+    // The list rows carry the recipient's granted and pending markers.
+    if (!me || handledRequestAgainRef.current === requestAgainKey || !catalogReconciledLoaded) {
+      return;
+    }
+    handledRequestAgainRef.current = requestAgainKey;
+    const additions = [...new Set(requestAgainIds)]
+      .flatMap((id) => catalogItemsById.get(id) ?? [])
+      // Same condition as the Request button in the list row.
+      .filter((item) => !item.mine && item.pendingItemId === undefined);
+    if (additions.length > 0) {
+      updateDraft((prev) => ({
+        ...prev,
+        items: [
+          ...prev.items,
+          ...additions
+            .filter((item) => !prev.items.some((existing) => existing.entitlementId === item.id))
+            .map(catalogItemToDraftItem),
+        ],
+      }));
+    }
+    onUpdateSearch((prev) => ({ ...prev, panel: "cart", holdersId: undefined, items: undefined }), {
+      replace: true,
+    });
+  }, [
+    me,
+    requestAgainIds,
+    requestAgainKey,
+    catalogReconciledLoaded,
+    catalogItemsById,
+    updateDraft,
+    onUpdateSearch,
+  ]);
 
   const handleRemoveFromCart = (entitlementId: number) => {
     updateDraft((prev) => ({
@@ -625,7 +702,7 @@ export function CatalogView({
     );
   };
 
-  const totalLoadedCount = rawItems.length;
+  const totalLoadedCount = summaryCatalog.items.length;
   const systemsCount = systems.length;
   const summaryUnit = selectPlural(totalLoadedCount, locale, {
     one: t("catalog.summaryUnitOne"),
@@ -946,33 +1023,35 @@ export function CatalogView({
         title={t("catalog.title")}
         lead={t("catalog.lead")}
         summary={
-          catalogQuery.isSuccess && !catalogQuery.isPlaceholderData && totalLoadedCount > 0 ? (
-            <section className="summary" aria-label={t("catalog.title")}>
-              <div className="sum-top">
-                <span className="sum-n">
-                  {formatCountWithMore(totalLoadedCount, canLoadMore, t)}
-                </span>
-                <span className="sum-u">{summaryUnit}</span>
-              </div>
-              {systemsCount > 0 ? (
-                <div className="row flex-wrap gap-2">
-                  <div className="row gap-ui-4">
-                    {systems.slice(0, 5).map((sys) => (
-                      <SystemMark
-                        key={sys.code}
-                        name={sys.name}
-                        code={sys.code}
-                        mark={sys.mark}
-                        iconAt={sys.iconAt}
-                        size={24}
-                      />
-                    ))}
-                  </div>
-                  <span className="sm mu">{systemsCountText}</span>
-                </div>
-              ) : null}
-            </section>
-          ) : undefined
+          summaryCatalog.query.isLoading
+            ? { state: "loading", label: t("catalog.title") }
+            : summaryCatalog.query.isError || totalLoadedCount === 0
+              ? { state: "unavailable", label: t("catalog.title") }
+              : {
+                  state: "ready",
+                  label: t("catalog.title"),
+                  figure: formatCountWithMore(totalLoadedCount, summaryCatalog.canLoadMore, t),
+                  unit: summaryUnit,
+                  note: systemsCount > 0 && (
+                    <div className="row gap-ui-8">
+                      <div className="row shrink-0 gap-ui-4">
+                        {systems.slice(0, 5).map((sys) => (
+                          <SystemMark
+                            key={sys.code}
+                            name={sys.name}
+                            code={sys.code}
+                            mark={sys.mark}
+                            iconAt={sys.iconAt}
+                            size={24}
+                          />
+                        ))}
+                      </div>
+                      <span className="truncate" title={systemsCountText}>
+                        {systemsCountText}
+                      </span>
+                    </div>
+                  ),
+                }
         }
         actions={
           <div className={showDraftBar ? "d-only" : undefined}>
@@ -1145,11 +1224,14 @@ export function CatalogView({
           requestForOthersClosed={effectiveSettings?.requestForOthers === true && !requestForOthers}
           recipientResetNotice={recipientResetNotice}
           draft={draft}
+          requestAgainPending={requestAgainPending}
           catalogItemsById={catalogItemsById}
-          catalogLoaded={catalogReconciledLoaded}
-          catalogError={reconciliationQuery.isError}
+          catalogLoaded={catalogReconciledLoaded && !requestAgainPending}
+          catalogError={requestAgainRecipientError || (canReconcile && reconciliationQuery.isError)}
           onRetryCatalog={() => {
-            if (reconciliationQuery.isFetchNextPageError) {
+            if (requestAgainRecipientError) {
+              void requestAgainRecipientQuery?.refetch();
+            } else if (reconciliationQuery.isFetchNextPageError) {
               void reconciliationQuery.fetchNextPage();
             } else {
               void reconciliationQuery.refetch();

@@ -283,7 +283,7 @@ describe("Keycloak 26.8.2 connector integration", () => {
     expect(check.reachable).toBe(true);
     expect(check.version).toBeUndefined();
     expect(check.missingPermissions).toEqual([]);
-    expect(check.warnings).toContain("version_unknown");
+    expect(check.warnings).toEqual([]);
 
     const objects = await connector.listObjects();
 

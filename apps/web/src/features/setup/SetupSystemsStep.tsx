@@ -194,11 +194,6 @@ function SystemRow({ system, runAllSeq }: SystemRowProps) {
           variant="secondary"
           size="sm"
           busy={busy || polling}
-          busyLabel={
-            phase.kind === "snapshot"
-              ? t("setup.systems.gettingSnapshot")
-              : t("setup.systems.checking")
-          }
           aria-label={t("setup.systems.checkAria", { system: system.name })}
           onClick={run}
         >

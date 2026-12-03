@@ -1920,91 +1920,97 @@ describe("worker reconcile enforcement", () => {
     }
   }, 60_000);
 
-  it("still executes automatic expiry revocation for a revoking grant when an open missing drift exists under observe", async () => {
-    await resetDynamicState();
+  it.each(["observe", "off"] as const)(
+    "closes a queued expiry revocation without calling the connector under the global %s ceiling",
+    async (ceiling) => {
+      await resetDynamicState();
 
-    const user = await createPersonAndAccount(enforceSysId, "exp.revoking", "er-1");
-    const entId = (
-      await tdb.ownerDb
-        .insertInto("entitlement")
+      const user = await createPersonAndAccount(enforceSysId, "exp.revoking", "er-1");
+      const entId = (
+        await tdb.ownerDb
+          .insertInto("entitlement")
+          .values({
+            system_id: enforceSysId,
+            code: "er-ent",
+            name: "Expiry Revoking",
+            external_ref: JSON.stringify({ object: "/er-group" }),
+            reconcile_mode: "enforce",
+          })
+          .returning("id")
+          .executeTakeFirstOrThrow()
+      ).id;
+
+      const grant = await tdb.ownerDb
+        .insertInto("access_grant")
         .values({
-          system_id: enforceSysId,
-          code: "er-ent",
-          name: "Expiry Revoking",
-          external_ref: JSON.stringify({ object: "/er-group" }),
-          reconcile_mode: "observe",
+          person_id: user.personId ?? "",
+          entitlement_id: entId,
+          origin: "import",
+          status: "revoking",
+          revoke_reason: "expired",
+          valid_from: new Date(clock.now().getTime() - 60_000),
+          expires_at: clock.now(),
         })
         .returning("id")
-        .executeTakeFirstOrThrow()
-    ).id;
-
-    const grant = await tdb.ownerDb
-      .insertInto("access_grant")
-      .values({
-        person_id: user.personId ?? "",
-        entitlement_id: entId,
-        origin: "import",
-        status: "revoking",
-        revoke_reason: "expired",
-        valid_from: new Date(clock.now().getTime() - 60_000),
-        expires_at: clock.now(),
-      })
-      .returning("id")
-      .executeTakeFirstOrThrow();
-
-    const run = await tdb.ownerDb
-      .insertInto("reconcile_run")
-      .values({ system_id: enforceSysId, ceiling: "observe", status: "done" })
-      .returning("id")
-      .executeTakeFirstOrThrow();
-
-    await tdb.ownerDb
-      .insertInto("drift_event")
-      .values({
-        run_id: run.id,
-        entitlement_id: entId,
-        kind: "missing",
-        grant_id: grant.id,
-        details: "{}",
-      })
-      .execute();
-
-    const task = await tdb.appDb.transaction().execute((trx) =>
-      enqueueOutboxTask(trx, apiBoss, {
-        operation: "sync_grant",
-        grantId: grant.id,
-        grantStatus: "revoking",
-        expiresAt: clock.now(),
-        requestedBy: null,
-      }),
-    );
-
-    const conn = new EnforceConnector({
-      accounts: [{ externalId: "er-1", login: "exp.revoking" }],
-      groups: { "/er-group": "Expiry Revoking" },
-    });
-
-    const ovrConfig = buildConfig(tdb.appUrl, { DOPUSK_RECONCILE_CEILING: "observe" });
-    const worker = await startTestWorker(ovrConfig, {
-      "fake-enforce": conn,
-      "fake-observe": new EnforceConnector({}),
-    });
-    try {
-      const doneTask = await waitForTask(tdb, Number(task.id));
-      expect(doneTask.status).toBe("done");
-      expect(doneTask.result).toEqual({ status: "revoked", result: "already" });
-      expect(conn.revokedCalls).toEqual([{ externalId: "er-1", object: "/er-group" }]);
-
-      const grantAfter = await tdb.appDb
-        .selectFrom("access_grant")
-        .select("status")
-        .where("id", "=", grant.id)
         .executeTakeFirstOrThrow();
-      expect(grantAfter.status).toBe("revoked");
-    } finally {
-      await worker.stop();
-    }
-  }, 60_000);
+
+      const run = await tdb.ownerDb
+        .insertInto("reconcile_run")
+        .values({ system_id: enforceSysId, ceiling: "observe", status: "done" })
+        .returning("id")
+        .executeTakeFirstOrThrow();
+
+      await tdb.ownerDb
+        .insertInto("drift_event")
+        .values({
+          run_id: run.id,
+          entitlement_id: entId,
+          kind: "missing",
+          grant_id: grant.id,
+          details: "{}",
+        })
+        .execute();
+
+      const task = await tdb.appDb.transaction().execute((trx) =>
+        enqueueOutboxTask(trx, apiBoss, {
+          operation: "sync_grant",
+          grantId: grant.id,
+          grantStatus: "revoking",
+          expiresAt: clock.now(),
+          requestedBy: null,
+        }),
+      );
+
+      const conn = new EnforceConnector({
+        accounts: [{ externalId: "er-1", login: "exp.revoking" }],
+        groups: { "/er-group": "Expiry Revoking" },
+        members: { "/er-group": ["er-1"] },
+      });
+
+      const ovrConfig = buildConfig(tdb.appUrl, { DOPUSK_RECONCILE_CEILING: ceiling });
+      const worker = await startTestWorker(ovrConfig, {
+        "fake-enforce": conn,
+        "fake-observe": new EnforceConnector({}),
+      });
+      try {
+        const doneTask = await waitForTask(tdb, Number(task.id));
+        expect(doneTask.status).toBe("done");
+        expect(conn.revokedCalls).toEqual([]);
+        expect(conn.memberships.get("/er-group")?.has("er-1")).toBe(true);
+        expect(doneTask.result).toEqual({ status: "revoked", result: "noop" });
+
+        const grantAfter = await tdb.appDb
+          .selectFrom("access_grant")
+          .select("status")
+          .where("id", "=", grant.id)
+          .executeTakeFirstOrThrow();
+        expect(grantAfter.status).toBe("revoked");
+      } finally {
+        await worker.stop();
+      }
+    },
+    60_000,
+  );
 
   it("removes dopusk admin membership while protecting GitLab token and disabling accounts without protectedAccounts", async () => {
     await resetDynamicState();

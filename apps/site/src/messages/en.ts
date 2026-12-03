@@ -225,47 +225,50 @@ export const en = {
   },
   install: {
     eyebrow: "Install",
-    title: "Self-hosted: run dopusk anywhere",
-    lead: "Choose a deployment path — from a local stand to production on Docker Compose or Kubernetes.",
-    switcherLabel: "Deployment options",
+    title: "Try dopusk or run it yourself",
+    lead: "Explore a demo in your browser or choose where to run dopusk.",
+    switcherLabel: "Quick start options",
     methods: [
       {
-        id: "stand",
+        id: "demo",
+        icon: "browser",
+        label: "Demo",
+        summary: "Explore requests and approvals in your browser with sample data",
+        link: { label: "Open the demo", href: "/demo/" },
+      },
+      {
+        id: "codespaces",
         icon: "terminal",
-        label: "Local stand",
-        summary:
-          "Full local stand on localhost with PostgreSQL, test IdP, mail catcher and stub connector.",
-        commands: [
-          "git clone https://github.com/Nottoad/dopusk.git",
-          "cd dopusk && bun install",
-          "bun run stand:up",
-          "bun run stand:seed",
-        ],
-        link: { label: "Quick start guide", path: "README.md#quick-start" },
+        label: "Codespaces",
+        summary: "Run the latest release with sample data in your GitHub Codespace",
+        link: {
+          label: "Open in Codespaces",
+          href: "https://codespaces.new/Nottoad/dopusk?quickstart=1",
+        },
       },
       {
         id: "compose",
         icon: "server",
         label: "Docker Compose",
-        summary:
-          "Single-host deployment with PostgreSQL, `migrate`, `api` and `worker`. Fill every placeholder and secret in `.env` before validating and starting.",
+        summary: "Run the demo on one host with PostgreSQL, Keycloak and Mailpit",
         commands: [
-          "cd deploy/compose/minimal",
+          "git clone https://github.com/Nottoad/dopusk.git",
+          "cd dopusk/deploy/compose/full",
           "[ -e .env ] || install -m 600 .env.example .env",
-          "# edit .env: set DOPUSK_VERSION, URLs and secrets",
+          "# Set DOPUSK_VERSION in .env to a release tag without the v",
           "docker compose config -q && docker compose up -d",
         ],
-        link: { label: "Docker Compose guide", path: "deploy/compose/minimal/README.md" },
+        link: { label: "Read the demo guide", path: "deploy/compose/full/README.md" },
       },
       {
         id: "k8s",
         icon: "settings",
         label: "Kubernetes",
-        summary:
-          "Helm chart and container image on GHCR referencing existing Kubernetes Secrets and NetworkPolicies.",
+        summary: "Deploy with Helm using your PostgreSQL database and Keycloak realm",
         commands: [
           "helm upgrade --install dopusk oci://ghcr.io/nottoad/charts/dopusk \\",
           "  --namespace dopusk --create-namespace \\",
+          "  --version <version> \\",
           "  -f values.yaml",
         ],
         link: { label: "Kubernetes installation guide", path: "docs/INSTALL.md" },

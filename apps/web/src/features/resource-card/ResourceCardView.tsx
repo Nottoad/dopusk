@@ -4,12 +4,12 @@ import {
   Banner,
   Button,
   PageHead,
+  PageHeadSkeleton,
   Panel,
   PanelBody,
   PanelHeader,
   SkeletonRows,
   StatusBadge,
-  Summary,
   SystemMark,
   type TabItem,
   Tabs,
@@ -144,10 +144,20 @@ export function ResourceCardView({ entitlementId, tab, onTabChange }: ResourceCa
     );
   }
 
+  const summaryLabel = t("resourceCard.summary.holdersAria");
+
   if (detailQuery.isLoading && !detail) {
     return (
       <div className="stack">
-        <PageHead title="…" />
+        <PageHeadSkeleton
+          summaryLabel={summaryLabel}
+          titleMark="system"
+          crumbs
+          lead
+          who
+          actions={tab !== "edit"}
+          tabs={isOwnerOrAdmin}
+        />
         <div className="cols">
           <Panel>
             <SkeletonRows rows={5} />
@@ -164,12 +174,18 @@ export function ResourceCardView({ entitlementId, tab, onTabChange }: ResourceCa
 
   if (detailQuery.isError && !detail) {
     return (
-      <Panel>
-        <BlockErrorState
-          description={getErrorDisplay(detailQuery.error, locale).description}
-          onRetry={() => void detailQuery.refetch()}
+      <div className="stack">
+        <PageHead
+          title={t("catalog.title")}
+          summary={{ state: "unavailable", label: summaryLabel }}
         />
-      </Panel>
+        <Panel>
+          <BlockErrorState
+            description={getErrorDisplay(detailQuery.error, locale).description}
+            onRetry={() => void detailQuery.refetch()}
+          />
+        </Panel>
+      </div>
     );
   }
 
@@ -282,6 +298,7 @@ export function ResourceCardView({ entitlementId, tab, onTabChange }: ResourceCa
           </span>
         }
         lead={detail.description}
+        reserveLead
         who={
           <>
             <span>{detail.system.name}</span>
@@ -307,17 +324,18 @@ export function ResourceCardView({ entitlementId, tab, onTabChange }: ResourceCa
           </>
         }
         summary={
-          showSummary ? (
-            <Summary
-              figure={detail.holdersCount}
-              unit={selectPlural(detail.holdersCount, locale, {
-                one: t("resourceCard.summary.holdersUnitOne"),
-                few: t("resourceCard.summary.holdersUnitFew"),
-                other: t("resourceCard.summary.holdersUnitOther"),
-              })}
-              ariaLabel={t("resourceCard.summary.holdersAria")}
-            />
-          ) : undefined
+          detailQuery.isError || !showSummary
+            ? { state: "unavailable", label: summaryLabel }
+            : {
+                state: "ready",
+                label: summaryLabel,
+                figure: detail.holdersCount,
+                unit: selectPlural(detail.holdersCount, locale, {
+                  one: t("resourceCard.summary.holdersUnitOne"),
+                  few: t("resourceCard.summary.holdersUnitFew"),
+                  other: t("resourceCard.summary.holdersUnitOther"),
+                }),
+              }
         }
         actions={renderPrimaryAction()}
         tabs={

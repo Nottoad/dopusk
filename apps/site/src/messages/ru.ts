@@ -226,53 +226,58 @@ export const ru = {
   },
   install: {
     eyebrow: "Запуск",
-    title: "Self-hosted: разверните у\u00a0себя",
-    lead: "Выберите способ запуска\u00a0— от\u00a0локального стенда до\u00a0Docker Compose или Kubernetes.",
-    switcherLabel: "Способ установки",
+    title: "Попробуйте dopusk или разверните у\u00a0себя",
+    lead: "Откройте демо в\u00a0браузере или выберите, где запустить dopusk.",
+    switcherLabel: "Варианты быстрого старта",
     methods: [
       {
-        id: "stand",
-        icon: "terminal",
-        label: "Локальный стенд",
+        id: "demo",
+        icon: "browser",
+        label: "Демо",
         summary:
-          "Полный стенд на\u00a0localhost: PostgreSQL, тестовый IdP, перехватчик почты и\u00a0заглушка коннектора.",
-        commands: [
-          "git clone https://github.com/Nottoad/dopusk.git",
-          "cd dopusk && bun install",
-          "bun run stand:up",
-          "bun run stand:seed",
-        ],
-        link: { label: "Быстрый старт", path: "README.md#quick-start" },
+          "Посмотрите заявки и\u00a0согласования в\u00a0браузере на\u00a0демонстрационных данных",
+        link: { label: "Открыть демо", href: "/demo/" },
+      },
+      {
+        id: "codespaces",
+        icon: "terminal",
+        label: "Codespaces",
+        summary:
+          "Запустите последний релиз с\u00a0демонстрационными данными в\u00a0GitHub Codespaces",
+        link: {
+          label: "Открыть в\u00a0Codespaces",
+          href: "https://codespaces.new/Nottoad/dopusk?quickstart=1",
+        },
       },
       {
         id: "compose",
         icon: "server",
         label: "Docker Compose",
-        summary:
-          "Один хост: PostgreSQL, `migrate`, `api` и\u00a0`worker`. Перед проверкой и\u00a0запуском заполните все значения и\u00a0секреты в\u00a0`.env`.",
+        summary: "Запустите демо на\u00a0одном хосте с\u00a0PostgreSQL, Keycloak и\u00a0Mailpit",
         commands: [
-          "cd deploy/compose/minimal",
+          "git clone https://github.com/Nottoad/dopusk.git",
+          "cd dopusk/deploy/compose/full",
           "[ -e .env ] || install -m 600 .env.example .env",
-          "# заполните .env: DOPUSK_VERSION, адреса и секреты",
+          "# Укажите в .env тег релиза без v в DOPUSK_VERSION",
           "docker compose config -q && docker compose up -d",
         ],
         link: {
-          label: "Руководство по\u00a0Docker Compose",
-          path: "deploy/compose/minimal/README.md",
+          label: "Смотреть руководство",
+          path: "deploy/compose/full/README.md",
         },
       },
       {
         id: "k8s",
         icon: "settings",
         label: "Kubernetes",
-        summary:
-          "Helm chart и\u00a0образ в\u00a0GHCR со\u00a0ссылками на\u00a0существующие Kubernetes Secrets и\u00a0NetworkPolicy.",
+        summary: "Разверните через Helm со\u00a0своей базой PostgreSQL и\u00a0realm Keycloak",
         commands: [
           "helm upgrade --install dopusk oci://ghcr.io/nottoad/charts/dopusk \\",
           "  --namespace dopusk --create-namespace \\",
+          "  --version <version> \\",
           "  -f values.yaml",
         ],
-        link: { label: "Установка в\u00a0Kubernetes", path: "docs/INSTALL.md" },
+        link: { label: "Установка в\u00a0Kubernetes", path: "docs/ru/INSTALL.md" },
       },
     ],
   },

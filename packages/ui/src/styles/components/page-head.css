@@ -53,6 +53,7 @@
     line-height: var(--size-20);
     font-weight: 400;
     color: var(--ink2);
+    min-height: 1lh;
   }
 
   .ph-text .who,
@@ -77,16 +78,23 @@
 
   .summary {
     flex: none;
-    min-width: var(--size-220);
-    padding: var(--size-16);
+    padding-inline: var(--size-16);
     display: flex;
     flex-direction: column;
-    justify-content: center;
     gap: var(--size-6);
-  }
-
-  .summary + .ph-acts {
-    padding-left: 0;
+    --summary-padding-block: var(--size-16);
+    --summary-divider: calc(var(--line-thin) * 0);
+    width: var(--size-360);
+    height: calc(
+      var(--summary-padding-block) *
+      2 +
+      var(--size-40) +
+      var(--size-6) +
+      var(--size-28) +
+      var(--summary-divider)
+    );
+    padding-block: var(--summary-padding-block);
+    overflow: hidden;
   }
 
   .sum-top {
@@ -120,6 +128,45 @@
     font-size: var(--size-13);
     line-height: var(--size-20);
     color: var(--ink2);
+  }
+
+  .summary .sum-top {
+    flex: none;
+    height: var(--size-40);
+  }
+
+  .summary .sum-loading {
+    align-items: center;
+  }
+
+  .summary .sum-n {
+    flex: none;
+    max-width: 100%;
+  }
+
+  .summary .sum-n,
+  .summary .sum-u,
+  .sum-note {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .sum-foot {
+    flex: none;
+    height: var(--size-28);
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    gap: var(--size-6);
+  }
+
+  .sum-note {
+    max-height: 100%;
+    font-size: var(--size-12);
+    line-height: var(--size-20);
+    color: var(--muted);
   }
 
   .sbar {
@@ -158,20 +205,17 @@
   }
 
   .sleg {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--size-4) var(--size-12);
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     font-size: var(--size-12);
     line-height: var(--size-16);
     color: var(--muted);
   }
 
-  .sleg > span {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--size-6);
-    white-space: nowrap;
+  .sleg > span + span {
+    margin-inline-start: var(--size-8);
   }
 
   .sleg b {
@@ -208,6 +252,12 @@
     background: var(--err);
   }
 
+  .sleg .sdot {
+    display: inline-block;
+    margin-inline-end: var(--size-6);
+    vertical-align: middle;
+  }
+
   .sleg .warn-tx {
     color: var(--warn);
     font-weight: 500;
@@ -228,8 +278,55 @@
     margin-bottom: 0;
   }
 
+  .ph-sk-line {
+    height: 1lh;
+    display: flex;
+    align-items: center;
+  }
+
+  .ph-sk-action {
+    width: var(--size-80);
+    height: var(--size-36);
+  }
+
+  .ph-sk-tabs {
+    height: var(--size-43);
+    display: flex;
+    align-items: center;
+    gap: var(--size-12);
+  }
+
+  @variant app-stack-columns {
+    :where(.request-page-head, .person-page-head) .ph-main {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) var(--size-360);
+      grid-template-rows: auto minmax(var(--size-52), auto);
+      gap: 0 var(--size-24);
+    }
+
+    :where(.request-page-head, .person-page-head) .summary {
+      grid-area: 1 / 2 / span 2;
+    }
+
+    :where(.request-page-head, .person-page-head) .ph-acts {
+      grid-area: 2 / 1;
+      flex-wrap: wrap;
+      padding: 0 var(--size-16) var(--size-16);
+    }
+
+    .request-page-head .who,
+    .person-page-head .who {
+      align-content: flex-start;
+    }
+
+    .request-page-head .who {
+      min-height: var(--size-48);
+    }
+  }
+
   @variant app-hide-sidebar {
     .ph-main {
+      display: flex;
       flex-wrap: wrap;
       gap: 0;
     }
@@ -243,11 +340,17 @@
       padding-left: var(--size-16);
     }
 
+    :where(.request-page-head, .person-page-head) .ph-acts {
+      flex: 1 1 100%;
+    }
+
     .summary {
       order: 3;
       flex: 1 1 100%;
       min-width: 0;
       border-top: var(--line-thin) solid var(--line);
+      --summary-divider: var(--line-thin);
+      width: 100%;
     }
   }
 
@@ -263,8 +366,29 @@
       padding-left: var(--size-16);
     }
 
+    .ph-sk-action {
+      height: var(--size-44);
+    }
+
+    .request-page-head .who {
+      min-height: var(--size-72);
+    }
+
+    .person-page-head .who {
+      min-height: var(--size-52);
+    }
+
+    .person-page-head-admin .ph-acts {
+      min-height: calc(var(--size-44) * 2 + var(--size-8) + var(--size-16));
+      align-content: flex-start;
+    }
+
+    .request-page-head .ph-acts:has(> .d-only) {
+      display: none;
+    }
+
     .summary {
-      padding: var(--size-12) var(--size-16);
+      --summary-padding-block: var(--size-12);
     }
 
     .ph-tabs .tabs {

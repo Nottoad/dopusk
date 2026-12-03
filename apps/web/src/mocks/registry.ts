@@ -4,6 +4,7 @@ import { createAuditMockHandlers } from "./auditHandlers";
 import { createCatalogAdminMock } from "./catalogAdmin";
 import { createCatalogMockHandlers } from "./catalogHandlers";
 import { getMockController } from "./controller";
+import { createDemoMockHandlers } from "./demoHandlers";
 import { createDriftDevHandlers } from "./driftHandlers";
 import { createMetricsMockHandlers } from "./metrics";
 import { createMyAccessMockHandlers } from "./myAccessHandlers";
@@ -34,3 +35,9 @@ export const browserMockHandlers = [
   ...usersStatefulHandlers,
   ...getMockController().handlers, // last: answers what the sections above left unanswered
 ];
+
+export const demoMockHandlers = createDemoMockHandlers(
+  browserMockHandlers.filter(
+    (handler) => handler !== getMockController().handlerMap["systems.icon"],
+  ),
+);

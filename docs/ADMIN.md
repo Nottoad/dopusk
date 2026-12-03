@@ -125,7 +125,7 @@ When creating (`/admin/catalog/new`) or editing (`/admin/catalog/:id`) a resourc
 - **Approval and duration:**
   - **Approval class:** `standard` or `privileged`.
   - **Number of approvals:** class default, `1`, or `2` different approvers.
-  - **Duration:** `Class default`, `Custom duration` (specify default days and maximum days), or **No expiry** (`perpetual`). Reminders and extensions apply only to access with an expiry date; when an expiry date is set, revocation on expiry is strict.
+  - **Duration:** `Class default`, `Custom duration` (specify default days and maximum days), or **No expiry** (`perpetual`). Reminders and extensions apply only to access with an expiry date. The effective reconciliation mode determines what happens at expiry.
 - **Owners:** **System owners** are inherited automatically from the system; **Access-specific owners** can be added or removed per item. All owners are equal—any of them can approve requests or revoke grants for that item.
 - **Reconciliation mode:** `Off`, `Observe`, or `Enforce` (capped by the system ceiling and any global override).
 
@@ -212,6 +212,8 @@ Effective reconciliation mode for an access item is the lowest of three levels (
 > Before switching any group or system to `enforce`, keep it in `observe` first (at least 3 days for initial pilot groups) and resolve every open drift item. `enforce` has no safety brake: on the next reconciliation run it automatically removes extra access in target systems and re-grants missing access.
 
 In effective `enforce`, dopusk recreates deleted Keycloak groups at their catalog paths, adds missing direct realm and client roles, and removes extra direct roles. Reconciliation restores active memberships after the next successful snapshot that contains the group. When applying the group settings fails permanently or exhausts retries, the drift item shows the reason and automatic retries pause until the observed details change. Before upgrading, set `DOPUSK_RECONCILE_CEILING=observe`, wait for a successful snapshot, and review the **Group settings** drift items before removing the override.
+
+When a grant expires, dopusk queues a revocation in the target system only in effective `enforce` mode. In `observe` and `off`, dopusk leaves the membership in place, closes the grant locally, and records the expiry in the audit log. In `observe`, any remaining membership appears as extra access on the next reconciliation. `Off` disables reconciliation for the access item.
 
 ### Reviewing drift
 

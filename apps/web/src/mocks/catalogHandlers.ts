@@ -20,6 +20,7 @@ import {
 } from "@dopusk/contract/testing";
 import { HttpResponse, http } from "msw";
 import { getMockScenario } from "./controller";
+import { getMockPersonById } from "./people";
 
 const SONAR_SYSTEM: SystemSummaryRef = {
   code: "sonarqube",
@@ -425,8 +426,11 @@ export const createCatalogMockHandlers = (
 
     const items = Array.isArray(body.items) ? body.items : [];
     const beneficiaryId = typeof body.beneficiaryId === "number" ? body.beneficiaryId : 1;
-    const beneficiary =
-      MOCK_PEOPLE.find((p) => p.id === beneficiaryId) ?? createPersonSummary({ id: beneficiaryId });
+    const person =
+      import.meta.env.MODE === "demo"
+        ? getMockPersonById(beneficiaryId)
+        : MOCK_PEOPLE.find((p) => p.id === beneficiaryId);
+    const beneficiary = person ?? createPersonSummary({ id: beneficiaryId });
 
     for (let idx = 0; idx < items.length; idx += 1) {
       const item = items[idx];

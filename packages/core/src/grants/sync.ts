@@ -22,6 +22,7 @@ import {
 } from "../audit";
 import { recalculateRequestStatuses } from "../catalog/request-status";
 import type { Clock } from "../clock";
+import type { ExtensionNotifier } from "../extension";
 import {
   type OutboxFailureInfo,
   type OutboxHandlerContext,
@@ -30,6 +31,7 @@ import {
   TaskError,
 } from "../outbox";
 import { levelChangeJobItemId } from "./change";
+import { type ExpiryReconcileConfig, getGrantExpiryMode, transitionExpiredGrant } from "./expiry";
 import {
   type GrantNotifier,
   notifyDriftRegrantFailed,
@@ -63,7 +65,8 @@ function recordExpiredToRevokedMetric(durationSeconds: number, systemCode: strin
 export interface SyncGrantDeps {
   resolveConnector: (systemCode: string) => Connector;
   outbox: OutboxService;
-  notify: GrantNotifier;
+  notify: GrantNotifier & ExtensionNotifier;
+  reconcileConfig: ExpiryReconcileConfig;
   supportsAccountCreation?: (systemCode: string, connector: Connector) => boolean;
   onSecretRejected?: (systemCode: string, error: unknown) => Promise<void>;
   onApprovalToGrantingDuration?: (durationSeconds: number, systemCode: string) => void;
@@ -177,6 +180,7 @@ async function loadSyncTarget(trx: Transaction<DB>, grantId: string) {
         "entitlement.system_id",
         "entitlement.code",
         "entitlement.name",
+        "entitlement.reconcile_mode",
         "entitlement.external_ref",
         eb.ref("target_system.code").as("system_code"),
         eb.ref("target_system.name").as("system_name"),
@@ -280,6 +284,23 @@ async function withdrawBeforeGranting(
   return { status: "revoking", result: "noop" };
 }
 
+async function withdrawChangingGrant(
+  trx: Transaction<DB>,
+  target: SyncTarget,
+  reason: keyof typeof WITHDRAWN_ITEM_REASON,
+  deps: Pick<SyncGrantDeps, "outbox" | "notify" | "reconcileConfig">,
+  options: { clock: Clock; now: Date; secretValues: readonly string[] },
+): Promise<SyncGrantResult> {
+  if (reason === "expired") {
+    const mode = getGrantExpiryMode(target.entitlement, deps.reconcileConfig);
+    if (mode !== "enforce") {
+      await transitionExpiredGrant(trx, target, mode, { ...options, notify: deps.notify });
+      return { status: "revoked", result: "noop" };
+    }
+  }
+  return withdrawBeforeGranting(trx, target, reason, { ...options, outbox: deps.outbox });
+}
+
 // Holds no grant lock, so it may wait for the person row: an in-flight ensure_account keeps that
 // row from its first statement until its account commits, and the read after the lock sees that
 // commit. The idempotency key deduplicates only queued jobs, so a finished one needs that read.
@@ -373,14 +394,14 @@ export async function executeSyncGrant(
           result: "noop",
         };
       }
-      return withdrawBeforeGranting(
+      return withdrawChangingGrant(
         trx,
         { ...loaded, grant: current },
         person.status === "disabled" ? "offboarding" : "expired",
+        deps,
         {
           clock: ctx.clock,
           now,
-          outbox: deps.outbox,
           secretValues,
         },
       );
@@ -394,6 +415,22 @@ export async function executeSyncGrant(
             grant.expires_at.getTime() <= now.getTime()
           ? "expired"
           : undefined;
+    const expiryMode =
+      withdrawReason === "expired" ||
+      (grant.status === "revoking" && grant.revoke_reason === "expired")
+        ? getGrantExpiryMode(entitlement, deps.reconcileConfig)
+        : undefined;
+    if (expiryMode !== undefined && expiryMode !== "enforce") {
+      const options = { clock: ctx.clock, now, secretValues, notify: deps.notify };
+      await transitionExpiredGrant(trx, loaded, expiryMode, options);
+      if (grant.status === "pending") {
+        await cancelUndeliveredItems(trx, [grant.id], "term_passed", {
+          now,
+          record: (input) => audit(trx, SYSTEM_ACTOR, input, options),
+        });
+      }
+      return { status: "revoked", result: "noop" };
+    }
     if (withdrawReason !== undefined) {
       return withdrawBeforeGranting(trx, loaded, withdrawReason, {
         clock: ctx.clock,
@@ -544,10 +581,9 @@ export async function executeSyncGrant(
       }
       const changedAt = ctx.clock.now();
       if (current.expires_at !== null && current.expires_at <= changedAt) {
-        return withdrawBeforeGranting(trx, { ...loaded, grant: current }, "expired", {
+        return withdrawChangingGrant(trx, { ...loaded, grant: current }, "expired", deps, {
           clock: ctx.clock,
           now: changedAt,
-          outbox: deps.outbox,
           secretValues,
         });
       }

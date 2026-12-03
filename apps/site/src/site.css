@@ -1,1 +1,22 @@
 @import "@dopusk/ui/styles.css";
+
+@layer components {
+  #inst-demo:checked ~ .site-inst-tabs label[for="inst-demo"],
+  #inst-codespaces:checked ~ .site-inst-tabs label[for="inst-codespaces"] {
+    background: var(--ink);
+    border-color: var(--ink);
+    color: var(--card);
+    font-weight: 600;
+  }
+
+  #inst-demo:focus-visible ~ .site-inst-tabs label[for="inst-demo"],
+  #inst-codespaces:focus-visible ~ .site-inst-tabs label[for="inst-codespaces"] {
+    outline: var(--line-strong) solid var(--accent);
+    outline-offset: var(--line-strong);
+  }
+
+  #inst-demo:checked ~ .site-inst-stage .site-inst-panel[data-install="demo"],
+  #inst-codespaces:checked ~ .site-inst-stage .site-inst-panel[data-install="codespaces"] {
+    display: flex;
+  }
+}
