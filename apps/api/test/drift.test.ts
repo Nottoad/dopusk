@@ -194,7 +194,11 @@ describe("Drift & Reconcile HTTP API", () => {
           system_id: glSystemId,
           code: "gl-backend",
           name: "GitLab Backend",
-          external_ref: JSON.stringify({ object: "eng/backend", level: "Developer" }),
+          external_ref: JSON.stringify({
+            object: "group:eng/backend",
+            level: "developer",
+            maxLevel: "maintainer",
+          }),
           approval_class: "standard",
           term_policy: "class",
           reconcile_mode: "enforce",
@@ -293,7 +297,7 @@ describe("Drift & Reconcile HTTP API", () => {
         {
           system_id: glSystemId,
           kind: "group",
-          external_id: "eng/backend",
+          external_id: "group:eng/backend",
           attrs: "{}",
           seen_at: clock.now(),
         },
@@ -301,16 +305,16 @@ describe("Drift & Reconcile HTTP API", () => {
           system_id: glSystemId,
           kind: "membership",
           external_id: "gl-unlinked",
-          parent_external_id: "eng/backend",
-          attrs: JSON.stringify({ level: "Developer" }),
+          parent_external_id: "group:eng/backend",
+          attrs: JSON.stringify({ level: "developer" }),
           seen_at: clock.now(),
         },
         {
           system_id: glSystemId,
           kind: "membership",
           external_id: "gl-owner",
-          parent_external_id: "eng/backend",
-          attrs: JSON.stringify({ level: "Maintainer" }),
+          parent_external_id: "group:eng/backend",
+          attrs: JSON.stringify({ level: "maintainer" }),
           seen_at: clock.now(),
         },
       ])
@@ -448,7 +452,7 @@ describe("Drift & Reconcile HTTP API", () => {
     expect(missingList.items[0]).toMatchObject({
       kind: "missing",
       grantId: Number(missingGrantId),
-      level: { actual: "Maintainer", expected: "Developer" },
+      level: { actual: "maintainer", expected: "developer" },
       lastError: "account_missing",
     });
 
@@ -469,7 +473,7 @@ describe("Drift & Reconcile HTTP API", () => {
     expect(cappedSummary.systems.every((s) => s.ceiling === "observe")).toBe(true);
   });
 
-  it("accepts matching extra access and refuses GitLab level mismatch, missing access and own drift", async () => {
+  it("accepts extra access within the GitLab cap and refuses out-of-range, missing and own drift", async () => {
     currentActor = actors.admin;
 
     const openRes = await app.handle(new Request("http://localhost/api/drift?open=true"));
@@ -571,17 +575,14 @@ describe("Drift & Reconcile HTTP API", () => {
         .set({ attrs: JSON.stringify({ level }) })
         .where("system_id", "=", glSystemId)
         .where("kind", "=", "membership")
-        .where("parent_external_id", "=", "eng/backend")
+        .where("parent_external_id", "=", "group:eng/backend")
         .where("external_id", "=", "gl-unlinked")
         .executeTakeFirstOrThrow();
 
-    await setMembershipLevel("Maintainer");
+    await setMembershipLevel("owner");
     const levelMismatchRes = await acceptLinkedDrift();
     expect(levelMismatchRes.status).toBe(409);
-    expect(errorEnvelopeSchema.parse(await levelMismatchRes.json())).toMatchObject({
-      code: "conflict",
-      details: { reason: "access_level_mismatch" },
-    });
+    const levelMismatchBody: unknown = await levelMismatchRes.json();
     const driftAfterMismatch = await db
       .selectFrom("drift_event")
       .select("resolved_at")
@@ -597,10 +598,22 @@ describe("Drift & Reconcile HTTP API", () => {
         .executeTakeFirst(),
     ).toBeUndefined();
 
-    await setMembershipLevel("Developer");
+    await setMembershipLevel("reporter");
     const postLinkAcceptRes = await acceptLinkedDrift();
     expect(postLinkAcceptRes.status).toBe(200);
-    driftAcceptResponseSchema.parse(await postLinkAcceptRes.json());
+    const acceptedGitLab = driftAcceptResponseSchema.parse(await postLinkAcceptRes.json());
+    expect(acceptedGitLab.drift.actualLevel).toBe("reporter");
+    expect(
+      await db
+        .selectFrom("access_grant")
+        .select("level")
+        .where("id", "=", String(acceptedGitLab.grantId))
+        .executeTakeFirstOrThrow(),
+    ).toEqual({ level: "reporter" });
+    expect(errorEnvelopeSchema.parse(levelMismatchBody)).toMatchObject({
+      code: "conflict",
+      details: { reason: "level_not_allowed" },
+    });
 
     // Audit events, notifications, and pgboss jobs were recorded.
     const auditRows = await db
