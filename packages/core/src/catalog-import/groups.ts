@@ -493,6 +493,17 @@ export async function applyGroupImport(
     )?.connection;
     const isAllowed = groupImportFilter(schema, connection);
     const requiresLevel = schema.groupImportRequiresAccessLevel;
+    const isGitLab = schema.type === "gitlab";
+    if (isGitLab) {
+      const invalid = Object.entries(input.accessLevels ?? {}).find(
+        ([, level]) => !gitlabImportAccessLevelSchema.safeParse(level).success,
+      );
+      if (invalid) {
+        throw new AppError("validation", "Invalid GitLab import access level", {
+          issues: [{ path: `accessLevels.${invalid[0]}`, message: "Choose a GitLab access level" }],
+        });
+      }
+    }
 
     const groups = await loadSnapshotGroups(trx, system.id);
     const [existing, takenCodes, forbiddenInSnapshot] = await Promise.all([
@@ -532,13 +543,12 @@ export async function applyGroupImport(
       }
       const suppliedLevel = input.accessLevels?.[path];
       const summary = summaries?.get(path);
-      const maxLevel =
-        schema.type === "gitlab"
-          ? (input.maxAccessLevels?.[path] ??
-            (suppliedLevel === undefined && summary?.maxLevel !== summary?.level
-              ? (summary?.maxLevel ?? undefined)
-              : undefined))
-          : undefined;
+      const maxLevel = isGitLab
+        ? (input.maxAccessLevels?.[path] ??
+          (suppliedLevel === undefined && summary?.maxLevel !== summary?.level
+            ? (summary?.maxLevel ?? undefined)
+            : undefined))
+        : undefined;
       const externalRef = requiresLevel
         ? groupImportLevelRef(
             options,
