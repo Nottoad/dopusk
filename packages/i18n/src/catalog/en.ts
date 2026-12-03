@@ -9,6 +9,7 @@ import { catalogImport } from "./en/catalogImport";
 import { common } from "./en/common";
 import { demo } from "./en/demo";
 import { drift } from "./en/drift";
+import { email } from "./en/email";
 import { kit } from "./en/kit";
 import { metrics } from "./en/metrics";
 import { myAccess } from "./en/myAccess";
@@ -42,6 +43,7 @@ export const en = {
   ...common,
   ...demo,
   ...drift,
+  ...email,
   ...kit,
   ...metrics,
   ...myAccess,

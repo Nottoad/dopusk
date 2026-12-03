@@ -83,6 +83,12 @@ Sent automatically: you take part in a request or hold access in dopusk. No repl
 
 `request.submitted` is email-only (sent to the requester, never to channels). See [ARCHITECTURE.md](ARCHITECTURE.md) §4 for recipient rules per event.
 
+A VPN profile email uses the recipient's language. Its title is `VPN profile: {protocol}`.
+The body says `Import the attached profile into {protocol} and use it on one device.`
+The final line says `Keep the profile private.` The profile is a `.conf` attachment for
+WireGuard and AmneziaWG or an `.ovpn` attachment for OpenVPN. The recipient can import it before
+signing in to dopusk.
+
 ### 3.4. Toast
 
 Outcome of a completed action only; never use toasts for errors (except queue conflict `"Already decided by {person}"`, which stays open until dismissed):
@@ -210,6 +216,7 @@ Prefixed by operation outcome: `Not granted`, `Not revoked`, `Not applied`, `Acc
 | `email_missing` | person has no email | Add the person's email, then retry |
 | `email_mismatch` | account with this login has a different email | Check the login and the email |
 | `mail_not_configured` | email is not set up in the sign-in system | Set up email delivery, then retry |
+| `smtp_insecure` | VPN profile delivery requires secure SMTP | Configure SMTP with TLS or STARTTLS, then retry |
 | `system_unavailable` | the system is unavailable | Retry later |
 | `unknown` | cause not identified | See the audit log for details |
 
@@ -567,6 +574,7 @@ as plain link labels.
 | причина | reason | §3.2, §4 | Short text after status (`Cancelled: …`) |
 | комментарий | comment | API `comment` | User-entered text shown verbatim |
 | уведомление | notification | Notifications | Channel message; never `"alert"` or `"message"` |
+| профиль VPN | VPN profile | VPN email | Client configuration supplied as an attachment |
 | автоматически | automatically | §3.1, Audit | Non-human actor; never `"system"` |
 | автоотмена | auto-cancel | Settings | `"no decision in 14 days"` |
 | срок истёк | expired | My access | Revoke reason `expired` |
