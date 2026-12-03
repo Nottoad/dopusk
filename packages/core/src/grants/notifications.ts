@@ -19,6 +19,7 @@ export type GrantNotifierEvent =
         grantId: number;
         resource: string;
         recipientName: string;
+        connectorType?: string;
         expiresAt: string | null;
       };
     }
@@ -80,6 +81,7 @@ export async function notifyGrantActive(
     recipients: readonly number[];
     resource: string;
     recipientName: string;
+    connectorType: string;
     expiresAt: Date | null;
   },
 ): Promise<void> {
@@ -92,6 +94,7 @@ export async function notifyGrantActive(
       grantId: Number(input.grantId),
       resource: input.resource,
       recipientName: input.recipientName,
+      connectorType: input.connectorType,
       expiresAt: input.expiresAt === null ? null : input.expiresAt.toISOString(),
     },
   });

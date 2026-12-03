@@ -6,6 +6,7 @@ import { createCatalogMockHandlers } from "./catalogHandlers";
 import { getMockController } from "./controller";
 import { createDemoMockHandlers } from "./demoHandlers";
 import { createDriftDevHandlers } from "./driftHandlers";
+import { githubMockHandlers } from "./githubHandlers";
 import { kubernetesMockHandlers } from "./kubernetes";
 import { createMetricsMockHandlers } from "./metrics";
 import { createMyAccessMock } from "./myAccessHandlers";
@@ -23,6 +24,7 @@ const myAccessMock = createMyAccessMock(catalogAdminMock.getEntitlement);
 export const browserMockHandlers = [
   ...approvalsDevHandlers,
   ...createDriftDevHandlers(),
+  ...githubMockHandlers,
   ...kubernetesMockHandlers,
   ...catalogAdminMock.handlers,
   ...adminDevHandlers,

@@ -16,6 +16,7 @@
     "screens:readme": "playwright test --config playwright.screens.config.ts --project readme"
   },
   "dependencies": {
+    "@dopusk/connector-github": "workspace:*",
     "@dopusk/connector-kubernetes": "workspace:*",
     "@dopusk/connector-ssh-ca": "workspace:*",
     "@dopusk/contract": "workspace:*",

@@ -16,6 +16,7 @@ import {
 } from "@dopusk/contract/testing";
 import { HttpResponse, http } from "msw";
 import { getMockScenario } from "./controller";
+import { githubMockEntitlement, githubMockSystem } from "./githubHandlers";
 import { getMockAccessLevels, submitMockGrantLevel } from "./grantLevels";
 import {
   kubernetesMockEntitlement,
@@ -26,6 +27,24 @@ import { getMockGrantLevelChange } from "./requestsHandlers";
 import { getMockActor } from "./sessionHandlers";
 
 const INITIAL_ACTIVE_GRANTS: readonly MyGrant[] = [
+  {
+    id: 111,
+    entitlement: {
+      id: githubMockEntitlement.id,
+      code: githubMockEntitlement.code,
+      name: githubMockEntitlement.name,
+      approvalClass: githubMockEntitlement.approvalClass,
+      term: { perpetual: true },
+    },
+    system: { ...githubMockEntitlement.system, connectorType: githubMockSystem.type },
+    status: "active",
+    level: githubMockEntitlement.externalRef.level,
+    validFrom: MOCK_NOW,
+    approvedBy: [createSecondPersonSummary()],
+    origin: "request",
+    canExtend: false,
+    canChangeLevel: false,
+  },
   {
     id: kubernetesMockGrantId,
     entitlement: {

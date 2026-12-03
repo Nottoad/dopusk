@@ -289,6 +289,7 @@ export async function listMyGrants(
         code: row.system_code,
         name: row.system_name,
         mark: row.system_mark,
+        connectorType: row.connector_type,
         ...(row.system_icon_at !== null ? { iconAt: row.system_icon_at.toISOString() } : {}),
       },
       ...(link ? { link } : {}),

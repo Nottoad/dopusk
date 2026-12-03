@@ -1,3 +1,4 @@
+import { GITHUB_CONNECTOR_TYPE } from "@dopusk/connector-github/schema";
 import type { MyGrant, RevokeReason } from "@dopusk/contract";
 import {
   formatRelativeTime,
@@ -310,6 +311,10 @@ export function MyAccessView({
                 <span className="sm mu mono cut" title={subtitle}>
                   {subtitle}
                 </span>
+                {grant.status === "active" &&
+                grant.system.connectorType === GITHUB_CONNECTOR_TYPE ? (
+                  <span className="sm mu wrap-anywhere">{t("github.invitation.hint")}</span>
+                ) : null}
                 {grant.status === "active" && grant.kubernetesUsername ? (
                   <div className="col gap-ui-4 sm mu">
                     <span className="wrap-anywhere">

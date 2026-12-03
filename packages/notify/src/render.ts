@@ -1,3 +1,4 @@
+import { NOTIFY_EMAIL_CHANNEL } from "@dopusk/config";
 import {
   formatDate,
   formatNumber,
@@ -91,6 +92,7 @@ function renderByEvent<K extends NotificationEventName>(
   payload: NotificationPayloadMap[K],
   locale: Locale,
   baseUrl: string,
+  channel: string,
 ): { title: string; body: string; linkLabel: string; link: string } {
   switch (event) {
     case "request.awaiting_approval": {
@@ -136,12 +138,16 @@ function renderByEvent<K extends NotificationEventName>(
     }
     case "grant.active": {
       const p = payload as NotificationPayloadMap["grant.active"];
+      const body = renderBody(locale, "notify.grant.active.body", {
+        person: p.recipientName,
+        term: formatTerm(p.expiresAt, locale),
+      });
       return {
         title: translate(locale, "notify.grant.active.title", { resource: p.resource }),
-        body: renderBody(locale, "notify.grant.active.body", {
-          person: p.recipientName,
-          term: formatTerm(p.expiresAt, locale),
-        }),
+        body:
+          p.connectorType === "github" && channel === NOTIFY_EMAIL_CHANNEL
+            ? `${body} ${translate(locale, "github.invitation.email")}`
+            : body,
         linkLabel: translate(locale, "notify.link.openMyAccess"),
         link: buildUiLink(baseUrl, "/access"),
       };
@@ -582,6 +588,7 @@ export function renderNotification(input: RenderNotificationInput): RenderedNoti
     parsedPayload,
     input.locale,
     input.baseUrl,
+    input.channel,
   );
   const message = `${title}\n${body}\n${linkLabel}: ${link}`;
   return {

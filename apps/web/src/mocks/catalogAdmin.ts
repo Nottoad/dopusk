@@ -32,6 +32,7 @@ import { canonicalCatalogTags } from "../features/catalog/catalogTags";
 import { readTagFilter, tagCounts, tagValidationError } from "./catalogTags";
 import { getMockScenario } from "./controller";
 import { demoPersonId } from "./demoPeople";
+import { githubMockEntitlement, githubMockRefError, githubMockSystem } from "./githubHandlers";
 import {
   kubernetesMockEntitlement,
   kubernetesMockRefError,
@@ -141,18 +142,7 @@ function createInitialSystems(): AdminSystemSummary[] {
       mark: 1,
       lastCheck: { ok: true, checkedAt: MOCK_NOW, warnings: [] },
     }),
-    createAdminSystemSummary({
-      code: "github",
-      name: "GitHub",
-      type: "github",
-      connection: { baseUrl: "https://github.example.com/api/v3", org: "engineering" },
-      reconcileCeiling: "observe",
-      effectiveCeiling: "observe",
-      snapshotAt: MOCK_NOW,
-      snapshotMissing: false,
-      mark: 3,
-      lastCheck: { ok: true, checkedAt: MOCK_NOW, warnings: [] },
-    }),
+    githubMockSystem,
     createAdminSystemSummary({
       code: "ssh-prod",
       name: "Production servers",
@@ -385,18 +375,7 @@ function createInitialEntitlements(): AdminEntitlementDetail[] {
       activeGrantsCount: 0,
       pendingItemsCount: 0,
     }),
-    createAdminEntitlementDetail({
-      id: 20,
-      system: createSystemSummaryRef({ code: "github", name: "GitHub", mark: 3 }),
-      code: "github-platform",
-      name: "Platform team",
-      externalObject: "team:platform",
-      externalRef: { object: "team:platform" },
-      autoLink: {
-        url: "https://github.example.com/orgs/engineering/teams/platform",
-        source: "snapshot",
-      },
-    }),
+    githubMockEntitlement,
     ...Array.from({ length: 50 }, (_, index) => {
       const id = index + 101;
       const isGitLab = index % 2 === 1;
@@ -922,7 +901,8 @@ export function createCatalogAdminMock(): CatalogAdminMockController {
           ? (body.externalRef as AdminEntitlementDetail["externalRef"])
           : { object: "" };
       const sys = systems.find((s) => s.code === systemCode) ?? systems[0];
-      const refError = kubernetesMockRefError(sys, body.externalRef);
+      const refError =
+        githubMockRefError(sys, body.externalRef) ?? kubernetesMockRefError(sys, body.externalRef);
       if (refError) return refError;
 
       if (entitlements.some((e) => e.system.code === systemCode && e.code === code)) {
@@ -1068,10 +1048,9 @@ export function createCatalogAdminMock(): CatalogAdminMockController {
           : current.externalRef;
 
       const currentSys = systems.find((s) => s.code === current.system.code);
-      const refError = kubernetesMockRefError(
-        currentSys,
-        body.externalRef === undefined ? current.externalRef : body.externalRef,
-      );
+      const ref = body.externalRef === undefined ? current.externalRef : body.externalRef;
+      const refError =
+        githubMockRefError(currentSys, ref) ?? kubernetesMockRefError(currentSys, ref);
       if (refError) return refError;
       const isKeycloak = currentSys?.type === "keycloak" || current.system.code === "keycloak";
       const activeCount = current.activeGrantsCount ?? 0;
