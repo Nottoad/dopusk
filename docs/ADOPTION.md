@@ -46,7 +46,10 @@ Open **Import groups and memberships** (`/admin/import`):
 
 1. **Import groups** from the latest snapshot. Imported entitlements start as drafts (`isRequestable: false`, `reconcileMode: off`) without modifying target systems. Groups carrying forbidden roles are excluded automatically.
 2. **Import memberships** for each imported entitlement, which switches `reconcileMode` from `off` to `observe`. Active grants are created with origin `import` (using `No expiry` when the class or item is perpetual, otherwise the configured default duration). Active external accounts with an email match existing people or automatically create an active `person` record and link the account; members matched to an already `disabled` `person` in `dopusk` are skipped without linking or creating a grant (remaining as `extra` drift). Accounts that are `disabled` in the source system, lack an email, or hold a different GitLab access level than the catalog item are listed under **Unlinked accounts** for manual review.
+
 3. **Prepare the catalog:** assign resource owners, verify duration and approval settings, and open selected items for requests (**Open for requests** in **Catalog management**).
+
+For PostgreSQL personal targets, an existing person link takes the place of email matching. See [Initial population by import](ADMIN.md#initial-population-by-import) for the PostgreSQL scope and how to establish a link.
 
 ### Step 3: Observe Drift
 

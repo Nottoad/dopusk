@@ -20,9 +20,11 @@ import {
 import { requireAdmin, type UserActor } from "../auth";
 import { toTerm } from "../catalog/service";
 import type { Clock } from "../clock";
+import { getConnectorSchema } from "../connector-schemas";
 import { AppError } from "../errors";
 import { getSettings } from "../settings";
 import { getSystemSnapshotMeta } from "../snapshot";
+import { linkedMemberImportScope } from "./groups";
 
 type ImportDb = DopuskDatabase | Transaction<DB>;
 
@@ -55,12 +57,13 @@ interface ImportRules {
   legacy: ReadonlySet<string>;
   external: ReadonlySet<string>;
   usernamePrefix: string | null;
+  linkedAccountsOnly: boolean;
 }
 
 interface PlannedMember {
   externalId: string;
   login: string | null;
-  email: string;
+  email: string | null;
   linkByEmail: boolean;
   fullName: string | null;
   title: string | null;
@@ -72,6 +75,7 @@ interface AccountRow {
   id: string;
   external_id: string;
   person_id: string | null;
+  disabled_at: Date | null;
 }
 
 interface AccessPlan {
@@ -109,6 +113,7 @@ interface PeopleContext {
 interface LoadedAccesses {
   systemId: string;
   systemCode: string;
+  connectorType: string;
   rows: AccessRow[];
 }
 
@@ -142,12 +147,30 @@ function auditOptions(
   };
 }
 
-function importRules(systemCode: string, config: AppConfig): ImportRules {
-  const system = config.systems.find((entry) => entry.code === systemCode);
+function importRules(accesses: LoadedAccesses, config: AppConfig): ImportRules {
+  const system = config.systems.find((entry) => entry.code === accesses.systemCode);
+  const schema = getConnectorSchema(
+    accesses.connectorType,
+    system?.type === accesses.connectorType ? system.connection : undefined,
+  );
+  const linkedScope = linkedMemberImportScope(schema);
+  if (
+    linkedScope &&
+    accesses.rows.some((row) => {
+      const object = externalObject(row);
+      return object === null || !linkedScope.has(object);
+    })
+  ) {
+    throw new AppError("validation", "Access item is outside the configured member import scope", {
+      issues: [
+        { path: "entitlementIds", message: "Select access items allowed for member import" },
+      ],
+    });
+  }
   const raw: unknown = system?.connection.import;
   const record = isPlainRecord(raw) ? raw : {};
   const scope = system?.type === "gitlab" ? system.connection.scope : null;
-  const list = (key: string): ReadonlySet<string> => {
+  const list = (key: string) => {
     const values = record[key];
     return new Set(
       (Array.isArray(values) ? values : [])
@@ -156,12 +179,19 @@ function importRules(systemCode: string, config: AppConfig): ImportRules {
         .filter((value) => value.length > 0),
     );
   };
+  const excluded = list("excludeAccounts");
+  if (linkedScope) {
+    for (const name of schema?.membershipProtectedAccounts ?? []) {
+      excluded.add(normalizeIdentifier(name));
+    }
+  }
   return {
-    excluded: list("excludeAccounts"),
+    excluded,
     service: list("serviceAccounts"),
     legacy: list("legacyAccounts"),
     external: list("externalAccounts"),
     usernamePrefix: isPlainRecord(scope) ? nonEmpty(scope.usernamePrefix) : null,
+    linkedAccountsOnly: linkedScope !== undefined,
   };
 }
 
@@ -213,10 +243,10 @@ async function loadAccesses(
   }
   const system = await db
     .selectFrom("target_system")
-    .select("code")
+    .select(["code", "connector_type"])
     .where("id", "=", systemId)
     .executeTakeFirstOrThrow();
-  return { systemId, systemCode: system.code, rows };
+  return { systemId, systemCode: system.code, connectorType: system.connector_type, rows };
 }
 
 function externalObject(row: AccessRow): string | null {
@@ -275,7 +305,7 @@ async function loadPlans(
       ? []
       : await db
           .selectFrom("external_account")
-          .select(["id", "external_id", "person_id"])
+          .select(["id", "external_id", "person_id", "disabled_at"])
           .where("system_id", "=", systemId)
           .where("external_id", "in", memberIds)
           .execute();
@@ -310,15 +340,25 @@ async function loadPlans(
     for (const member of members) {
       const attrs = isPlainRecord(member.account_attrs) ? member.account_attrs : {};
       const login = nonEmpty(member.member_name) ?? nonEmpty(attrs.login);
+      const account = accountByExternalId.get(member.external_id);
       if (
         listed(rules.excluded, login, member.external_id) ||
+        (rules.linkedAccountsOnly &&
+          (attrs.tokenAccount === true ||
+            attrs.canLogin !== true ||
+            !isPlainRecord(member.member_attrs) ||
+            member.member_attrs.canLogin !== true ||
+            account?.disabled_at != null)) ||
         (rules.usernamePrefix !== null &&
           (login === null || !login.startsWith(rules.usernamePrefix)))
       ) {
         skipped += 1;
         continue;
       }
-      const email = nonEmpty(attrs.email)?.toLowerCase() ?? null;
+      const email = rules.linkedAccountsOnly
+        ? null
+        : (nonEmpty(attrs.email)?.toLowerCase() ?? null);
+      const personId = account?.person_id ?? null;
       const orphan = (reason: ImportMemberOrphan["reason"]): void => {
         orphans.push({
           entitlementId,
@@ -331,11 +371,10 @@ async function loadPlans(
         orphan("disabled");
         continue;
       }
-      if (email === null) {
+      if (rules.linkedAccountsOnly ? personId === null : email === null) {
         orphan("no_email");
         continue;
       }
-      const personId = accountByExternalId.get(member.external_id)?.person_id ?? null;
       if (personId !== null && openPairs.has(`${personId}:${row.id}`)) {
         skipped += 1;
         continue;
@@ -352,11 +391,11 @@ async function loadPlans(
         externalId: member.external_id,
         login,
         email,
-        linkByEmail: !isIdentitySystem || attrs.emailVerified === true,
+        linkByEmail: email !== null && (!isIdentitySystem || attrs.emailVerified === true),
         fullName: nonEmpty(attrs.fullName) ?? (names.length > 0 ? names : null),
         title: nonEmpty(attrs.title),
         team: nonEmpty(attrs.team),
-        accountId: accountByExternalId.get(member.external_id)?.id ?? null,
+        accountId: account?.id ?? null,
       });
     }
 
@@ -396,7 +435,11 @@ async function loadPeople(
     return emptyPeople();
   }
   const emails = [
-    ...new Set(members.filter((member) => member.linkByEmail).map((member) => member.email)),
+    ...new Set(
+      members.flatMap((member) =>
+        member.linkByEmail && member.email !== null ? [member.email] : [],
+      ),
+    ),
   ];
   const linkedIds = [
     ...new Set(
@@ -504,7 +547,7 @@ function matchExistingPerson(
     return { kind: "linked", person: linked };
   }
 
-  if (!member.linkByEmail) {
+  if (!member.linkByEmail || member.email === null) {
     return null;
   }
   const matches = people.byEmail.get(member.email) ?? [];
@@ -534,6 +577,8 @@ function previewGrantCount(
       if (openPairs.has(`${matched.person.id}:${access.row.id}`)) {
         continue;
       }
+    } else if (member.email === null) {
+      continue;
     }
     count += 1;
   }
@@ -562,6 +607,7 @@ async function resolvePerson(
     return { person: matched.person, created: false };
   }
 
+  if (member.email === null) return null;
   const matches = member.linkByEmail ? (people.byEmail.get(member.email) ?? []) : [];
   const identifiers = [member.login, member.externalId] as const;
   let kind: PersonKind = listed(rules.service, ...identifiers)
@@ -615,6 +661,7 @@ export async function previewMemberImport(
   requireAdmin(actor);
   const ids = [...new Set(entitlementIds)];
   const accesses = await loadAccesses(db, ids, false);
+  const rules = importRules(accesses, options.config);
   const meta = await getSystemSnapshotMeta(db, accesses.systemId);
   if (meta.snapshotMissing || meta.snapshotAt === null) {
     return {
@@ -632,7 +679,7 @@ export async function previewMemberImport(
     accesses.systemCode === options.config.auth.identitySystem,
     accesses.rows,
     await getSettings(db),
-    importRules(accesses.systemCode, options.config),
+    rules,
   );
   const people = await loadPeople(db, accesses.systemId, plan, false);
   const days = plan.plans.flatMap((access) =>
@@ -675,6 +722,7 @@ export async function applyMemberImport(
       const now = clock.now();
       const ids = [...new Set(entitlementIds)];
       const accesses = await loadAccesses(trx, ids, true);
+      const rules = importRules(accesses, options.config);
       const meta = await getSystemSnapshotMeta(trx, accesses.systemId);
       if (meta.snapshotMissing || meta.snapshotAt === null) {
         throw new AppError(
@@ -683,7 +731,6 @@ export async function applyMemberImport(
           { reason: "snapshot_missing" },
         );
       }
-      const rules = importRules(accesses.systemCode, options.config);
       const plan = await loadPlans(
         trx,
         accesses.systemId,

@@ -10,7 +10,9 @@ export const postgresRoleName = z
     "Expected a PostgreSQL role name of up to 63 ASCII characters",
   );
 
-const postgresExternalRef = z.strictObject({ object: postgresRoleName });
+const postgresExternalRef = z
+  .strictObject({ object: postgresRoleName })
+  .meta({ linkedMemberImportScope: [] });
 
 export const postgresConnectionSchema = z
   .strictObject({
@@ -44,12 +46,16 @@ export function createPostgresConnectorSchema(
   const parsed = postgresConnectionSchema.safeParse(connection);
   if (!parsed.success) return POSTGRES_CONNECTOR_SCHEMA;
   const roles = new Set(parsed.data.roles);
+  const personal = parsed.data.accounts === "personal";
   return {
     ...POSTGRES_CONNECTOR_SCHEMA,
-    externalRef: postgresExternalRef.refine(({ object }) => roles.has(object), {
-      path: ["object"],
-      message: "Role is outside the configured PostgreSQL role list",
-    }),
+    externalRef: postgresExternalRef
+      .refine(({ object }) => roles.has(object), {
+        path: ["object"],
+        message: "Role is outside the configured PostgreSQL role list",
+      })
+      .meta({ linkedMemberImportScope: personal ? [...roles] : [] }),
+    supportsGroupImport: personal,
     membershipProtectedAccounts: [
       ...parsed.data.protectedAccounts,
       ...roles,
