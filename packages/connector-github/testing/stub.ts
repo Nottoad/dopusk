@@ -23,8 +23,16 @@ export function createGitHubStub(now: () => number, failOnPage?: number) {
   const carol = { id: 13, login: "carol" };
   const dave = { id: 14, login: "dave" };
   const users = [alice, bob, carol, dave];
-  const engineering = { name: "Engineering", slug: "engineering" };
-  const operations = { name: "Operations", slug: "operations" };
+  const engineering = {
+    name: "Engineering",
+    slug: "engineering",
+    html_url: "https://github.example.com/orgs/example/teams/engineering",
+  };
+  const operations = {
+    name: "Operations",
+    slug: "operations",
+    html_url: "https://github.example.com/orgs/example/teams/operations",
+  };
   const teams = [engineering, operations];
   const org = new Map<number, OrgMembership>([
     [alice.id, { state: "active", role: "admin" }],
@@ -193,6 +201,8 @@ export function createGitHubStub(now: () => number, failOnPage?: number) {
     if (method !== "GET") return json({}, 405);
 
     switch (path) {
+      case "/orgs/example":
+        return json({ login: "example", html_url: "https://github.example.com/example" });
       case "/orgs/example/members": {
         const filter = url.searchParams.get("role") ?? "all";
         return json(

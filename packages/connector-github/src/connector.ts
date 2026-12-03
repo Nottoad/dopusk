@@ -109,15 +109,22 @@ export function createGitHubConnector(
       return { reachable: true, missingPermissions: [], warnings: [] };
     },
     async listObjects(): Promise<readonly ExternalObject[]> {
-      const groups: ExternalObject[] = includeOrg
-        ? [{ kind: "group", externalId: `org:${org}`, name: org, attrs: {} }]
-        : [];
+      const groups: ExternalObject[] = [];
+      if (includeOrg) {
+        const webUrl = await directory.orgWebUrl();
+        groups.push({
+          kind: "group",
+          externalId: `org:${org}`,
+          name: org,
+          attrs: webUrl ? { webUrl } : {},
+        });
+      }
       for (const team of await directory.teams(teamSlugs)) {
         groups.push({
           kind: "group",
           externalId: `team:${org}/${team.slug}`,
           name: team.name,
-          attrs: {},
+          attrs: team.html_url ? { webUrl: team.html_url } : {},
         });
       }
       const accounts = (await directory.orgMembers()).map(
