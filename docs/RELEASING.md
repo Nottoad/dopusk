@@ -118,10 +118,14 @@ Cloudflare Workers Static Assets serves the landing pages, demo and custom 404 d
 
 ### One-time Cloudflare setup
 
-1. In the account with the active `dopusk.dev` zone, create a Worker named `dopusk-site`. Creating the Worker requires Workers product-level Admin. See [Workers roles and permissions](https://developers.cloudflare.com/workers/authorization/workers/).
-2. In GitHub, configure the shared `cloudflare` environment to allow deployment from the `main` branch and `v*` tags. Set `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` as environment secrets for that account. The token needs Workers Editor access to `dopusk-site` and must retain the [telemetry deployment permissions](../apps/telemetry/README.md#deployment) if it is shared with that workflow. The site deploy updates the existing Worker. The maintainer attaches the domain separately in Cloudflare.
-3. Run **Site** from `main` and wait for the first successful Cloudflare deploy. In the Cloudflare dashboard, remove the old GitHub Pages DNS records for `dopusk.dev` and open **Workers & Pages → dopusk-site → Settings → Domains & Routes → Add → Custom Domain**. Enter `dopusk.dev`. Cloudflare creates the DNS record and issues the certificate. The maintainer needs Workers Routes Write for the zone to attach the domain. See [Custom Domains](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/).
-4. Verify that `/`, `/ru/` and `/demo/` load over HTTPS and that an unknown path serves the site's 404 page with HTTP status 404. Disable GitHub Pages after verification.
+[Русская версия](ru/RELEASING.md)
+
+1. In the Cloudflare account with the active `dopusk.dev` zone, go to **Manage account → Account API tokens → Create Token**. Create a dedicated site token with **Account → Workers Scripts → Edit** for that account. See [Account API tokens](https://developers.cloudflare.com/fundamentals/api/get-started/account-owned-tokens/).
+2. Before merging the site workflow, open **GitHub → Settings → Environments → cloudflare**. Under **Deployment branches and tags**, choose **Selected branches and tags** and add a branch rule for `main` and a tag rule for `v*`. Save the site token as the environment secret `CLOUDFLARE_SITE_API_TOKEN` and keep `CLOUDFLARE_ACCOUNT_ID` for the same account. Telemetry uses a separate token in this environment.
+3. After the workflow is on `main`, run **Actions → Site → Run workflow** from `main` and confirm that **Deploy site to Cloudflare** passes. The first [`wrangler deploy`](https://developers.cloudflare.com/workers/wrangler/commands/workers/#deploy) creates `dopusk-site`.
+4. Keep GitHub Pages published during the cutover. In Cloudflare **DNS → Records**, record the type, name, value, TTL and proxy status of the GitHub Pages records for `dopusk.dev`, then remove those records. Go to **Workers & Pages → dopusk-site → Settings → Domains & Routes → Add → Custom Domain**, enter `dopusk.dev` and select **Add Custom Domain**. Cloudflare creates the DNS record and issues the certificate. See [Custom Domains](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/).
+5. Verify that `https://dopusk.dev/`, `/ru/` and `/demo/` return HTTP 200 and that an unknown path returns HTTP 404 with the site's 404 page. If the cutover fails, remove the Custom Domain from the Worker, restore the saved DNS records and verify that GitHub Pages serves `dopusk.dev` over HTTPS again.
+6. After the checks pass, go to **GitHub → Settings → Pages**, open the menu next to **Your site is live at** and select **Unpublish site**. See [Unpublishing a GitHub Pages site](https://docs.github.com/en/pages/getting-started-with-github-pages/unpublishing-a-github-pages-site).
 
 ## One-time setup
 
