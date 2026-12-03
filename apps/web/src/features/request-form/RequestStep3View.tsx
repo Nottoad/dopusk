@@ -24,6 +24,7 @@ import {
   settingsKeys,
 } from "../../services";
 import { resolveCartItemStatus } from "../catalog/CartPanel";
+import { CoverageBadge } from "../catalog/CoverageBadge";
 import {
   dateStrToApiIso,
   isItemPerpetual,
@@ -32,7 +33,7 @@ import {
 } from "../catalog/draftStore";
 import { useDraftReconcile } from "../catalog/useDraftReconcile";
 import { BlockErrorState } from "../shell/StateScreens";
-import { accessLevelLabel } from "./accessLevel";
+import { accessLevelLabel, resolveRequestLevel } from "./accessLevel";
 import { RequestStepHeader } from "./RequestStepHeader";
 
 export interface RequestStep3ViewProps {
@@ -79,7 +80,7 @@ export function RequestStep3View({ onBackToStep2, onCreated }: RequestStep3ViewP
   const recipientPerson = (requestForOthers ? draftRecipient : null) ?? me?.person;
 
   const levelFor = (item: (typeof sendableItems)[number]) =>
-    item.level ?? catalogItemsById.get(item.entitlementId)?.defaultLevel;
+    item.level ?? resolveRequestLevel(catalogItemsById.get(item.entitlementId));
 
   const handleSend = () => {
     setSubmitSummaryError(null);
@@ -145,6 +146,10 @@ export function RequestStep3View({ onBackToStep2, onCreated }: RequestStep3ViewP
                 return;
               }
               setSubmitSummaryError(display.description);
+              return;
+            }
+            if (display.fieldErrors.justification) {
+              setSubmitSummaryError(t("requestForm.errJustificationRequired"));
               return;
             }
             if (err.is("validation") || err.is("conflict")) {
@@ -257,6 +262,7 @@ export function RequestStep3View({ onBackToStep2, onCreated }: RequestStep3ViewP
                     {sendableItems.map((item) => {
                       const perpetual = isItemPerpetual(item.term);
                       const level = levelFor(item);
+                      const covered = catalogItemsById.get(item.entitlementId)?.covered;
                       const expiryStr = resolveItemExpiryDateStr(item);
                       const itemError = itemErrorsById[item.entitlementId];
                       const durationText = perpetual
@@ -306,6 +312,9 @@ export function RequestStep3View({ onBackToStep2, onCreated }: RequestStep3ViewP
                                       level: accessLevelLabel(level, t),
                                     })}
                                   </span>
+                                ) : null}
+                                {covered && covered.level === level ? (
+                                  <CoverageBadge covered={covered} />
                                 ) : null}
                                 {itemError ? (
                                   <span className="hint err-tx">{itemError}</span>

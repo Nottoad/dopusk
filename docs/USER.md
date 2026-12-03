@@ -29,6 +29,8 @@ The **Now** section appears when access will expire soon or an approval needs yo
 
 For access with multiple levels, request another level on the active grant. Increases and downgrades requested by regular holders go through approval. The current level stays in place until the target system confirms the change. The request history shows the result.
 
+An **Also granted via** label in **My access** means another grant covers the item at its current level through its full term.
+
 ### Accept a GitHub invitation
 
 When GitHub sends an invitation for granted organization or team access, sign in with the GitHub account linked to dopusk and accept the invitation. The grant can already appear as active in **My access** while GitHub is waiting for you to accept it.
@@ -56,15 +58,17 @@ Request a fresh certificate when the current one expires. Its lifetime is limite
 
 Open **Catalog** (`/catalog`) to browse requestable access items across connected systems. Click an item's name to open its access card (properties, owners, and holders if visibility allows).
 
+Owners and administrators can follow links between access items in **Relationships**. Administrators can add, remove or restore links based on naming patterns or manual rules there. GitLab inheritance follows the GitLab group hierarchy.
+
 ![Access card](screens/12-resource-card.png)
 
 Requests take three steps, and your browser keeps the draft until you send it:
 
-1. **Who and what (`/catalog`):** search or filter by system, click **Add** on one or more items, then click **Continue to request** in the selection bar. In the cart, choose **For me** or **For someone else** (if enabled in Settings). Access already granted to the recipient or covered by a pending request is marked in the catalog and excluded from submission.
+1. **Who and what (`/catalog`):** search or filter by system, click **Add** on one or more items, then click **Continue to request** in the selection bar. In the cart, choose **For me** or **For someone else** (if enabled in Settings). Items with a direct grant or a pending request are marked and excluded from submission. **Already granted via** names a different item that covers this access when you can see that item's holders. You can still request a separate grant if the requested level is available.
 
 ![Catalog and request cart](screens/03-catalog.png)
 
-2. **Duration and justification (`/requests/new`):** set the duration (preset pills or **Until date**, up to the item's maximum; perpetual access has no duration input) and enter a justification if required.
+2. **Duration and justification (`/requests/new`):** set the duration (preset pills or **Until date**, up to the item's maximum; perpetual access has no duration input) and enter a justification if required. A separate grant requires justification when visible coverage lasts through the requested term at the requested level. For GitLab, choose the inherited level or a higher level.
 
 ![Request step 2: duration and justification](screens/04-request-new.png)
 

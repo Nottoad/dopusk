@@ -31,6 +31,11 @@ import { type HttpHandler, HttpResponse, http } from "msw";
 import { canonicalCatalogTags } from "../features/catalog/catalogTags";
 import { readTagFilter, tagCounts, tagValidationError } from "./catalogTags";
 import { getMockScenario } from "./controller";
+import {
+  coverageEditorNameParts,
+  coverageViewerPosition,
+  createCoverageMock,
+} from "./coverageHandlers";
 import { demoPersonId } from "./demoPeople";
 import { githubMockEntitlement, githubMockRefError, githubMockSystem } from "./githubHandlers";
 import {
@@ -172,6 +177,7 @@ function createInitialEntitlements(): AdminEntitlementDetail[] {
     kubernetesMockEntitlement,
     createAdminEntitlementDetail({
       id: 10,
+      nameParts: coverageEditorNameParts,
       system: createSystemSummaryRef(),
       code: "grafana-editor",
       name: "Grafana Editor",
@@ -220,6 +226,13 @@ function createInitialEntitlements(): AdminEntitlementDetail[] {
       retired: false,
       activeGrantsCount: 3,
       pendingItemsCount: 1,
+    }),
+    createAdminEntitlementDetail({
+      ...coverageViewerPosition,
+      system: createSystemSummaryRef(),
+      description: undefined,
+      externalObject: "/grafana/observer",
+      externalRef: { object: "/grafana/observer" },
     }),
     createAdminEntitlementDetail({
       id: 11,
@@ -638,12 +651,14 @@ function hasRemovedRoles(
 
 export interface CatalogAdminMockController {
   handlers: HttpHandler[];
+  coverageHandlers: HttpHandler[];
   getEntitlement: (id: number) => AdminEntitlementDetail | undefined;
 }
 
 export function createCatalogAdminMock(): CatalogAdminMockController {
   const systems = createInitialSystems();
   let entitlements = createInitialEntitlements();
+  const coverage = createCoverageMock(() => entitlements);
   let nextEntitlementId = 20;
   let nextTaskId = 1200;
   const tasks = new Map<
@@ -880,7 +895,7 @@ export function createCatalogAdminMock(): CatalogAdminMockController {
           { status: 404 },
         );
       }
-      return HttpResponse.json(found);
+      return HttpResponse.json({ ...found, covers: coverage.coversFor(id) });
     }),
 
     http.post("*/api/admin/entitlements", async ({ request }) => {
@@ -1306,9 +1321,11 @@ export function createCatalogAdminMock(): CatalogAdminMockController {
 
   return {
     handlers,
+    coverageHandlers: coverage.handlers,
     getEntitlement(id: number) {
       advancePendingApply(id);
-      return entitlements.find((e) => e.id === id);
+      const found = entitlements.find((e) => e.id === id);
+      return found ? { ...found, covers: coverage.coversFor(id) } : undefined;
     },
   };
 }

@@ -23,9 +23,11 @@ import { z } from "zod";
 import { useI18n } from "../../lib/i18n";
 import { canRequestForOthers, effectiveSettingsQueryOptions, meQueryOptions } from "../../services";
 import { resolveCartItemStatus } from "../catalog/CartPanel";
+import { CoverageBadge } from "../catalog/CoverageBadge";
 import {
   addDaysLocal,
   type DraftCatalogItem,
+  dateStrToApiIso,
   diffDaysFromToday,
   getMaxDateStr,
   getTomorrowDateStr,
@@ -36,7 +38,7 @@ import {
 } from "../catalog/draftStore";
 import { useDraftReconcile } from "../catalog/useDraftReconcile";
 import { BlockErrorState } from "../shell/StateScreens";
-import { accessLevelLabel } from "./accessLevel";
+import { accessLevelLabel, allowedRequestLevels, resolveRequestLevel } from "./accessLevel";
 import { RequestStepHeader } from "./RequestStepHeader";
 
 export interface RequestStep2ViewProps {
@@ -101,6 +103,7 @@ export interface RequestDurationsPanelProps {
   emptyContent?: ReactNode;
   footerNote?: string;
   renderAccessLevel?: (item: DraftCatalogItem) => ReactNode;
+  renderCoverage?: (item: DraftCatalogItem) => ReactNode;
   onUpdateDuration: (
     entitlementId: number,
     patch: Partial<Pick<DraftCatalogItem, "durationMode" | "durationDays" | "requestedUntilDate">>,
@@ -123,6 +126,7 @@ export function RequestDurationsPanel({
   emptyContent,
   footerNote,
   renderAccessLevel,
+  renderCoverage,
   onUpdateDuration,
   onBlurDate,
   onApplyToAll,
@@ -236,6 +240,7 @@ export function RequestDurationsPanel({
                       ) : null}
                     </div>
 
+                    {renderCoverage?.(item)}
                     {renderAccessLevel?.(item)}
 
                     {perpetual ? (
@@ -382,16 +387,25 @@ export function RequestStep2View({ onBackToCatalog, onProceedToReview }: Request
     [draft.items, catalogItemsById, catalogLoaded],
   );
 
+  const requiresCoverageJustification = sendableItems.some((item) => {
+    const access = catalogItemsById.get(item.entitlementId);
+    const covered = access?.covered;
+    if (!covered || covered.level !== resolveRequestLevel(access, item.level)) return false;
+    if (!covered.until) return true;
+    const date = resolveItemExpiryDateStr(item);
+    return date !== undefined && Date.parse(covered.until) >= Date.parse(dateStrToApiIso(date));
+  });
   const hasPrivileged = sendableItems.some((item) => item.approvalClass === "privileged");
   const hasStandard = sendableItems.some((item) => item.approvalClass === "standard");
 
   const isJustificationRequired = useMemo(() => {
+    if (requiresCoverageJustification) return true;
     if (!effectiveSettings) return hasPrivileged;
     return (
       (hasStandard && effectiveSettings.justificationRequired.standard) ||
       (hasPrivileged && effectiveSettings.justificationRequired.privileged)
     );
-  }, [effectiveSettings, hasPrivileged, hasStandard]);
+  }, [effectiveSettings, hasPrivileged, hasStandard, requiresCoverageJustification]);
 
   const [itemErrors, setItemErrors] = useState<Record<number, string>>({});
   const [justificationError, setJustificationError] = useState<string | undefined>();
@@ -468,7 +482,7 @@ export function RequestStep2View({ onBackToCatalog, onProceedToReview }: Request
         ...prev,
         items: prev.items.map((item) => ({
           ...item,
-          level: item.level ?? catalogItemsById.get(item.entitlementId)?.defaultLevel,
+          level: resolveRequestLevel(catalogItemsById.get(item.entitlementId), item.level),
         })),
       }));
       onProceedToReview();
@@ -508,13 +522,19 @@ export function RequestStep2View({ onBackToCatalog, onProceedToReview }: Request
   const renderAccessLevel = (item: DraftCatalogItem) => {
     const access = catalogItemsById.get(item.entitlementId);
     if (!access?.levels || !access.defaultLevel) return null;
-    const value = item.level ?? access.defaultLevel;
-    const options = access.levels.map((level) => ({
+    const levels = allowedRequestLevels(access) ?? access.levels;
+    const value = resolveRequestLevel(access, item.level);
+    if (!value) return null;
+    const options = levels.map((level) => ({
       value: level,
       label: accessLevelLabel(level, t),
     }));
     const label = t("common.accessLevel");
-    const error = access.levels.includes(value) ? undefined : t("reason.auth.level_not_allowed");
+    const error = levels.includes(value) ? undefined : t("reason.auth.level_not_allowed");
+    const inherited = access.covered?.level;
+    const hint = inherited
+      ? t("coverage.inheritedHint", { level: accessLevelLabel(inherited, t) })
+      : undefined;
     const onValueChange = (level: string) => {
       updateDraft((prev) => ({
         ...prev,
@@ -525,9 +545,12 @@ export function RequestStep2View({ onBackToCatalog, onProceedToReview }: Request
     };
     if (options.length === 1 && !error) {
       return (
-        <span className="sm mu">
-          {t("common.accessLevelValue", { level: accessLevelLabel(value, t) })}
-        </span>
+        <div className="col gap-ui-4">
+          <span className="sm mu">
+            {t("common.accessLevelValue", { level: accessLevelLabel(value, t) })}
+          </span>
+          {hint ? <span className="hint">{hint}</span> : null}
+        </div>
       );
     }
     if (options.length < 5) {
@@ -535,6 +558,7 @@ export function RequestStep2View({ onBackToCatalog, onProceedToReview }: Request
         <div className="col gap-1">
           <span className="lab">{label}</span>
           <PillGroup label={label} options={options} value={value} onValueChange={onValueChange} />
+          {hint ? <span className="hint">{hint}</span> : null}
           {error ? (
             <span className="hint err-tx" role="alert">
               {error}
@@ -551,6 +575,7 @@ export function RequestStep2View({ onBackToCatalog, onProceedToReview }: Request
         value={value}
         onValueChange={onValueChange}
         error={error}
+        hint={hint}
       />
     );
   };
@@ -607,13 +632,16 @@ export function RequestStep2View({ onBackToCatalog, onProceedToReview }: Request
     other: `${sendableItems.length}\u00a0${t("catalog.summaryUnitOther")}`,
   });
 
+  const currentJustificationError = justificationError
+    ? validateJustification(draft.justification)
+    : undefined;
   const errorEntries = [
     ...Object.entries(itemErrors).map(([id, message]) => ({
       targetId: `item-duration-${id}`,
       message,
     })),
-    ...(justificationError
-      ? [{ targetId: "request-justification", message: justificationError }]
+    ...(currentJustificationError
+      ? [{ targetId: "request-justification", message: currentJustificationError }]
       : []),
   ];
 
@@ -660,13 +688,15 @@ export function RequestStep2View({ onBackToCatalog, onProceedToReview }: Request
     );
   }
 
-  const justificationSub = isJustificationRequired
-    ? hasPrivileged &&
-      effectiveSettings?.justificationRequired.privileged &&
-      !effectiveSettings?.justificationRequired.standard
-      ? t("requestForm.justificationRequiredPrivileged")
-      : t("requestForm.justificationRequired")
-    : t("requestForm.justificationOptional");
+  const justificationSub = requiresCoverageJustification
+    ? t("coverage.justificationRequired")
+    : isJustificationRequired
+      ? hasPrivileged &&
+        effectiveSettings?.justificationRequired.privileged &&
+        !effectiveSettings?.justificationRequired.standard
+        ? t("requestForm.justificationRequiredPrivileged")
+        : t("requestForm.justificationRequired")
+      : t("requestForm.justificationOptional");
 
   return (
     <div className="form-stack">
@@ -733,6 +763,13 @@ export function RequestStep2View({ onBackToCatalog, onProceedToReview }: Request
             currentUserId={me.person.id}
             recipientId={recipientPerson?.id}
             renderAccessLevel={renderAccessLevel}
+            renderCoverage={(item) => {
+              const access = catalogItemsById.get(item.entitlementId);
+              const covered = access?.covered;
+              return covered && covered.level === resolveRequestLevel(access, item.level) ? (
+                <CoverageBadge covered={covered} />
+              ) : null;
+            }}
             onUpdateDuration={updateItemDuration}
             onBlurDate={(item) => {
               const err = validateItemDurations([item])[item.entitlementId];
@@ -776,7 +813,7 @@ export function RequestStep2View({ onBackToCatalog, onProceedToReview }: Request
                         ? t("requestForm.justificationHintAll")
                         : t("requestForm.justificationHintParticipants")
                     }
-                    error={justificationError}
+                    error={currentJustificationError}
                     onBlur={() => {
                       field.handleBlur();
                       setJustificationError(validateJustification(field.state.value));

@@ -89,6 +89,12 @@ const INITIAL_ACTIVE_GRANTS: readonly MyGrant[] = [
   },
   {
     id: 102,
+    covered: {
+      by: { id: 12, name: "Platform Maintainer" },
+      source: "structure",
+      level: "maintainer",
+      until: "2026-12-18T00:00:00Z",
+    },
     entitlement: {
       id: 11,
       code: "platform-oncall",
@@ -407,6 +413,17 @@ export function createMyAccessMock(
         return {
           ...grant,
           level: currentLevel,
+          covered:
+            grant.status === "active" &&
+            activeGrants.some(
+              (other) =>
+                other.status === "active" &&
+                other.entitlement.id === grant.covered?.by.id &&
+                (!other.expiresAt ||
+                  (grant.expiresAt !== undefined && other.expiresAt >= grant.expiresAt)),
+            )
+              ? grant.covered
+              : undefined,
           ...(grant.status === "active" && isKubernetes
             ? { kubernetesUsername: `${kubernetesMockPrefix}demo-${getMockActor().person.id}` }
             : {}),

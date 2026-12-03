@@ -38,9 +38,11 @@ import { OwnerNames } from "../lists/OwnerNames";
 import { formatCountWithMore, ShowMoreButton } from "../lists/ShowMoreButton";
 import { useInfiniteList } from "../lists/useInfiniteList";
 import { isExpiringSoon } from "../my-access/grantDates";
+import { allowedRequestLevels } from "../request-form/accessLevel";
 import { BlockErrorState, LostConnectionBanner } from "../shell/StateScreens";
 import { CartPanel, resolveCartItemStatus } from "./CartPanel";
 import { CatalogRowTags, CatalogTagFilter } from "./CatalogTagChips";
+import { CoverageBadge } from "./CoverageBadge";
 import { selectedCatalogTags, toggleCatalogTag } from "./catalogTags";
 import { catalogItemToDraftItem, type DraftPerson, useRequestDraft } from "./draftStore";
 import {
@@ -48,7 +50,6 @@ import {
   CATALOG_GROUP_THRESHOLD,
   type CatalogGroupMode,
   groupCatalogRows,
-  parseAccessCode,
   readStoredGroupMode,
   writeStoredGroupMode,
 } from "./grouping";
@@ -315,9 +316,12 @@ export function CatalogView({
   } = useDraftReconcile(activeRecipientId, canReconcile);
 
   const filteredItems = useMemo(() => {
-    if (!search.hideOwned) return rawItems;
-    return rawItems.filter((item) => !item.mine);
-  }, [rawItems, search.hideOwned]);
+    const currentItems = catalogQuery.isPlaceholderData
+      ? rawItems.map((item) => ({ ...item, covered: undefined }))
+      : rawItems;
+    if (!search.hideOwned) return currentItems;
+    return currentItems.filter((item) => !item.mine && !item.covered);
+  }, [rawItems, catalogQuery.isPlaceholderData, search.hideOwned]);
 
   const cartItemIdsSet = useMemo(
     () => new Set(draft.items.map((item) => item.entitlementId)),
@@ -373,7 +377,12 @@ export function CatalogView({
     const additions = [...new Set(requestAgainIds)]
       .flatMap((id) => catalogItemsById.get(id) ?? [])
       // Same condition as the Add button in the list row.
-      .filter((item) => !item.mine && item.pendingItemId === undefined);
+      .filter(
+        (item) =>
+          !item.mine &&
+          item.pendingItemId === undefined &&
+          allowedRequestLevels(item)?.length !== 0,
+      );
     if (additions.length > 0) {
       updateDraft((prev) => ({
         ...prev,
@@ -483,11 +492,14 @@ export function CatalogView({
         <Link to="/access" search={{ extend: item.mine.grantId }} className="btn s">
           {t("common.extend")}
         </Link>
-      ) : item.mine || item.pendingItemId !== undefined ? null : (
+      ) : item.mine ||
+        item.pendingItemId !== undefined ||
+        allowedRequestLevels(item)?.length === 0 ? null : (
         <Button
           variant="secondary"
           size="sm"
           aria-label={t("catalog.addToRequestAria", { resource: item.name })}
+          aria-describedby={item.covered ? `catalog-coverage-${item.id}` : undefined}
           onClick={() => handleAddToCart(item)}
         >
           {t("catalog.addBtn")}
@@ -531,7 +543,7 @@ export function CatalogView({
       cell: ({ row }) => {
         const item = row.original;
         const expiring = item.mine && isExpiringSoon(item.mine, Date.now());
-        const role = parseAccessCode(item.code).role;
+        const role = item.nameParts?.role;
         return (
           <div className="cell-cut">
             <div className="col min-w-0 gap-ui-4">
@@ -583,6 +595,8 @@ export function CatalogView({
                   ) : (
                     <StatusBadge label={t("status.pending")} shape="clock" />
                   )
+                ) : item.covered ? (
+                  <CoverageBadge covered={item.covered} id={`catalog-coverage-${item.id}`} />
                 ) : null}
               </div>
               <span className="sm mu mono cut">
@@ -951,7 +965,7 @@ export function CatalogView({
             <div className="col">
               {filteredItems.map((item) => {
                 const inPicker = picker.selectedIds.has(item.id);
-                const role = parseAccessCode(item.code).role;
+                const role = item.nameParts?.role;
                 return (
                   <div key={item.id} className="li flex-wrap">
                     <SystemMark

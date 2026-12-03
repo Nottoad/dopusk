@@ -57,7 +57,6 @@ import {
   CATALOG_GROUP_THRESHOLD,
   type CatalogGroupMode,
   groupCatalogRows,
-  parseAccessCode,
   readStoredGroupMode,
   writeStoredGroupMode,
 } from "../catalog/grouping";
@@ -535,7 +534,7 @@ export function CatalogAdminListView({ filters, onFiltersChange }: CatalogAdminL
         header: () => t("catalogAdmin.colResource"),
         cell: ({ row }) => {
           const item = row.original;
-          const role = parseAccessCode(item.code).role;
+          const role = item.nameParts?.role;
           return (
             <div className="cell-cut">
               <div className="row gap-ui-12 min-w-0">

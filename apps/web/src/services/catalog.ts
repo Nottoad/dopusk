@@ -6,6 +6,7 @@ import type {
   CreateEntitlementBody,
   ListQuery,
   RevisionBody,
+  SetEntitlementCoversBody,
   SetOwnersBody,
   UpdateEntitlementBody,
 } from "@dopusk/contract";
@@ -112,6 +113,13 @@ export function applyEntitlementMutationOptions() {
   return mutationOptions({
     mutationFn: async (id: number) =>
       unwrapEden(await api.api.admin.entitlements({ id }).apply.post()),
+  });
+}
+
+export function setEntitlementCoversMutationOptions(id: number) {
+  return mutationOptions({
+    mutationFn: async (body: SetEntitlementCoversBody) =>
+      unwrapEden(await api.api.admin.entitlements({ id }).covers.put(body)),
   });
 }
 
