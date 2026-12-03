@@ -27,6 +27,7 @@ import {
 } from "../outbox";
 import { readDefaultLanguage } from "../settings";
 import { findVpnProfileEndpoint } from "./endpoint";
+import { activeVpnDeviceCount, vpnGrantIsActive } from "./policy";
 
 type ProfileTask = OutboxTaskFor<"issue_vpn_profile">;
 type Devices = NonNullable<GrantOptions["devices"]>;
@@ -127,10 +128,6 @@ function findDevice(trx: Transaction<DB>, task: ProfileTask) {
     .executeTakeFirst();
 }
 
-function grantIsActive(grant: { status: string; expires_at: Date | null }, now: Date): boolean {
-  return grant.status === "active" && (grant.expires_at === null || grant.expires_at > now);
-}
-
 async function loadAccount(
   trx: Transaction<DB>,
   systemId: string,
@@ -171,7 +168,7 @@ async function revokeUndeliveredVpnProfile(
 ): Promise<void> {
   const { grant, person } = await lockGrant(trx, task);
   const now = clock.now();
-  if (!grantIsActive(grant, now)) return;
+  if (!vpnGrantIsActive(grant, now)) return;
   const device = await findDevice(trx, task);
   if (device?.delivered_at || (!device && (!reapply || person.status === "disabled"))) return;
 
@@ -230,7 +227,7 @@ async function allocateAddress(
     .where("system_id", "=", target.id)
     .where("endpoint", "=", target.ref.object)
     .where("revoked_at", "is", null)
-    .where(sql<boolean>`address <<= ${pool}::inet`)
+    .where(sql<boolean>`host(address)::inet <<= ${pool}::inet`)
     .orderBy(sql`host(address)::inet`)
     .execute();
 
@@ -279,7 +276,7 @@ export async function issueVpnProfile(
       transaction = trx;
       if (!(await isCurrentAttempt(trx, task, attempt))) return;
       const { grant, person } = await lockGrant(trx, task);
-      if (person.status === "disabled" || !grantIsActive(grant, clock.now())) return;
+      if (person.status === "disabled" || !vpnGrantIsActive(grant, clock.now())) return;
       const previous = await findDevice(trx, task);
       if (previous?.delivered_at) return { deviceId: previous.id };
 
@@ -296,6 +293,15 @@ export async function issueVpnProfile(
         throw new TaskError("permanent", "VPN profile settings are unavailable", {
           code: "vpn_endpoint_unknown",
         });
+      }
+      const activeDevices = await activeVpnDeviceCount(
+        trx,
+        person.id,
+        target.id,
+        target.ref.object,
+      );
+      if (activeDevices >= settings.maxDevicesPerPerson) {
+        throw new TaskError("permanent", "VPN device limit reached", { code: "vpn_device_limit" });
       }
 
       const snapshot = await trx
@@ -322,7 +328,7 @@ export async function issueVpnProfile(
         address,
         server: parsed.data.server,
       });
-      const { id } = await trx
+      const device = await trx
         .insertInto("vpn_device")
         .values({
           grant_id: task.grantId,
@@ -336,8 +342,20 @@ export async function issueVpnProfile(
           address,
           created_at: clock.now(),
         })
+        .onConflict((conflict) =>
+          conflict
+            .columns(["system_id", "endpoint", "public_key"])
+            .where("revoked_at", "is", null)
+            .doNothing(),
+        )
         .returning("id")
-        .executeTakeFirstOrThrow();
+        .executeTakeFirst();
+      if (!device) {
+        throw new TaskError("retryable", "VPN public key is already in use", {
+          code: "vpn_key_in_use",
+        });
+      }
+      const { id } = device;
 
       const devices = await readActiveGrantDevices(trx, task.grantId);
       const account = await loadAccount(trx, target.id, person);

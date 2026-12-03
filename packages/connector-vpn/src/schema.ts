@@ -36,6 +36,7 @@ export const vpnProfileEndpointSchema = tunnelEndpointSchema.extend({
   routes: z.array(z.union([z.cidrv4(), z.cidrv6()])).min(1),
   dns: z.array(z.union([z.ipv4(), z.ipv6()])).optional(),
   keepalive: z.int().min(0).max(65535).optional(),
+  maxDevicesPerPerson: z.int().min(1).default(3),
 });
 export type VpnProfileEndpoint = z.output<typeof vpnProfileEndpointSchema>;
 

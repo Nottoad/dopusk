@@ -224,6 +224,8 @@ Prefixed by operation outcome: `Not granted`, `Not revoked`, `Not applied`, `Acc
 | `recipient_unavailable` | the recipient has no valid email address | — |
 | `vpn_endpoint_unknown` | the VPN endpoint is missing or incomplete | — |
 | `vpn_address_pool_exhausted` | the VPN address pool has no free addresses | — |
+| `vpn_device_limit` | too many VPN devices | Remove a VPN device before sending a new profile |
+| `vpn_key_in_use` | the VPN public key is already in use | — |
 | `system_unavailable` | the system is unavailable | Retry later |
 | `ssh_grant_inactive` | the selected SSH access is no longer active | Select active SSH access and try again |
 | `ssh_key_unsupported` | this SSH public key cannot be used | Choose a supported SSH public key and try again |
@@ -372,6 +374,8 @@ Source: `details.reason` on `forbidden`, `conflict`, and `unauthenticated` respo
 | `protected_account` | A protected account cannot be changed | Reconciliation |
 | `no_external_account` | The drift item has no account in the system | Same |
 | `grant_not_active` | The access is no longer active | Reconciliation, revoke dialog, extension approval |
+| `vpn_endpoint_unknown` | Profile delivery is unavailable for this VPN endpoint | My access, person card |
+| `vpn_device_limit` | Remove a VPN device before sending a new profile | Same |
 | `account_linked` | The account is already linked to a person | Reconciliation |
 | `email_mismatch` | The account email does not match the person's email | Same |
 | `person_has_account` | The person already has an account in this system | Same |
