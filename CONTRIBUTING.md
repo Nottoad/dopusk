@@ -11,7 +11,7 @@ Do **not** open a public issue or pull request for security vulnerabilities; rep
 - **Your branches.** Create branches in your fork. If you enable **Allow edits by maintainers**, anyone with push access to the upstream repository can also push to your pull request branch.
 - **Repository branches.** Only the repository owner (the maintainer) and automation acting on the owner's behalf can write to upstream branches. Changes to `main` go through pull requests. The maintainer retargets contributions aimed at other branches to `main` or closes them.
 - **Open an issue first for larger changes.** Before starting work on a new feature, architectural change or multi-step refactor, open an issue to align on scope and approach. Small bug fixes and documentation fixes need no prior discussion.
-- **Where to discuss.** Use the matching template in [GitHub Issues](https://github.com/Nottoad/dopusk/issues) to report a bug, propose a feature or ask a question. Discuss changes under review in their pull requests.
+- **Where to discuss.** Use the matching template in [GitHub Issues](https://github.com/nottoad/dopusk/issues) to report a bug, propose a feature or ask a question. Discuss changes under review in their pull requests.
 - **Language.** Code, identifiers, comments, commits, branches, issues and pull requests are written in English.
 - **No organization-specific data.** Never commit secrets, credentials, internal hostnames or real organization names, addresses or paths (`bun run neutral:check`).
 
@@ -27,7 +27,7 @@ Clone your fork and start the local stand (PostgreSQL, Keycloak fixture realm, M
 ```sh
 git clone https://github.com/<your-account>/dopusk.git
 cd dopusk
-git remote add upstream https://github.com/Nottoad/dopusk.git
+git remote add upstream https://github.com/nottoad/dopusk.git
 bun install
 bun run stand:up
 bun run stand:seed

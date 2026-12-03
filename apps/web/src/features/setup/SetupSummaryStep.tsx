@@ -77,7 +77,7 @@ export function SetupSummaryStep({
       {productName === "dopusk" ? (
         <p>
           {t("setup.summary.starNote")}{" "}
-          <a href="https://github.com/Nottoad/dopusk" target="_blank" rel="noopener noreferrer">
+          <a href="https://github.com/nottoad/dopusk" target="_blank" rel="noopener noreferrer">
             {t("setup.summary.starLink")}
           </a>
         </p>

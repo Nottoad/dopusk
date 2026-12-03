@@ -115,7 +115,7 @@ it("shows the project link only to admins of dopusk", async () => {
   unmount();
   renderApp("admin");
   expect((await screen.findByRole("link", { name: /Star dopusk/ })).getAttribute("href")).toBe(
-    "https://github.com/Nottoad/dopusk",
+    "https://github.com/nottoad/dopusk",
   );
   cleanup();
   renderApp("admin", "/", "Custom");

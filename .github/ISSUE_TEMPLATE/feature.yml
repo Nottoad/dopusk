@@ -8,7 +8,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        For larger changes, opening an issue for discussion before writing code helps keep scope aligned with [docs/ARCHITECTURE.md](https://github.com/Nottoad/dopusk/blob/main/docs/ARCHITECTURE.md) and [CONTRIBUTING.md](https://github.com/Nottoad/dopusk/blob/main/CONTRIBUTING.md).
+        For larger changes, opening an issue for discussion before writing code helps keep scope aligned with [docs/ARCHITECTURE.md](https://github.com/nottoad/dopusk/blob/main/docs/ARCHITECTURE.md) and [CONTRIBUTING.md](https://github.com/nottoad/dopusk/blob/main/CONTRIBUTING.md).
   - type: textarea
     id: problem
     attributes:
