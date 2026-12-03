@@ -39,6 +39,7 @@ import {
   isApplyPending,
   isEntitlementApplyPending,
 } from "../catalog-admin/CatalogAdminShared";
+import { SystemLink } from "../links";
 import {
   BlockErrorState,
   LostConnectionBanner,
@@ -84,6 +85,7 @@ export function ResourceCardView({ entitlementId, tab, onTabChange }: ResourceCa
   const effectiveSettingsQuery = useEffectiveSettings();
 
   const me = meQuery.data;
+  const viewer = { me };
   const detail = detailQuery.data;
 
   useEffect(() => {
@@ -305,7 +307,7 @@ export function ResourceCardView({ entitlementId, tab, onTabChange }: ResourceCa
         reserveLead
         who={
           <>
-            <span>{detail.system.name}</span>
+            <SystemLink system={detail.system} viewer={viewer} />
             <span aria-hidden="true">·</span>
             <span className="mono">{detail.code}</span>
             {detail.draft ? (
@@ -428,6 +430,7 @@ export function ResourceCardView({ entitlementId, tab, onTabChange }: ResourceCa
         <ResourceSidebar
           key={detail.id}
           detail={detail}
+          viewer={viewer}
           isOwnerOrAdmin={isOwnerOrAdmin}
           isAdmin={isAdmin}
           showLifecycle={activeTab === "edit"}

@@ -130,6 +130,7 @@ const offboardingProgressSchema = z.object({
   grants: z.array(
     z.object({
       grantId: positiveIdSchema,
+      entitlementId: positiveIdSchema.optional(),
       entitlementName: z.string(),
       system: systemSummaryRefSchema,
       status: grantStatusSchema,

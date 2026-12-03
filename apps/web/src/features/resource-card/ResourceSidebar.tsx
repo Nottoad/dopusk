@@ -38,13 +38,14 @@ import {
   renderEntitlementState,
 } from "../catalog-admin/CatalogAdminShared";
 import { getConnectorActionHint } from "../drift/driftHelpers";
-import { PersonLink } from "../links";
+import { type EntityLinkViewer, PersonLink, SystemLink } from "../links";
 import { accessLevelLabel } from "../request-form/accessLevel";
 import { BlockErrorState } from "../shell/StateScreens";
 import { useJobPoll } from "../tasks/useJobPoll";
 
 export interface ResourceSidebarProps {
   detail: CatalogDetail;
+  viewer: EntityLinkViewer;
   isOwnerOrAdmin: boolean;
   isAdmin: boolean;
   showLifecycle?: boolean;
@@ -54,6 +55,7 @@ type LifecycleConfirmKind = "retire" | "restore" | "delete";
 
 export function ResourceSidebar({
   detail,
+  viewer,
   isOwnerOrAdmin,
   isAdmin,
   showLifecycle = false,
@@ -224,7 +226,7 @@ export function ResourceSidebar({
                     iconAt={detail.system.iconAt}
                     size={24}
                   />
-                  <span>{detail.system.name}</span>
+                  <SystemLink system={detail.system} viewer={viewer} />
                 </span>
               </dd>
             </div>

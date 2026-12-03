@@ -40,6 +40,7 @@ import {
   settingsKeys,
   updateAdminSettingsMutationOptions,
 } from "../../services";
+import { linkInText, PersonLink } from "../links";
 import { SetupStatusPanel } from "../setup/SetupStatusPanel";
 import { BlockErrorState, LostConnectionBanner, NoAccessState } from "../shell/StateScreens";
 import {
@@ -593,10 +594,15 @@ export function SettingsView() {
       who={
         serverData?.updatedAt && serverData.updatedBy ? (
           <span className="sm mu">
-            {t("settings.changedBy", {
-              person: serverData.updatedBy.fullName,
-              date: formatDate(serverData.updatedAt, locale, "short"),
-            })}
+            {linkInText(
+              t("settings.changedBy", { date: formatDate(serverData.updatedAt, locale, "short") }),
+              "person",
+              <PersonLink
+                person={serverData.updatedBy}
+                viewer={{ me: meQuery.data }}
+                variant="inline"
+              />,
+            )}
           </span>
         ) : undefined
       }

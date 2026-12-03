@@ -29,7 +29,7 @@ import {
 } from "@dopusk/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from "react";
+import { Fragment, type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 import { ApiError, getErrorDisplay } from "../../lib/errors";
 import { useI18n } from "../../lib/i18n";
 import {
@@ -43,6 +43,7 @@ import {
   setSystemOwnersMutationOptions,
   systemKeys,
 } from "../../services";
+import { PersonLink, ResourceLink } from "../links";
 import {
   BlockErrorState,
   LostConnectionBanner,
@@ -154,6 +155,7 @@ export function SystemDetailView({ code }: SystemDetailViewProps) {
 
   const meQuery = useQuery(meQueryOptions());
   const isAdmin = meQuery.data?.role === "admin";
+  const viewer = { me: meQuery.data };
 
   const systemsQuery = useQuery({
     ...adminSystemsQueryOptions(),
@@ -587,8 +589,14 @@ export function SystemDetailView({ code }: SystemDetailViewProps) {
                     {currentOwners.map((owner) => (
                       <OwnerChip
                         key={owner.id}
-                        avatar={<Avatar seed={owner.login} size={24} />}
-                        label={owner.fullName}
+                        label={
+                          <PersonLink
+                            person={owner}
+                            viewer={viewer}
+                            avatarSize={24}
+                            className="b"
+                          />
+                        }
                         removeLabel={t("systemDetail.owners.removeAria", {
                           person: owner.fullName,
                         })}
@@ -716,9 +724,7 @@ export function SystemDetailView({ code }: SystemDetailViewProps) {
                   <div key={item.id} className="li flex-wrap sm:flex-nowrap justify-between">
                     <div className="col w-full sm:w-auto sm:flex-1 min-w-0 gap-ui-4">
                       <div className="row gap-ui-8">
-                        <span className="b cut" title={item.name}>
-                          {item.name}
-                        </span>
+                        <ResourceLink resource={item} viewer={viewer} className="b" />
                         {item.approvalClass === "privileged" ? (
                           <Tag>{t("common.privileged")}</Tag>
                         ) : null}
@@ -730,7 +736,12 @@ export function SystemDetailView({ code }: SystemDetailViewProps) {
                     <div className="row w-full sm:w-auto sm:max-w-xs gap-ui-8">
                       {item.owners.length > 0 ? (
                         <span className="sm mu">
-                          {item.owners.map((o) => o.fullName).join(", ")}
+                          {item.owners.map((owner, index) => (
+                            <Fragment key={owner.id}>
+                              {index > 0 ? ", " : null}
+                              <PersonLink person={owner} viewer={viewer} variant="inline" />
+                            </Fragment>
+                          ))}
                           {item.owners.every((o) => o.inherited)
                             ? ` (${t("systemDetail.access.inheritedNote")})`
                             : ""}
