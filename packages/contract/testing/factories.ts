@@ -970,6 +970,7 @@ export function createAdminSettings(overrides: Partial<AdminSettings> = {}): Adm
     registration: { mode: "domain", allowedDomains: ["example.com"] },
     extensionWindowDays: 14,
     defaultLanguage: "en",
+    telemetry: { enabled: true },
     ...overrides,
   };
 }
@@ -1010,6 +1011,21 @@ export function createAdminSettingsResponse(
     settings: createAdminSettings(),
     revision: 1,
     config: createReadonlyConfigSummary(),
+    telemetry: {
+      status: "off",
+      reason: "stand",
+      receiver: "https://telemetry.dopusk.dev/v1/report",
+      previewUsesSampleId: true,
+      preview: {
+        schema: 1,
+        installationId: "00000000-0000-4000-8000-000000000000",
+        version: null,
+        deployment: "other",
+        size: { people: "0", systems: "0", catalogItems: "0", activeGrants: "0" },
+        connectors: {},
+        reconcile: { off: "0", observe: "0", enforce: "0" },
+      },
+    },
     updatedAt: MOCK_NOW,
     updatedBy: {
       id: 2,

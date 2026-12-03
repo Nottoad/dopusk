@@ -196,6 +196,11 @@ notify:
 {{- define "dopusk.configMapData" -}}
 DOPUSK_ENV: "production"
 DOPUSK_CONFIG: "/etc/dopusk/config.yaml"
+DOPUSK_VERSION: {{ .Values.image.tag | default .Chart.AppVersion | quote }}
+DOPUSK_DEPLOYMENT: "helm"
+{{- if not .Values.telemetry.enabled }}
+DOPUSK_TELEMETRY: "off"
+{{- end }}
 {{- if .Values.bootstrapAdmin }}
 DOPUSK_BOOTSTRAP_ADMIN: {{ .Values.bootstrapAdmin | quote }}
 {{- end }}
@@ -218,6 +223,23 @@ config.yaml: |
     configMapKeyRef:
       name: {{ $cmName }}
       key: DOPUSK_CONFIG
+- name: DOPUSK_VERSION
+  valueFrom:
+    configMapKeyRef:
+      name: {{ $cmName }}
+      key: DOPUSK_VERSION
+- name: DOPUSK_DEPLOYMENT
+  valueFrom:
+    configMapKeyRef:
+      name: {{ $cmName }}
+      key: DOPUSK_DEPLOYMENT
+{{- if not .root.Values.telemetry.enabled }}
+- name: DOPUSK_TELEMETRY
+  valueFrom:
+    configMapKeyRef:
+      name: {{ $cmName }}
+      key: DOPUSK_TELEMETRY
+{{- end }}
 {{- if and .includeBootstrapAdmin .root.Values.bootstrapAdmin }}
 - name: DOPUSK_BOOTSTRAP_ADMIN
   valueFrom:
@@ -311,6 +333,9 @@ config.yaml: |
 
 {{- define "dopusk.extraEnv" -}}
 {{- range . }}
+{{- if eq .name "DOPUSK_TELEMETRY" }}
+{{- fail "Use telemetry.enabled to turn off usage reports in the chart" }}
+{{- end }}
 {{- if has .name (list "DOPUSK_ENV" "DOPUSK_CONFIG" "DOPUSK_CLOCK_FILE") }}
 {{- fail (printf "extraEnv must not set %s: the chart pins it (production only, no clock offset)" .name) }}
 {{- end }}

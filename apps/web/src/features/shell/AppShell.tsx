@@ -51,6 +51,7 @@ import {
 import { useRequestDraftCount } from "../catalog/draftStore";
 import { DemoBanner } from "../demo/DemoBanner";
 import { MySessionsPanel } from "../sessions/MySessionsPanel";
+import { UsageStatisticsNotice } from "../settings/UsageStatisticsNotice";
 import {
   canAccessRoute,
   getNavGroups,
@@ -647,6 +648,9 @@ export function AppShell({ productName, children }: AppShellProps) {
 
         <main className="page">
           {showSingleAdminBanner ? <AdminCountBanner /> : null}
+          {me?.role === "admin" && pathname !== "/admin/setup" && pathname !== "/admin/settings" ? (
+            <UsageStatisticsNotice />
+          ) : null}
           {meQuery.isPending ? (
             <div className="panel">
               <SkeletonRows rows={4} />

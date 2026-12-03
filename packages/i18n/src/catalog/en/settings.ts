@@ -7,6 +7,31 @@ export const settings = {
   "settings.changedBy": "Changed: {person}, {date}",
   "settings.historyLink": "Change history",
 
+  "settings.telemetry.title": "Usage statistics",
+  "settings.telemetry.description":
+    "The worker sends an anonymous report with the version and size ranges once a day.",
+  "settings.telemetry.checkbox": "Send usage reports",
+  "settings.telemetry.on": "On",
+  "settings.telemetry.off": "Off",
+  "settings.telemetry.summaryOn": "usage statistics on",
+  "settings.telemetry.summaryOff": "usage statistics off",
+  "settings.telemetry.config": "Usage reports are off in the installation configuration",
+  "settings.telemetry.stand": "Test and demo installations skip usage reports",
+  "settings.telemetry.receiver": "Receiver · {url}",
+  "settings.telemetry.first": "First report · {date}",
+  "settings.telemetry.lastAttempt": "Last attempt · {date} · {outcome}",
+  "settings.telemetry.outcome.sent": "sent",
+  "settings.telemetry.outcome.unreachable": "receiver unreachable",
+  "settings.telemetry.outcome.rejected": "receiver rejected the report",
+  "settings.telemetry.preview": "Show report",
+  "settings.telemetry.lastReport": "Show last sent report",
+  "settings.telemetry.sampleId": "This preview uses a sample installation ID.",
+  "settings.telemetry.notice": "Daily anonymous usage reports start on {date}.",
+  "settings.telemetry.dismiss": "Hide usage statistics notice",
+  "settings.telemetry.turnOff": "Turn off usage statistics",
+  "settings.telemetry.turnOffDescription":
+    "The worker stops sending reports and clears the local installation ID.",
+
   "settings.section.signIn": "Sign-in",
   "settings.registration.mode.label": "Who can sign in for the first time",
   "settings.registration.mode.desc":

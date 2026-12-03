@@ -19,6 +19,9 @@ app:
 bootstrapAdmin: ""
 reconcileCeiling: ""
 
+telemetry:
+  enabled: true
+
 db:
   urlEnv: "DOPUSK_DATABASE_URL"
   maxConnections: 10

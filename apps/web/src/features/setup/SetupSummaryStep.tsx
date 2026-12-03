@@ -131,7 +131,15 @@ export function SetupSummaryStep({
     {
       id: "sign-in",
       label: t("setup.step.signIn"),
-      facts: signInFacts,
+      facts: settingsQuery.data?.telemetry
+        ? `${signInFacts} · ${t(
+            !settingsQuery.data.settings.telemetry.enabled ||
+              settingsQuery.data.telemetry.reason === "config" ||
+              settingsQuery.data.telemetry.reason === "stand"
+              ? "settings.telemetry.summaryOff"
+              : "settings.telemetry.summaryOn",
+          )}`
+        : signInFacts,
       status: statuses["sign-in"],
       href: stepHref("sign-in"),
     },

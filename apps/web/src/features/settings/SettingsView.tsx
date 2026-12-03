@@ -64,6 +64,7 @@ import {
   type SettingsValidationErrors,
   validateSettingsForm,
 } from "./settingsModel";
+import { UsageStatisticsPanel } from "./UsageStatisticsPanel";
 
 interface ConflictBannerState {
   person?: string;
@@ -368,9 +369,18 @@ export function SettingsView() {
         willBe: languageLabel(values.defaultLanguage),
       });
     }
+    if (modifiedFields.has("telemetryEnabled")) {
+      entries.push({
+        field: "telemetryEnabled",
+        was: t(
+          serverSettings.telemetry.enabled ? "settings.telemetry.on" : "settings.telemetry.off",
+        ),
+        willBe: t(values.telemetryEnabled ? "settings.telemetry.on" : "settings.telemetry.off"),
+      });
+    }
 
     return entries;
-  }, [modifiedFields, serverData, serverSettings, values, locale]);
+  }, [modifiedFields, serverData, serverSettings, values, locale, t]);
 
   const dirtyCount = diffEntries.length;
   const hasUnsavedChanges = dirtyCount > 0 && !allowNextNavigationRef.current;
@@ -421,6 +431,8 @@ export function SettingsView() {
         return t("settings.extensionWindow.label");
       case "defaultLanguage":
         return t("settings.language.label");
+      case "telemetryEnabled":
+        return t("settings.telemetry.title");
     }
   };
 
@@ -499,6 +511,9 @@ export function SettingsView() {
             : prev,
         );
         void queryClient.invalidateQueries({ queryKey: settingsKeys.effective });
+        if (body.settings.telemetry) {
+          void queryClient.invalidateQueries({ queryKey: settingsKeys.admin });
+        }
         form.reset(adminSettingsToFormValues(updated.settings));
         setServerDomainError(undefined);
         toast.showSuccess(t("settings.toastSaved", { count: savedCount }));
@@ -1259,6 +1274,15 @@ export function SettingsView() {
               </form.Field>
             </PanelBody>
           </Panel>
+
+          {serverData?.telemetry ? (
+            <UsageStatisticsPanel
+              telemetry={serverData.telemetry}
+              enabled={values.telemetryEnabled}
+              modified={modifiedFields.has("telemetryEnabled")}
+              onChange={(enabled) => form.setFieldValue("telemetryEnabled", enabled)}
+            />
+          ) : null}
 
           {dirtyCount > 0 ? (
             <section

@@ -29,7 +29,7 @@ export const en = {
     primary: "Install dopusk",
     secondary: "View on GitHub",
     demo: "Try the demo",
-    status: "Open source · Apache-2.0 · zero telemetry",
+    status: "Open source · Apache-2.0 · optional anonymous usage reports",
     artLabel:
       "The dopusk access lifecycle as a dial: request, approval, grant, a term that ends on time, and reconciliation that keeps connected systems in line with the catalog.",
     imageAlt:
@@ -220,6 +220,7 @@ export const en = {
       "`api` and `worker` communicate only through PostgreSQL.",
       "Only `worker` reaches external systems and holds connector secrets; the database holds none.",
       "State change, audit entry and outbox job commit in one transaction.",
+      "By default, `worker` sends one anonymous usage report a day with the version and size ranges. Turn it off in Settings or with `DOPUSK_TELEMETRY=off`.",
     ],
     link: { label: "Read the architecture guide", path: "docs/ARCHITECTURE.md" },
   },
@@ -316,6 +317,7 @@ export const en = {
         links: [
           { label: "Administrator guide", path: "docs/ADMIN.md" },
           { label: "Installation", path: "docs/INSTALL.md" },
+          { label: "Usage reports", path: "docs/TELEMETRY.md" },
           { label: "Adoption", path: "docs/ADOPTION.md" },
           { label: "Runbooks", path: "docs/runbooks/" },
         ],

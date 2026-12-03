@@ -80,6 +80,14 @@
       "type": "string",
       "enum": ["", "observe", "off"]
     },
+    "telemetry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled"],
+      "properties": {
+        "enabled": { "type": "boolean" }
+      }
+    },
     "db": {
       "type": "object",
       "additionalProperties": false,
