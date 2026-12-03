@@ -13,8 +13,16 @@ const missingRef = { object: "group:unlisted" };
 const account = { externalId: "alice@example.com" };
 const missingAccount = { externalId: "not-an-address" };
 
-function fixture(options?: Parameters<typeof createHeadscaleStub>[0], groups = ["staff"]) {
-  const stub = createHeadscaleStub(options);
+type StubFetch = ReturnType<typeof createHeadscaleStub>["fetch"];
+
+function fixture(
+  options?: Parameters<typeof createHeadscaleStub>[0] & {
+    wrapFetch?: (fetch: StubFetch) => StubFetch;
+  },
+  groups = ["staff"],
+) {
+  const { wrapFetch, ...stubOptions } = options ?? {};
+  const stub = createHeadscaleStub(stubOptions);
   const connector = createHeadscaleConnector(
     {
       connection: {
@@ -24,7 +32,7 @@ function fixture(options?: Parameters<typeof createHeadscaleStub>[0], groups = [
       },
       secrets: { apiKeyEnv: headscaleApiKey },
     },
-    { fetch: stub.fetch, now: () => Date.parse(now) },
+    { fetch: wrapFetch?.(stub.fetch) ?? stub.fetch, now: () => Date.parse(now) },
   );
   if (!connector.disableAccount || !connector.ensureAccount) {
     throw new Error("Missing Headscale account lifecycle methods");
@@ -71,6 +79,61 @@ describe("Headscale", () => {
       "GET /api/v1/policy",
       "PUT /api/v1/policy",
     ]);
+  });
+
+  test("reports a retryable error after three conflicts without writing the policy", async () => {
+    let revision = Date.parse(now);
+    const { connector, requests } = fixture({
+      wrapFetch: (fetch) => async (url, init) => {
+        const response = await fetch(url, init);
+        if (url.pathname !== "/api/v1/policy" || (init.method ?? "GET") !== "GET") {
+          return response;
+        }
+        const { policy }: { policy: string } = await response.json();
+        revision += 1;
+        return Response.json({ policy, updatedAt: new Date(revision).toISOString() });
+      },
+    });
+
+    await expect(connector.grant(account, ref)).rejects.toMatchObject({
+      kind: "retryable",
+      reason: "system_unavailable",
+    });
+    const attempt = [
+      "GET /api/v1/policy",
+      "GET /version",
+      "POST /api/v1/policy/check",
+      "GET /api/v1/policy",
+    ];
+    expect(requests).toEqual([...attempt, ...attempt, ...attempt]);
+  });
+
+  test("rejects a different policy in the PUT response and processes the next grant", async () => {
+    let writes = 0;
+    const { connector } = fixture({
+      wrapFetch: (fetch) => async (url, init) => {
+        const response = await fetch(url, init);
+        if (url.pathname !== "/api/v1/policy" || init.method !== "PUT") return response;
+        writes += 1;
+        if (writes !== 1) return response;
+        const { updatedAt }: { updatedAt: string } = await response.json();
+        return Response.json({ policy: '{"groups":{"group:staff":[]}}', updatedAt });
+      },
+    });
+
+    await expect(connector.grant(account, ref)).rejects.toMatchObject({
+      kind: "retryable",
+      reason: "system_unavailable",
+    });
+    expect(writes).toBe(1);
+
+    const nextAccount = { externalId: "next@example.com" };
+    await expect(connector.grant(nextAccount, ref)).resolves.toEqual({ result: "changed" });
+    expect(writes).toBe(2);
+    expect(await connector.listMembers(ref.object)).toContainEqual({
+      account: nextAccount,
+      attrs: { level: "member" },
+    });
   });
 
   test("a failed server policy test is a permanent error before PUT", async () => {
