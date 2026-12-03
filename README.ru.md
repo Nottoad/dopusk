@@ -100,7 +100,7 @@ dopusk никогда не стоит на пути входа в ваши ин�
 
 Релизы выходят регулярно. Версии в формате CalVer `YYYY.M.MICRO` и заметки к релизам опубликованы в [GitHub Releases](https://github.com/Nottoad/dopusk/releases).
 
-Текущие задачи — в [GitHub Issues](https://github.com/Nottoad/dopusk/issues), крупные идеи — в вехе [Later](https://github.com/Nottoad/dopusk/milestone/1).
+Текущие задачи — в [GitHub Issues](https://github.com/Nottoad/dopusk/issues), крупные идеи — в вехе [Later](https://github.com/Nottoad/dopusk/milestone/1).
 
 ## Быстрый старт
 

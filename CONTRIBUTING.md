@@ -10,10 +10,10 @@ Do **not** open a public issue or pull request for security vulnerabilities; rep
 
 - **Your branches.** Create branches in your fork. If you enable **Allow edits by maintainers**, anyone with push access to the upstream repository can also push to your pull request branch.
 - **Repository branches.** Only the repository owner (the maintainer) and automation acting on the owner's behalf can write to upstream branches. Changes to `main` go through pull requests. The maintainer retargets contributions aimed at other branches to `main` or closes them.
-- **Open an issue first for larger changes:** Before starting work on a new feature, architectural change or multi-step refactor, open an issue to align on scope and approach. Small bug fixes and documentation fixes need no prior discussion.
+- **Open an issue first for larger changes.** Before starting work on a new feature, architectural change or multi-step refactor, open an issue to align on scope and approach. Small bug fixes and documentation fixes need no prior discussion.
 - **Where to discuss.** Use the matching template in [GitHub Issues](https://github.com/Nottoad/dopusk/issues) to report a bug, propose a feature or ask a question. Discuss changes under review in their pull requests.
-- **Language:** Code, identifiers, comments, commits, branches, issues and pull requests are written in English.
-- **No organization-specific data:** Never commit secrets, credentials, internal hostnames or real organization names, addresses or paths (`bun run neutral:check`).
+- **Language.** Code, identifiers, comments, commits, branches, issues and pull requests are written in English.
+- **No organization-specific data.** Never commit secrets, credentials, internal hostnames or real organization names, addresses or paths (`bun run neutral:check`).
 
 ## Local setup
 
@@ -71,7 +71,7 @@ Run `bun run db:schema:check` if your change affects the database schema, and `b
 2. Keep each pull request focused on a single issue and include `Closes #N` in the PR description.
 3. Run the local checks listed above and confirm `git status` has no unintended edits.
 4. Push your branch to your fork and open a pull request against `main` in `Nottoad/dopusk` using the pull request template.
-5. If you are new to the project, the maintainer must approve the first GitHub Actions run before CI starts. Address feedback with new commits in your fork.
+5. If you contribute from a fork and have no write access to the upstream repository, the maintainer must approve GitHub Actions runs before CI starts. Address feedback with new commits in your fork.
 6. The maintainer merges your change once the four required checks pass and the code owner (the repository owner) has approved it. One approval is required, and the last person to push cannot give it. A new push dismisses the approval.
 
 ### Required checks
@@ -81,7 +81,7 @@ A pull request merges only after these four checks pass for its latest revision:
 | Check | What it runs |
 |---|---|
 | **Check, typecheck, and test** | Lint and layer boundaries (`bun run check`), the neutrality check, dashboard and alert rule consistency, TypeScript, the database schema dump, backend tests and web tests |
-| **Verify DCO sign-off** | A matching `Signed-off-by` trailer for every non-merge commit, with an exception for automated Dependabot updates |
+| **Verify DCO sign-off** | A correctly formatted `Signed-off-by` trailer on every non-merge commit, with an exception for Dependabot’s own pull requests |
 | **Lint and validate Helm chart** | Helm lint and render tests, Kubernetes schema validation, Prometheus alert rule tests, and validation of the minimal and full Compose deployments |
 | **Build, scan, and verify image** | The image built from the pull request: a vulnerability scan that fails on high or critical findings with a fix, no test code or development packages inside, and `migrate`, `api` and `worker` running as non-root on a read-only filesystem |
 
