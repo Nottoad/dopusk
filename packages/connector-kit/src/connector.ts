@@ -66,6 +66,7 @@ export const CONNECTION_CHECK_PERMISSIONS = [
   "groups_view_members",
   "groups_manage_memberships",
   "roles_view",
+  "roles_bind",
   "clients_view",
   "users_view",
   "delegated_admin",
@@ -91,6 +92,8 @@ export const CONNECTION_CHECK_WARNINGS = [
   "token_details_unavailable",
   "delegated_admin_unsafe",
   "nested_groups",
+  "permissions_excessive",
+  "level_roles_missing",
   "postgres_provider_connector_required",
   "postgres_role_writable",
 ] as const;
