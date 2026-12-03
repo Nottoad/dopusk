@@ -62,6 +62,15 @@ function makeSampleEvents(): NotifyEventInput[] {
       },
     },
     {
+      event: "grant.level_change_failed",
+      dedupeKey: "evt-level-change-failed",
+      payload: {
+        requestId: "214",
+        resource: "Grafana Editor",
+        reasonCode: "group_missing",
+      },
+    },
+    {
       event: "grant.failed",
       dedupeKey: "evt-5",
       payload: {
@@ -336,6 +345,15 @@ function makeSampleEvents(): NotifyEventInput[] {
     {
       event: "extension.cancelled_grant_revoked",
       dedupeKey: "evt-31",
+      payload: {
+        requestId: "214",
+        resource: "Grafana Editor",
+        cancelledAt: SAMPLE_DATE,
+      },
+    },
+    {
+      event: "item.cancelled_grant_revoked",
+      dedupeKey: "evt-grant-change-cancelled",
       payload: {
         requestId: "214",
         resource: "Grafana Editor",
