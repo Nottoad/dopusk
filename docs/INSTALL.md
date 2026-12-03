@@ -274,7 +274,7 @@ Use `networkPolicy.api.ingress.from` to allow the ingress controller or Gateway 
 
 ### 6. Image
 
-- The chart runs `ghcr.io/nottoad/dopusk` at its `appVersion` when `image.tag` is empty. OCI releases ship the chart and the image at the same version. The checkout uses a published image by default. To test a different image, set `image.repository` and `image.tag`.
+- The chart runs `ghcr.io/nottoad/dopusk` at its `appVersion` when `image.tag` is empty. OCI releases ship the chart and the image at the same version. The source chart pins its default image to the release in `Chart.yaml`. When deploying changes from `main`, set `image.tag` to an image built from that revision and set `image.repository` if needed.
 - Versions are CalVer `YYYY.M.MICRO` without `v`, for example `2026.12.1`, listed in GitHub Releases. Check that the image and the chart were built by this repository: `gh attestation verify oci://ghcr.io/nottoad/dopusk:<version> --repo Nottoad/dopusk --signer-workflow Nottoad/dopusk/.github/workflows/image.yml` and `gh attestation verify oci://ghcr.io/nottoad/charts/dopusk:<version> --repo Nottoad/dopusk --signer-workflow Nottoad/dopusk/.github/workflows/release.yml`.
 - Through a registry pull-through cache: set `image.repository` to the path of the image in the cache.
 - When the cache or another private mirror needs a login to pull, create a Secret of type `kubernetes.io/dockerconfigjson` in the release namespace and name it in `imagePullSecrets`.
@@ -303,7 +303,7 @@ On failure, read the logs of every migration attempt before retrying:
 kubectl -n dopusk logs -l job-name=dopusk-migrate --prefix --tail=-1
 ```
 
-Each retry creates a Pod. `migrate.backoffLimit` defaults to 3 retries and `migrate.ttlSecondsAfterFinished` retains the finished Job and its Pods for 24 hours by default. With Helm, the next migration hook also replaces the old Job and its Pods. If you abandon a failed Helm install, remove its `<release>-migrate-hook` NetworkPolicy after collecting the logs.
+Each retry creates a Pod. `migrate.backoffLimit` defaults to 3 retries and `migrate.ttlSecondsAfterFinished` retains the finished Job and its Pods for 24 hours by default. Helm 4 removes the migration NetworkPolicy when the hook phase ends, including on failure. The failed Job and its Pods are available until their TTL expires or the next Helm migration hook replaces them.
 
 ### 8. First sign-in
 

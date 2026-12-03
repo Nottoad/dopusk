@@ -128,4 +128,6 @@ There is none: this demo serves the panel, Keycloak, Mailpit, Prometheus and Gra
 
 ## Configuration
 
-The configuration file of dopusk is the `content` of `dopusk-config` in [`compose.yaml`](compose.yaml); the keys are in the [settings reference](../../../docs/INSTALL.md#settings-reference). The stack has one system, Keycloak, in `observe`; the participant emails go to Mailpit. By default no notification channel is configured and GitLab is not connected.
+Edit the dopusk configuration in `x-dopusk-config` and the Keycloak setup configuration in `x-keycloak-setup-config` in [`compose.yaml`](compose.yaml). When upgrading from a version that used `configs.dopusk-config` and `configs.keycloak-setup-config`, move your edits to those blocks and update any custom entrypoints to write the files on the `/tmp` tmpfs. The dopusk configuration is now read from `/tmp/config.yaml`; see the [settings reference](../../../docs/INSTALL.md#settings-reference) for its keys.
+
+The stack has one system, Keycloak, in `observe`. Participant emails go to Mailpit. By default no notification channel is configured and GitLab is not connected.

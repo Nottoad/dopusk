@@ -276,7 +276,7 @@ NetworkPolicy должна знать базу и IdP: `networkPolicy.api.databa
 
 ### 6. Образ
 
-- При пустом `image.tag` chart запускает `ghcr.io/nottoad/dopusk` с тегом из `appVersion`. В OCI-релизе версии chart и образа совпадают. Chart из рабочего дерева по умолчанию использует опубликованный образ. Чтобы проверить другой образ, задайте `image.repository` и `image.tag`.
+- При пустом `image.tag` chart запускает `ghcr.io/nottoad/dopusk` с тегом из `appVersion`. В OCI-релизе версии chart и образа совпадают. Chart из рабочего дерева по умолчанию использует образ релиза, указанного в `Chart.yaml`. При развёртывании изменений из `main` задайте в `image.tag` тег образа, собранного из той же ревизии, и при необходимости укажите `image.repository`.
 - Версии — CalVer `YYYY.M.MICRO` без `v`, например `2026.12.1`; они перечислены в GitHub Releases. Убедитесь, что образ и chart собраны этим репозиторием: `gh attestation verify oci://ghcr.io/nottoad/dopusk:<version> --repo Nottoad/dopusk --signer-workflow Nottoad/dopusk/.github/workflows/image.yml` и `gh attestation verify oci://ghcr.io/nottoad/charts/dopusk:<version> --repo Nottoad/dopusk --signer-workflow Nottoad/dopusk/.github/workflows/release.yml`.
 - Через pull-through cache реестра: задайте `image.repository` как путь образа в кэше.
 - Когда для скачивания через кэш или другое частное зеркало нужен вход, создайте Secret типа `kubernetes.io/dockerconfigjson` в namespace релиза и укажите его в `imagePullSecrets`.
@@ -305,7 +305,7 @@ helm upgrade --install dopusk oci://ghcr.io/nottoad/charts/dopusk --version <cha
 kubectl -n dopusk logs -l job-name=dopusk-migrate --prefix --tail=-1
 ```
 
-У каждой попытки свой под. По умолчанию `migrate.backoffLimit` допускает три повторные попытки, а `migrate.ttlSecondsAfterFinished` сохраняет завершившуюся Job и её поды на 24 часа. Следующий хук миграции Helm также заменяет прежнюю Job с подами. Если вы прекратили установку Helm после ошибки, удалите её NetworkPolicy `<release>-migrate-hook` после сбора логов.
+У каждой попытки свой под. По умолчанию `migrate.backoffLimit` допускает три повторные попытки, а `migrate.ttlSecondsAfterFinished` сохраняет завершившуюся Job и её поды на 24 часа. Helm 4 удаляет NetworkPolicy миграции после выполнения хуков, в том числе при ошибке миграции. Job и поды доступны до истечения TTL или до следующего хука миграции Helm, который их заменит.
 
 ### 8. Первый вход
 

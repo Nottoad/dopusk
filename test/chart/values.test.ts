@@ -76,7 +76,7 @@ describe("chart: values schema config wiring", () => {
 });
 
 describe("chart: migration failure diagnostics", () => {
-  it("preserves terminated attempts when the Job exhausts its retries", () => {
+  it("renders a migration Job that uses a separate Pod for each attempt", () => {
     const res = helm({ migrate: { backoffLimit: 1, ttlSecondsAfterFinished: 600 } });
     expect(res.code).toBe(0);
     const job = res.stdout

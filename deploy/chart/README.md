@@ -31,7 +31,7 @@ This table lists every key of [`values.yaml`](values.yaml). Durations are writte
 | `serviceAccount.name` | `""` | Name of the ServiceAccount of `api` and `worker`; empty means the name of the release. With `create` the one of `migrate` is always the name of the release with the suffix `-migrate`; without `create` the three processes use this name as is, or `default` when it is empty |
 | `serviceAccount.annotations` | `{}` | Annotations of both ServiceAccounts |
 
-For a checkout, use `helm upgrade --install dopusk ./deploy/chart --namespace dopusk --create-namespace -f values.yaml` from the repository root. The checkout uses a published image by default. To run a locally built image, load it into the cluster and set `image.repository` and `image.tag` to match.
+For a checkout, use `helm upgrade --install dopusk ./deploy/chart --namespace dopusk --create-namespace -f values.yaml` from the repository root. The source chart pins its default image to the release in `Chart.yaml`. When deploying changes from `main`, set `image.tag` to an image built from that revision and set `image.repository` if you use a different repository.
 
 ### Behavior
 
@@ -158,7 +158,7 @@ Ingress and `HTTPRoute` are independent; enable the one the cluster has.
 
 With `networkPolicy.enabled: true` the four database and IdP targets each need a peer: a `podSelector` (with an optional `namespaceSelector`), a `namespaceSelector` or an `ipBlock`. Without one the chart refuses to render and names the key, because a rule with a port and no peer would allow any address on that port. Example: `networkPolicy.api.idp.ipBlock.cidr: 198.51.100.10/32`, or `podSelector.matchLabels` of the PostgreSQL pods for the database. A deliberately open rule is written out: `ipBlock.cidr: 0.0.0.0/0`. Set `networkPolicy.enabled: false` to render without policies.
 
-The migration policy is a pre-install and pre-upgrade hook, ordered before the Job. The policy and the Job are retained after a failure for diagnosis. See [Deploy](../../docs/INSTALL.md#7-deploy) for the log command and retention.
+The migration policy is a pre-install and pre-upgrade hook, ordered before the Job. Helm 4 removes the policy when the hook phase ends, including when the migration fails. The failed Job and its Pods remain available for diagnosis. See [Deploy](../../docs/INSTALL.md#7-deploy) for the log command and retention.
 
 An egress target takes `ports`, `namespaceSelector`, `podSelector` and `ipBlock`. Selectors are Kubernetes `LabelSelector` objects. A peer with only `ports` allows every address on these ports; add `namespaceSelector` with `podSelector`, or `ipBlock`, to narrow it.
 
