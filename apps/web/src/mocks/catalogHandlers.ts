@@ -1,9 +1,11 @@
 import {
   type AdminEntitlementDetail,
   type CatalogItem,
+  type Coverage,
   type CreateRequestItemInput,
   catalogTagsInputSchema,
   type EntitlementHolder,
+  gitlabImportAccessLevelSchema,
   type MyGrant,
   type PersonDirectoryItem,
   type RequestDetail,
@@ -25,6 +27,7 @@ import {
 import { HttpResponse, http } from "msw";
 import { readTagFilter, tagCounts, tagValidationError } from "./catalogTags";
 import { getMockScenario } from "./controller";
+import { coverageViewerPosition } from "./coverageHandlers";
 import { getMockAccessLevels } from "./grantLevels";
 import { kubernetesMockEntitlement } from "./kubernetes";
 import { getMockPersonById } from "./people";
@@ -146,6 +149,7 @@ export const BASE_CATALOG_ITEMS: readonly CatalogItem[] = [
     approvalsRequired: 1,
     holdersCount: 56,
   }),
+  createCatalogItem({ ...coverageViewerPosition, system: KEYCLOAK_SYSTEM, description: undefined }),
   createCatalogItem({
     id: 11,
     system: GITLAB_SYSTEM,
@@ -322,6 +326,7 @@ function withCatalogAccessPolicy(
   return {
     ...item,
     managedBy: detail.managedBy,
+    nameParts: detail.nameParts ?? item.nameParts,
     ...(policy ? { defaultLevel: policy.defaultLevel, levels: policy.levels } : {}),
   };
 }
@@ -329,6 +334,42 @@ function withCatalogAccessPolicy(
 function visibleTags(item: CatalogItem, detail: AdminEntitlementDetail | undefined): string[] {
   if (!detail) return item.tags;
   return detail.isRequestable && !detail.retired ? detail.tags : [];
+}
+
+function visibleCoverage(
+  itemId: number,
+  personId: number,
+  getAdminEntitlement: (id: number) => AdminEntitlementDetail | undefined,
+  getKubernetesGrant: () => MyGrant | undefined,
+): Coverage | undefined {
+  const actor = getMockActor();
+  const links = getAdminEntitlement(itemId)?.covers.includedIn ?? [];
+  const levels: readonly string[] = gitlabImportAccessLevelSchema.options;
+  return links
+    .flatMap(({ id, name, source }) => {
+      const grant = catalogGrantForPerson(id, personId, getKubernetesGrant);
+      if (!grant || (grant.expiresAt !== undefined && Date.parse(grant.expiresAt) <= Date.now()))
+        return [];
+      if (
+        actor.person.id !== personId &&
+        actor.role !== "admin" &&
+        !actor.owns.includes(id) &&
+        !getAdminEntitlement(id)?.owners.some((owner) => owner.id === actor.person.id)
+      )
+        return [];
+      const level = source === "structure" ? "maintainer" : undefined;
+      return [{ by: { id, name }, source, until: grant.expiresAt, level }];
+    })
+    .sort((a, b) => {
+      const rank = levels.indexOf(b.level ?? "") - levels.indexOf(a.level ?? "");
+      if (rank) return rank;
+      if (a.until !== b.until) {
+        if (!a.until) return -1;
+        if (!b.until) return 1;
+        return b.until.localeCompare(a.until);
+      }
+      return a.by.id - b.by.id;
+    })[0];
 }
 
 export const createCatalogMockHandlers = (
@@ -362,7 +403,9 @@ export const createCatalogMockHandlers = (
     if (!validatedTags.success) return tagValidationError(validatedTags.error, "tag");
     const forRaw = search.get("for");
     const forPersonId =
-      forRaw && Number.isInteger(Number(forRaw)) && Number(forRaw) > 0 ? Number(forRaw) : 1;
+      forRaw && Number.isInteger(Number(forRaw)) && Number(forRaw) > 0
+        ? Number(forRaw)
+        : getMockActor().person.id;
     const limitRaw = Number(search.get("limit") ?? "50");
     const limit = Number.isInteger(limitRaw) && limitRaw > 0 ? limitRaw : 50;
     const cursorRaw = Number(search.get("cursor") ?? "0");
@@ -376,6 +419,7 @@ export const createCatalogMockHandlers = (
           forPersonId,
           getKubernetesGrant,
         ),
+        covered: visibleCoverage(item.id, forPersonId, getAdminEntitlement, getKubernetesGrant),
         tags: visibleTags(item, detail),
       };
     }).filter((item) => {
@@ -416,6 +460,7 @@ export const createCatalogMockHandlers = (
               holdersCount: getKubernetesGrant() ? 1 : 0,
             }
           : { ...detail, holdersCount: found.holdersCount ?? 0 }),
+        covered: visibleCoverage(id, person.id, getAdminEntitlement, getKubernetesGrant),
         holdersVisible: true,
         ...(adminDetail && {
           description: adminDetail.description,
@@ -538,7 +583,8 @@ export const createCatalogMockHandlers = (
     };
 
     const items = Array.isArray(body.items) ? body.items : [];
-    const beneficiaryId = typeof body.beneficiaryId === "number" ? body.beneficiaryId : 1;
+    const beneficiaryId =
+      typeof body.beneficiaryId === "number" ? body.beneficiaryId : getMockActor().person.id;
     const person =
       import.meta.env.MODE === "demo"
         ? getMockPersonById(beneficiaryId)
@@ -576,6 +622,43 @@ export const createCatalogMockHandlers = (
           { status: 422 },
         );
       }
+      const covered = visibleCoverage(
+        item.entitlementId,
+        beneficiaryId,
+        getAdminEntitlement,
+        getKubernetesGrant,
+      );
+      const level = item.level ?? entitlement?.defaultLevel;
+      const levels: readonly string[] = gitlabImportAccessLevelSchema.options;
+      if (covered?.level && level && levels.indexOf(level) < levels.indexOf(covered.level)) {
+        return HttpResponse.json(
+          {
+            code: "conflict",
+            message: "Selected level is below the inherited level",
+            details: {
+              reason: "level_below_inherited",
+              issues: [{ path: `items.${idx}.level`, message: "level_below_inherited" }],
+            },
+          },
+          { status: 409 },
+        );
+      }
+      if (
+        covered &&
+        covered.level === level &&
+        (!covered.until ||
+          (item.requestedUntil && Date.parse(covered.until) >= Date.parse(item.requestedUntil))) &&
+        !body.justification?.trim()
+      ) {
+        return HttpResponse.json(
+          {
+            code: "validation",
+            message: "Justification is required",
+            details: { issues: [{ path: "justification", message: "Justification is required" }] },
+          },
+          { status: 422 },
+        );
+      }
       if (entitlement?.term.maxDays && item.requestedUntil) {
         const maxDate = new Date();
         maxDate.setDate(maxDate.getDate() + entitlement.term.maxDays + 1);
@@ -598,8 +681,16 @@ export const createCatalogMockHandlers = (
     const requestItems = items.map((input) => {
       const base = BASE_CATALOG_ITEMS.find((e) => e.id === input.entitlementId);
       const ent = base && withCatalogAccessPolicy(base, getAdminEntitlement(base.id));
+      const level = input.level ?? ent?.defaultLevel;
+      const covered = visibleCoverage(
+        input.entitlementId,
+        beneficiaryId,
+        getAdminEntitlement,
+        getKubernetesGrant,
+      );
       return createRequestItemDetail({
-        level: input.level ?? ent?.defaultLevel,
+        level,
+        covered: covered?.level === level ? covered : undefined,
         requestedUntil: input.perpetual ? undefined : input.requestedUntil,
         entitlement: ent
           ? {

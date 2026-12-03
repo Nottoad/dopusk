@@ -81,11 +81,41 @@ describe("@dopusk/web catalog application grouping (#80)", () => {
     const kc = createSystemSummaryRef();
     const gl = createGitLabSystemRef();
     const items = [
-      createCatalogItem({ id: 1, system: kc, code: "airflow-admin", name: "airflow-admin" }),
-      createCatalogItem({ id: 2, system: kc, code: "airflow-user", name: "airflow-user" }),
-      createCatalogItem({ id: 3, system: kc, code: "airflow-viewer", name: "airflow-viewer" }),
-      createCatalogItem({ id: 4, system: kc, code: "grafana-admin", name: "grafana-admin" }),
-      createCatalogItem({ id: 5, system: kc, code: "grafana-viewer", name: "grafana-viewer" }),
+      createCatalogItem({
+        id: 1,
+        system: kc,
+        code: "airflow-admin",
+        nameParts: { app: "airflow", role: "admin", rank: 3 },
+        name: "airflow-admin",
+      }),
+      createCatalogItem({
+        id: 2,
+        system: kc,
+        code: "airflow-user",
+        nameParts: { app: "airflow", role: "user", rank: 2 },
+        name: "airflow-user",
+      }),
+      createCatalogItem({
+        id: 3,
+        system: kc,
+        code: "airflow-viewer",
+        nameParts: { app: "airflow", role: "viewer", rank: 1 },
+        name: "airflow-viewer",
+      }),
+      createCatalogItem({
+        id: 4,
+        system: kc,
+        code: "grafana-admin",
+        nameParts: { app: "grafana", role: "admin", rank: 3 },
+        name: "grafana-admin",
+      }),
+      createCatalogItem({
+        id: 5,
+        system: kc,
+        code: "grafana-viewer",
+        nameParts: { app: "grafana", role: "viewer", rank: 1 },
+        name: "grafana-viewer",
+      }),
       createCatalogItem({ id: 6, system: gl, code: "gitlab-core", name: "Core Repository" }),
       createCatalogItem({ id: 7, system: kc, code: "vpn", name: "Corporate VPN" }),
     ];
@@ -152,21 +182,41 @@ describe("@dopusk/web catalog application grouping (#80)", () => {
     const kc = createSystemSummaryRef();
     const gl = createGitLabSystemRef();
     const page1 = [
-      createAdminCatalogItem({ id: 101, system: kc, code: "airflow-admin", name: "Airflow Admin" }),
-      createAdminCatalogItem({ id: 102, system: kc, code: "airflow-user", name: "Airflow User" }),
+      createAdminCatalogItem({
+        id: 101,
+        system: kc,
+        code: "airflow-admin",
+        nameParts: { app: "airflow", role: "admin", rank: 3 },
+        name: "Airflow Admin",
+      }),
+      createAdminCatalogItem({
+        id: 102,
+        system: kc,
+        code: "airflow-user",
+        nameParts: { app: "airflow", role: "user", rank: 2 },
+        name: "Airflow User",
+      }),
       createAdminCatalogItem({ id: 106, system: gl, code: "gitlab-core", name: "Core Repository" }),
       createAdminCatalogItem({ id: 107, system: kc, code: "vpn", name: "Corporate VPN" }),
-      createAdminCatalogItem({ id: 103, system: kc, code: "grafana-admin", name: "Grafana Admin" }),
+      createAdminCatalogItem({
+        id: 103,
+        system: kc,
+        code: "grafana-admin",
+        nameParts: { app: "grafana", role: "admin", rank: 3 },
+        name: "Grafana Admin",
+      }),
       createAdminCatalogItem({
         id: 104,
         system: kc,
         code: "grafana-editor",
+        nameParts: { app: "grafana", role: "editor", rank: 2 },
         name: "Grafana Editor",
       }),
       createAdminCatalogItem({
         id: 105,
         system: kc,
         code: "grafana-viewer",
+        nameParts: { app: "grafana", role: "viewer", rank: 1 },
         name: "Grafana Viewer",
       }),
     ];
@@ -175,6 +225,7 @@ describe("@dopusk/web catalog application grouping (#80)", () => {
         id: 108,
         system: kc,
         code: "airflow-viewer",
+        nameParts: { app: "airflow", role: "viewer", rank: 1 },
         name: "Read-only Airflow",
       }),
     ];
@@ -247,6 +298,7 @@ describe("@dopusk/web catalog application grouping (#80)", () => {
                     id: 3,
                     system: kc,
                     code: "airflow-viewer",
+                    nameParts: { app: "airflow", role: "viewer", rank: 1 },
                     name: "airflow-viewer",
                   }),
                 ],
@@ -258,24 +310,28 @@ describe("@dopusk/web catalog application grouping (#80)", () => {
                     id: 1,
                     system: kc,
                     code: "airflow-admin",
+                    nameParts: { app: "airflow", role: "admin", rank: 3 },
                     name: "airflow-admin",
                   }),
                   createCatalogItem({
                     id: 2,
                     system: kc,
                     code: "airflow-user",
+                    nameParts: { app: "airflow", role: "user", rank: 2 },
                     name: "airflow-user",
                   }),
                   createCatalogItem({
                     id: 4,
                     system: kc,
                     code: "grafana-admin",
+                    nameParts: { app: "grafana", role: "admin", rank: 3 },
                     name: "grafana-admin",
                   }),
                   createCatalogItem({
                     id: 5,
                     system: kc,
                     code: "grafana-viewer",
+                    nameParts: { app: "grafana", role: "viewer", rank: 1 },
                     name: "grafana-viewer",
                   }),
                   createCatalogItem({

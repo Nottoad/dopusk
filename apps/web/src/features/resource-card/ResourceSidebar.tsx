@@ -42,6 +42,7 @@ import { type EntityLinkViewer, PersonLink, SystemLink } from "../links";
 import { accessLevelLabel } from "../request-form/accessLevel";
 import { BlockErrorState } from "../shell/StateScreens";
 import { useJobPoll } from "../tasks/useJobPoll";
+import { HierarchyLinks } from "./HierarchyLinks";
 
 export interface ResourceSidebarProps {
   detail: CatalogDetail;
@@ -69,7 +70,7 @@ export function ResourceSidebar({
 
   const adminDetailQuery = useQuery({
     ...adminEntitlementQueryOptions(detail.id),
-    enabled: isAdmin && showLifecycle,
+    enabled: isOwnerOrAdmin,
   });
 
   const applyMutation = useMutation(applyEntitlementMutationOptions());
@@ -403,6 +404,13 @@ export function ResourceSidebar({
           )}
         </PanelBody>
       </Panel>
+
+      {isOwnerOrAdmin && adminDetail?.covers ? (
+        <HierarchyLinks
+          detail={adminDetail}
+          canEdit={isAdmin && !detail.levels && !detail.retired}
+        />
+      ) : null}
 
       {isAdmin && showLifecycle ? (
         <Panel>

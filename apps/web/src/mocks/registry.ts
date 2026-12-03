@@ -25,6 +25,7 @@ export const browserMockHandlers = [
   ...createDriftDevHandlers(),
   ...kubernetesMockHandlers,
   ...catalogAdminMock.handlers,
+  ...catalogAdminMock.coverageHandlers,
   ...adminDevHandlers,
   ...devPeopleHandlers,
   ...createCatalogMockHandlers(

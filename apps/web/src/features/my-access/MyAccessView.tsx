@@ -34,6 +34,7 @@ import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { getErrorDisplay } from "../../lib/errors";
 import { useI18n } from "../../lib/i18n";
 import { grantsMineQueryOptions, meQueryOptions, useEffectiveSettings } from "../../services";
+import { CoverageBadge } from "../catalog/CoverageBadge";
 import { formatCountWithMore, ShowMoreButton } from "../lists/ShowMoreButton";
 import { TableMeta } from "../lists/TableMeta";
 import { useInfiniteList } from "../lists/useInfiniteList";
@@ -310,6 +311,9 @@ export function MyAccessView({
                 <span className="sm mu mono cut" title={subtitle}>
                   {subtitle}
                 </span>
+                {grant.status === "active" && grant.covered ? (
+                  <CoverageBadge covered={grant.covered} redundant />
+                ) : null}
                 {grant.status === "active" && grant.kubernetesUsername ? (
                   <div className="col gap-ui-4 sm mu">
                     <span className="wrap-anywhere">

@@ -72,6 +72,8 @@ it("marks active grants covered at their current level through their entire term
       })
       .execute();
   }
+  const parentId = byCode.get("parent");
+  if (parentId === undefined) throw new Error("Missing parent fixture");
   const { items } = await listMyGrants(db, holder, {}, { clock });
   expect(
     items
@@ -84,7 +86,7 @@ it("marks active grants covered at their current level through their entire term
     ["equal", "lower"].map((code) => ({
       code,
       covered: {
-        by: { id: byCode.get("parent"), name: "parent" },
+        by: { id: parentId, name: "parent" },
         source: "structure",
         level: "developer",
         until: short.toISOString(),

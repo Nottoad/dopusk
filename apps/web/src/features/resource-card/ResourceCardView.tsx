@@ -34,12 +34,14 @@ import {
   requestsListQueryOptions,
   useEffectiveSettings,
 } from "../../services";
+import { CoverageBadge } from "../catalog/CoverageBadge";
 import {
   ENTITLEMENT_APPLY_WAIT_LIMITS,
   isApplyPending,
   isEntitlementApplyPending,
 } from "../catalog-admin/CatalogAdminShared";
 import { SystemLink } from "../links";
+import { allowedRequestLevels } from "../request-form/accessLevel";
 import {
   BlockErrorState,
   LostConnectionBanner,
@@ -274,6 +276,7 @@ export function ResourceCardView({ entitlementId, tab, onTabChange }: ResourceCa
         </SpaHrefLink>
       );
     }
+    if (allowedRequestLevels(detail)?.length === 0) return undefined;
     return (
       <Link to={"/catalog" as "/"} className="btn p">
         {t("resourceCard.action.request")}
@@ -310,6 +313,9 @@ export function ResourceCardView({ entitlementId, tab, onTabChange }: ResourceCa
             <SystemLink system={detail.system} viewer={viewer} />
             <span aria-hidden="true">·</span>
             <span className="mono">{detail.code}</span>
+            {detail.covered && !detail.mine && !detail.pendingItemId ? (
+              <CoverageBadge covered={detail.covered} />
+            ) : null}
             {detail.draft ? (
               <Tag tone="warn">{t("catalogAdmin.state.draft")}</Tag>
             ) : detail.retired ? (
