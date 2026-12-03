@@ -13,9 +13,9 @@ Self-hosted управление жизненным циклом доступо�
 <img alt="Жизненный цикл доступа dopusk в виде циферблата: заявка, согласование, выдача, срок, который заканчивается вовремя, сверка" src="docs/screens/readme/dial-ru-light.svg#gh-light-mode-only" width="560">
 <img alt="Жизненный цикл доступа dopusk в виде циферблата: заявка, согласование, выдача, срок, который заканчивается вовремя, сверка" src="docs/screens/readme/dial-ru-dark.svg#gh-dark-mode-only" width="560">
 
-[![CI](https://github.com/Nottoad/dopusk/actions/workflows/ci.yml/badge.svg)](https://github.com/Nottoad/dopusk/actions/workflows/ci.yml)
+[![CI](https://github.com/nottoad/dopusk/actions/workflows/ci.yml/badge.svg)](https://github.com/nottoad/dopusk/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
-[![Релиз](https://img.shields.io/github/v/release/Nottoad/dopusk)](https://github.com/Nottoad/dopusk/releases)
+[![Релиз](https://img.shields.io/github/v/release/Nottoad/dopusk)](https://github.com/nottoad/dopusk/releases)
 [![DCO](https://img.shields.io/badge/DCO-required-brightgreen.svg)](https://developercertificate.org/)
 [![Conventional Commits](https://img.shields.io/badge/Conventional%20Commits-1.0.0-fe5196.svg?logo=conventionalcommits&logoColor=white)](https://www.conventionalcommits.org/)
 <br>
@@ -98,9 +98,9 @@ dopusk никогда не стоит на пути входа в ваши ин�
 
 ## Статус
 
-Релизы выходят регулярно. Версии в формате CalVer `YYYY.M.MICRO` и заметки к релизам опубликованы в [GitHub Releases](https://github.com/Nottoad/dopusk/releases).
+Релизы выходят регулярно. Версии в формате CalVer `YYYY.M.MICRO` и заметки к релизам опубликованы в [GitHub Releases](https://github.com/nottoad/dopusk/releases).
 
-Текущие задачи — в [GitHub Issues](https://github.com/Nottoad/dopusk/issues), крупные идеи — в вехе [Later](https://github.com/Nottoad/dopusk/milestone/1).
+Текущие задачи — в [GitHub Issues](https://github.com/nottoad/dopusk/issues), крупные идеи — в вехе [Later](https://github.com/nottoad/dopusk/milestone/1).
 
 ## Быстрый старт
 
@@ -115,7 +115,7 @@ dopusk никогда не стоит на пути входа в ваши ин�
 - Браузер, в котором открываются приватные окна.
 
 ```sh
-git clone https://github.com/Nottoad/dopusk.git && cd dopusk
+git clone https://github.com/nottoad/dopusk.git && cd dopusk
 bun install
 bun run stand:up     # собирает образ, запускает сервисы, настраивает Keycloak; в конце печатает адреса и тестовые учётные записи
 bun run stand:seed   # примерный каталог, владельцы систем и вход для @example.com

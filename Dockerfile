@@ -92,7 +92,7 @@ FROM ${BUN_IMAGE} AS runtime
 
 LABEL org.opencontainers.image.title="dopusk" \
   org.opencontainers.image.description="Access that is requested, approved, granted and revoked on time" \
-  org.opencontainers.image.source="https://github.com/Nottoad/dopusk" \
+  org.opencontainers.image.source="https://github.com/nottoad/dopusk" \
   org.opencontainers.image.licenses="Apache-2.0"
 
 RUN export DEBIAN_FRONTEND=noninteractive \

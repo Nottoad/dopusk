@@ -1,8 +1,8 @@
 blank_issues_enabled: false
 contact_links:
   - name: Security vulnerability
-    url: https://github.com/Nottoad/dopusk/security/advisories/new
+    url: https://github.com/nottoad/dopusk/security/advisories/new
     about: Do not open a public issue. Report security vulnerabilities privately via GitHub Security Advisories.
   - name: Documentation
-    url: https://github.com/Nottoad/dopusk/blob/main/README.md#documentation
+    url: https://github.com/nottoad/dopusk/blob/main/README.md#documentation
     about: User, administrator, installation, runbook and design documentation.

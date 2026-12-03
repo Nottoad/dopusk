@@ -255,7 +255,7 @@ export const ru = {
         label: "Docker Compose",
         summary: "Запустите демо на\u00a0одном хосте с\u00a0PostgreSQL, Keycloak и\u00a0Mailpit",
         commands: [
-          "git clone https://github.com/Nottoad/dopusk.git",
+          "git clone https://github.com/nottoad/dopusk.git",
           "cd dopusk/deploy/compose/full",
           "[ -e .env ] || install -m 600 .env.example .env",
           "# Укажите в .env тег релиза без v в DOPUSK_VERSION",

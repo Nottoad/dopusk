@@ -8,7 +8,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Do **not** report security vulnerabilities here. Use [GitHub private vulnerability reporting](https://github.com/Nottoad/dopusk/security/advisories/new) instead (see [SECURITY.md](https://github.com/Nottoad/dopusk/blob/main/SECURITY.md)).
+        Do **not** report security vulnerabilities here. Use [GitHub private vulnerability reporting](https://github.com/nottoad/dopusk/security/advisories/new) instead (see [SECURITY.md](https://github.com/nottoad/dopusk/blob/main/SECURITY.md)).
         Redact all secrets, tokens, passwords and private organization hostnames or emails before submitting.
   - type: textarea
     id: summary

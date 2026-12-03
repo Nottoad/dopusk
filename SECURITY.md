@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-dopusk publishes regular CalVer releases (`YYYY.M.MICRO`) listed in [GitHub Releases](https://github.com/Nottoad/dopusk/releases). Security fixes are applied to the `main` branch and to the latest release series.
+dopusk publishes regular CalVer releases (`YYYY.M.MICRO`) listed in [GitHub Releases](https://github.com/nottoad/dopusk/releases). Security fixes are applied to the `main` branch and to the latest release series.
 
 | Version | Supported |
 |---|---|
@@ -18,7 +18,7 @@ A fix to an older release series is the maintainer's decision ([docs/RELEASING.m
 
 Report vulnerabilities privately through GitHub private vulnerability reporting:
 
-- Open a private advisory directly at <https://github.com/Nottoad/dopusk/security/advisories/new>, or
+- Open a private advisory directly at <https://github.com/nottoad/dopusk/security/advisories/new>, or
 - Go to the repository's **Security** tab → **Advisories** → **Report a vulnerability**.
 
 This is the only channel for security reports; no email address is used.
