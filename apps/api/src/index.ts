@@ -450,6 +450,7 @@ export function createApp(deps: ApiDeps): ApiApp {
       db: deps.db,
       config: deps.config,
       clock,
+      outbox,
       resolveRequestActor,
       secretValues,
     }),

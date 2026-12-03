@@ -18,6 +18,8 @@ export const gitlabImportAccessLevelSchema = z.enum([
 ]);
 export type GitLabImportAccessLevel = z.infer<typeof gitlabImportAccessLevelSchema>;
 
+const importAccessLevelSchema = z.string().min(1);
+
 const importGroupPreviewItemSchema = z.object({
   path: z.string().min(1),
   name: z.string().min(1),
@@ -25,7 +27,8 @@ const importGroupPreviewItemSchema = z.object({
   roles: z.array(z.string()),
   members: z.number().int().nonnegative(),
   warnings: z.array(z.enum(["nested_groups", "external_members"])).optional(),
-  suggestedAccessLevel: z.literal([...gitlabImportAccessLevelSchema.options, null]).optional(),
+  suggestedAccessLevel: importAccessLevelSchema.nullable().optional(),
+  accessLevels: z.array(importAccessLevelSchema).optional(),
   // Set when apply skips the group although its state is new.
   skipReason: importGroupSkipReasonSchema.optional(),
 });
@@ -42,7 +45,7 @@ export type ImportGroupsPreviewResponse = z.infer<typeof importGroupsPreviewResp
 export const importGroupsApplyBodySchema = z.object({
   system: z.string().min(1),
   paths: z.array(z.string().min(1)).min(1),
-  accessLevels: z.record(z.string().min(1), gitlabImportAccessLevelSchema).optional(),
+  accessLevels: z.record(z.string().min(1), importAccessLevelSchema).optional(),
 });
 export type ImportGroupsApplyBody = z.infer<typeof importGroupsApplyBodySchema>;
 

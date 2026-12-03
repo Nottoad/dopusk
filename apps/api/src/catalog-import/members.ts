@@ -1,5 +1,10 @@
 import type { ContractHandlers, ImportMembersApplyResponse } from "@dopusk/contract";
-import { applyMemberImport, type MemberImportOptions, previewMemberImport } from "@dopusk/core";
+import {
+  applyMemberImport,
+  type MemberImportOptions,
+  type OutboxService,
+  previewMemberImport,
+} from "@dopusk/core";
 import { getAuditCorrelationId } from "../audit";
 import type { CatalogImportHandlersDeps } from "./index";
 
@@ -18,10 +23,11 @@ function toCsvResponse(report: ImportMembersApplyResponse): Response {
 }
 
 export function createCatalogImportMembersHandlers(
-  deps: CatalogImportHandlersDeps,
+  deps: CatalogImportHandlersDeps & { outbox?: OutboxService },
 ): Pick<ContractHandlers, CatalogImportMembersHandlerKeys> {
   const options = (): MemberImportOptions => ({
     config: deps.config,
+    outbox: deps.outbox,
     clock: deps.clock,
     correlationId: getAuditCorrelationId(),
     secretValues: deps.secretValues,

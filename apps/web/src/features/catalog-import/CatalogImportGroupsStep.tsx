@@ -1,7 +1,6 @@
 import {
   type AdminSystemSummary,
   type ConnectorErrorReason,
-  type GitLabImportAccessLevel,
   gitlabImportAccessLevelSchema,
   type ImportGroupPreviewItem,
   type ImportGroupsApplyResponse,
@@ -39,6 +38,7 @@ import {
   importGroupsPreviewQueryOptions,
 } from "../../services";
 import { TableMeta } from "../lists/TableMeta";
+import { accessLevelLabel } from "../request-form/accessLevel";
 import { BlockErrorState, LostConnectionBanner } from "../shell/StateScreens";
 import { SnapshotData } from "../snapshot/SnapshotData";
 import {
@@ -115,7 +115,7 @@ export function CatalogImportGroupsStep({
   const form = useForm({
     defaultValues: {
       paths: [] as string[],
-      accessLevels: {} as Record<string, GitLabImportAccessLevel>,
+      accessLevels: {} as Record<string, string>,
     },
     onSubmit: async ({ value }) => {
       setFormError(null);
@@ -126,7 +126,7 @@ export function CatalogImportGroupsStep({
       }
 
       const selectedPaths = new Set(parsed.data.paths);
-      const accessLevels: Record<string, GitLabImportAccessLevel> = {};
+      const accessLevels: Record<string, string> = {};
       for (const group of previewQuery.data?.groups ?? []) {
         if (
           group.state !== "new" ||
@@ -234,6 +234,7 @@ export function CatalogImportGroupsStep({
         .filter((g) => g.state === "new" && isGroupSelectable(g) && g.suggestedAccessLevel !== null)
         .map((g) => g.path);
       form.setFieldValue("paths", defaultSelected);
+      form.setFieldValue("accessLevels", {});
       setFormError(null);
     }
   }, [form, preview, selectedSystemCode]);
@@ -385,8 +386,8 @@ function GroupsStepInner({
   onRefreshSnapshot: () => void;
   onToggleAllVisible: () => void;
   onToggleOne: (path: string) => void;
-  accessLevels: Readonly<Record<string, GitLabImportAccessLevel>>;
-  onAccessLevelChange: (path: string, level: GitLabImportAccessLevel) => void;
+  accessLevels: Readonly<Record<string, string>>;
+  onAccessLevelChange: (path: string, level: string) => void;
   formError: string | null;
   isSubmitting: boolean;
   onSubmit: () => void;
@@ -394,13 +395,16 @@ function GroupsStepInner({
   t: ReturnType<typeof useI18n>["t"];
 }) {
   const isGitLab = selectedSystem?.type === "gitlab";
+  const isKubernetes = selectedSystem?.type === "kubernetes";
+  const showAccessLevels = isGitLab || isKubernetes;
   const rolesHeader = t(
-    isGitLab ? "catalogImport.step1.colAccessLevel" : "catalogImport.step1.colRoles",
+    showAccessLevels ? "catalogImport.step1.colAccessLevel" : "catalogImport.step1.colRoles",
   );
   const renderAccessLevel = (item: ImportGroupPreviewItem) => {
     if (item.state !== "new" || item.suggestedAccessLevel === undefined) {
       return <span className="mu">—</span>;
     }
+    const levels = item.accessLevels ?? (isGitLab ? gitlabImportAccessLevelSchema.options : []);
     return (
       <div className="fld c">
         <select
@@ -408,16 +412,16 @@ function GroupsStepInner({
           value={accessLevels[item.path] ?? item.suggestedAccessLevel ?? ""}
           disabled={isSubmitting}
           onChange={(event) => {
-            const level = gitlabImportAccessLevelSchema.safeParse(event.target.value);
-            if (level.success) onAccessLevelChange(item.path, level.data);
+            const level = event.currentTarget.value;
+            if (levels.includes(level)) onAccessLevelChange(item.path, level);
           }}
         >
           <option value="" disabled>
             {t("catalogImport.step1.chooseAccessLevel")}
           </option>
-          {gitlabImportAccessLevelSchema.options.map((level) => (
+          {levels.map((level) => (
             <option key={level} value={level}>
-              {t(`catalogImport.accessLevel.${level}`)}
+              {isGitLab ? accessLevelLabel(level, t) : level}
             </option>
           ))}
         </select>
@@ -447,7 +451,9 @@ function GroupsStepInner({
               ariaLabel={t(
                 isGitLab
                   ? "catalogImport.step1.selectGitLabRowAria"
-                  : "catalogImport.step1.selectRowAria",
+                  : isKubernetes
+                    ? "catalogImport.step2.selectRowAria"
+                    : "catalogImport.step1.selectRowAria",
                 { name: item.name },
               )}
               mobileLabel={t("catalogImport.selectRowLabel")}
@@ -459,7 +465,13 @@ function GroupsStepInner({
       columnHelper.display({
         id: "group",
         header: () =>
-          t(isGitLab ? "catalogImport.step1.colGitLabObject" : "catalogImport.step1.colGroup"),
+          t(
+            isGitLab
+              ? "catalogImport.step1.colGitLabObject"
+              : isKubernetes
+                ? "catalogAdmin.form.kubernetesNamespace"
+                : "catalogImport.step1.colGroup",
+          ),
         cell: ({ row }) => {
           const item = row.original;
           return (
@@ -533,6 +545,7 @@ function GroupsStepInner({
     [
       allVisibleSelected,
       isGitLab,
+      isKubernetes,
       locale,
       onToggleAllVisible,
       onToggleOne,
@@ -776,7 +789,7 @@ function GroupsStepInner({
                           className={
                             header.id === "members"
                               ? "num col-p-low"
-                              : header.id === "roles" && !isGitLab
+                              : header.id === "roles" && !showAccessLevels
                                 ? "col-p-med"
                                 : undefined
                           }
@@ -814,7 +827,7 @@ function GroupsStepInner({
                                   const cls =
                                     colId === "members"
                                       ? "num col-p-low"
-                                      : colId === "roles" && !isGitLab
+                                      : colId === "roles" && !showAccessLevels
                                         ? "col-p-med"
                                         : undefined;
                                   const label =
@@ -831,7 +844,7 @@ function GroupsStepInner({
                                       className={colId === "group" ? "col-main" : cls}
                                       data-label={label}
                                     >
-                                      {colId === "roles" && isGitLab ? (
+                                      {colId === "roles" && showAccessLevels ? (
                                         renderAccessLevel(row.original)
                                       ) : (
                                         <table.FlexRender cell={cell} />
@@ -873,7 +886,7 @@ function GroupsStepInner({
                             const cls =
                               colId === "members"
                                 ? "num col-p-low"
-                                : colId === "roles" && !isGitLab
+                                : colId === "roles" && !showAccessLevels
                                   ? "col-p-med"
                                   : undefined;
                             const label =
@@ -890,7 +903,7 @@ function GroupsStepInner({
                                 className={colId === "group" ? "col-main" : cls}
                                 data-label={label}
                               >
-                                {colId === "roles" && isGitLab ? (
+                                {colId === "roles" && showAccessLevels ? (
                                   renderAccessLevel(row.original)
                                 ) : (
                                   <table.FlexRender cell={cell} />

@@ -1,12 +1,11 @@
 import type { AppConfig } from "@dopusk/config";
 import type { ConnectorSchema, ConnectorSchemaMap } from "@dopusk/connector-kit";
-import {
-  type ExternalRef,
-  gitlabImportAccessLevelSchema,
-  type ImportGroupPreviewItem,
-  type ImportGroupsApplyBody,
-  type ImportGroupsApplyResponse,
-  type ImportGroupsPreviewResponse,
+import type {
+  ExternalRef,
+  ImportGroupPreviewItem,
+  ImportGroupsApplyBody,
+  ImportGroupsApplyResponse,
+  ImportGroupsPreviewResponse,
 } from "@dopusk/contract";
 import type { DB, DopuskDatabase, Json } from "@dopusk/db";
 import { sql, type Transaction } from "kysely";
@@ -182,7 +181,7 @@ async function suggestedLevels(
   return result;
 }
 
-function gitlabExternalRef(
+function groupImportLevelRef(
   options: CatalogImportOptions,
   systemCode: string,
   path: string,
@@ -393,8 +392,8 @@ export async function previewGroupImport(
       ...(warnings.length > 0 ? { warnings } : {}),
       ...(requiresLevel
         ? {
-            suggestedAccessLevel:
-              gitlabImportAccessLevelSchema.safeParse(levels.get(path)).data ?? null,
+            suggestedAccessLevel: levels.get(path) ?? null,
+            accessLevels: [...(schema.levels?.(path) ?? [])],
           }
         : {}),
     });
@@ -449,7 +448,7 @@ export async function applyGroupImport(
         excluded.has(path) || isForbiddenGroup(forbidden, path, group.attrs)
           ? undefined
           : requiresLevel
-            ? gitlabExternalRef(
+            ? groupImportLevelRef(
                 options,
                 system.code,
                 path,

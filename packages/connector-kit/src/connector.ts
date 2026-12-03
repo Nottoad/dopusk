@@ -37,6 +37,7 @@ export interface ConnectorSchema<TRef extends ExternalRef = ExternalRef> {
   readonly supportsGroupImport?: boolean;
   readonly requiresDirectMembershipForEnforce?: boolean;
   readonly groupImportRequiresAccessLevel?: boolean;
+  readonly materializeImportedGrants?: boolean;
   readonly membershipProtectedAccounts?: readonly string[];
   readonly connectionSchema?: z.ZodType;
   readonly secretKeys?: readonly string[];

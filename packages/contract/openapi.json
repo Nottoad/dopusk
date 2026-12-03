@@ -26797,14 +26797,18 @@
                             }
                           },
                           "suggestedAccessLevel": {
-                            "enum": [
-                              "guest",
-                              "reporter",
-                              "developer",
-                              "maintainer",
-                              "owner",
-                              null
-                            ]
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "minLength": 1
+                          },
+                          "accessLevels": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1
+                            }
                           },
                           "skipReason": {
                             "type": "string",
@@ -26939,13 +26943,7 @@
                     },
                     "additionalProperties": {
                       "type": "string",
-                      "enum": [
-                        "guest",
-                        "reporter",
-                        "developer",
-                        "maintainer",
-                        "owner"
-                      ]
+                      "minLength": 1
                     }
                   }
                 },
@@ -26981,13 +26979,7 @@
                     },
                     "additionalProperties": {
                       "type": "string",
-                      "enum": [
-                        "guest",
-                        "reporter",
-                        "developer",
-                        "maintainer",
-                        "owner"
-                      ]
+                      "minLength": 1
                     }
                   }
                 },
@@ -27023,13 +27015,7 @@
                     },
                     "additionalProperties": {
                       "type": "string",
-                      "enum": [
-                        "guest",
-                        "reporter",
-                        "developer",
-                        "maintainer",
-                        "owner"
-                      ]
+                      "minLength": 1
                     }
                   }
                 },
