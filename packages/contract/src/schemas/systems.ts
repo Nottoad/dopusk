@@ -33,7 +33,6 @@ export const connectionCheckWarningSchema = z.enum([
   "no_response",
   "realm_not_found",
   "version_unsupported",
-  "version_unknown",
   "fine_grained_permissions_disabled",
   "admin_permissions_disabled",
   "token_details_unavailable",

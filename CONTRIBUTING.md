@@ -8,10 +8,12 @@ Do **not** open a public issue or pull request for security vulnerabilities; rep
 
 ## Before you start
 
-- **Maintainer-only merge:** The maintainer reviews and merges every change into `main`. Direct pushes to `main` are not accepted.
-- **Open an issue first for larger changes:** Before starting work on a new feature, architectural change or multi-step refactor, open an issue to align on scope and approach. Small bug fixes and documentation fixes can go straight to a pull request.
-- **Language:** Code, identifiers, comments, commits, branches, issues and pull requests are written in English.
-- **No organization-specific data:** Never commit secrets, credentials, internal hostnames or real organization names, addresses or paths (`bun run neutral:check`).
+- **Your branches.** Create branches in your fork. If you enable **Allow edits by maintainers**, anyone with push access to the upstream repository can also push to your pull request branch.
+- **Repository branches.** Only the repository owner (the maintainer) and automation acting on the owner's behalf can write to upstream branches. Changes to `main` go through pull requests. The maintainer retargets contributions aimed at other branches to `main` or closes them.
+- **Open an issue first for larger changes.** Before starting work on a new feature, architectural change or multi-step refactor, open an issue to align on scope and approach. Small bug fixes and documentation fixes need no prior discussion.
+- **Where to discuss.** Use the matching template in [GitHub Issues](https://github.com/Nottoad/dopusk/issues) to report a bug, propose a feature or ask a question. Discuss changes under review in their pull requests.
+- **Language.** Code, identifiers, comments, commits, branches, issues and pull requests are written in English.
+- **No organization-specific data.** Never commit secrets, credentials, internal hostnames or real organization names, addresses or paths (`bun run neutral:check`).
 
 ## Local setup
 
@@ -25,6 +27,7 @@ Clone your fork and start the local stand (PostgreSQL, Keycloak fixture realm, M
 ```sh
 git clone https://github.com/<your-account>/dopusk.git
 cd dopusk
+git remote add upstream https://github.com/Nottoad/dopusk.git
 bun install
 bun run stand:up
 bun run stand:seed
@@ -58,17 +61,31 @@ Run `bun run db:schema:check` if your change affects the database schema, and `b
   ```
 
   GitHub `users.noreply.github.com` addresses are accepted. No CLA is required.
-- Use `git commit -s` to add the `Signed-off-by` trailer automatically.
+- Use `git commit -S -s` to sign the commit and add the `Signed-off-by` trailer. Register your signing key with GitHub so that the commit shows as **Verified**.
 - Local `commit-msg` hooks (`lefthook` + `commitlint`, installed by `bun install`) validate both Conventional Commits and `Signed-off-by`.
 - CI verifies DCO sign-off on every non-merge commit in a pull request (automated `dependabot[bot]` updates are exempt).
 
 ## Fork and pull request workflow
 
-1. Fork `Nottoad/dopusk` on GitHub and create a branch from `main` using `<type>/<issue>-<slug>`, for example `feat/12-config` or `fix/42-expiry-check`.
+1. Fork `Nottoad/dopusk` on GitHub and create a branch from `main` in your fork using `<type>/<issue>-<slug>`, for example `feat/12-config` or `fix/42-expiry-check`.
 2. Keep each pull request focused on a single issue and include `Closes #N` in the PR description.
 3. Run the local checks listed above and confirm `git status` has no unintended edits.
-4. Open a pull request against `main` using the pull request template.
-5. **CI approval for outside contributors:** For first-time or outside contributors opening pull requests from a fork, GitHub Actions workflows wait for maintainer approval before running. Once approved and green, the maintainer will review and merge your PR.
+4. Push your branch to your fork and open a pull request against `main` in `Nottoad/dopusk` using the pull request template.
+5. If you contribute from a fork and have no write access to the upstream repository, the maintainer must approve GitHub Actions runs before CI starts. Address feedback with new commits in your fork.
+6. The maintainer merges your change once the four required checks pass and the code owner (the repository owner) has approved it. One approval is required, and the last person to push cannot give it. A new push dismisses the approval.
+
+### Required checks
+
+A pull request merges only after these four checks pass for its latest revision:
+
+| Check | What it runs |
+|---|---|
+| **Check, typecheck, and test** | Lint and layer boundaries (`bun run check`), the neutrality check, dashboard and alert rule consistency, TypeScript, the database schema dump, backend tests and web tests |
+| **Verify DCO sign-off** | A correctly formatted `Signed-off-by` trailer on every non-merge commit, with an exception for Dependabot’s own pull requests |
+| **Lint and validate Helm chart** | Helm lint and render tests, Kubernetes schema validation, Prometheus alert rule tests, and validation of the minimal and full Compose deployments |
+| **Build, scan, and verify image** | The image built from the pull request: a vulnerability scan that fails on high or critical findings with a fix, no test code or development packages inside, and `migrate`, `api` and `worker` running as non-root on a read-only filesystem |
+
+The E2E smoke scenarios, the arm64 image build and the site build run on every pull request as well.
 
 ## AI-assisted contributions
 
