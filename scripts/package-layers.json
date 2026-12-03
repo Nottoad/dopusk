@@ -10,6 +10,7 @@
       "@dopusk/connector-gitlab",
       "@dopusk/connector-google-workspace",
       "@dopusk/connector-postgres",
+      "@dopusk/connector-ssh-ca",
       "@dopusk/notify",
       "@dopusk/ui"
     ]
