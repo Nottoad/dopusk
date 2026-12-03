@@ -226,13 +226,18 @@ export function CatalogImportGroupsStep({
   useEffect(() => {
     if (!preview || !selectedSystemCode) return;
     const groupsSignature = preview.groups
-      .map((g) => `${g.path}:${g.state}:${g.skipReason ?? ""}`)
+      .map((g) => `${g.path}:${g.state}:${g.skipReason ?? ""}:${g.recommended ?? ""}`)
       .join("|");
     const initKey = `${selectedSystemCode}:${preview.snapshotAt ?? "missing"}:${groupsSignature}`;
     if (initializedKeyRef.current !== initKey) {
       initializedKeyRef.current = initKey;
       const defaultSelected = preview.groups
-        .filter((g) => g.state === "new" && isGroupSelectable(g) && g.suggestedAccessLevel !== null)
+        .filter(
+          (g) =>
+            g.state === "new" &&
+            isGroupSelectable(g) &&
+            (g.recommended ?? g.suggestedAccessLevel !== null),
+        )
         .map((g) => g.path);
       form.setFieldValue("paths", defaultSelected);
       setFormError(null);

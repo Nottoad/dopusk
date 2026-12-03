@@ -1,4 +1,9 @@
-import { importGroupsPreviewResponseSchema } from "@dopusk/contract";
+import {
+  type ImportGroupsApplyBody,
+  type ImportGroupsPreviewResponse,
+  importGroupsApplyBodySchema,
+  importGroupsPreviewResponseSchema,
+} from "@dopusk/contract";
 import {
   createAdminSystemSummary,
   createImportGroupPreviewItem,
@@ -7,13 +12,15 @@ import {
 } from "@dopusk/contract/testing";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
 import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
+import { buildImportTree } from "../../src/features/catalog-import/importTree";
 import { I18nProvider } from "../../src/lib/i18n";
 import { createQueryClient } from "../../src/lib/query";
 import { mockServer } from "../../src/mocks/server";
 import { routeTree } from "../../src/routeTree.gen";
+import { adminKeys } from "../../src/services";
 
 beforeAll(() => mockServer.listen({ onUnhandledFrame: "error" }));
 
@@ -25,6 +32,29 @@ afterEach(() => {
 });
 
 afterAll(() => mockServer.close());
+
+function renderGitLabImport(getPreview: () => ImportGroupsPreviewResponse) {
+  mockServer.use(
+    http.get("*/api/me", () => HttpResponse.json(createMeResponse({ role: "admin" }))),
+    http.get("*/api/admin/systems", () =>
+      HttpResponse.json({
+        items: [createAdminSystemSummary({ code: "gitlab", name: "GitLab", type: "gitlab" })],
+      }),
+    ),
+    http.get("*/api/admin/catalog/import/preview", () => HttpResponse.json(getPreview())),
+  );
+  const history = createMemoryHistory({ initialEntries: ["/admin/import?system=gitlab"] });
+  const router = createRouter({ routeTree, history, context: { productName: "dopusk" } });
+  const queryClient = createQueryClient({ retry: false });
+  render(
+    <QueryClientProvider client={queryClient}>
+      <I18nProvider initialLocale="en">
+        <RouterProvider router={router} />
+      </I18nProvider>
+    </QueryClientProvider>,
+  );
+  return queryClient;
+}
 
 it("keeps GitLab ancestry across group states and filters and displays direct membership coverage", async () => {
   const root = "group:team";
@@ -81,24 +111,7 @@ it("keeps GitLab ancestry across group states and filters and displays direct me
   const preview = importGroupsPreviewResponseSchema.parse(
     createImportGroupsPreviewResponse({ system: "gitlab", groups }),
   );
-  mockServer.use(
-    http.get("*/api/me", () => HttpResponse.json(createMeResponse({ role: "admin" }))),
-    http.get("*/api/admin/systems", () =>
-      HttpResponse.json({
-        items: [createAdminSystemSummary({ code: "gitlab", name: "GitLab", type: "gitlab" })],
-      }),
-    ),
-    http.get("*/api/admin/catalog/import/preview", () => HttpResponse.json(preview)),
-  );
-  const history = createMemoryHistory({ initialEntries: ["/admin/import?system=gitlab"] });
-  const router = createRouter({ routeTree, history, context: { productName: "dopusk" } });
-  render(
-    <QueryClientProvider client={createQueryClient({ retry: false })}>
-      <I18nProvider initialLocale="en">
-        <RouterProvider router={router} />
-      </I18nProvider>
-    </QueryClientProvider>,
-  );
+  renderGitLabImport(() => preview);
 
   await screen.findByText(root, { exact: true });
   const table = within(screen.getByRole("table"));
@@ -133,4 +146,107 @@ it("keeps GitLab ancestry across group states and filters and displays direct me
   expect(
     projectPath.closest<HTMLElement>(".import-tree-object")?.style.getPropertyValue("--depth"),
   ).toBe("2");
+});
+
+it("preselects recommended GitLab objects and requires a level when none is suggested", async () => {
+  const root = "group:eng";
+  const subgroup = "group:eng/sub";
+  const groups = [
+    createImportGroupPreviewItem({
+      path: root,
+      name: "Engineering",
+      parentPath: null,
+      roles: [],
+      members: 0,
+      covered: 0,
+      elevated: 0,
+      onlyHere: 0,
+      recommended: true,
+      suggestedAccessLevel: null,
+    }),
+    createImportGroupPreviewItem({
+      path: subgroup,
+      name: "Subgroup",
+      parentPath: root,
+      roles: [],
+      members: 1,
+      covered: 0,
+      elevated: 0,
+      onlyHere: 1,
+      recommended: false,
+      suggestedAccessLevel: "developer",
+    }),
+  ];
+  let preview = importGroupsPreviewResponseSchema.parse(
+    createImportGroupsPreviewResponse({ system: "gitlab", groups }),
+  );
+  const submissions: ImportGroupsApplyBody[] = [];
+  mockServer.use(
+    http.post("*/api/admin/catalog/import/apply", async ({ request }) => {
+      const body = importGroupsApplyBodySchema.parse(await request.json());
+      submissions.push(body);
+      return HttpResponse.json({ created: 0, skipped: 0, disappeared: body.paths });
+    }),
+  );
+  const queryClient = renderGitLabImport(() => preview);
+
+  const rootCheckbox = await screen.findByRole<HTMLInputElement>("checkbox", {
+    name: "Select GitLab object: Engineering",
+  });
+  const subgroupCheckbox = screen.getByRole<HTMLInputElement>("checkbox", {
+    name: "Select GitLab object: Subgroup",
+  });
+  expect([rootCheckbox.checked, subgroupCheckbox.checked]).toEqual([true, false]);
+
+  const submit = screen.getByRole("button", { name: "Import" });
+  fireEvent.click(submit);
+  expect((await screen.findByRole("alert")).textContent).toBe(
+    "Choose an access level for every selected GitLab group or project.",
+  );
+  expect(submissions).toEqual([]);
+
+  preview = {
+    ...preview,
+    groups: preview.groups.map((group) => ({ ...group, recommended: true })),
+  };
+  await act(() =>
+    queryClient.invalidateQueries({
+      queryKey: adminKeys.importGroupsPreview({ system: "gitlab" }),
+    }),
+  );
+  await waitFor(() =>
+    expect(
+      screen.getByRole<HTMLInputElement>("checkbox", { name: "Select GitLab object: Subgroup" })
+        .checked,
+    ).toBe(true),
+  );
+
+  const level = screen.getByRole("combobox", { name: "Access level for Engineering" });
+  fireEvent.change(level, { target: { value: "reporter" } });
+  fireEvent.click(submit);
+  await waitFor(() =>
+    expect(submissions).toEqual([
+      {
+        system: "gitlab",
+        paths: [root, subgroup],
+        accessLevels: { [root]: "reporter", [subgroup]: "developer" },
+      },
+    ]),
+  );
+});
+
+it("keeps every GitLab object when the preview contains cyclic parent references", () => {
+  const self = "group:self";
+  const first = "group:first";
+  const second = "group:second";
+  const rows = buildImportTree([
+    createImportGroupPreviewItem({ path: self, parentPath: self }),
+    createImportGroupPreviewItem({ path: first, parentPath: second }),
+    createImportGroupPreviewItem({ path: second, parentPath: first }),
+  ]);
+
+  expect([...(rows?.keys() ?? [])]).toEqual([self, first, second]);
+  expect(rows?.get(self)).toMatchObject({ depth: 0, subgroups: 0 });
+  expect(rows?.get(first)).toMatchObject({ depth: 0, subgroups: 1 });
+  expect(rows?.get(second)).toMatchObject({ depth: 1, subgroups: 0 });
 });
