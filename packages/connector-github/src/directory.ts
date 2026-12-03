@@ -46,6 +46,46 @@ const orgMembershipSchema = teamMembershipSchema.extend({
   enterprise_teams_providing_indirect_membership: z.array(z.string()).optional(),
 });
 
+const samlQuery = `
+  query OrganizationSamlIdentities($org: String!, $cursor: String) {
+    organization(login: $org) {
+      samlIdentityProvider {
+        externalIdentities(first: 100, after: $cursor, membersOnly: true) {
+          nodes {
+            samlIdentity { nameId }
+            user { databaseId }
+          }
+          pageInfo { hasNextPage endCursor }
+        }
+      }
+    }
+  }
+`;
+
+const samlResponseSchema = z.object({
+  errors: z.array(z.unknown()).max(0).optional(),
+  data: z.object({
+    organization: z.object({
+      samlIdentityProvider: z
+        .object({
+          externalIdentities: z.object({
+            nodes: z.array(
+              z
+                .object({
+                  samlIdentity: z.object({ nameId: z.string().nullable() }).nullable(),
+                  user: z.object({ databaseId: idSchema.nullable() }).nullable(),
+                })
+                .nullable(),
+            ),
+            pageInfo: z.object({ hasNextPage: z.boolean(), endCursor: z.string().nullable() }),
+          }),
+        })
+        .nullable(),
+    }),
+  }),
+});
+const samlEmailSchema = z.email();
+
 export type GitHubTeam = z.output<typeof teamSchema>;
 type GitHubInvitation = z.output<typeof invitationSchema>;
 export type GitHubAccount = z.output<typeof accountSchema>;
@@ -67,6 +107,7 @@ export class GitHubDirectory {
   private readonly http: GitHubHttp;
   private readonly tokens: GitHubAppTokens;
   private readonly writeTokens: GitHubAppTokens;
+  private readonly org: string;
   private readonly orgPath: string;
 
   constructor(
@@ -78,6 +119,7 @@ export class GitHubDirectory {
     this.http = http;
     this.tokens = tokens;
     this.writeTokens = writeTokens;
+    this.org = org;
     this.orgPath = `orgs/${org}`;
   }
 
@@ -119,6 +161,36 @@ export class GitHubDirectory {
       }
     }
     return [...members.values()];
+  }
+
+  async samlEmails(): Promise<ReadonlyMap<string, string>> {
+    const emails = new Map<string, string>();
+    const usedCursors = new Set<string>();
+    let cursor: string | null = null;
+    for (;;) {
+      const response: { data: z.output<typeof samlResponseSchema> } = await this.request(
+        this.http.graphqlUrl(),
+        samlResponseSchema,
+        { method: "POST", body: { query: samlQuery, variables: { org: this.org, cursor } } },
+      );
+      const page = response.data.data.organization.samlIdentityProvider?.externalIdentities;
+      if (!page && cursor === null) return emails;
+      if (!page) {
+        throw new ConnectorError("retryable", "system_unavailable", "GitHub SAML provider changed");
+      }
+      for (const node of page.nodes) {
+        const id = node?.user?.databaseId;
+        const email = samlEmailSchema.safeParse(node?.samlIdentity?.nameId?.trim());
+        if (id != null && email.success) emails.set(String(id), email.data.toLowerCase());
+      }
+      if (!page.pageInfo.hasNextPage) return emails;
+      const nextCursor = page.pageInfo.endCursor;
+      if (!nextCursor || usedCursors.has(nextCursor)) {
+        throw new ConnectorError("retryable", "system_unavailable", "Invalid GitHub pagination");
+      }
+      cursor = nextCursor;
+      usedCursors.add(nextCursor);
+    }
   }
 
   async orgMemberships(): Promise<ExternalMember[]> {

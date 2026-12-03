@@ -164,6 +164,11 @@ export function createGitHubStub(now: () => number, failOnPage?: number) {
         201,
       );
     }
+    if (path === "/graphql" && method === "POST") {
+      return auth === `Bearer ${READ_TOKEN}`
+        ? json({ data: { organization: { samlIdentityProvider: null } } })
+        : json({}, 401);
+    }
     if (auth !== `Bearer ${method === "GET" ? READ_TOKEN : WRITE_TOKEN}`) return json({}, 401);
 
     const [, orgLogin, ...segments] = path.split("/").slice(1);
