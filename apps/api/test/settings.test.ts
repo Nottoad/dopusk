@@ -137,10 +137,10 @@ describe("Settings HTTP API (/api/admin/settings and /api/settings/effective)", 
     await testDb?.stop();
   }, 60_000);
 
-  function createSettingsTestApp(actorMap: Record<string, Actor>) {
+  function createSettingsTestApp(actorMap: Record<string, Actor>, config = makeTestConfig()) {
     return createTestApp({
       boss,
-      config: makeTestConfig(),
+      config,
       db,
       clock,
       resolveActor: async (request) => {
@@ -151,7 +151,13 @@ describe("Settings HTTP API (/api/admin/settings and /api/settings/effective)", 
   }
 
   it("previews naming links from catalog paths and saves them under a separate revision", async () => {
-    const app = createSettingsTestApp({ admin: adminActor });
+    const config = makeTestConfig();
+    const [keycloak] = config.systems;
+    if (!keycloak) throw new Error("Missing Keycloak test system");
+    const app = createSettingsTestApp(
+      { admin: adminActor },
+      { ...config, systems: [keycloak, { ...keycloak, code: "constructor", name: "Construction" }] },
+    );
     const request = (path: string, method = "GET", body?: unknown) =>
       app.handle(
         new Request(`http://localhost${path}`, {
@@ -168,7 +174,10 @@ describe("Settings HTTP API (/api/admin/settings and /api/settings/effective)", 
     expect(initial.status).toBe(200);
     expect(await initial.json()).toMatchObject({
       revision: 1,
-      systems: [{ code: "keycloak", patterns: [], supportsNaming: true }],
+      systems: [
+        { code: "keycloak", patterns: [], supportsNaming: true },
+        { code: "constructor", patterns: [], supportsNaming: true },
+      ],
     });
     const generalBefore = await (await request("/api/admin/settings")).json();
 

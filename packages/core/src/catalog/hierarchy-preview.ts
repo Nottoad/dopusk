@@ -39,6 +39,7 @@ export async function previewHierarchy(
         ({ code, type }) =>
           Object.hasOwn(patch.systems ?? {}, code) ||
           (patch.levels !== undefined &&
+            Object.hasOwn(proposed.systems, code) &&
             (proposed.systems[code]?.patterns.length ?? 0) > 0 &&
             getConnectorSchema(type)?.namingPath !== undefined),
       );
