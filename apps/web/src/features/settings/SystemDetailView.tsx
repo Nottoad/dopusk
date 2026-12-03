@@ -62,6 +62,7 @@ import {
 } from "../snapshot/ConnectionCheckStatus";
 import { SnapshotData } from "../snapshot/SnapshotData";
 import { getConnectorError } from "../systems/connectionCheck";
+import { NamingHierarchyPanel } from "../systems/NamingHierarchyPanel";
 import { useJobPoll } from "../tasks/useJobPoll";
 
 const SECRET_KEY_RE = /secret|token|password|credential|private|apikey|api_key/i;
@@ -780,6 +781,7 @@ export function SystemDetailView({ code }: SystemDetailViewProps) {
               )}
             </PanelBody>
           </Panel>
+          {isAdmin ? <NamingHierarchyPanel code={code} /> : null}
           {sshCa?.success ? (
             <Panel>
               <PanelHeader

@@ -153,7 +153,11 @@ For PostgreSQL targets in `jit` mode, set a fixed duration in days. The first gr
 
 ### Coverage between access items
 
-GitLab group grants cover subgroups and projects at the inherited level. For systems with naming patterns, higher roles in the same group of names cover lower roles. Review the hierarchy preview before enabling patterns. An active grant on a retired access item can still provide coverage.
+GitLab group grants cover subgroups and projects at the inherited level. For systems with naming patterns, higher roles in the same group of names cover lower roles. An active grant on a retired access item can still provide coverage.
+
+On a supported system's detail page, open **Name-based hierarchy → Edit**. Add up to three naming patterns, using a built-in pattern or a custom one such as `{app}-{env}-{role}`. The first matching pattern applies. Use **Preview changes** to check recognized groups, skipped items and their reasons, added and removed links, and the number of people whose access would cover another item. **Save** is available after previewing the current draft. To turn off name matching, remove all patterns, preview the change, and save. Patterns are tied to the system code in the installation configuration.
+
+Open **Settings → Role levels → Edit** to change the shared role dictionary. Use one line per level, starting with the lowest, and separate equivalent names with commas. **Check impact** shows the change in links for each affected system before you save. Both editors require a fresh preview after editing or reloading a newer revision.
 
 The [administrative entitlement API](API.md#catalog) lists which items an access item includes, which include it, and which inferred links an admin removed. An admin can replace the name-based and manual links between items in the same system without access-level ladders. GitLab ancestry is read-only. Requests for covered access are allowed. A visible grant that covers the whole requested term requires justification, and GitLab requests must meet the inherited level. Other people's coverage markers follow the setting for viewing holders of the covering access item.
 

@@ -547,6 +547,11 @@ Canonical equivalents for UI, notifications, and docs. Only UI copy is translate
 | домен почты | email domain | Settings | Domain after `@` (list omits `@`) |
 | окно продления | extension window | Settings | Days before expiry when extension opens; dialog title is `"Extend"` |
 | язык по умолчанию | default language | Settings | Default user locale and channel notification language |
+| «Иерархия по названию» | Name-based hierarchy | System detail | Settings for deriving coverage from item names |
+| «Шаблон именования» | Naming pattern | System detail | Ordered pattern, selected from presets or entered by the admin |
+| «Уровни ролей» | Role levels | Settings | Shared dictionary of role names by rank |
+| «Не распознано» | Not recognized | Hierarchy preview | List of skipped catalog items with reasons |
+| «Проверить влияние» | Check impact | Role levels | Preview of changes grouped by system |
 
 ### Statuses
 
