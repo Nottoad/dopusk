@@ -621,6 +621,62 @@ describe("PostgreSQL schema migrations and constraints", () => {
     });
   });
 
+  it("allows matching OpenVPN serials across issuers and reserves each pair after revocation", async () => {
+    const device = {
+      ...vpnDevice("Imported"),
+      endpoint: "ovpn",
+      protocol: "openvpn",
+      origin: "imported",
+      cert_serial: "46",
+      cert_not_after: new Date("2027-01-01T10:00:00.000Z"),
+    };
+    await tdb.appDb
+      .insertInto("vpn_device")
+      .values({
+        ...device,
+        cert_issuer: "first-issuer",
+        revoked_at: new Date("2026-07-28T10:00:00Z"),
+      })
+      .execute();
+    await tdb.appDb
+      .insertInto("vpn_device")
+      .values({ ...device, cert_issuer: "second-issuer" })
+      .execute();
+
+    await expect(
+      tdb.appDb
+        .insertInto("vpn_device")
+        .values({ ...device, cert_issuer: "first-issuer" })
+        .execute(),
+    ).rejects.toMatchObject({ code: "23505", constraint: "vpn_device_cert_issuer_serial_uq" });
+  });
+
+  it("requires identifying certificate metadata for active imported OpenVPN devices", async () => {
+    const device = {
+      ...vpnDevice("Imported without metadata"),
+      endpoint: "ovpn",
+      protocol: "openvpn",
+      origin: "imported",
+    };
+    const metadata = { cert_serial: "47", cert_not_after: new Date("2027-01-01T10:00:00.000Z") };
+    for (const fields of [{}, metadata, { ...metadata, cert_issuer: " " }]) {
+      await expect(
+        tdb.appDb
+          .insertInto("vpn_device")
+          .values({ ...device, ...fields })
+          .execute(),
+      ).rejects.toMatchObject({
+        code: "23514",
+        constraint: "vpn_device_active_imported_openvpn_check",
+      });
+    }
+
+    await tdb.appDb
+      .insertInto("vpn_device")
+      .values({ ...device, revoked_at: new Date("2026-07-28T10:00:00Z") })
+      .execute();
+  });
+
   it("rejects an emailed OpenVPN device without a certificate serial", async () => {
     await expect(
       tdb.appDb

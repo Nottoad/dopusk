@@ -20,6 +20,7 @@ import {
   type GrantNotifierEvent,
   retryGrant,
 } from "../../src/grants";
+import { insertGrantDevice } from "../../src/grants/devices";
 import {
   type Actor,
   AUDIT_ACTION,
@@ -316,9 +317,8 @@ describe("core grants sync, retry, and close", () => {
   it("syncs an imported OpenVPN device using only its certificate metadata", async () => {
     const { connector, ctx, task, deps, device } = await seedDeviceGrant("openvpn", "enforce");
     const notAfter = new Date("2027-01-01T10:00:00.000Z");
-    const { id } = await tdb.appDb
-      .insertInto("vpn_device")
-      .values({
+    const { id } = await tdb.appDb.transaction().execute((trx) =>
+      insertGrantDevice(trx, {
         ...device,
         name: "Imported",
         protocol: "openvpn",
@@ -326,9 +326,8 @@ describe("core grants sync, retry, and close", () => {
         cert_serial: "42",
         cert_not_after: notAfter,
         cert_issuer: "fixture-issuer",
-      })
-      .returning("id")
-      .executeTakeFirstOrThrow();
+      }),
+    );
     const apply = spyOn(connector, "grant");
 
     await executeSyncGrant(ctx, task, deps);
@@ -336,6 +335,46 @@ describe("core grants sync, retry, and close", () => {
     expect(apply.mock.calls.map((call) => call[2])).toStrictEqual([
       { devices: [{ id, protocol: "openvpn", certificate: { serial: "42", notAfter } }] },
     ]);
+  });
+
+  it("rejects devices whose holder, system, or endpoint differs from the grant", async () => {
+    const { device } = await seedDeviceGrant("device-mismatch", "enforce");
+    const { id: otherSystemId } = await tdb.ownerDb
+      .insertInto("target_system")
+      .values({
+        code: "other-device-system",
+        name: "Other system",
+        connector_type: "keycloak",
+        mark: 0,
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    const values = {
+      ...device,
+      name: "Unmatched device",
+      protocol: "openvpn",
+      origin: "browser",
+      public_key: "fixture-openvpn-public-key",
+    };
+
+    for (const mismatch of [
+      { person_id: holderNoAcctPersonId },
+      { system_id: otherSystemId },
+      { endpoint: "other-endpoint" },
+    ]) {
+      await expect(
+        tdb.appDb
+          .transaction()
+          .execute((trx) => insertGrantDevice(trx, { ...values, ...mismatch })),
+      ).rejects.toThrow(`VPN device does not match grant ${device.grant_id}`);
+    }
+    expect(
+      await tdb.appDb
+        .selectFrom("vpn_device")
+        .select("id")
+        .where("grant_id", "=", device.grant_id)
+        .execute(),
+    ).toEqual([]);
   });
 
   for (const mode of ["enforce", "observe"] as const) {
