@@ -39,7 +39,7 @@ import { formatCountWithMore, ShowMoreButton } from "../lists/ShowMoreButton";
 import { useInfiniteList } from "../lists/useInfiniteList";
 import { isExpiringSoon } from "../my-access/grantDates";
 import { BlockErrorState, LostConnectionBanner } from "../shell/StateScreens";
-import { CartPanel } from "./CartPanel";
+import { CartPanel, resolveCartItemStatus } from "./CartPanel";
 import { CatalogRowTags, CatalogTagFilter } from "./CatalogTagChips";
 import { selectedCatalogTags, toggleCatalogTag } from "./catalogTags";
 import { catalogItemToDraftItem, type DraftPerson, useRequestDraft } from "./draftStore";
@@ -150,7 +150,7 @@ export function CatalogView({
     }));
   };
 
-  const { draft, updateDraft, clearDraft } = useRequestDraft(userId);
+  const { draft, updateDraft } = useRequestDraft(userId);
   const [draftUserId, setDraftUserId] = useState(userId);
   // The draft hook restores storage in an effect when the signed-in user changes.
   useEffect(() => {
@@ -358,7 +358,6 @@ export function CatalogView({
   };
 
   const handleAddToCart = (item: CatalogItem) => {
-    const wasEmpty = draft.items.length === 0;
     updateDraft((prev) => {
       if (prev.items.some((existing) => existing.entitlementId === item.id)) {
         return prev;
@@ -368,9 +367,6 @@ export function CatalogView({
         items: [...prev.items, catalogItemToDraftItem(item)],
       };
     });
-    if (wasEmpty && search.panel !== "cart") {
-      onUpdateSearch((prev) => ({ ...prev, panel: "cart", holdersId: undefined }));
-    }
   };
 
   // "Request again" arrives as ?items=<ids>: the items the recipient can still request join the draft,
@@ -402,7 +398,7 @@ export function CatalogView({
     handledRequestAgainRef.current = requestAgainKey;
     const additions = [...new Set(requestAgainIds)]
       .flatMap((id) => catalogItemsById.get(id) ?? [])
-      // Same condition as the Request button in the list row.
+      // Same condition as the Add button in the list row.
       .filter((item) => !item.mine && item.pendingItemId === undefined);
     if (additions.length > 0) {
       updateDraft((prev) => ({
@@ -489,6 +485,54 @@ export function CatalogView({
     }
     return t("common.noExpiry");
   };
+
+  const renderActionCell = (item: CatalogItem) => (
+    <span>
+      {cartItemIdsSet.has(item.id) ? (
+        <Button
+          variant="secondary"
+          size="sm"
+          aria-label={t("catalog.removeFromRequestAria", { resource: item.name })}
+          onClick={() => handleRemoveFromCart(item.id)}
+        >
+          {t("catalog.inRequestBtn")} <XIcon />
+        </Button>
+      ) : item.pendingRequestId !== undefined && item.pendingItemId !== undefined ? (
+        <Link to="/requests/$id" params={{ id: String(item.pendingRequestId) }} className="btn t">
+          {t("catalog.openRequest")}
+        </Link>
+      ) : item.mine &&
+        item.pendingItemId === undefined &&
+        draft.recipientMode === "me" &&
+        (search.for === undefined || search.for === me?.person.id) &&
+        isExpiringSoon(item.mine, Date.now()) ? (
+        <Link to="/access" search={{ extend: item.mine.grantId }} className="btn s">
+          {t("common.extend")}
+        </Link>
+      ) : item.mine || item.pendingItemId !== undefined ? null : (
+        <Button
+          variant="secondary"
+          size="sm"
+          aria-label={t("catalog.addToRequestAria", { resource: item.name })}
+          onClick={() => handleAddToCart(item)}
+        >
+          {t("catalog.addBtn")}
+        </Button>
+      )}
+    </span>
+  );
+  // FlexRender uses the cell function as a component type. Keep it stable to retain button focus.
+  const renderActionCellRef = useRef(renderActionCell);
+  renderActionCellRef.current = renderActionCell;
+  const actionColumn = useMemo(
+    () =>
+      columnHelper.display({
+        id: "actions",
+        header: () => t("catalog.colActions"),
+        cell: ({ row }) => renderActionCellRef.current(row.original),
+      }),
+    [t],
+  );
 
   const columns = [
     columnHelper.display({
@@ -634,48 +678,7 @@ export function CatalogView({
         );
       },
     }),
-    columnHelper.display({
-      id: "actions",
-      header: () => t("catalog.colActions"),
-      cell: ({ row }) => {
-        const item = row.original;
-        const inCart = cartItemIdsSet.has(item.id);
-        return (
-          <span>
-            {inCart ? (
-              <Button
-                variant="secondary"
-                size="sm"
-                aria-label={t("catalog.removeFromRequestAria", { resource: item.name })}
-                onClick={() => handleRemoveFromCart(item.id)}
-              >
-                {t("catalog.inRequestBtn")} <XIcon />
-              </Button>
-            ) : item.pendingRequestId !== undefined && item.pendingItemId !== undefined ? (
-              <Link
-                to="/requests/$id"
-                params={{ id: String(item.pendingRequestId) }}
-                className="btn t"
-              >
-                {t("catalog.openRequest")}
-              </Link>
-            ) : item.mine &&
-              item.pendingItemId === undefined &&
-              draft.recipientMode === "me" &&
-              (search.for === undefined || search.for === me?.person.id) &&
-              isExpiringSoon(item.mine, Date.now()) ? (
-              <Link to="/access" search={{ extend: item.mine.grantId }} className="btn s">
-                {t("common.extend")}
-              </Link>
-            ) : item.mine || item.pendingItemId !== undefined ? null : (
-              <Button variant="secondary" size="sm" onClick={() => handleAddToCart(item)}>
-                {t("common.request")}
-              </Button>
-            )}
-          </span>
-        );
-      },
-    }),
+    actionColumn,
   ];
 
   const table = useTable({
@@ -737,13 +740,12 @@ export function CatalogView({
     ...systems.map((sys) => ({ value: sys.code, label: sys.name })),
   ];
 
-  const draftCountText = selectPlural(draft.items.length, locale, {
-    one: t("catalog.draftBarCountOne", { count: draft.items.length }),
-    few: t("catalog.draftBarCountFew", { count: draft.items.length }),
-    other: t("catalog.draftBarCountOther", { count: draft.items.length }),
-  });
-
-  const showDraftBar = draft.items.length > 0 && search.panel !== "cart";
+  const selectionCount = draft.items.length;
+  const sendableCount = catalogReconciledLoaded
+    ? draft.items.filter(
+        (item) => resolveCartItemStatus(item, catalogItemsById, true).kind === "ok",
+      ).length
+    : selectionCount;
   const canSeeOtherAccessLabels = Boolean(
     me &&
       effectiveSettings &&
@@ -1018,9 +1020,10 @@ export function CatalogView({
                       <Button
                         variant="secondary"
                         size="sm"
+                        aria-label={t("catalog.addToRequestAria", { resource: item.name })}
                         onClick={() => picker.onToggleItem(item)}
                       >
-                        {t("common.request")}
+                        {t("catalog.addBtn")}
                       </Button>
                     )}
                   </div>
@@ -1077,23 +1080,21 @@ export function CatalogView({
                 }
         }
         actions={
-          <div className={showDraftBar ? "d-only" : undefined}>
-            <Button
-              variant={draft.items.length > 0 ? "primary" : "secondary"}
-              size="sm"
-              onClick={() =>
-                onUpdateSearch((prev) => ({
-                  ...prev,
-                  panel: prev.panel === "cart" ? undefined : "cart",
-                  holdersId: undefined,
-                }))
-              }
-            >
-              {draft.items.length > 0
-                ? t("catalog.openCart", { count: draft.items.length })
-                : t("catalog.openCartEmpty")}
-            </Button>
-          </div>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() =>
+              onUpdateSearch((prev) => ({
+                ...prev,
+                panel: prev.panel === "cart" ? undefined : "cart",
+                holdersId: undefined,
+              }))
+            }
+          >
+            {selectionCount > 0
+              ? t("catalog.openCart", { count: selectionCount })
+              : t("catalog.openCartEmpty")}
+          </Button>
         }
       />
 
@@ -1106,28 +1107,6 @@ export function CatalogView({
               : catalogQuery.refetch())
           }
         />
-      ) : null}
-
-      {showDraftBar ? (
-        <Panel className="d-only">
-          <div className="panel-b pad row flex-wrap justify-between gap-ui-12">
-            <span className="b">{draftCountText}</span>
-            <div className="acts">
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() =>
-                  onUpdateSearch((prev) => ({ ...prev, panel: "cart", holdersId: undefined }))
-                }
-              >
-                {t("catalog.draftContinue")}
-              </Button>
-              <Button variant="tertiary" size="sm" onClick={clearDraft}>
-                {t("catalog.draftClear")}
-              </Button>
-            </div>
-          </div>
-        </Panel>
       ) : null}
 
       <Panel>
@@ -1216,24 +1195,48 @@ export function CatalogView({
         {footerNode}
       </Panel>
 
-      {showDraftBar ? (
-        <div className="m-bar">
-          <span className="b flex-1">
-            {t("catalog.mobileCartLabel", { count: draft.items.length })}
-          </span>
-          <Button variant="tertiary" size="md" onClick={clearDraft}>
-            {t("catalog.draftClear")}
-          </Button>
-          <Button
-            variant="primary"
-            size="md"
-            onClick={() =>
-              onUpdateSearch((prev) => ({ ...prev, panel: "cart", holdersId: undefined }))
-            }
-          >
-            {t("common.open")}
-          </Button>
-        </div>
+      {selectionCount > 0 ? (
+        <section
+          className="over bar m-bar flex flex-wrap"
+          aria-label={t("catalog.selection.barAria")}
+          hidden={search.panel === "cart"}
+        >
+          <div className="col flex-1 app-mobile:basis-full app-mobile:flex-row app-mobile:flex-wrap app-mobile:items-baseline app-mobile:gap-x-ui-8">
+            <span className="b" aria-live="polite">
+              {t("catalog.selection.count", { count: selectionCount })}
+            </span>
+            <span className="sm mu">
+              {activeRecipient
+                ? t("catalog.selection.forPerson", { person: activeRecipient.fullName })
+                : t("catalog.selection.forMe")}
+            </span>
+            {sendableCount < selectionCount ? (
+              <span className="sm mu">
+                {t("cart.summaryWillSend", { sendable: sendableCount, total: selectionCount })}
+              </span>
+            ) : null}
+          </div>
+          <div className="acts items-center app-mobile:basis-full">
+            <Button
+              variant="tertiary"
+              size="md"
+              className="app-mobile:px-ui-8"
+              onClick={() => updateDraft((prev) => ({ ...prev, items: [] }))}
+            >
+              {t("common.clearSelection")}
+            </Button>
+            <Button
+              variant="primary"
+              size="lg"
+              className="app-mobile:px-ui-16"
+              onClick={() =>
+                onUpdateSearch((prev) => ({ ...prev, panel: "cart", holdersId: undefined }))
+              }
+            >
+              {t("catalog.selection.proceed")}
+            </Button>
+          </div>
+        </section>
       ) : null}
 
       {me ? (
