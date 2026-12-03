@@ -53,5 +53,5 @@ Revoked grants require new requests. Restore external accounts separately.
 ## Expected result
 
 - `dopusk admin reactivate <login>` prints `Reactivated <login> (status: disabled -> active, user unblocked: true, accounts cleared: <N>)`.
-- The person can sign in to dopusk, Keycloak, and GitLab.
+- The person can sign in to dopusk and use the restored target systems under their current access policies.
 - New requests are approved and granted, and their **People** card shows **Active** status and active grants.

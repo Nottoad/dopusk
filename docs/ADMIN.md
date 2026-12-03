@@ -212,10 +212,10 @@ membership changes in the policy repository. The ceiling applies to
 reconciliation and expiry. Explicit grants, revokes, and account offboarding
 have their own paths.
 
-For Tailscale observation, give the OAuth client `policy_file:read` and
+For Tailscale observation, give the OAuth client `policy_file:read`,
 `users:read`, `devices:core:read`, and `devices:posture_attributes:read`.
-**Test connection** reports
-the missing write permissions while reads remain available. When Tailscale
+**Test connection** reports the missing write permissions while reads remain
+available. When Tailscale
 marks the policy as externally managed, the connector refuses policy writes.
 Headscale file mode also blocks policy writes. Its API key retains full server
 privileges, including the ability to expire nodes and pre-auth keys.

@@ -51,8 +51,7 @@ Goal — finish the MVP quickly rather than chase coverage. Test only what is ex
 
 - Tests live outside `src/` (`<pkg>/test/*.test.ts` or `<pkg>/*.test.ts`); `@dopusk/testing` is a `devDependency` imported only from tests, never from `src/`.
 - A new test counts only if it fails on its own defect; an import error or a timeout is not a failure.
-- Tests use local dependencies. PostgreSQL and Keycloak run in testcontainers. GitLab, GitHub, Kubernetes, Tailscale, and Headscale use stubs.
-- Tests never hit the network: PostgreSQL and Keycloak run in testcontainers, GitLab, GitHub, and Kubernetes use stubs.
+- Tests never hit the network. PostgreSQL and Keycloak run in testcontainers. GitLab, GitHub, Kubernetes, Tailscale, and Headscale use stubs.
 
 ```sh
 bun run check          # Biome, layer boundaries, i18n checks, and web token lint

@@ -165,7 +165,15 @@
           },
           "type": {
             "type": "string",
-            "enum": ["keycloak", "gitlab", "google-workspace"]
+            "enum": [
+              "keycloak",
+              "gitlab",
+              "google-workspace",
+              "github",
+              "postgres",
+              "tailscale",
+              "headscale"
+            ]
           },
           "connection": {
             "type": "object"

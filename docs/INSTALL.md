@@ -465,12 +465,12 @@ Give the worker HTTPS egress to `api.tailscale.com` and the configured
 Headscale URL as applicable. Use HTTPS for Headscale. An HTTP loopback
 address is allowed for local verification.
 
-Put each credential value in the worker's Secret and map its key to the
-referenced variable with `secrets.worker.connectorKeys` in the Helm chart,
-or set only the worker's environment if running without Helm. Run the normal
-migration step to register the systems, then check the connection and refresh
-the snapshot for each system in the panel. Set `systems[].secrets` to match
-the environment variable names you use.
+With Helm, store each credential in `secrets.worker.existingSecret` under
+the key named by its environment variable in `systems[].secrets`. Use
+`secrets.worker.connectorKeys` if a credential has a different Secret or key
+name. When running without Helm, set the variables in the worker's
+environment. Run the normal migration step to register the systems, then
+check each connection and refresh its snapshot in the panel.
 
 ## Exposing the panel
 
