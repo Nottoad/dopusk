@@ -1,3 +1,4 @@
+import { systemClock } from "@dopusk/config";
 import type {
   CancelReason,
   ConnectorErrorReason,
@@ -583,7 +584,13 @@ async function buildRequestTimelineDetail(
   caller: Caller,
   options: RequestTimelineOptions,
 ): Promise<RequestDetail> {
-  const detail = await buildRequestDetail(db, request, caller, options.identitySystemCode);
+  const detail = await buildRequestDetail(
+    db,
+    request,
+    caller,
+    options.identitySystemCode,
+    (options.clock ?? systemClock).now(),
+  );
   const pendingItemIds = detail.items
     .filter((item) => item.status === "pending")
     .map((item) => item.id);
