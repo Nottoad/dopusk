@@ -446,6 +446,9 @@ Canonical equivalents for UI, notifications, and docs. Only UI copy is translate
 | грант | grant | Docs, API | Technical/API term; shown to users as `"access"` |
 | «Мои доступы» / «Заявки» | My access / Requests | Shell, Routes | |
 | держатель | holder | Resource card | `"Holders"` tab/panel |
+| уже есть через ‹A› | Already granted via ‹A› | Catalog, Request | API: `covered` |
+| входит в / включает | Included in / Includes | Resource card | Catalog links |
+| связь | link | Resource card | Sources: GitLab inheritance, naming pattern, or admin |
 | владелец (ресурса, системы) | owner | Catalog admin, Settings | `"Resource owner"`, `"System owner"`, `"inherited from system"` |
 | выдать / выдача | grant / granting | API, UI | `provisioned` item status is shown as `"Granted"` |
 | отозвать / отзыв | Revoke / revocation | My access, Cards | In-progress status: `"Revoking"` |

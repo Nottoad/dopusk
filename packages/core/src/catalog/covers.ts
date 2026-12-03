@@ -20,6 +20,12 @@ export async function setEntitlementCovers(
   const admin = requireAdmin(actor);
   return auditedTransaction(db, { ...options, actor: admin }, async ({ trx, audit, clock }) => {
     await sql`SELECT pg_advisory_xact_lock(hashtext('dopusk.setting.hierarchy'))`.execute(trx);
+    await trx
+      .selectFrom("person")
+      .select("id")
+      .where("id", "=", String(admin.personId))
+      .forKeyShare()
+      .executeTakeFirstOrThrow();
     const from = String(id);
     const desired = new Set(body.entitlementIds.map(String));
     const locked = await trx

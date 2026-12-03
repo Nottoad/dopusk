@@ -69,6 +69,7 @@ export {
   restoreEntitlement,
   retireEntitlement,
   retryEntitlementApply,
+  setEntitlementCovers,
   setEntitlementOwners,
   setSystemOwners,
   updateEntitlement,

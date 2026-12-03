@@ -1,7 +1,14 @@
 import { afterAll, beforeAll, expect, it } from "bun:test";
 import type { DopuskDatabase } from "@dopusk/db";
 import { createTestDatabase, type TestDatabase } from "@dopusk/testing";
-import { type Actor, listCatalog, updateAdminSettings } from "../../src/index";
+import {
+  type Actor,
+  createRequest,
+  getRequestTimelineDetail,
+  getSettingsState,
+  listCatalog,
+  updateAdminSettings,
+} from "../../src/index";
 
 type UserActor = Extract<Actor, { kind: "user" }>;
 
@@ -59,7 +66,7 @@ beforeAll(async () => {
           name: object,
           external_ref: JSON.stringify({
             object,
-            ...(fixture.type === "gitlab" ? { level: "maintainer" } : {}),
+            ...(fixture.type === "gitlab" ? { level: "maintainer", maxLevel: "maintainer" } : {}),
           }),
           approval_class: "standard",
           is_requestable: true,
@@ -126,4 +133,65 @@ it("shows structural and name coverage only to viewers of the covering access", 
       }
     }
   }
+});
+
+it("requires justification for visible coverage and masks hidden inherited-level conflicts", async () => {
+  const { revision } = await getSettingsState(db);
+  await updateAdminSettings(db, admin, {
+    settings: {
+      accessVisibility: "owners_admins",
+      requestForOthers: "all",
+      justification: "privileged",
+    },
+    revision,
+  });
+  const named = targets.find(({ covered }) => covered.source === "name");
+  const structural = targets.find(({ covered }) => covered.source === "structure");
+  if (!named || !structural) throw new Error("Missing coverage fixture");
+
+  const options = { notify: async () => undefined };
+  const input = {
+    beneficiaryId: recipient.personId,
+    items: [{ entitlementId: named.id, perpetual: true }],
+  };
+  await expect(createRequest(db, sourceOwner, input, options)).rejects.toMatchObject({
+    code: "validation",
+    details: { issues: [{ path: "justification" }] },
+  });
+  const request = await createRequest(db, targetOwner, input, options);
+  expect(request.items[0]).not.toHaveProperty("covered");
+  const timelineOptions = { identitySystemCode: "keycloak" };
+  const hidden = await getRequestTimelineDetail(db, targetOwner, request.id, timelineOptions);
+  expect(hidden.items[0]).not.toHaveProperty("covered");
+  const visible = await getRequestTimelineDetail(db, recipient, request.id, timelineOptions);
+  expect(visible.items[0]).toMatchObject({ covered: named.covered });
+
+  const lowerLevel = {
+    ...input,
+    items: [{ entitlementId: structural.id, level: "reporter", perpetual: true }],
+  };
+  await expect(createRequest(db, targetOwner, lowerLevel, options)).rejects.toMatchObject({
+    code: "conflict",
+    details: { reason: "request_unavailable" },
+  });
+  await expect(createRequest(db, admin, lowerLevel, options)).rejects.toMatchObject({
+    code: "conflict",
+    details: {
+      reason: "level_below_inherited",
+      issues: [{ path: "items.0.level", message: "level_below_inherited" }],
+    },
+  });
+  const equalLevel = await createRequest(
+    db,
+    admin,
+    {
+      ...lowerLevel,
+      justification: "The project needs separate access",
+      items: [{ entitlementId: structural.id, level: "maintainer", perpetual: true }],
+    },
+    options,
+  );
+  expect(equalLevel.items[0]).toMatchObject({
+    covered: { ...structural.covered, level: "maintainer" },
+  });
 });
