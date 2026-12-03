@@ -93,6 +93,29 @@ services:
       retries: 10
       start_period: 3s
 
+  kubernetes-stub:
+    profiles: ["app"]
+    image: ${DOPUSK_STAND_IMAGE:-dopusk:stand}
+    entrypoint: ["bun", "run"]
+    command: ["/app/packages/connector-kubernetes/testing/server.ts"]
+    read_only: true
+    ports:
+      - "127.0.0.1:${DOPUSK_STAND_KUBERNETES_PORT:-8094}:8094"
+    volumes:
+      - ../../packages/connector-kubernetes/testing:/app/packages/connector-kubernetes/testing:ro
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "bun",
+          "-e",
+          "const r = await fetch('http://127.0.0.1:8094/version'); if (r.status !== 401) process.exit(1);",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 3s
+
   migrate:
     profiles: ["app"]
     image: ${DOPUSK_STAND_IMAGE:-dopusk:stand}
@@ -164,6 +187,7 @@ services:
       DOPUSK_APP_BASE_URL: ${DOPUSK_STAND_APP_URL:-http://localhost:${DOPUSK_STAND_API_PORT:-3000}}
       DOPUSK_DATABASE_URL: postgres://dopusk_app:dopusk-stand-app-password@postgres:5432/dopusk
       DOPUSK_KEYCLOAK_CLIENT_SECRET: test-dopusk-connector-secret
+      DOPUSK_KUBERNETES_TOKEN: stub-kubernetes-token
       DOPUSK_CLOCK_FILE: /var/lib/dopusk/clock/offset
     volumes:
       - ./config.stand.yaml:/etc/dopusk/config.yaml:ro
@@ -174,6 +198,8 @@ services:
       keycloak:
         condition: service_healthy
       mailpit:
+        condition: service_healthy
+      kubernetes-stub:
         condition: service_healthy
       migrate:
         condition: service_completed_successfully

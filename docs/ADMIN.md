@@ -248,6 +248,36 @@ If a JIT revoke removes the final dopusk-issued membership and only outside memb
 
 If a JIT revoke reports a protection error or insufficient role administration after removing the final membership, a database administrator must set the account to `NOLOGIN` and terminate its sessions. Retry the revoke once both are done. The account can stay on the protected list.
 
+## Kubernetes access
+
+Each Kubernetes catalog item points to one namespace (`externalRef.object: ns:team-a`). `level` and optional `maxLevel` select from the system's ordered ClusterRoles. Kubernetes authenticates users through the same OIDC issuer that dopusk uses for sign-in. dopusk grants access by creating a RoleBinding to the mapped username. Follow [installation](INSTALL.md#connecting-a-kubernetes-cluster) for the ServiceAccount and admission policy.
+
+Configure the API server's `--authentication-config` with the issuer, audience and username mapping used by the cluster's login client. This example uses the stable configuration API in Kubernetes 1.34 and later.
+
+```yaml
+apiVersion: apiserver.config.k8s.io/v1
+kind: AuthenticationConfiguration
+jwt:
+  - issuer:
+      url: https://idp.example.com/realms/main
+      audiences: [kubernetes]
+    claimMappings:
+      username:
+        claim: sub
+        prefix: "oidc:"
+    userValidationRules:
+      - expression: '!user.username.startsWith("system:")'
+        message: Usernames with the system prefix are reserved
+```
+
+Use the configuration API version supported by your Kubernetes release. With OIDC flags, set `--oidc-username-claim` and `--oidc-username-prefix` explicitly. Keep `connection.subject.claim` and `connection.subject.prefix` identical to the cluster mapping. Prefer `sub`, which remains stable across email changes. For `email`, require `email_verified: true` in the authenticator and match the exact case of the dopusk address. A changed email maps to a different username. Use `kubectl auth whoami` as a pilot user and compare `Username` with the prefix and claim value before issuing access. See the [Kubernetes authentication reference](https://kubernetes.io/docs/reference/access-authn-authz/authentication/#openid-connect-tokens).
+
+A manual binding to a ClusterRole in the ladder can appear as extra access. If such a binding still grants access after a revoke, dopusk reports `unmanaged_access`. Have a cluster administrator remove the external binding at its source, then retry the revoke.
+
+### Access via identity provider groups
+
+You can keep RBAC under cluster administration by creating one IdP group per namespace and level and mapping an OIDC groups claim in the cluster. Create static RoleBindings with a `Group` subject matching the prefixed group name and the chosen ClusterRole. For example, bind `oidc:k8s-example-team-a-view` to `view` in `team-a`. Expose the corresponding IdP group as a regular dopusk catalog item through its existing connector. Reconciliation covers IdP group membership. Kubernetes can continue to accept older tokens carrying the group until those tokens expire.
+
 ## Rotating connector secrets
 
 Connector secrets live in the installation's secret store and are injected **only** into `worker` (`api` and PostgreSQL never hold connector secrets). Configure `systems[].secretExpiresAt` (`YYYY-MM-DD`) so dopusk emits warnings 30 and 7 days before expiry.
