@@ -53,18 +53,13 @@ const LazyDataLayerShowcase = import.meta.env.DEV
     })
   : null;
 
-export interface KitSearch {
-  tab: "all" | "long";
-  tableMode: "rows" | "empty" | "skeleton";
-}
-
 const kitSearchSchema = z.object({
-  tab: z.enum(["all", "long"]).catch("all"),
-  tableMode: z.enum(["rows", "empty", "skeleton"]).catch("rows"),
+  tab: z.enum(["all", "long"]).default("all").catch("all"),
+  tableMode: z.enum(["rows", "empty", "skeleton"]).default("rows").catch("rows"),
 });
 
 export const Route = createFileRoute("/__kit")({
-  validateSearch: (search: Record<string, unknown>): KitSearch => kitSearchSchema.parse(search),
+  validateSearch: kitSearchSchema,
   component: KitPage,
 });
 

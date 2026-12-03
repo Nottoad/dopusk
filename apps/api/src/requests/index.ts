@@ -46,6 +46,7 @@ export function createRequestHandlers(
       clock: deps.clock,
       correlationId: getAuditCorrelationId(),
       secretValues: deps.secretValues,
+      identitySystemCode: deps.config.auth.identitySystem,
       notify: (trx, event) => notifier.notify(trx, event),
     };
   };
@@ -61,7 +62,7 @@ export function createRequestHandlers(
     },
     "requests.get": async ({ request, params }) => {
       const actor = await deps.resolveRequestActor(request);
-      return getRequestDetail(deps.db, actor, params.id);
+      return getRequestDetail(deps.db, actor, params.id, deps.config.auth.identitySystem);
     },
     "requests.cancel": async ({ request, params, body }) => {
       const actor = await deps.resolveRequestActor(request);

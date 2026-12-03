@@ -25,13 +25,12 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { z } from "zod";
 import { getErrorDisplay } from "../../lib/errors";
 import { useI18n } from "../../lib/i18n";
-import { TableMeta } from "../lists/TableMeta";
-import "../lists/row-link.css";
 import {
   catalogKeys,
   importMembersApplyMutationOptions,
   importMembersPreviewQueryOptions,
 } from "../../services";
+import { TableMeta } from "../lists/TableMeta";
 import { BlockErrorState, LostConnectionBanner } from "../shell/StateScreens";
 import { SnapshotData } from "../snapshot/SnapshotData";
 import {

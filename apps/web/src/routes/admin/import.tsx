@@ -1,26 +1,28 @@
+import { importGroupsPreviewResponseSchema, paramIdSchema } from "@dopusk/contract";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { z } from "zod";
-import type { ImportSearchParams } from "../../features/catalog-import/CatalogImportShared";
 import { CatalogImportView } from "../../features/catalog-import/CatalogImportView";
 
 const entitlementParamSchema = z
-  .union([z.coerce.number().int().positive(), z.array(z.coerce.number().int().positive())])
+  .union([paramIdSchema, z.array(paramIdSchema)])
   .transform((value) => (Array.isArray(value) ? value : [value]))
   .optional()
   .catch(undefined);
 
 const catalogImportSearchSchema = z.object({
-  step: z.enum(["groups", "members", "summary"]).catch("groups"),
+  step: z.enum(["groups", "members", "summary"]).default("groups").catch("groups"),
   system: z.string().optional().catch(undefined),
   q: z.string().optional().catch(undefined),
-  state: z.enum(["all", "new", "exists", "excluded"]).catch("all"),
+  state: z
+    .enum(["all", ...importGroupsPreviewResponseSchema.shape.groups.element.shape.state.options])
+    .default("all")
+    .catch("all"),
   entitlement: entitlementParamSchema,
   returnTo: z.literal("setup").optional().catch(undefined),
 });
 
 export const Route = createFileRoute("/admin/import")({
-  validateSearch: (search: Record<string, unknown>): ImportSearchParams =>
-    catalogImportSearchSchema.parse(search),
+  validateSearch: catalogImportSearchSchema,
   component: CatalogImportRoute,
 });
 

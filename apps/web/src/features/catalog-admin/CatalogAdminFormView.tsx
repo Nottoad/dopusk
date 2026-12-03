@@ -1,14 +1,17 @@
-import type {
-  AdminEntitlementDetail,
-  ApprovalClass,
-  ConnectorErrorReason,
-  ExternalRef,
-  OwnerPerson,
-  PersonDirectoryItem,
-  ReconcileMode,
-  SnapshotObject,
-  SystemObjectsQuery,
-  TermPolicy,
+import {
+  type AdminEntitlementDetail,
+  type ApprovalClass,
+  approvalClassSchema,
+  type ConnectorErrorReason,
+  type ExternalRef,
+  type OwnerPerson,
+  type PersonDirectoryItem,
+  type ReconcileMode,
+  reconcileModeSchema,
+  type SnapshotObject,
+  type SystemObjectsQuery,
+  type TermPolicy,
+  termPolicySchema,
 } from "@dopusk/contract";
 import { formatDate, formatUnitDays } from "@dopusk/i18n";
 import {
@@ -302,16 +305,16 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
           description: z.string(),
           details: z.string().max(4000, t("catalogAdmin.err.detailsLength")),
           isRequestable: z.boolean(),
-          approvalClass: z.enum(["standard", "privileged"]),
+          approvalClass: approvalClassSchema,
           approvalsChoice: z.enum(["class", "1", "2"]),
-          termPolicy: z.enum(["class", "fixed", "perpetual"]),
+          termPolicy: termPolicySchema,
           defaultTermDays: z.string(),
           maxTermDays: z.string(),
           externalObject: z.string().trim().min(1, t("catalogAdmin.err.objectRequired")),
           realmRoles: z.array(z.string()),
           clientRoles: z.record(z.string(), z.array(z.string())),
           gitlabAccessLevel: z.string(),
-          reconcileMode: z.enum(["off", "observe", "enforce"]),
+          reconcileMode: reconcileModeSchema,
         })
         .superRefine((val, ctx) => {
           if (val.termPolicy === "fixed") {

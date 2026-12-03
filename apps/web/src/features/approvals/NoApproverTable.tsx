@@ -4,7 +4,6 @@ import { Link } from "@tanstack/react-router";
 import { createColumnHelper, tableFeatures, useTable } from "@tanstack/react-table";
 import { useI18n } from "../../lib/i18n";
 import { TableMeta } from "../lists/TableMeta";
-import "../lists/row-link.css";
 import { formatElapsedDuration, formatRequestNumber, mapPersonKindToAvatar } from "./utils";
 
 const noApproverFeatures = tableFeatures({});

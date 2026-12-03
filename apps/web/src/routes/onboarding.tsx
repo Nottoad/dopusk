@@ -2,17 +2,12 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { z } from "zod";
 import { OnboardingView } from "../features/onboarding/OnboardingView";
 
-export interface OnboardingSearch {
-  panel?: "catalog" | "sessions";
-}
-
 const onboardingSearchSchema = z.object({
   panel: z.enum(["catalog", "sessions"]).optional().catch(undefined),
 });
 
 export const Route = createFileRoute("/onboarding")({
-  validateSearch: (search: Record<string, unknown>): OnboardingSearch =>
-    onboardingSearchSchema.parse(search),
+  validateSearch: onboardingSearchSchema,
   component: OnboardingRoute,
 });
 

@@ -128,7 +128,6 @@ export {
   checkOnboardingAvailability,
   createOnboarding,
   createOnboardingApprovalHook,
-  enrichOnboardingRequestDetail,
   handleOnboardingEnsureAccountFailure,
   handleOnboardingEnsureAccountSuccess,
   type OnboardingNotifier,

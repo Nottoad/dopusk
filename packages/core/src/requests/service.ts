@@ -51,6 +51,7 @@ export interface RequestOptions {
   correlationId?: string;
   logger?: AuditLogger;
   secretValues?: readonly string[];
+  identitySystemCode?: string;
   notify: RequestNotifier;
 }
 
@@ -579,6 +580,7 @@ export async function cancelRequest(
           trx,
           await lockRequestRow(trx, request.id),
           callerOf(user),
+          options.identitySystemCode,
         ),
         audits: [requestReceipt, ...receipts],
       };

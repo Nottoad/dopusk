@@ -2,10 +2,6 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { z } from "zod";
 import { PersonCardView, type PersonTab } from "../../features/people/PersonCardView";
 
-export interface PersonCardSearch {
-  tab?: PersonTab;
-}
-
 const personCardSearchSchema = z.object({
   tab: z
     .enum(["access", "history", "owns", "accounts", "sign-in", "offboarding"])
@@ -14,8 +10,7 @@ const personCardSearchSchema = z.object({
 });
 
 export const Route = createFileRoute("/people/$id")({
-  validateSearch: (search: Record<string, unknown>): PersonCardSearch =>
-    personCardSearchSchema.parse(search),
+  validateSearch: personCardSearchSchema,
   component: PersonCardRoute,
 });
 

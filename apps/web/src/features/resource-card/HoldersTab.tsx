@@ -26,7 +26,6 @@ import { entitlementHoldersQueryOptions } from "../../services";
 import { ShowMoreButton } from "../lists/ShowMoreButton";
 import { TableMeta } from "../lists/TableMeta";
 import { useInfiniteList } from "../lists/useInfiniteList";
-import "../lists/row-link.css";
 import { computeDaysLeft, computeTotalDays } from "../my-access/grantDates";
 import { BlockErrorState } from "../shell/StateScreens";
 import { RetryRevokeButton } from "./RetryRevokeButton";
