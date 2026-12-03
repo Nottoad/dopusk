@@ -1420,6 +1420,10 @@
                             ],
                             "additionalProperties": false
                           },
+                          "managedBy": {
+                            "type": "string",
+                            "enum": ["dopusk", "leads"]
+                          },
                           "levels": {
                             "minItems": 1,
                             "type": "array",
@@ -1493,6 +1497,7 @@
                           "name",
                           "owners",
                           "term",
+                          "managedBy",
                           "approvalClass",
                           "approvalsRequired"
                         ],
@@ -1712,6 +1717,10 @@
                       ],
                       "additionalProperties": false
                     },
+                    "managedBy": {
+                      "type": "string",
+                      "enum": ["dopusk", "leads"]
+                    },
                     "levels": {
                       "minItems": 1,
                       "type": "array",
@@ -1857,6 +1866,7 @@
                     "name",
                     "owners",
                     "term",
+                    "managedBy",
                     "approvalClass",
                     "approvalsRequired",
                     "holdersCount",
@@ -2427,6 +2437,10 @@
                           "draft": {
                             "type": "boolean"
                           },
+                          "managedBy": {
+                            "type": "string",
+                            "enum": ["dopusk", "leads"]
+                          },
                           "reconcileMode": {
                             "type": "string",
                             "enum": [
@@ -2504,6 +2518,7 @@
                           "approvalsRequired",
                           "isRequestable",
                           "draft",
+                          "managedBy",
                           "reconcileMode",
                           "effectiveMode",
                           "ceiling",
@@ -2764,6 +2779,10 @@
                     "draft": {
                       "type": "boolean"
                     },
+                    "managedBy": {
+                      "type": "string",
+                      "enum": ["dopusk", "leads"]
+                    },
                     "reconcileMode": {
                       "type": "string",
                       "enum": [
@@ -2912,6 +2931,7 @@
                     "approvalsRequired",
                     "isRequestable",
                     "draft",
+                    "managedBy",
                     "reconcileMode",
                     "effectiveMode",
                     "ceiling",
@@ -3129,6 +3149,10 @@
                   "isRequestable": {
                     "type": "boolean"
                   },
+                  "managedBy": {
+                    "type": "string",
+                    "enum": ["dopusk", "leads"]
+                  },
                   "reconcileMode": {
                     "type": "string",
                     "enum": [
@@ -3267,6 +3291,10 @@
                   "isRequestable": {
                     "type": "boolean"
                   },
+                  "managedBy": {
+                    "type": "string",
+                    "enum": ["dopusk", "leads"]
+                  },
                   "reconcileMode": {
                     "type": "string",
                     "enum": [
@@ -3404,6 +3432,10 @@
                   },
                   "isRequestable": {
                     "type": "boolean"
+                  },
+                  "managedBy": {
+                    "type": "string",
+                    "enum": ["dopusk", "leads"]
                   },
                   "reconcileMode": {
                     "type": "string",
@@ -3576,6 +3608,10 @@
                     "draft": {
                       "type": "boolean"
                     },
+                    "managedBy": {
+                      "type": "string",
+                      "enum": ["dopusk", "leads"]
+                    },
                     "reconcileMode": {
                       "type": "string",
                       "enum": [
@@ -3724,6 +3760,7 @@
                     "approvalsRequired",
                     "isRequestable",
                     "draft",
+                    "managedBy",
                     "reconcileMode",
                     "effectiveMode",
                     "ceiling",
@@ -4034,6 +4071,10 @@
                   "isRequestable": {
                     "type": "boolean"
                   },
+                  "managedBy": {
+                    "type": "string",
+                    "enum": ["dopusk", "leads"]
+                  },
                   "reconcileMode": {
                     "type": "string",
                     "enum": [
@@ -4160,6 +4201,10 @@
                   "isRequestable": {
                     "type": "boolean"
                   },
+                  "managedBy": {
+                    "type": "string",
+                    "enum": ["dopusk", "leads"]
+                  },
                   "reconcileMode": {
                     "type": "string",
                     "enum": [
@@ -4285,6 +4330,10 @@
                   },
                   "isRequestable": {
                     "type": "boolean"
+                  },
+                  "managedBy": {
+                    "type": "string",
+                    "enum": ["dopusk", "leads"]
                   },
                   "reconcileMode": {
                     "type": "string",
@@ -4456,6 +4505,10 @@
                     "draft": {
                       "type": "boolean"
                     },
+                    "managedBy": {
+                      "type": "string",
+                      "enum": ["dopusk", "leads"]
+                    },
                     "reconcileMode": {
                       "type": "string",
                       "enum": [
@@ -4604,6 +4657,7 @@
                     "approvalsRequired",
                     "isRequestable",
                     "draft",
+                    "managedBy",
                     "reconcileMode",
                     "effectiveMode",
                     "ceiling",
@@ -4907,6 +4961,10 @@
                     "draft": {
                       "type": "boolean"
                     },
+                    "managedBy": {
+                      "type": "string",
+                      "enum": ["dopusk", "leads"]
+                    },
                     "reconcileMode": {
                       "type": "string",
                       "enum": [
@@ -5060,6 +5118,7 @@
                     "approvalsRequired",
                     "isRequestable",
                     "draft",
+                    "managedBy",
                     "reconcileMode",
                     "effectiveMode",
                     "ceiling",
@@ -5364,6 +5423,10 @@
                     "draft": {
                       "type": "boolean"
                     },
+                    "managedBy": {
+                      "type": "string",
+                      "enum": ["dopusk", "leads"]
+                    },
                     "reconcileMode": {
                       "type": "string",
                       "enum": [
@@ -5512,6 +5575,7 @@
                     "approvalsRequired",
                     "isRequestable",
                     "draft",
+                    "managedBy",
                     "reconcileMode",
                     "effectiveMode",
                     "ceiling",
@@ -23174,6 +23238,15 @@
             }
           },
           {
+            "name": "managedBy",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": ["dopusk", "leads"]
+            }
+          },
+          {
             "name": "open",
             "in": "query",
             "required": false,
@@ -23270,6 +23343,10 @@
                               "observe",
                               "enforce"
                             ]
+                          },
+                          "managedBy": {
+                            "type": "string",
+                            "enum": ["dopusk", "leads"]
                           },
                           "account": {
                             "type": "object",
@@ -23444,6 +23521,7 @@
                           "kind",
                           "entitlement",
                           "effectiveMode",
+                          "managedBy",
                           "runId",
                           "detectedAt",
                           "isOwnAccount"
@@ -24158,6 +24236,10 @@
                             "enforce"
                           ]
                         },
+                        "managedBy": {
+                          "type": "string",
+                          "enum": ["dopusk", "leads"]
+                        },
                         "account": {
                           "type": "object",
                           "properties": {
@@ -24331,6 +24413,7 @@
                         "kind",
                         "entitlement",
                         "effectiveMode",
+                        "managedBy",
                         "runId",
                         "detectedAt",
                         "isOwnAccount"
@@ -27413,6 +27496,7 @@
                   "no_pending_step",
                   "snapshot_missing",
                   "group_membership_unverified",
+                  "managed_by_leads",
                   "nested_groups",
                   "external_object_taken",
                   "external_object_locked",

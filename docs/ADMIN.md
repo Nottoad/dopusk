@@ -151,12 +151,12 @@ For PostgreSQL targets in `jit` mode, set a fixed duration in days. The first gr
 Use **Import groups and memberships** (`/admin/catalog` -> **Import groups**, or `/admin/import`) to populate the catalog from an existing target system without modifying external systems:
 
 1. **Step 1 — Groups:** select a system and refresh the snapshot if needed. Review groups marked `New`, `Already in catalog`, or `Excluded` (groups carrying a `forbidden_role` are skipped automatically). Select groups and click **Import** to create catalog drafts (`isRequestable: false`, `reconcileMode: observe`).
-2. **Step 2 — Members:** review the grant preview for each imported resource (duration defaults to `No expiry` when the class or item is perpetual, otherwise the default duration) and inspect **Unlinked accounts**. Accounts disabled in the source, missing a required email, or holding a GitLab access level outside the allowed range need review. Click **Import members** to create active grants with origin `imported`.
+2. **Step 2 — Members:** review the grant preview for each imported resource. Imported grants have no expiry when leads manage the item or when the catalog term is perpetual. Other grants use the default duration. Inspect **Unlinked accounts**. Accounts disabled in the source, missing a required email, or holding a GitLab access level outside the allowed range need review. Click **Import members** to create active grants with origin `imported`.
 3. **Step 3 — Summary:** review counts (`Drafts created`, `Groups skipped`, `Disappeared from snapshot`, `Grants created`, `Grants skipped`, `Unlinked accounts`) and optionally download the CSV report.
 
 For GitLab, configure an explicit `connection.scope.groups` or `connection.scope.projects` list before importing. Only the listed groups and projects are included; descendants are not discovered automatically. The preview suggests the most frequent supported level among the direct members as the catalog default. An object without a supported member level needs an explicit selection. When `connection.scope.usernamePrefix` is set, only matching member logins are imported. Planner and Security Manager are not supported.
 
-Keep the GitLab system ceiling at `observe`: team leads can grant access within their groups and projects themselves, and dopusk reports those changes as discrepancies. Import stores each member’s actual level on the grant when it is within the allowed range. Members outside the range can appear as extra access during reconciliation.
+Import stores each GitLab member’s actual level on the grant when it is within the allowed range. Members outside the range can appear as extra access during reconciliation.
 
 **Accept** records extra GitLab access with its actual level when allowed by the catalog item. If the level is outside the allowed range, dopusk returns `level_not_allowed`.
 
@@ -195,10 +195,17 @@ dopusk periodically refreshes snapshots from target systems (`snapshot.interval`
 
 ### Modes, system ceilings, and `DOPUSK_RECONCILE_CEILING`
 
+The catalog item's `managedBy` field identifies who manages access:
+
+- **dopusk manages (`dopusk`, default).** Reconciliation reports any difference between known membership and grant levels and includes new extra access in drift notifications. The item supports Off, Observe and Enforce.
+- **Leads manage (`leads`).** Use this mode for groups or projects where team leads grant access directly. The item supports Off and Observe. A lower level in the connector's rank order is drift. Higher levels and levels outside that order are ignored when comparing membership levels. Extra access remains visible in drift without sending a notification. Member import creates grants with no expiry.
+
+Set `managedBy` through the catalog API. When changing an item from Enforce to leads-managed access, send `managedBy: "leads"` and `reconcileMode: "observe"` or `"off"` in the same update. To list drift by mode, use `GET /api/drift?managedBy=leads` or `managedBy=dopusk`.
+
 Effective reconciliation mode for an access item is the lowest of three levels (`off < observe < enforce`):
 
 1. **Access item mode** (`reconcileMode` in **Catalog management**): `Off`, `Observe`, or `Enforce`.
-2. **System ceiling** (`systems[].reconcileCeiling` in installation configuration, default `observe`): caps every access item in that system. Keep GitLab at `observe` while groups contain members skipped by import because their levels are outside the allowed range, because those members have no grant and are reported as `extra` access.
+2. **System ceiling** (`systems[].reconcileCeiling` in installation configuration, default `observe`): caps every access item in that system. Keep dopusk-managed GitLab items in `observe` while reviewing members skipped by import. They have no grant and appear as `extra` access.
 3. **Global reconciliation override** (`DOPUSK_RECONCILE_CEILING` env var / `reconcileCeiling` in configuration): `observe` or `off` (cannot be `enforce`). Lowers every system to at most this mode without changing individual system or catalog settings. When active, dopusk displays a banner at the top of **Reconciliation**.
 
 > [!WARNING]
@@ -213,7 +220,7 @@ Open **Reconciliation** (`/drift`) to inspect system summaries and open drift it
 - **Extra access (`extra`):** a user has membership in the target system with no active grant in dopusk.
   - **Accept** — keeps the access in the target system and creates an `imported` grant in dopusk with default duration. Unavailable if the account is unlinked (`Unlinked account`): click **Link to person** first (dopusk links only to a person with the exact same email).
   - **Enforce** — removes the membership in the target system (runs as a job and closes the drift item as `enforced`). Available manually even in `observe` mode.
-- **Missing access (`missing`):** dopusk has an active grant, but the user lacks that membership in the target system (in GitLab, this also covers `different level`, e.g. `level Maintainer → will be restored to Developer`).
+- **Missing access (`missing`):** dopusk has an active grant, but the user lacks that membership or has a level that differs under the item's management mode.
   - **Grant again** — enqueues `sync_grant` to restore the membership (or restore the level recorded on the grant in GitLab, which may promote a lower level or downgrade a higher manual level). There is no **Accept** or **Revoke** in Reconciliation: if the access is no longer needed, revoke it from the person or access page.
 - **Group settings (`object`):** a group is missing or its direct roles differ from the catalog. Reconciliation records one item per catalog entry and closes it when a later snapshot matches. New items are counted in the drift notification. **Enforce** applies the catalog settings on supported systems. In Keycloak this can recreate a missing group and add or remove direct role assignments. A missing or forbidden catalog role is shown as an apply error.
 - **Not granted (`lastError`):** when re-granting fails permanently (or exhausts retries), the grant stays `active` and the drift item remains open with a reason such as `Not granted: group not found in the system` or `Not granted: no account in the system` and a **Retry** button. Automatic retries stop until the snapshot changes. Fix the resource in **Catalog management** or the user account in the target system, then click **Retry**.

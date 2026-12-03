@@ -470,12 +470,15 @@ CREATE TABLE public.entitlement (
     revision integer DEFAULT 1 NOT NULL,
     retired_at timestamp with time zone,
     details text,
+    managed_by text DEFAULT 'dopusk'::text NOT NULL,
     CONSTRAINT entitlement_approval_class_check CHECK ((approval_class = ANY (ARRAY['standard'::text, 'privileged'::text]))),
     CONSTRAINT entitlement_approvals_required_check CHECK ((approvals_required = ANY (ARRAY[1, 2]))),
     CONSTRAINT entitlement_check CHECK (((term_policy = 'fixed'::text) = ((default_term_days IS NOT NULL) AND (max_term_days IS NOT NULL)))),
     CONSTRAINT entitlement_check1 CHECK (((default_term_days IS NULL) OR ((default_term_days > 0) AND (default_term_days <= max_term_days)))),
     CONSTRAINT entitlement_details_check CHECK ((char_length(details) <= 4000)),
     CONSTRAINT entitlement_external_ref_check CHECK ((external_ref ? 'object'::text)),
+    CONSTRAINT entitlement_managed_by_check CHECK ((managed_by = ANY (ARRAY['dopusk'::text, 'leads'::text]))),
+    CONSTRAINT entitlement_managed_by_reconcile_mode_check CHECK (((managed_by = 'dopusk'::text) OR (reconcile_mode <> 'enforce'::text))),
     CONSTRAINT entitlement_reconcile_mode_check CHECK ((reconcile_mode = ANY (ARRAY['off'::text, 'observe'::text, 'enforce'::text]))),
     CONSTRAINT entitlement_term_policy_check CHECK ((term_policy = ANY (ARRAY['class'::text, 'fixed'::text, 'perpetual'::text])))
 );

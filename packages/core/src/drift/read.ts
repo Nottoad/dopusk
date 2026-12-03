@@ -9,6 +9,7 @@ import {
   type DriftResolution,
   driftKindSchema,
   MAX_LIST_LIMIT,
+  managedBySchema,
   type PersonKind,
   type PersonStatus,
   type PersonSummary,
@@ -59,6 +60,7 @@ interface DriftRow {
   entitlement_id: string;
   entitlement_code: string;
   entitlement_name: string;
+  managed_by: string;
   reconcile_mode: string;
   system_code: string;
   system_name: string;
@@ -277,6 +279,7 @@ function mapDriftRow(row: DriftRow, callerPersonId: number | null, config: AppCo
       system: toSystemRef(row),
     },
     effectiveMode,
+    managedBy: managedBySchema.parse(row.managed_by),
     ...(account !== undefined ? { account } : {}),
     ...(person !== undefined ? { person } : {}),
     ...(row.grant_id !== null ? { grantId: Number(row.grant_id) } : {}),
@@ -340,6 +343,7 @@ function driftBaseQuery(db: DriftDb) {
       "entitlement.id as entitlement_id",
       "entitlement.code as entitlement_code",
       "entitlement.name as entitlement_name",
+      "entitlement.managed_by",
       "entitlement.reconcile_mode",
       "target_system.code as system_code",
       "target_system.name as system_name",
@@ -410,6 +414,9 @@ export async function listDrift(
   }
   if (query.kind !== undefined) {
     builder = builder.where("drift_event.kind", "=", query.kind);
+  }
+  if (query.managedBy !== undefined) {
+    builder = builder.where("entitlement.managed_by", "=", query.managedBy);
   }
   if (query.open === true) {
     builder = builder.where("drift_event.resolved_at", "is", null);

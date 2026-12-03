@@ -1,17 +1,19 @@
 import { type AppConfig, getEffectiveSystemCeiling } from "@dopusk/config";
 import type { ConnectorSchemaMap } from "@dopusk/connector-kit";
-import type {
-  AdminEntitlementDetail,
-  AdminSettings,
-  ApprovalClass,
-  CatalogTerm,
-  CreateEntitlementBody,
-  DeleteEntitlementResponse,
-  ReconcileMode,
-  RetireEntitlementResponse,
-  RevisionBody,
-  TermPolicy,
-  UpdateEntitlementBody,
+import {
+  type AdminEntitlementDetail,
+  type AdminSettings,
+  type ApprovalClass,
+  type CatalogTerm,
+  type CreateEntitlementBody,
+  type DeleteEntitlementResponse,
+  type ManagedBy,
+  managedBySchema,
+  type ReconcileMode,
+  type RetireEntitlementResponse,
+  type RevisionBody,
+  type TermPolicy,
+  type UpdateEntitlementBody,
 } from "@dopusk/contract";
 import type { DB, DopuskDatabase, Entitlement, Json, TargetSystem } from "@dopusk/db";
 import { type Selectable, sql, type Transaction } from "kysely";
@@ -333,6 +335,7 @@ function auditSnapshot(row: EntitlementRow, systemCode: string): Record<string, 
     maxTermDays: row.max_term_days,
     approvalsRequired: row.approvals_required,
     isRequestable: row.is_requestable,
+    managedBy: row.managed_by,
     reconcileMode: asReconcileMode(row.reconcile_mode),
     retiredAt: row.retired_at === null ? null : row.retired_at.toISOString(),
   };
@@ -394,6 +397,7 @@ export async function loadDetail(
     ...(configuredApprovals !== null ? { configuredApprovalsRequired: configuredApprovals } : {}),
     isRequestable: row.is_requestable,
     draft: !row.is_requestable && row.reconcile_mode === "off",
+    managedBy: managedBySchema.parse(row.managed_by),
     reconcileMode,
     effectiveMode: capMode(reconcileMode, ceiling),
     ceiling,
@@ -404,6 +408,14 @@ export async function loadDetail(
     activeGrantsCount: activeGrants,
     pendingItemsCount: Number(pendingItems?.cnt ?? 0),
   };
+}
+
+function assertManagementMode(managedBy: ManagedBy, reconcileMode: ReconcileMode): void {
+  if (managedBy === "leads" && reconcileMode === "enforce") {
+    throw new AppError("conflict", "Access managed by leads cannot use enforce mode", {
+      reason: "managed_by_leads",
+    });
+  }
 }
 
 async function assertEnforceAllowed(
@@ -428,6 +440,8 @@ export async function createEntitlement(
   const admin = requireAdmin(actor);
   return auditedTransaction(db, auditOptions(admin, options), async ({ trx, audit: record }) => {
     const system = await loadSystemByCode(trx, input.system);
+    const managedBy = input.managedBy ?? "dopusk";
+    assertManagementMode(managedBy, input.reconcileMode);
     const externalRef = validateExternalRef(options.schemas, system.code, input.externalRef);
     await assertSnapshotRolesAllowed(trx, system.id, externalRef);
     if (input.reconcileMode === "enforce") {
@@ -457,6 +471,7 @@ export async function createEntitlement(
           max_term_days: term.maxTermDays,
           approvals_required: input.approvalsRequired ?? null,
           is_requestable: input.isRequestable,
+          managed_by: managedBy,
           reconcile_mode: input.reconcileMode,
         })
         .returningAll()
@@ -495,6 +510,9 @@ export async function updateEntitlement(
     if (input.revision !== current.revision) {
       throw staleRevision(current.revision);
     }
+    const managedBy = input.managedBy ?? managedBySchema.parse(current.managed_by);
+    const reconcileMode = input.reconcileMode ?? asReconcileMode(current.reconcile_mode);
+    assertManagementMode(managedBy, reconcileMode);
     const system = await loadSystem(trx, current.system_id);
 
     let externalRef: Json = current.external_ref;
@@ -535,10 +553,7 @@ export async function updateEntitlement(
       }
       externalRef = validated;
     }
-    if (
-      input.reconcileMode === "enforce" ||
-      (current.reconcile_mode === "enforce" && refChanged && input.reconcileMode === undefined)
-    ) {
+    if (reconcileMode === "enforce" && (input.reconcileMode !== undefined || refChanged)) {
       await assertEnforceAllowed(trx, system, externalRef, options.schemas);
     }
 
@@ -567,7 +582,8 @@ export async function updateEntitlement(
               ? current.approvals_required
               : input.approvalsRequired,
           is_requestable: input.isRequestable ?? current.is_requestable,
-          reconcile_mode: input.reconcileMode ?? current.reconcile_mode,
+          managed_by: managedBy,
+          reconcile_mode: reconcileMode,
           revision: current.revision + 1,
         })
         .where("id", "=", current.id)

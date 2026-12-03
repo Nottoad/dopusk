@@ -150,6 +150,8 @@ export const reason = {
   "reason.auth.snapshot_missing": "Снимка системы ещё нет: обновите его и\u00a0повторите",
   "reason.auth.external_object_taken": "Этот объект уже используется другим доступом",
   "reason.auth.nested_groups": "В группе есть непрямые участники. Выберите наблюдение.",
+  "reason.auth.managed_by_leads":
+    "Доступ ведут руководители. Выберите наблюдение или отключите сверку.",
   "reason.auth.group_membership_unverified":
     "Обновите снимок, чтобы проверить состав группы перед включением приведения.",
   "reason.auth.external_object_locked": "Объект нельзя менять, когда доступ уже выдан",

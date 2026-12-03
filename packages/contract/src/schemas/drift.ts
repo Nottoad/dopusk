@@ -18,12 +18,14 @@ import {
   reconcileRunStatusSchema,
   systemSummaryRefSchema,
 } from "../common";
+import { managedBySchema } from "./catalog";
 
 export const driftListQuerySchema = createListQuerySchema({
   filters: {
     system: optionalQueryString,
     entitlement: optionalQueryPositiveId,
     kind: driftKindSchema.optional(),
+    managedBy: managedBySchema.optional(),
     open: optionalQueryBoolean,
   },
 });
@@ -39,6 +41,7 @@ const driftItemSchema = z.object({
     system: systemSummaryRefSchema,
   }),
   effectiveMode: reconcileModeSchema,
+  managedBy: managedBySchema,
   account: z
     .object({
       id: positiveIdSchema,

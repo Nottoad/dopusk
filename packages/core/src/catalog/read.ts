@@ -12,7 +12,7 @@ import type {
   OwnerPerson,
   SystemSummaryRef,
 } from "@dopusk/contract";
-import { DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT } from "@dopusk/contract";
+import { DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT, managedBySchema } from "@dopusk/contract";
 import type { DB, DopuskDatabase, Entitlement } from "@dopusk/db";
 import { type ExpressionBuilder, type RawBuilder, type Selectable, sql } from "kysely";
 import type { Actor } from "../actor";
@@ -59,6 +59,7 @@ interface SummaryRow {
   default_term_days: number | null;
   max_term_days: number | null;
   is_requestable: boolean;
+  managed_by: string;
   reconcile_mode: string;
   retired_at: Date | null;
   external_ref: Selectable<Entitlement>["external_ref"];
@@ -84,6 +85,7 @@ const SUMMARY_COLUMNS = [
   "entitlement.default_term_days",
   "entitlement.max_term_days",
   "entitlement.is_requestable",
+  "entitlement.managed_by",
   "entitlement.reconcile_mode",
   "entitlement.retired_at",
   "entitlement.external_ref",
@@ -377,6 +379,7 @@ function toCatalogItem(
     ...(row.details !== null ? { details: row.details } : {}),
     owners: [...owners],
     term: toTerm(row, settings),
+    managedBy: managedBySchema.parse(row.managed_by),
     ...catalogAccessLevels(row.connector_type, row.external_ref),
     approvalClass,
     approvalsRequired: resolveApprovalsRequired(

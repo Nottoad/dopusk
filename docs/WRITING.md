@@ -318,6 +318,7 @@ Source: `details.reason` on `forbidden`, `conflict`, and `unauthenticated` respo
 | `external_object_locked` | The object cannot be changed once access is granted | Same |
 | `nested_groups` | This group has indirect members. Choose Observe. | Catalog edit |
 | `group_membership_unverified` | Refresh the snapshot to verify group membership before enabling Enforce. | Catalog edit |
+| `managed_by_leads` | Leads manage this access. Choose Observe or Off. | Catalog edit |
 | `confirmation_required` | Confirm removing the group roles: the access has holders | Resource edit (opens confirmation dialog) |
 | `already_retired` | The access is already retired | Catalog management |
 | `not_retired` | The access is not retired | Same |
@@ -448,6 +449,8 @@ Canonical equivalents for UI, notifications, and docs. Only UI copy is translate
 | настройки группы | group settings | Drift, resource card | API `object` |
 | наблюдение | observe mode | Drift, Catalog admin | `observe`: `"Observe: drift is recorded"` |
 | приведение | enforce mode | Drift, Catalog admin | `enforce`; button: `"Enforce"` |
+| ведёт dopusk | dopusk manages | Drift, Catalog admin | `managedBy: dopusk` |
+| ведут руководители | Leads manage | Drift, Catalog admin | `managedBy: leads` |
 | потолок режима | mode ceiling | Drift, Settings | `"System ceiling: observe"` |
 | «Принять» (лишнее право) | Accept | Drift | `"Access stays. An imported access record is created"` |
 | «Выдать снова» | Grant again | Drift | After failure: `"Retry"`; outcome: `"granted again"` |

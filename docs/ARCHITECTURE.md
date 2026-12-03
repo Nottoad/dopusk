@@ -65,6 +65,7 @@ The canonical PostgreSQL 18 schema is defined by the TypeScript migrations in [`
 - [`001_domain_schema.ts`](../packages/db/src/migrations/001_domain_schema.ts) — 17 domain tables, constraints, indexes, and append-only audit triggers.
 - [`002_auth_schema.ts`](../packages/db/src/migrations/002_auth_schema.ts) — 4 `better-auth` tables (`auth_*`).
 - [`003_app_role_grants.ts`](../packages/db/src/migrations/003_app_role_grants.ts) — least-privilege grants for `dopusk_app`.
+- [`012_entitlement_managed_by.ts`](../packages/db/src/migrations/012_entitlement_managed_by.ts) — who manages each access item (`entitlement.managed_by` defaults to `dopusk`). PostgreSQL permits only `off` and `observe` reconciliation for items managed by `leads`.
 
 ### Entities
 
