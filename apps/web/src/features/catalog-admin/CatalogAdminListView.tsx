@@ -38,6 +38,7 @@ import { useI18n } from "../../lib/i18n";
 import { useApplyWait } from "../../lib/useApplyWait";
 import {
   adminCatalogQueryOptions,
+  adminCatalogTagsQueryOptions,
   adminEntitlementQueryOptions,
   applyEntitlementMutationOptions,
   catalogKeys,
@@ -48,6 +49,8 @@ import {
   systemsQueryOptions,
   updateEntitlementMutationOptions,
 } from "../../services";
+import { CatalogRowTags, CatalogTagFilter } from "../catalog/CatalogTagChips";
+import { selectedCatalogTags, toggleCatalogTag } from "../catalog/catalogTags";
 import {
   CATALOG_ADMIN_GROUP_MODE_STORAGE_KEY,
   CATALOG_GROUP_THRESHOLD,
@@ -77,10 +80,12 @@ import {
 export interface CatalogAdminFilters {
   q?: string;
   system?: string;
+  tag?: string | string[];
   draft?: boolean;
   notRequestable?: boolean;
   noOwners?: boolean;
   noDescription?: boolean;
+  noTags?: boolean;
   notApplied?: boolean;
   retired?: boolean;
 }
@@ -95,6 +100,7 @@ const QUICK_FILTER_KEYS = [
   "notRequestable",
   "noOwners",
   "noDescription",
+  "noTags",
   "notApplied",
 ] as const;
 type QuickFilterKey = "all" | (typeof QUICK_FILTER_KEYS)[number];
@@ -168,11 +174,27 @@ export function CatalogAdminListView({ filters, onFiltersChange }: CatalogAdminL
   const me = meQuery.data;
   const isAdmin = me?.role === "admin";
   const canViewSection = Boolean(me && (me.role === "admin" || me.owns.length > 0));
+  const tagsQuery = useQuery({
+    ...adminCatalogTagsQueryOptions({
+      system: filters.system,
+      retired: filters.retired ? undefined : false,
+    }),
+    enabled: isAdmin,
+  });
+  const handleToggleTag = useCallback(
+    (tag: string) => {
+      const next = toggleCatalogTag(selectedCatalogTags(filters.tag), tag);
+      onFiltersChange({ ...filters, tag: next, noTags: next ? undefined : filters.noTags });
+    },
+    [filters, onFiltersChange],
+  );
 
   const apiQuery: AdminCatalogListQuery = useMemo(
     () => ({
       q: filters.q || undefined,
       system: filters.system || undefined,
+      tag: filters.tag,
+      noTags: filters.noTags,
       draft: filters.draft ? true : undefined,
       requestable: filters.notRequestable ? false : undefined,
       noOwners: filters.noOwners ? true : undefined,
@@ -207,6 +229,8 @@ export function CatalogAdminListView({ filters, onFiltersChange }: CatalogAdminL
   const hasActiveFilters = Boolean(
     filters.q ||
       filters.system ||
+      filters.tag?.length ||
+      filters.noTags ||
       filters.draft ||
       filters.notRequestable ||
       filters.noOwners ||
@@ -291,6 +315,8 @@ export function CatalogAdminListView({ filters, onFiltersChange }: CatalogAdminL
       notRequestable: next === "notRequestable" ? true : undefined,
       noOwners: next === "noOwners" ? true : undefined,
       noDescription: next === "noDescription" ? true : undefined,
+      noTags: next === "noTags" ? true : undefined,
+      tag: next === "noTags" ? undefined : filters.tag,
       notApplied: next === "notApplied" ? true : undefined,
     });
   };
@@ -541,6 +567,11 @@ export function CatalogAdminListView({ filters, onFiltersChange }: CatalogAdminL
                   >
                     {item.externalObject}
                   </span>
+                  <CatalogRowTags
+                    tags={item.tags}
+                    selected={selectedCatalogTags(filters.tag)}
+                    onToggle={handleToggleTag}
+                  />
                   <TableMeta
                     med={[
                       t(
@@ -758,6 +789,8 @@ export function CatalogAdminListView({ filters, onFiltersChange }: CatalogAdminL
     allSelected,
     applyErrors,
     applyTaskIds,
+    filters.tag,
+    handleToggleTag,
     isAdmin,
     locale,
     navigate,
@@ -921,6 +954,11 @@ export function CatalogAdminListView({ filters, onFiltersChange }: CatalogAdminL
               ))}
             </select>
           </div>
+          <CatalogTagFilter
+            options={tagsQuery.data?.items}
+            selected={selectedCatalogTags(filters.tag)}
+            onToggle={handleToggleTag}
+          />
           <PillGroup
             label={t("catalogAdmin.colState")}
             value={quickFilter}
@@ -931,6 +969,7 @@ export function CatalogAdminListView({ filters, onFiltersChange }: CatalogAdminL
               { value: "notRequestable", label: t("catalogAdmin.filterNotRequestable") },
               { value: "noOwners", label: t("catalogAdmin.filterNoOwners") },
               { value: "noDescription", label: t("catalogAdmin.filterNoDescription") },
+              { value: "noTags", label: t("catalogAdmin.filterNoTags") },
               { value: "notApplied", label: t("catalogAdmin.filterNotApplied") },
             ]}
           />

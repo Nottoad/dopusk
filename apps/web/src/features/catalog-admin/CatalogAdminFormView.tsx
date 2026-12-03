@@ -75,6 +75,14 @@ import {
   renderEntitlementState,
 } from "./CatalogAdminShared";
 import { CatalogDetailsField } from "./CatalogDetailsField";
+import {
+  type CatalogTagDraft,
+  CatalogTagInput,
+  catalogTagDraftSchema,
+  catalogTagErrorText,
+  changedCatalogTags,
+  collectCatalogTags,
+} from "./CatalogTagInput";
 import { KeycloakGroupSection } from "./KeycloakGroupSection";
 import { OwnerPicker } from "./OwnerPicker";
 
@@ -88,6 +96,7 @@ interface ResourceFormValues {
   code: string;
   name: string;
   description: string;
+  tags: CatalogTagDraft;
   details: string;
   isRequestable: boolean;
   approvalClass: ApprovalClass;
@@ -131,6 +140,7 @@ function buildInitialValues(
       code: "",
       name: "",
       description: "",
+      tags: { items: [], input: "" },
       details: "",
       isRequestable: true,
       approvalClass: "standard",
@@ -160,6 +170,7 @@ function buildInitialValues(
     code: detail.code,
     name: detail.name,
     description: detail.description ?? "",
+    tags: { items: detail.tags, input: "" },
     details: detail.details ?? "",
     isRequestable: detail.isRequestable,
     approvalClass: detail.approvalClass,
@@ -307,6 +318,7 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
             .regex(CODE_RE, t("catalogAdmin.err.codeFormat")),
           name: z.string().trim().min(1, t("catalogAdmin.err.nameRequired")),
           description: z.string(),
+          tags: catalogTagDraftSchema,
           details: z.string().max(4000, t("catalogAdmin.err.detailsLength")),
           isRequestable: z.boolean(),
           approvalClass: approvalClassSchema,
@@ -435,6 +447,7 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
           code: values.code.trim(),
           name: values.name.trim(),
           description: values.description.trim() || undefined,
+          tags: collectCatalogTags(values.tags),
           details: values.details.trim() || undefined,
           externalRef,
           approvalClass: values.approvalClass,
@@ -472,6 +485,7 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
               : values.description.trim() || null,
           details:
             values.details === (detail.details ?? "") ? undefined : values.details.trim() || null,
+          tags: changedCatalogTags(values.tags, detail.tags),
           externalRef,
           approvalClass: values.approvalClass,
           termPolicy: values.termPolicy,
@@ -495,6 +509,7 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
       }
 
       setConfirmFlags({ removeRoles: false, enforce: false });
+      form.setFieldValue("tags", { items: updated.tags, input: "" });
       await queryClient.invalidateQueries({ queryKey: catalogKeys.all });
       await queryClient.invalidateQueries({ queryKey: catalogKeys.adminDetail(entitlementId) });
 
@@ -521,8 +536,9 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
       if (Object.keys(display.fieldErrors).length > 0) {
         const mapped: Record<string, string> = {};
         for (const [k, v] of Object.entries(display.fieldErrors)) {
-          mapped[k === "externalRef.object" ? "externalObject" : k] =
-            k === "details" ? t("catalogAdmin.err.detailsCharacters") : v;
+          const field =
+            k === "externalRef.object" ? "externalObject" : k.startsWith("tags.") ? "tags" : k;
+          mapped[field] ??= k === "details" ? t("catalogAdmin.err.detailsCharacters") : v;
         }
         setServerFieldErrors(mapped);
         setFormBannerError(t("catalogAdmin.form.errorSummary"));
@@ -544,7 +560,7 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
         for (const issue of parsed.error.issues) {
           const path = issue.path[0];
           if (typeof path === "string" && !(path in fields)) {
-            fields[path] = issue.message;
+            fields[path] = path === "tags" ? catalogTagErrorText(issue.message, t) : issue.message;
           }
         }
         setFormBannerError(t("catalogAdmin.form.errorSummary"));
@@ -968,6 +984,21 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
                       value={field.state.value}
                       onBlur={field.handleBlur}
                       onChange={(e) => field.handleChange(e.target.value)}
+                    />
+                  )}
+                </form.Field>
+
+                <form.Field name="tags">
+                  {(field) => (
+                    <CatalogTagInput
+                      id="catalog-admin-tags"
+                      value={field.state.value}
+                      error={serverFieldErrors.tags || field.state.meta.errors[0]}
+                      onChange={(value) => {
+                        setServerFieldErrors((prev) => ({ ...prev, tags: "" }));
+                        field.handleChange(value);
+                      }}
+                      onBlur={field.handleBlur}
                     />
                   )}
                 </form.Field>

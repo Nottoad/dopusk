@@ -24,6 +24,7 @@ import {
 } from "@dopusk/contract/testing";
 import { HttpResponse, http } from "msw";
 import { getMockScenario } from "./controller";
+import { getMockActor } from "./sessionHandlers";
 
 const INITIAL_CATALOG_DETAILS: Record<number, CatalogDetail> = {
   10: createCatalogDetail({
@@ -387,6 +388,7 @@ export function createResourceCardDevHandlers(options?: ResourceCardDevHandlersO
           );
         }
         const base = INITIAL_CATALOG_DETAILS[id];
+        const { role, owns } = getMockActor();
         const detail: CatalogDetail = {
           id: adminDetail.id,
           system: adminDetail.system,
@@ -394,7 +396,7 @@ export function createResourceCardDevHandlers(options?: ResourceCardDevHandlersO
           name: adminDetail.name,
           description: adminDetail.description,
           details: adminDetail.details,
-          tags: adminDetail.tags,
+          tags: adminDetail.draft && role !== "admin" && !owns.includes(id) ? [] : adminDetail.tags,
           owners: adminDetail.owners,
           term: adminDetail.term,
           managedBy: adminDetail.managedBy,

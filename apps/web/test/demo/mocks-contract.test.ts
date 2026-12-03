@@ -14,6 +14,7 @@ import {
   driftListResponseSchema,
   effectiveSettingsResponseSchema,
   entitlementHoldersResponseSchema,
+  errorEnvelopeSchema,
   grantsMineResponseSchema,
   hierarchyResponseSchema,
   importGroupsPreviewResponseSchema,
@@ -155,17 +156,18 @@ async function routePaths(): Promise<Record<GetRouteKey, string>> {
   return paths;
 }
 
-async function contractViolations(): Promise<string[]> {
+async function contractViolations(role: "admin" | "user"): Promise<string[]> {
   const paths = await routePaths();
   const violations: string[] = [];
   for (const [key, schema] of Object.entries(GET_SCHEMAS) as [GetRouteKey, z.ZodType | null][]) {
     if (!schema) continue;
     const { status, body } = await call(paths[key]);
-    if (status !== 200) {
+    const expectedStatus = key === "adminCatalog.tags" && role !== "admin" ? 403 : 200;
+    if (status !== expectedStatus) {
       violations.push(`${key} ${paths[key]}: status ${status}`);
       continue;
     }
-    const parsed = schema.safeParse(body);
+    const parsed = (status === 403 ? errorEnvelopeSchema : schema).safeParse(body);
     if (!parsed.success) violations.push(`${key} ${paths[key]}: ${parsed.error.message}`);
   }
   return violations;
@@ -197,7 +199,7 @@ describe("browser mocks shipped in the demo", () => {
       await signInAs(persona, locale);
       const me = meResponseSchema.parse((await call("/api/me")).body);
       expect({ role: me.role, owner: me.owns.length > 0 }).toEqual(EXPECTED_PROFILE[persona]);
-      expect(await contractViolations()).toEqual([]);
+      expect(await contractViolations(me.role)).toEqual([]);
     },
   );
 

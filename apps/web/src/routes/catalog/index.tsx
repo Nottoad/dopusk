@@ -2,10 +2,12 @@ import { catalogListQuerySchema, paramIdSchema } from "@dopusk/contract";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { z } from "zod";
 import { CatalogView, type CatalogViewSearchState } from "../../features/catalog/CatalogView";
+import { catalogTagSearchSchema } from "../../features/catalog/catalogTags";
 
 const catalogSearchSchema = z.object({
   q: z.string().optional().catch(undefined),
   system: z.string().optional().catch(undefined),
+  tag: catalogTagSearchSchema,
   hideOwned: z
     .preprocess((val) => {
       if (val === true || val === "true") return true;
