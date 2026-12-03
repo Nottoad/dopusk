@@ -368,13 +368,13 @@ export class KeycloakConnector implements Connector<KeycloakExternalRef> {
       });
       if (serverInfoRes.ok) {
         const info = (await serverInfoRes.json()) as KeycloakServerInfoRep;
+        // Keycloak 26 omits systemInfo.version for a client without view-system, the expected
+        // minimal set of rights, so a missing version is not a warning.
         if (info.systemInfo?.version) {
           version = info.systemInfo.version;
           if (isVersionBelow(version, MIN_SUPPORTED_VERSION)) {
             warnings.push("version_unsupported");
           }
-        } else {
-          warnings.push("version_unknown");
         }
         const fgapV2 = info.features?.find((f) => f.name === "ADMIN_FINE_GRAINED_AUTHZ_V2");
         if (fgapV2 && fgapV2.enabled === false) {
