@@ -661,8 +661,8 @@ CREATE TABLE public.outbox_task (
     requested_by bigint,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     finished_at timestamp with time zone,
-    CONSTRAINT outbox_task_check CHECK ((((operation = ANY (ARRAY['sync_grant'::text, 'issue_vpn_profile'::text])) AND (num_nonnulls(grant_id) = 1) AND (num_nonnulls(person_id, system_id, entitlement_id, notification_id, drift_event_id) = 0)) OR ((operation = ANY (ARRAY['ensure_account'::text, 'disable_account'::text])) AND (num_nonnulls(person_id, system_id) = 2) AND (num_nonnulls(grant_id, entitlement_id, notification_id, drift_event_id) = 0)) OR ((operation = 'apply_entitlement'::text) AND (num_nonnulls(entitlement_id) = 1) AND (num_nonnulls(grant_id, person_id, system_id, notification_id, drift_event_id) = 0)) OR ((operation = ANY (ARRAY['refresh_snapshot'::text, 'check_connection'::text])) AND (num_nonnulls(system_id) = 1) AND (num_nonnulls(grant_id, person_id, entitlement_id, notification_id, drift_event_id) = 0)) OR ((operation = 'notify'::text) AND (num_nonnulls(notification_id) = 1) AND (num_nonnulls(grant_id, person_id, system_id, entitlement_id, drift_event_id) = 0)) OR ((operation = 'resolve_drift'::text) AND (num_nonnulls(drift_event_id) = 1) AND (num_nonnulls(grant_id, person_id, system_id, entitlement_id, notification_id) = 0)))),
-    CONSTRAINT outbox_task_operation_check CHECK ((operation = ANY (ARRAY['sync_grant'::text, 'issue_vpn_profile'::text, 'ensure_account'::text, 'disable_account'::text, 'apply_entitlement'::text, 'refresh_snapshot'::text, 'check_connection'::text, 'notify'::text, 'resolve_drift'::text]))),
+    CONSTRAINT outbox_task_check CHECK ((((operation = ANY (ARRAY['sync_grant'::text, 'issue_vpn_profile'::text])) AND (num_nonnulls(grant_id) = 1) AND (num_nonnulls(person_id, system_id, entitlement_id, notification_id, drift_event_id) = 0)) OR ((operation = ANY (ARRAY['ensure_account'::text, 'disable_account'::text, 'issue_ssh_certificate'::text])) AND (num_nonnulls(person_id, system_id) = 2) AND (num_nonnulls(grant_id, entitlement_id, notification_id, drift_event_id) = 0)) OR ((operation = 'apply_entitlement'::text) AND (num_nonnulls(entitlement_id) = 1) AND (num_nonnulls(grant_id, person_id, system_id, notification_id, drift_event_id) = 0)) OR ((operation = ANY (ARRAY['refresh_snapshot'::text, 'check_connection'::text])) AND (num_nonnulls(system_id) = 1) AND (num_nonnulls(grant_id, person_id, entitlement_id, notification_id, drift_event_id) = 0)) OR ((operation = 'notify'::text) AND (num_nonnulls(notification_id) = 1) AND (num_nonnulls(grant_id, person_id, system_id, entitlement_id, drift_event_id) = 0)) OR ((operation = 'resolve_drift'::text) AND (num_nonnulls(drift_event_id) = 1) AND (num_nonnulls(grant_id, person_id, system_id, entitlement_id, notification_id) = 0)))),
+    CONSTRAINT outbox_task_operation_check CHECK ((operation = ANY (ARRAY['sync_grant'::text, 'issue_vpn_profile'::text, 'ensure_account'::text, 'disable_account'::text, 'issue_ssh_certificate'::text, 'apply_entitlement'::text, 'refresh_snapshot'::text, 'check_connection'::text, 'notify'::text, 'resolve_drift'::text]))),
     CONSTRAINT outbox_task_status_check CHECK ((status = ANY (ARRAY['queued'::text, 'done'::text, 'failed'::text])))
 );
 
@@ -834,6 +834,52 @@ CREATE TABLE public.setting (
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_by bigint
 );
+
+
+--
+-- Name: ssh_certificate; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ssh_certificate (
+    serial bigint NOT NULL,
+    system_id bigint NOT NULL,
+    person_id bigint NOT NULL,
+    task_id bigint NOT NULL,
+    ca_fingerprint text NOT NULL,
+    key_type text NOT NULL,
+    key_fingerprint text NOT NULL,
+    public_key text NOT NULL,
+    principals text[] NOT NULL,
+    key_id text NOT NULL,
+    valid_after timestamp with time zone NOT NULL,
+    valid_before timestamp with time zone NOT NULL,
+    certificate text NOT NULL,
+    issued_at timestamp with time zone NOT NULL,
+    CONSTRAINT ssh_certificate_check CHECK ((valid_before > valid_after)),
+    CONSTRAINT ssh_certificate_principals_check CHECK ((cardinality(principals) > 0))
+);
+
+
+--
+-- Name: ssh_certificate_grant; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ssh_certificate_grant (
+    serial bigint NOT NULL,
+    grant_id bigint NOT NULL
+);
+
+
+--
+-- Name: ssh_certificate_serial_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.ssh_certificate_serial_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
 
 
 --
@@ -1254,6 +1300,30 @@ ALTER TABLE ONLY public.setting
 
 
 --
+-- Name: ssh_certificate_grant ssh_certificate_grant_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ssh_certificate_grant
+    ADD CONSTRAINT ssh_certificate_grant_pkey PRIMARY KEY (serial, grant_id);
+
+
+--
+-- Name: ssh_certificate ssh_certificate_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ssh_certificate
+    ADD CONSTRAINT ssh_certificate_pkey PRIMARY KEY (serial);
+
+
+--
+-- Name: ssh_certificate ssh_certificate_task_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ssh_certificate
+    ADD CONSTRAINT ssh_certificate_task_id_key UNIQUE (task_id);
+
+
+--
 -- Name: system_owner system_owner_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1480,6 +1550,20 @@ CREATE UNIQUE INDEX request_item_open_change_uq ON public.request_item USING btr
 --
 
 CREATE INDEX request_item_pending_idx ON public.request_item USING btree (entitlement_id) WHERE (status = 'pending'::text);
+
+
+--
+-- Name: ssh_certificate_person_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ssh_certificate_person_idx ON public.ssh_certificate USING btree (person_id, serial DESC);
+
+
+--
+-- Name: ssh_certificate_system_validity_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ssh_certificate_system_validity_idx ON public.ssh_certificate USING btree (system_id, valid_before);
 
 
 --
@@ -1857,6 +1941,46 @@ ALTER TABLE ONLY public.setting
 
 
 --
+-- Name: ssh_certificate_grant ssh_certificate_grant_grant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ssh_certificate_grant
+    ADD CONSTRAINT ssh_certificate_grant_grant_id_fkey FOREIGN KEY (grant_id) REFERENCES public.access_grant(id);
+
+
+--
+-- Name: ssh_certificate_grant ssh_certificate_grant_serial_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ssh_certificate_grant
+    ADD CONSTRAINT ssh_certificate_grant_serial_fkey FOREIGN KEY (serial) REFERENCES public.ssh_certificate(serial);
+
+
+--
+-- Name: ssh_certificate ssh_certificate_person_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ssh_certificate
+    ADD CONSTRAINT ssh_certificate_person_id_fkey FOREIGN KEY (person_id) REFERENCES public.person(id);
+
+
+--
+-- Name: ssh_certificate ssh_certificate_system_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ssh_certificate
+    ADD CONSTRAINT ssh_certificate_system_id_fkey FOREIGN KEY (system_id) REFERENCES public.target_system(id);
+
+
+--
+-- Name: ssh_certificate ssh_certificate_task_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ssh_certificate
+    ADD CONSTRAINT ssh_certificate_task_id_fkey FOREIGN KEY (task_id) REFERENCES public.outbox_task(id);
+
+
+--
 -- Name: system_owner system_owner_person_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2153,6 +2277,27 @@ GRANT USAGE ON SEQUENCE public.request_item_id_seq TO dopusk_app;
 --
 
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.setting TO dopusk_app;
+
+
+--
+-- Name: TABLE ssh_certificate; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT ON TABLE public.ssh_certificate TO dopusk_app;
+
+
+--
+-- Name: TABLE ssh_certificate_grant; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT ON TABLE public.ssh_certificate_grant TO dopusk_app;
+
+
+--
+-- Name: SEQUENCE ssh_certificate_serial_seq; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT USAGE ON SEQUENCE public.ssh_certificate_serial_seq TO dopusk_app;
 
 
 --

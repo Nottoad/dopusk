@@ -1120,7 +1120,8 @@
                         "refresh_snapshot",
                         "check_connection",
                         "notify",
-                        "resolve_drift"
+                        "resolve_drift",
+                        "issue_ssh_certificate"
                       ]
                     },
                     "status": {
@@ -1156,6 +1157,9 @@
                         "email_mismatch",
                         "mail_not_configured",
                         "system_unavailable",
+                        "ssh_grant_inactive",
+                        "ssh_key_unsupported",
+                        "ssh_ca_algorithm_unavailable",
                         "unknown"
                       ]
                     },
@@ -2161,6 +2165,9 @@
                         "email_mismatch",
                         "mail_not_configured",
                         "system_unavailable",
+                        "ssh_grant_inactive",
+                        "ssh_key_unsupported",
+                        "ssh_ca_algorithm_unavailable",
                         "unknown"
                       ]
                     },
@@ -2421,6 +2428,9 @@
                               "email_mismatch",
                               "mail_not_configured",
                               "system_unavailable",
+                              "ssh_grant_inactive",
+                              "ssh_key_unsupported",
+                              "ssh_ca_algorithm_unavailable",
                               "unknown"
                             ]
                           }
@@ -2853,6 +2863,9 @@
                               "email_mismatch",
                               "mail_not_configured",
                               "system_unavailable",
+                              "ssh_grant_inactive",
+                              "ssh_key_unsupported",
+                              "ssh_ca_algorithm_unavailable",
                               "unknown"
                             ]
                           },
@@ -3418,6 +3431,9 @@
                         "email_mismatch",
                         "mail_not_configured",
                         "system_unavailable",
+                        "ssh_grant_inactive",
+                        "ssh_key_unsupported",
+                        "ssh_ca_algorithm_unavailable",
                         "unknown"
                       ]
                     },
@@ -4471,6 +4487,9 @@
                         "email_mismatch",
                         "mail_not_configured",
                         "system_unavailable",
+                        "ssh_grant_inactive",
+                        "ssh_key_unsupported",
+                        "ssh_ca_algorithm_unavailable",
                         "unknown"
                       ]
                     },
@@ -5592,6 +5611,9 @@
                         "email_mismatch",
                         "mail_not_configured",
                         "system_unavailable",
+                        "ssh_grant_inactive",
+                        "ssh_key_unsupported",
+                        "ssh_ca_algorithm_unavailable",
                         "unknown"
                       ]
                     },
@@ -6242,6 +6264,9 @@
                         "email_mismatch",
                         "mail_not_configured",
                         "system_unavailable",
+                        "ssh_grant_inactive",
+                        "ssh_key_unsupported",
+                        "ssh_ca_algorithm_unavailable",
                         "unknown"
                       ]
                     },
@@ -6898,6 +6923,9 @@
                         "email_mismatch",
                         "mail_not_configured",
                         "system_unavailable",
+                        "ssh_grant_inactive",
+                        "ssh_key_unsupported",
+                        "ssh_ca_algorithm_unavailable",
                         "unknown"
                       ]
                     },
@@ -8623,6 +8651,9 @@
                             "email_mismatch",
                             "mail_not_configured",
                             "system_unavailable",
+                            "ssh_grant_inactive",
+                            "ssh_key_unsupported",
+                            "ssh_ca_algorithm_unavailable",
                             "unknown"
                           ]
                         },
@@ -9435,6 +9466,9 @@
                                         "email_mismatch",
                                         "mail_not_configured",
                                         "system_unavailable",
+                                        "ssh_grant_inactive",
+                                        "ssh_key_unsupported",
+                                        "ssh_ca_algorithm_unavailable",
                                         "unknown"
                                       ]
                                     }
@@ -9503,6 +9537,9 @@
                                         "email_mismatch",
                                         "mail_not_configured",
                                         "system_unavailable",
+                                        "ssh_grant_inactive",
+                                        "ssh_key_unsupported",
+                                        "ssh_ca_algorithm_unavailable",
                                         "unknown"
                                       ]
                                     },
@@ -10245,6 +10282,9 @@
                             "email_mismatch",
                             "mail_not_configured",
                             "system_unavailable",
+                            "ssh_grant_inactive",
+                            "ssh_key_unsupported",
+                            "ssh_ca_algorithm_unavailable",
                             "unknown"
                           ]
                         },
@@ -11057,6 +11097,9 @@
                                         "email_mismatch",
                                         "mail_not_configured",
                                         "system_unavailable",
+                                        "ssh_grant_inactive",
+                                        "ssh_key_unsupported",
+                                        "ssh_ca_algorithm_unavailable",
                                         "unknown"
                                       ]
                                     }
@@ -11125,6 +11168,9 @@
                                         "email_mismatch",
                                         "mail_not_configured",
                                         "system_unavailable",
+                                        "ssh_grant_inactive",
+                                        "ssh_key_unsupported",
+                                        "ssh_ca_algorithm_unavailable",
                                         "unknown"
                                       ]
                                     },
@@ -11515,6 +11561,9 @@
                             "email_mismatch",
                             "mail_not_configured",
                             "system_unavailable",
+                            "ssh_grant_inactive",
+                            "ssh_key_unsupported",
+                            "ssh_ca_algorithm_unavailable",
                             "unknown"
                           ]
                         },
@@ -12327,6 +12376,9 @@
                                         "email_mismatch",
                                         "mail_not_configured",
                                         "system_unavailable",
+                                        "ssh_grant_inactive",
+                                        "ssh_key_unsupported",
+                                        "ssh_ca_algorithm_unavailable",
                                         "unknown"
                                       ]
                                     }
@@ -12395,6 +12447,9 @@
                                         "email_mismatch",
                                         "mail_not_configured",
                                         "system_unavailable",
+                                        "ssh_grant_inactive",
+                                        "ssh_key_unsupported",
+                                        "ssh_ca_algorithm_unavailable",
                                         "unknown"
                                       ]
                                     },
@@ -13410,6 +13465,9 @@
                                   "email_mismatch",
                                   "mail_not_configured",
                                   "system_unavailable",
+                                  "ssh_grant_inactive",
+                                  "ssh_key_unsupported",
+                                  "ssh_ca_algorithm_unavailable",
                                   "unknown"
                                 ]
                               }
@@ -13478,6 +13536,9 @@
                                   "email_mismatch",
                                   "mail_not_configured",
                                   "system_unavailable",
+                                  "ssh_grant_inactive",
+                                  "ssh_key_unsupported",
+                                  "ssh_ca_algorithm_unavailable",
                                   "unknown"
                                 ]
                               },
@@ -15567,6 +15628,9 @@
                                       "email_mismatch",
                                       "mail_not_configured",
                                       "system_unavailable",
+                                      "ssh_grant_inactive",
+                                      "ssh_key_unsupported",
+                                      "ssh_ca_algorithm_unavailable",
                                       "unknown"
                                     ]
                                   }
@@ -15635,6 +15699,9 @@
                                       "email_mismatch",
                                       "mail_not_configured",
                                       "system_unavailable",
+                                      "ssh_grant_inactive",
+                                      "ssh_key_unsupported",
+                                      "ssh_ca_algorithm_unavailable",
                                       "unknown"
                                     ]
                                   },
@@ -16037,6 +16104,9 @@
                               "email_mismatch",
                               "mail_not_configured",
                               "system_unavailable",
+                              "ssh_grant_inactive",
+                              "ssh_key_unsupported",
+                              "ssh_ca_algorithm_unavailable",
                               "unknown"
                             ]
                           },
@@ -16621,6 +16691,9 @@
                             "email_mismatch",
                             "mail_not_configured",
                             "system_unavailable",
+                            "ssh_grant_inactive",
+                            "ssh_key_unsupported",
+                            "ssh_ca_algorithm_unavailable",
                             "unknown"
                           ]
                         },
@@ -17433,6 +17506,9 @@
                                         "email_mismatch",
                                         "mail_not_configured",
                                         "system_unavailable",
+                                        "ssh_grant_inactive",
+                                        "ssh_key_unsupported",
+                                        "ssh_ca_algorithm_unavailable",
                                         "unknown"
                                       ]
                                     }
@@ -17501,6 +17577,9 @@
                                         "email_mismatch",
                                         "mail_not_configured",
                                         "system_unavailable",
+                                        "ssh_grant_inactive",
+                                        "ssh_key_unsupported",
+                                        "ssh_ca_algorithm_unavailable",
                                         "unknown"
                                       ]
                                     },
@@ -17915,6 +17994,9 @@
                             "email_mismatch",
                             "mail_not_configured",
                             "system_unavailable",
+                            "ssh_grant_inactive",
+                            "ssh_key_unsupported",
+                            "ssh_ca_algorithm_unavailable",
                             "unknown"
                           ]
                         },
@@ -18727,6 +18809,9 @@
                                         "email_mismatch",
                                         "mail_not_configured",
                                         "system_unavailable",
+                                        "ssh_grant_inactive",
+                                        "ssh_key_unsupported",
+                                        "ssh_ca_algorithm_unavailable",
                                         "unknown"
                                       ]
                                     }
@@ -18795,6 +18880,9 @@
                                         "email_mismatch",
                                         "mail_not_configured",
                                         "system_unavailable",
+                                        "ssh_grant_inactive",
+                                        "ssh_key_unsupported",
+                                        "ssh_ca_algorithm_unavailable",
                                         "unknown"
                                       ]
                                     },
@@ -19867,6 +19955,9 @@
                               "email_mismatch",
                               "mail_not_configured",
                               "system_unavailable",
+                              "ssh_grant_inactive",
+                              "ssh_key_unsupported",
+                              "ssh_ca_algorithm_unavailable",
                               "unknown"
                             ]
                           },
@@ -20366,6 +20457,9 @@
                                   "email_mismatch",
                                   "mail_not_configured",
                                   "system_unavailable",
+                                  "ssh_grant_inactive",
+                                  "ssh_key_unsupported",
+                                  "ssh_ca_algorithm_unavailable",
                                   "unknown"
                                 ]
                               }
@@ -20443,6 +20537,9 @@
                                   "email_mismatch",
                                   "mail_not_configured",
                                   "system_unavailable",
+                                  "ssh_grant_inactive",
+                                  "ssh_key_unsupported",
+                                  "ssh_ca_algorithm_unavailable",
                                   "unknown"
                                 ]
                               }
@@ -20951,6 +21048,9 @@
                             "email_mismatch",
                             "mail_not_configured",
                             "system_unavailable",
+                            "ssh_grant_inactive",
+                            "ssh_key_unsupported",
+                            "ssh_ca_algorithm_unavailable",
                             "unknown"
                           ]
                         },
@@ -21763,6 +21863,9 @@
                                         "email_mismatch",
                                         "mail_not_configured",
                                         "system_unavailable",
+                                        "ssh_grant_inactive",
+                                        "ssh_key_unsupported",
+                                        "ssh_ca_algorithm_unavailable",
                                         "unknown"
                                       ]
                                     }
@@ -21831,6 +21934,9 @@
                                         "email_mismatch",
                                         "mail_not_configured",
                                         "system_unavailable",
+                                        "ssh_grant_inactive",
+                                        "ssh_key_unsupported",
+                                        "ssh_ca_algorithm_unavailable",
                                         "unknown"
                                       ]
                                     },
@@ -22718,6 +22824,9 @@
                             "email_mismatch",
                             "mail_not_configured",
                             "system_unavailable",
+                            "ssh_grant_inactive",
+                            "ssh_key_unsupported",
+                            "ssh_ca_algorithm_unavailable",
                             "unknown"
                           ]
                         },
@@ -23530,6 +23639,9 @@
                                         "email_mismatch",
                                         "mail_not_configured",
                                         "system_unavailable",
+                                        "ssh_grant_inactive",
+                                        "ssh_key_unsupported",
+                                        "ssh_ca_algorithm_unavailable",
                                         "unknown"
                                       ]
                                     }
@@ -23598,6 +23710,9 @@
                                         "email_mismatch",
                                         "mail_not_configured",
                                         "system_unavailable",
+                                        "ssh_grant_inactive",
+                                        "ssh_key_unsupported",
+                                        "ssh_ca_algorithm_unavailable",
                                         "unknown"
                                       ]
                                     },
@@ -25347,6 +25462,9 @@
                                           "email_mismatch",
                                           "mail_not_configured",
                                           "system_unavailable",
+                                          "ssh_grant_inactive",
+                                          "ssh_key_unsupported",
+                                          "ssh_ca_algorithm_unavailable",
                                           "unknown"
                                         ]
                                       }
@@ -27233,6 +27351,9 @@
                               "email_mismatch",
                               "mail_not_configured",
                               "system_unavailable",
+                              "ssh_grant_inactive",
+                              "ssh_key_unsupported",
+                              "ssh_ca_algorithm_unavailable",
                               "unknown"
                             ]
                           },
@@ -28129,6 +28250,9 @@
                             "email_mismatch",
                             "mail_not_configured",
                             "system_unavailable",
+                            "ssh_grant_inactive",
+                            "ssh_key_unsupported",
+                            "ssh_ca_algorithm_unavailable",
                             "unknown"
                           ]
                         },
@@ -31796,7 +31920,8 @@
                 "drift.enforce_enqueued",
                 "drift.enforce_skipped",
                 "drift.resolved",
-                "connector.service_account"
+                "connector.service_account",
+                "ssh_certificate.issued"
               ]
             }
           },
@@ -31817,7 +31942,8 @@
                 "access_grant",
                 "drift_event",
                 "setting",
-                "cli"
+                "cli",
+                "ssh_certificate"
               ]
             }
           },
@@ -31920,7 +32046,8 @@
                               "drift.enforce_enqueued",
                               "drift.enforce_skipped",
                               "drift.resolved",
-                              "connector.service_account"
+                              "connector.service_account",
+                              "ssh_certificate.issued"
                             ]
                           },
                           "objectType": {
@@ -31936,7 +32063,8 @@
                               "access_grant",
                               "drift_event",
                               "setting",
-                              "cli"
+                              "cli",
+                              "ssh_certificate"
                             ]
                           },
                           "objectId": {

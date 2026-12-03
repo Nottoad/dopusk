@@ -250,6 +250,11 @@ export {
   saveSystemFavicon,
 } from "./snapshot";
 export {
+  issueSshCertificate,
+  type RequestSshCertificateInput,
+  requestSshCertificate,
+} from "./ssh/certificates";
+export {
   getTaskStatus,
   requestSystemCheck,
   requestSystemRefresh,

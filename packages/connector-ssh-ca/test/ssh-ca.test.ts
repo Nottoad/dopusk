@@ -52,6 +52,11 @@ test("CA check requires matching Ed25519 credentials and accepts PKCS#8", async 
   const issued = await connector.issueSshCertificate(input);
   expect(issued.validAfter).toEqual(new Date("2026-01-01T09:55:00.000Z"));
   expect(issued.validBefore).toEqual(new Date("2026-01-01T18:00:00.000Z"));
+  for (const login of ["", "alice ops", "alice\n", "alice\u0085"]) {
+    await expect(connector.issueSshCertificate({ ...input, login })).rejects.toThrow(
+      "Invalid SSH certificate identity",
+    );
+  }
   await expect(connector.issueSshCertificate({ ...input, principals: [] })).rejects.toThrow(
     "Invalid SSH certificate principals",
   );
