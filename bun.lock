@@ -225,6 +225,18 @@
         "typescript": "catalog:",
       },
     },
+    "packages/connector-kubernetes": {
+      "name": "@dopusk/connector-kubernetes",
+      "version": "0.0.0",
+      "dependencies": {
+        "@dopusk/connector-kit": "workspace:*",
+        "zod": "catalog:",
+      },
+      "devDependencies": {
+        "@types/bun": "catalog:",
+        "typescript": "catalog:",
+      },
+    },
     "packages/connector-postgres": {
       "name": "@dopusk/connector-postgres",
       "version": "0.0.0",
@@ -560,6 +572,8 @@
     "@dopusk/connector-keycloak": ["@dopusk/connector-keycloak@workspace:packages/connector-keycloak"],
 
     "@dopusk/connector-kit": ["@dopusk/connector-kit@workspace:packages/connector-kit"],
+
+    "@dopusk/connector-kubernetes": ["@dopusk/connector-kubernetes@workspace:packages/connector-kubernetes"],
 
     "@dopusk/connector-postgres": ["@dopusk/connector-postgres@workspace:packages/connector-postgres"],
 

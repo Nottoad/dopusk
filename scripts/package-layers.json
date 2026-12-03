@@ -9,6 +9,7 @@
       "@dopusk/connector-github",
       "@dopusk/connector-gitlab",
       "@dopusk/connector-google-workspace",
+      "@dopusk/connector-kubernetes",
       "@dopusk/connector-postgres",
       "@dopusk/notify",
       "@dopusk/ui"

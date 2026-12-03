@@ -1,0 +1,200 @@
+import { z } from "zod";
+import {
+  type ResourceAttributes,
+  type ResourceRule,
+  type RoleBinding,
+  rbacGroup,
+} from "../src/http";
+
+const token = "stub-kubernetes-token";
+const levels = ["view", "edit", "admin"];
+const roleBindingPath =
+  /^\/apis\/rbac\.authorization\.k8s\.io\/v1\/namespaces\/([^/]+)\/rolebindings(?:\/([^/]+))?$/;
+const rolesPath = /^\/apis\/rbac\.authorization\.k8s\.io\/v1\/clusterroles\/([^/]+)$/;
+const namespacesPath = /^\/api\/v1\/namespaces\/([^/]+)$/;
+const createBinding = z.object({
+  metadata: z.object({
+    name: z.string().min(1),
+    labels: z.record(z.string(), z.string()).optional(),
+  }),
+  roleRef: z.object({ name: z.string(), apiGroup: z.string(), kind: z.string() }),
+  subjects: z.array(z.object({ kind: z.string(), name: z.string() }).loose()).optional(),
+});
+const review = z.object({
+  spec: z.object({
+    resourceAttributes: z.object({
+      verb: z.string(),
+      resource: z.string(),
+      group: z.string().optional(),
+      namespace: z.string().optional(),
+      name: z.string().optional(),
+    }),
+  }),
+});
+const defaultRules: readonly ResourceRule[] = [
+  {
+    apiGroups: [rbacGroup],
+    resources: ["rolebindings"],
+    verbs: ["get", "list", "create", "delete"],
+    resourceNames: [],
+  },
+  { apiGroups: [rbacGroup], resources: ["clusterroles"], verbs: ["bind"], resourceNames: levels },
+];
+const defaultBindings: readonly RoleBinding[] = [
+  {
+    metadata: { name: "example-view", namespace: "team-a", labels: {} },
+    roleRef: { apiGroup: rbacGroup, kind: "ClusterRole", name: "view" },
+    subjects: [
+      { kind: "User", name: "oidc:example-user" },
+      { kind: "Group", name: "oidc:example-team" },
+    ],
+  },
+];
+
+interface StubOptions {
+  readonly bindings?: readonly RoleBinding[];
+  readonly clusterRoles?: readonly string[];
+  readonly pageSize?: number;
+  readonly failOnPage?: number;
+  readonly rules?: readonly ResourceRule[];
+  readonly allowed?: (attributes: ResourceAttributes) => boolean;
+}
+
+function status(code: number, reason: string): Response {
+  return Response.json(
+    { apiVersion: "v1", kind: "Status", status: "Failure", reason, code },
+    { status: code },
+  );
+}
+
+export function createKubernetesStub(options: StubOptions = {}) {
+  const namespaces = new Set(["team-a", "team-b", "ingress", "kube-system"]);
+  const clusterRoles = new Set(options.clusterRoles ?? levels);
+  const bindings = new Map(
+    (options.bindings ?? defaultBindings).map((binding) => [
+      `${binding.metadata.namespace}/${binding.metadata.name}`,
+      binding,
+    ]),
+  );
+  const requests: string[] = [];
+  let resourceVersion = 1;
+
+  function list(namespace: string, url: URL): Response {
+    const selector = url.searchParams.get("labelSelector")?.split(",") ?? [];
+    const items = [...bindings.values()].filter(
+      (binding) =>
+        binding.metadata.namespace === namespace &&
+        selector.every((match) => {
+          const [key, value] = match.split("=");
+          return key !== undefined && value !== undefined && binding.metadata.labels[key] === value;
+        }),
+    );
+    const limit = Number(url.searchParams.get("limit")) || items.length || 1;
+    const pageSize = Math.min(limit, options.pageSize ?? limit);
+    const continuation = url.searchParams.get("continue");
+    const [version, start] = continuation?.split(":") ?? [];
+    const offset = Number(start ?? 0);
+    if (
+      continuation !== null &&
+      (Number(version) !== resourceVersion || !Number.isSafeInteger(offset) || offset <= 0)
+    ) {
+      return status(410, "Expired");
+    }
+    const page = offset / pageSize + 1;
+    if (page === options.failOnPage) return status(410, "Expired");
+    const next = offset + pageSize;
+    return Response.json({
+      apiVersion: `${rbacGroup}/v1`,
+      kind: "RoleBindingList",
+      metadata: {
+        resourceVersion: String(resourceVersion),
+        continue: next < items.length ? `${resourceVersion}:${next}` : "",
+      },
+      items: items.slice(offset, next),
+    });
+  }
+
+  async function handle(request: Request): Promise<Response> {
+    const url = new URL(request.url);
+    const { pathname, search } = url;
+    const { method } = request;
+    requests.push(`${method} ${pathname}${search}`);
+    if (request.headers.get("authorization") !== `Bearer ${token}`) {
+      return status(401, "Unauthorized");
+    }
+    if (method === "GET" && pathname === "/version") {
+      return Response.json({ major: "1", minor: "35", gitVersion: "v1.35.0" });
+    }
+    const [, namespaceName] = namespacesPath.exec(pathname) ?? [];
+    if (method === "GET" && namespaceName) {
+      return namespaces.has(namespaceName)
+        ? Response.json({ metadata: { name: namespaceName } })
+        : status(404, "NotFound");
+    }
+    const [, role] = rolesPath.exec(pathname) ?? [];
+    if (method === "GET" && role) {
+      return clusterRoles.has(role)
+        ? Response.json({ metadata: { name: role } })
+        : status(404, "NotFound");
+    }
+    if (method === "POST" && pathname === "/apis/authorization.k8s.io/v1/selfsubjectrulesreviews") {
+      return Response.json({
+        status: { resourceRules: options.rules ?? defaultRules, incomplete: false },
+      });
+    }
+    if (
+      method === "POST" &&
+      pathname === "/apis/authorization.k8s.io/v1/selfsubjectaccessreviews"
+    ) {
+      const input = review.safeParse(await request.json().catch(() => undefined));
+      if (!input.success) return status(400, "BadRequest");
+      return Response.json({
+        status: { allowed: options.allowed?.(input.data.spec.resourceAttributes) ?? false },
+      });
+    }
+    const [, namespace, name] = roleBindingPath.exec(pathname) ?? [];
+    if (!namespace || !namespaces.has(namespace)) return status(404, "NotFound");
+    const key = `${namespace}/${name}`;
+    if (method === "GET" && !name) return list(namespace, url);
+    if (method === "GET" && name) {
+      const binding = bindings.get(key);
+      return binding ? Response.json(binding) : status(404, "NotFound");
+    }
+    if (method === "POST" && !name) {
+      const input = createBinding.safeParse(await request.json().catch(() => undefined));
+      if (!input.success) return status(400, "BadRequest");
+      const bindingKey = `${namespace}/${input.data.metadata.name}`;
+      if (bindings.has(bindingKey)) return status(409, "AlreadyExists");
+      const binding = {
+        metadata: {
+          name: input.data.metadata.name,
+          namespace,
+          labels: input.data.metadata.labels ?? {},
+          resourceVersion: String(++resourceVersion),
+        },
+        roleRef: input.data.roleRef,
+        subjects: input.data.subjects ?? [],
+      };
+      bindings.set(bindingKey, binding);
+      return Response.json(binding, { status: 201 });
+    }
+    if (method === "DELETE" && name && bindings.delete(key)) {
+      resourceVersion += 1;
+      return Response.json({ status: "Success" });
+    }
+    return status(404, "NotFound");
+  }
+
+  return {
+    connection: {
+      server: "http://kubernetes-stub:8094",
+      subject: { prefix: "oidc:" },
+      scope: { namespaces: ["team-a"] },
+      denyNamespaces: ["ingress"],
+    },
+    secrets: { tokenEnv: token },
+    requests,
+    handle,
+    fetch: (url: URL, init: RequestInit) => handle(new Request(url, init)),
+  };
+}
