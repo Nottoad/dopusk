@@ -1,6 +1,6 @@
 import type { z } from "zod";
 
-type ConnectorCapability = "ensureAccount" | "disableAccount" | "ensureEntitlement";
+type ConnectorCapability = "ensureAccount" | "disableAccount" | "ensureEntitlement" | "devices";
 
 // Canonical identifier of an external object; `entitlement.external_ref` of every connector has it.
 export interface ExternalRef {
@@ -136,6 +136,20 @@ export interface ExternalMember {
 export interface GrantOptions {
   readonly expiresAt?: Date;
   readonly level?: string;
+  readonly devices?: readonly (
+    | {
+        readonly id: string;
+        readonly protocol: "wireguard" | "amneziawg";
+        readonly publicKey: string;
+        readonly address: string;
+      }
+    | {
+        readonly id: string;
+        readonly protocol: "openvpn";
+        readonly publicKey?: string;
+        readonly certificate?: { readonly serial: string; readonly notAfter: Date };
+      }
+  )[];
 }
 
 export type MutationResult =

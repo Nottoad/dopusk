@@ -319,6 +319,26 @@ export interface TargetSystem {
   name: string;
 }
 
+export interface VpnDevice {
+  address: string | null;
+  cert_issuer: string | null;
+  cert_not_after: Timestamp | null;
+  cert_serial: string | null;
+  certificate: string | null;
+  created_at: Generated<Timestamp>;
+  delivered_at: Timestamp | null;
+  endpoint: string;
+  grant_id: Int8;
+  id: Generated<Int8>;
+  name: string;
+  origin: string;
+  person_id: Int8;
+  protocol: string;
+  public_key: string | null;
+  revoked_at: Timestamp | null;
+  system_id: Int8;
+}
+
 export interface DB {
   access_grant: AccessGrant;
   agent_token: AgentToken;
@@ -344,4 +364,5 @@ export interface DB {
   setting: Setting;
   system_owner: SystemOwner;
   target_system: TargetSystem;
+  vpn_device: VpnDevice;
 }

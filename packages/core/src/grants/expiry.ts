@@ -17,6 +17,7 @@ import {
 } from "../extension";
 import type { OutboxService } from "../outbox";
 import { resolveEffectiveReconcileMode } from "../reconcile/mode";
+import { revokeGrantDevices } from "./devices";
 import { type GrantNotifier, notifyGrantRevoked } from "./notifications";
 
 const SYSTEM_ACTOR: Actor = { kind: "system", login: "system" };
@@ -93,6 +94,9 @@ export async function transitionExpiredGrant(
     })
     .where("id", "=", grant.id)
     .execute();
+  if (status === "revoked") {
+    await revokeGrantDevices(trx, grant.id, options.now);
+  }
 
   await audit(
     trx,

@@ -31,6 +31,7 @@ const EXPECTED_TABLES = [
   "setting",
   "system_owner",
   "target_system",
+  "vpn_device",
 ];
 
 describe("connection check result migration", () => {
@@ -530,6 +531,135 @@ describe("PostgreSQL schema migrations and constraints", () => {
       sql`UPDATE kysely_migration_lock SET is_locked = 1`.execute(tdb.appDb),
     );
   });
+
+  it("requires a grant as the only subject for a VPN profile outbox task", async () => {
+    const operation = "issue_vpn_profile";
+    const valid = await tdb.appDb
+      .insertInto("outbox_task")
+      .values({ operation, grant_id: grant1Id, idempotency_key: "vpn-profile:valid" })
+      .returning("grant_id")
+      .executeTakeFirstOrThrow();
+    expect(valid.grant_id).toBe(grant1Id);
+
+    const constraint = { code: "23514", constraint: "outbox_task_check" };
+    await expect(
+      tdb.appDb
+        .insertInto("outbox_task")
+        .values({ operation, idempotency_key: "vpn-profile:no-grant" })
+        .execute(),
+    ).rejects.toMatchObject(constraint);
+    await expect(
+      tdb.appDb
+        .insertInto("outbox_task")
+        .values({
+          operation,
+          grant_id: grant1Id,
+          system_id: systemId,
+          idempotency_key: "vpn-profile:extra-subject",
+        })
+        .execute(),
+    ).rejects.toMatchObject(constraint);
+  });
+
+  function vpnDevice(name: string) {
+    return {
+      name,
+      grant_id: grant1Id,
+      person_id: person1Id,
+      system_id: systemId,
+    };
+  }
+
+  it("accepts imported OpenVPN certificate metadata without a public key or PEM", async () => {
+    const notAfter = new Date("2027-01-01T10:00:00.000Z");
+    const row = await tdb.appDb
+      .insertInto("vpn_device")
+      .values({
+        ...vpnDevice("Imported"),
+        endpoint: "ovpn",
+        protocol: "openvpn",
+        origin: "imported",
+        cert_serial: "42",
+        cert_not_after: notAfter,
+        cert_issuer: "fixture-issuer",
+      })
+      .returning(["cert_serial", "cert_not_after", "cert_issuer", "certificate", "public_key"])
+      .executeTakeFirstOrThrow();
+    expect(row).toEqual({
+      cert_serial: "42",
+      cert_not_after: notAfter,
+      cert_issuer: "fixture-issuer",
+      certificate: null,
+      public_key: null,
+    });
+  });
+
+  it("rejects an emailed OpenVPN device without a certificate serial", async () => {
+    await expect(
+      tdb.appDb
+        .insertInto("vpn_device")
+        .values({
+          ...vpnDevice("Emailed"),
+          endpoint: "ovpn",
+          protocol: "openvpn",
+          origin: "emailed",
+          public_key: "fixture-openvpn-public-key",
+        })
+        .execute(),
+    ).rejects.toMatchObject({ code: "23514", constraint: "vpn_device_emailed_openvpn_check" });
+  });
+
+  it("requires a public key for a browser-generated OpenVPN device", async () => {
+    await expect(
+      tdb.appDb
+        .insertInto("vpn_device")
+        .values({
+          ...vpnDevice("Browser"),
+          endpoint: "ovpn",
+          protocol: "openvpn",
+          origin: "browser",
+        })
+        .execute(),
+    ).rejects.toMatchObject({ code: "23514", constraint: "vpn_device_public_key_required_check" });
+  });
+
+  for (const protocol of ["wireguard", "amneziawg"]) {
+    it(`requires a public key for an imported ${protocol} device`, async () => {
+      await expect(
+        tdb.appDb
+          .insertInto("vpn_device")
+          .values({
+            ...vpnDevice("Imported peer"),
+            endpoint: protocol,
+            protocol,
+            origin: "imported",
+            address: "192.0.2.10",
+          })
+          .execute(),
+      ).rejects.toMatchObject({
+        code: "23514",
+        constraint: "vpn_device_public_key_required_check",
+      });
+    });
+
+    for (const origin of ["browser", "own_key"]) {
+      it(`rejects ${origin} as the origin of a ${protocol} device`, async () => {
+        await expect(
+          tdb.appDb
+            .insertInto("vpn_device")
+            .values({
+              ...vpnDevice("Peer"),
+              endpoint: `${protocol}-${origin}`,
+              protocol,
+              origin,
+              public_key: Buffer.alloc(32, 1).toString("base64"),
+              address: "192.0.2.10",
+            })
+            .execute(),
+        ).rejects.toMatchObject({ code: "23514", constraint: "vpn_device_peer_origin_check" });
+      });
+    }
+  }
 
   it("blocks duplicate queued outbox_task and allows re-queuing after done", async () => {
     const first = await tdb.ownerDb
