@@ -86,6 +86,7 @@ export interface Messages {
   languageName: string;
   meta: { title: string; description: string };
   skip: string;
+  theme: { label: string; system: string; light: string; dark: string };
   nav: {
     label: string;
     screens: string;

@@ -12,6 +12,7 @@ export const ru = {
       "Self-hosted жизненный цикл доступов в\u00a0Keycloak и\u00a0GitLab: заявки и\u00a0согласование, выдача, отзыв по\u00a0сроку, сверка drift и\u00a0неизменяемый audit log.",
   },
   skip: "Перейти к\u00a0содержимому",
+  theme: { label: "Тема", system: "Системная тема", light: "Светлая тема", dark: "Тёмная тема" },
   nav: {
     label: "Разделы",
     screens: "Панель",

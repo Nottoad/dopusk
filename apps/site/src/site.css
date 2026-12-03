@@ -1,6 +1,50 @@
 @import "@dopusk/ui/styles.css";
 
+@layer base {
+  .dk {
+    color-scheme: light dark;
+  }
+
+  .dk[data-site-theme="light"] {
+    color-scheme: light;
+  }
+
+  .dk[data-site-theme="dark"] {
+    color-scheme: dark;
+  }
+}
+
 @layer components {
+  .site-theme {
+    min-height: var(--size-32);
+    padding: var(--size-4) var(--size-6);
+    border: var(--line-thin) solid var(--field);
+    border-radius: var(--radius-sm);
+    background: var(--bg);
+    color: var(--ink);
+    font-size: var(--size-14);
+    cursor: pointer;
+  }
+
+  .dk .site-dark-img,
+  .dk.dark .site-light-img {
+    display: none;
+  }
+
+  .dk.dark .site-dark-img {
+    display: block;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    .dk:not([data-site-theme]) .site-light-img {
+      display: none;
+    }
+
+    .dk:not([data-site-theme]) .site-dark-img {
+      display: block;
+    }
+  }
+
   #inst-demo:checked ~ .site-inst-tabs label[for="inst-demo"],
   #inst-codespaces:checked ~ .site-inst-tabs label[for="inst-codespaces"] {
     background: var(--ink);
