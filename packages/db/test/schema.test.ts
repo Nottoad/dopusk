@@ -34,6 +34,7 @@ const EXPECTED_TABLES = [
   "system_owner",
   "target_system",
   "vpn_device",
+  "vpn_profile_pickup",
 ];
 
 describe("connection check result migration", () => {
@@ -677,20 +678,22 @@ describe("PostgreSQL schema migrations and constraints", () => {
       .execute();
   });
 
-  it("rejects an emailed OpenVPN device without a certificate serial", async () => {
-    await expect(
-      tdb.appDb
-        .insertInto("vpn_device")
-        .values({
-          ...vpnDevice("Emailed"),
-          endpoint: "ovpn",
-          protocol: "openvpn",
-          origin: "emailed",
-          public_key: "fixture-openvpn-public-key",
-        })
-        .execute(),
-    ).rejects.toMatchObject({ code: "23514", constraint: "vpn_device_emailed_openvpn_check" });
-  });
+  for (const origin of ["emailed", "browser"]) {
+    it(`rejects an OpenVPN device with origin ${origin} without a certificate serial`, async () => {
+      await expect(
+        tdb.appDb
+          .insertInto("vpn_device")
+          .values({
+            ...vpnDevice("OpenVPN device"),
+            endpoint: "ovpn",
+            protocol: "openvpn",
+            origin,
+            public_key: "fixture-openvpn-public-key",
+          })
+          .execute(),
+      ).rejects.toMatchObject({ code: "23514", constraint: "vpn_device_emailed_openvpn_check" });
+    });
+  }
 
   it("requires a public key for a browser-generated OpenVPN device", async () => {
     await expect(
@@ -701,6 +704,9 @@ describe("PostgreSQL schema migrations and constraints", () => {
           endpoint: "ovpn",
           protocol: "openvpn",
           origin: "browser",
+          certificate: "fixture-certificate",
+          cert_serial: "43",
+          cert_not_after: new Date("2027-01-01T10:00:00.000Z"),
         })
         .execute(),
     ).rejects.toMatchObject({ code: "23514", constraint: "vpn_device_public_key_required_check" });
@@ -725,24 +731,66 @@ describe("PostgreSQL schema migrations and constraints", () => {
       });
     });
 
-    for (const origin of ["browser", "own_key"]) {
-      it(`rejects ${origin} as the origin of a ${protocol} device`, async () => {
-        await expect(
-          tdb.appDb
-            .insertInto("vpn_device")
-            .values({
-              ...vpnDevice("Peer"),
-              endpoint: `${protocol}-${origin}`,
-              protocol,
-              origin,
-              public_key: Buffer.alloc(32, 1).toString("base64"),
-              address: "192.0.2.10",
-            })
-            .execute(),
-        ).rejects.toMatchObject({ code: "23514", constraint: "vpn_device_peer_origin_check" });
-      });
-    }
+    it(`accepts a browser ${protocol} device and records delivery`, async () => {
+      const { id } = await tdb.appDb
+        .insertInto("vpn_device")
+        .values({
+          ...vpnDevice("Browser peer"),
+          endpoint: `${protocol}-browser`,
+          protocol,
+          origin: "browser",
+          public_key: Buffer.alloc(32, 1).toString("base64"),
+          address: "192.0.2.10",
+        })
+        .returning("id")
+        .executeTakeFirstOrThrow();
+      const deliveredAt = new Date("2027-01-01T10:00:00.000Z");
+      const row = await tdb.appDb
+        .updateTable("vpn_device")
+        .set({ delivered_at: deliveredAt })
+        .where("id", "=", id)
+        .returning("delivered_at")
+        .executeTakeFirstOrThrow();
+      expect(row.delivered_at).toEqual(deliveredAt);
+    });
+
+    it(`rejects own_key as the origin of a ${protocol} device`, async () => {
+      await expect(
+        tdb.appDb
+          .insertInto("vpn_device")
+          .values({
+            ...vpnDevice("Peer"),
+            endpoint: `${protocol}-own-key`,
+            protocol,
+            origin: "own_key",
+            public_key: Buffer.alloc(32, 1).toString("base64"),
+            address: "192.0.2.10",
+          })
+          .execute(),
+      ).rejects.toMatchObject({ code: "23514", constraint: "vpn_device_peer_origin_check" });
+    });
   }
+
+  it("keeps VPN pickup unlogged and vacuums both relations without a dead-row threshold", async () => {
+    const { rows } = await sql<{
+      relpersistence: string;
+      table_options: string[] | null;
+      toast_options: string[] | null;
+    }>`
+      SELECT pickup.relpersistence, pickup.reloptions AS table_options,
+        toast.reloptions AS toast_options
+      FROM pg_class AS pickup
+      LEFT JOIN pg_class AS toast ON toast.oid = pickup.reltoastrelid
+      WHERE pickup.oid = to_regclass('public.vpn_profile_pickup')
+    `.execute(tdb.appDb);
+    expect(rows).toEqual([
+      {
+        relpersistence: "u",
+        table_options: ["autovacuum_vacuum_threshold=0", "autovacuum_vacuum_scale_factor=0"],
+        toast_options: ["autovacuum_vacuum_threshold=0", "autovacuum_vacuum_scale_factor=0"],
+      },
+    ]);
+  });
 
   it("blocks duplicate queued outbox_task and allows re-queuing after done", async () => {
     const first = await tdb.ownerDb

@@ -3,6 +3,17 @@ import { isoDatetimeSchema, positiveIdSchema } from "../common";
 
 export const sendVpnProfileBodySchema = z.strictObject({}).optional();
 
+export const issueVpnProfilePayloadSchema = z.discriminatedUnion("delivery", [
+  z.strictObject({ delivery: z.literal("email") }),
+  z.strictObject({
+    delivery: z.literal("download"),
+    deviceName: z.string().trim().min(1).max(64),
+    devicePublicKey: z.base64().min(44).max(160),
+    recipientKey: z.base64url().length(1622),
+  }),
+]);
+export type IssueVpnProfilePayload = z.output<typeof issueVpnProfilePayloadSchema>;
+
 export const vpnDeviceSchema = z.object({
   id: positiveIdSchema,
   grantId: positiveIdSchema,

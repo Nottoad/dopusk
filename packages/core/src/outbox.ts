@@ -1,6 +1,10 @@
 import { isSecretKeyName, redactSecrets } from "@dopusk/config";
 import { ConnectorError } from "@dopusk/connector-kit";
-import { connectorErrorReasonSchema } from "@dopusk/contract";
+import {
+  connectorErrorReasonSchema,
+  type IssueVpnProfilePayload,
+  issueVpnProfilePayloadSchema,
+} from "@dopusk/contract";
 import {
   type DB,
   type DopuskDatabase,
@@ -71,6 +75,7 @@ type OutboxTaskSubject =
   | {
       operation: "issue_vpn_profile";
       grantId: DbId;
+      payload?: IssueVpnProfilePayload;
       personId?: never;
       systemId?: never;
       entitlementId?: never;
@@ -205,7 +210,11 @@ interface OutboxTaskBase {
 
 interface OutboxTaskByOperation {
   sync_grant: OutboxTaskBase & { operation: "sync_grant"; grantId: string };
-  issue_vpn_profile: OutboxTaskBase & { operation: "issue_vpn_profile"; grantId: string };
+  issue_vpn_profile: OutboxTaskBase & {
+    operation: "issue_vpn_profile";
+    grantId: string;
+    payload: IssueVpnProfilePayload | null;
+  };
   ensure_account: OutboxTaskBase & {
     operation: "ensure_account";
     personId: string;
@@ -364,6 +373,20 @@ function assertSubjectId(value: string | null, field: string, operation: OutboxO
   return value;
 }
 
+function storedVpnProfilePayload(payload: Json): IssueVpnProfilePayload | null {
+  // Tasks queued before the delivery field was added have an empty object.
+  if (
+    payload !== null &&
+    typeof payload === "object" &&
+    !Array.isArray(payload) &&
+    Object.keys(payload).length === 0
+  ) {
+    return { delivery: "email" };
+  }
+  const parsed = issueVpnProfilePayloadSchema.safeParse(payload);
+  return parsed.success ? parsed.data : null;
+}
+
 function mapBaseRow(row: Selectable<OutboxTask>): Omit<OutboxTaskBase, "operation"> {
   const status = row.status as OutboxTaskStatus;
   return {
@@ -398,6 +421,7 @@ const TASK_BUILDERS: {
     ...mapBaseRow(row),
     operation: "issue_vpn_profile",
     grantId: assertSubjectId(row.grant_id, "grant_id", "issue_vpn_profile"),
+    payload: storedVpnProfilePayload(row.payload),
   }),
   ensure_account: (row) => ({
     ...mapBaseRow(row),
@@ -513,7 +537,14 @@ export async function enqueueOutboxTask(
   options: EnqueueOptions = {},
 ): Promise<OutboxTaskRecord> {
   const idempotencyKey = deriveIdempotencyKey(task);
-  const payload = validateOutboxPayload(task.payload);
+  let payload = validateOutboxPayload(task.payload);
+  if (task.operation === "issue_vpn_profile") {
+    const parsed = issueVpnProfilePayloadSchema.safeParse(task.payload ?? { delivery: "email" });
+    if (!parsed.success) {
+      throw new AppError("validation", "Invalid VPN profile delivery payload");
+    }
+    payload = parsed.data;
+  }
   const subjects = subjectColumnsForInput(task);
   const cfg = options.outboxConfig ?? DEFAULT_OUTBOX_RETRY_CONFIG;
 

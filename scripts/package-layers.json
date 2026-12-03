@@ -29,5 +29,5 @@
     "@dopusk/vpn-agent"
   ],
   "testOnly": ["@dopusk/testing"],
-  "schemaOnlyFromConnectors": ["@dopusk/core", "@dopusk/api"]
+  "schemaOnlyFromConnectors": ["@dopusk/core", "@dopusk/api", "@dopusk/web"]
 }
