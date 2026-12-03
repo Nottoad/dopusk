@@ -190,7 +190,7 @@ function importRules(accesses: LoadedAccesses, config: AppConfig): ImportRules {
     );
   };
   const excluded = list("excludeAccounts");
-  if (linkedScope) {
+  if (linkedScope && !schema?.importLoginAllowed) {
     for (const name of schema?.membershipProtectedAccounts ?? []) {
       excluded.add(normalizeIdentifier(name));
     }
@@ -376,7 +376,10 @@ async function loadPlans(
               (attrs.canLogin !== true ||
                 !isPlainRecord(member.member_attrs) ||
                 member.member_attrs.canLogin !== true)))) ||
-        rules.schema?.importLoginAllowed?.(rules.connection, login) === false
+        rules.schema?.importLoginAllowed?.(
+          rules.connection,
+          rules.linkedAccountsOnly ? member.external_id : login,
+        ) === false
       ) {
         skipped += 1;
         continue;
@@ -397,7 +400,7 @@ async function loadPlans(
         orphan("external_member");
         continue;
       }
-      if (attrs.enabled === false || (email === null && account?.disabled_at != null)) {
+      if (attrs.enabled === false || account?.disabled_at != null) {
         orphan("disabled");
         continue;
       }
