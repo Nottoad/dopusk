@@ -15,6 +15,14 @@ import { DEFAULT_LIST_LIMIT, isoDatetimeSchema, MAX_LIST_LIMIT } from "@dopusk/c
 import type { DopuskDatabase } from "@dopusk/db";
 import { sql } from "kysely";
 import type { Actor } from "../actor";
+import {
+  bestCoverage,
+  coversLevel,
+  coversTerm,
+  isBelowInherited,
+  loadCoverageGraph,
+  loadCoveringGrants,
+} from "../catalog/coverage";
 import { catalogAccessLevels } from "../catalog/levels";
 import { resolveLink } from "../catalog/links";
 import { asApprovalClass, toTerm } from "../catalog/service";
@@ -159,6 +167,7 @@ export async function listMyGrants(
       "entitlement.max_term_days",
       "entitlement.retired_at",
       "entitlement.external_ref",
+      "entitlement.system_id",
       "entitlement.link_mode",
       "entitlement.link",
       "external_object.attrs",
@@ -203,8 +212,19 @@ export async function listMyGrants(
   const activeGrantIds = isHistory
     ? []
     : page.filter((row) => row.status === "active").map((row) => row.id);
+  const activeTargets = page
+    .filter(
+      (row) =>
+        row.status === "active" &&
+        row.valid_from <= now &&
+        (row.expires_at === null || row.expires_at > now),
+    )
+    .map((row) => ({
+      id: row.entitlement_id,
+      system_id: row.system_id,
+    }));
 
-  const [settings, approvalRows, changeRows] = await Promise.all([
+  const [settings, approvalRows, changeRows, coverageGraph] = await Promise.all([
     getSettings(db),
     itemIds.length === 0
       ? Promise.resolve([])
@@ -234,7 +254,21 @@ export async function listMyGrants(
           .where("status", "in", ["pending", "approved"])
           .orderBy("id", "asc")
           .execute(),
+    activeTargets.length > 0
+      ? loadCoverageGraph(db, [...new Set(activeTargets.map(({ system_id }) => system_id))])
+      : undefined,
   ]);
+  const coverage = coverageGraph
+    ? await loadCoveringGrants(
+        db,
+        coverageGraph,
+        activeTargets,
+        String(principal.personId),
+        now,
+        settings,
+        { personId: principal.personId, isAdmin: false },
+      )
+    : undefined;
 
   const approversByItem = new Map<string, PersonSummary[]>();
   for (const row of approvalRows) {
@@ -276,6 +310,18 @@ export async function listMyGrants(
       withinWindow;
 
     const link = resolveLink(row, row.attrs);
+    const covered =
+      coverageGraph &&
+      bestCoverage(
+        coverage?.visible
+          .get(row.entitlement_id)
+          ?.filter(
+            (candidate) =>
+              coversTerm(candidate, row.expires_at) &&
+              (coversLevel(candidate, row.level) ||
+                isBelowInherited(coverageGraph, row.entitlement_id, row.level, [candidate])),
+          ),
+      );
     return {
       id: Number(row.id),
       entitlement: {
@@ -294,6 +340,7 @@ export async function listMyGrants(
       ...(link ? { link } : {}),
       status: row.status as GrantStatus,
       ...(row.level !== null ? { level: row.level } : {}),
+      ...(covered ? { covered } : {}),
       ...(row.kubernetes_username ? { kubernetesUsername: row.kubernetes_username } : {}),
       ...(revokeErrors.has(row.id) ? { lastRevokeError: revokeErrors.get(row.id) } : {}),
       validFrom: row.valid_from.toISOString(),
