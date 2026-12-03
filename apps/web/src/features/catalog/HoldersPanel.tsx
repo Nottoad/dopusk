@@ -1,12 +1,18 @@
 import type { EntitlementHolder } from "@dopusk/contract";
 import { formatUtcDate, selectPlural } from "@dopusk/i18n";
-import { Avatar, EmptyState, SkeletonRows } from "@dopusk/ui";
+import { EmptyState, SkeletonRows } from "@dopusk/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useCallback } from "react";
 import { ApiError, getErrorDisplay } from "../../lib/errors";
 import { useI18n } from "../../lib/i18n";
-import { catalogDetailQueryOptions, entitlementHoldersQueryOptions } from "../../services";
+import {
+  catalogDetailQueryOptions,
+  entitlementHoldersQueryOptions,
+  meQueryOptions,
+  useEffectiveSettings,
+} from "../../services";
+import { PersonLink } from "../links";
 import { ShowMoreButton } from "../lists/ShowMoreButton";
 import { useInfiniteList } from "../lists/useInfiniteList";
 import { BlockErrorState } from "../shell/StateScreens";
@@ -19,6 +25,8 @@ export interface HoldersPanelProps {
 
 export function HoldersPanel({ entitlementId, onClose }: HoldersPanelProps) {
   const { t, locale } = useI18n();
+  const { data: me } = useQuery(meQueryOptions());
+  const { data: settings } = useEffectiveSettings();
   const open = entitlementId !== null;
   const getHolderKey = useCallback((holder: EntitlementHolder) => holder.grantId, []);
 
@@ -122,33 +130,15 @@ export function HoldersPanel({ entitlementId, onClose }: HoldersPanelProps) {
         <div className="pnl-rows">
           {holders.map((holder) => (
             <div key={holder.grantId} className="pnl-row">
-              <Avatar
-                seed={holder.person.login}
-                kind={
-                  holder.person.kind === "service"
-                    ? "service"
-                    : holder.person.kind === "guest"
-                      ? "external"
-                      : "person"
-                }
-                size={32}
-              />
-              <div className="col min-w-0 flex-1">
-                <div className="row gap-ui-8">
-                  <Link
-                    to={"/people/$id" as "/"}
-                    params={{ id: String(holder.person.id) } as never}
-                    className="b cut"
-                    title={holder.person.fullName}
-                    onClick={onClose}
-                  >
-                    {holder.person.fullName}
-                  </Link>
-                  <span className="sm mu mono cut" title={holder.person.login}>
-                    {holder.person.login}
-                  </span>
-                </div>
-                <span className="sm mu">
+              <div className="col items-start min-w-0 flex-1">
+                <PersonLink
+                  person={holder.person}
+                  viewer={{ me, settings }}
+                  avatarSize={32}
+                  showLogin
+                  className="b"
+                />
+                <span className="sm mu ms-10">
                   {originLabel(holder.origin)}
                   {" · "}
                   {holder.expiresAt

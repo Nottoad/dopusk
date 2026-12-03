@@ -1,12 +1,15 @@
 import type { DecidedApprovalItem } from "@dopusk/contract";
 import { formatDateTime } from "@dopusk/i18n";
-import { Avatar, StatusBadge, SystemMark, Tag } from "@dopusk/ui";
+import { StatusBadge, SystemMark, Tag } from "@dopusk/ui";
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { createColumnHelper, tableFeatures, useTable } from "@tanstack/react-table";
 import { useI18n } from "../../lib/i18n";
+import { meQueryOptions, useEffectiveSettings } from "../../services";
+import { PersonLink, ResourceLink } from "../links";
 import { TableMeta } from "../lists/TableMeta";
 import { accessLevelLabel } from "../request-form/accessLevel";
-import { formatRequestNumber, mapPersonKindToAvatar } from "./utils";
+import { formatRequestNumber } from "./utils";
 
 const decidedFeatures = tableFeatures({});
 const columnHelper = createColumnHelper<typeof decidedFeatures, DecidedApprovalItem>();
@@ -17,6 +20,9 @@ export interface DecidedTableProps {
 
 export function DecidedTable({ items }: DecidedTableProps) {
   const { t, locale } = useI18n();
+  const { data: me } = useQuery(meQueryOptions());
+  const { data: settings } = useEffectiveSettings();
+  const viewer = { me, settings };
 
   const columns = [
     columnHelper.display({
@@ -46,9 +52,7 @@ export function DecidedTable({ items }: DecidedTableProps) {
               />
               <div className="col flex-1 min-w-0">
                 <div className="row gap-ui-8 min-w-0">
-                  <span className="b cut" title={entitlement.name}>
-                    {entitlement.name}
-                  </span>
+                  <ResourceLink resource={entitlement} viewer={viewer} className="b" />
                   {entitlement.approvalClass === "privileged" ? (
                     <Tag>{t("common.privileged")}</Tag>
                   ) : null}
@@ -79,16 +83,12 @@ export function DecidedTable({ items }: DecidedTableProps) {
         const { beneficiary } = row.original.item;
         return (
           <div className="cell-cut">
-            <div className="row gap-ui-8 min-w-0">
-              <Avatar
-                seed={beneficiary.login}
-                kind={mapPersonKindToAvatar(beneficiary.kind)}
-                size={24}
-              />
-              <span className="cut" title={beneficiary.fullName}>
-                {beneficiary.fullName}
-              </span>
-            </div>
+            <PersonLink
+              person={beneficiary}
+              viewer={viewer}
+              avatarSize={24}
+              className="justify-self-start"
+            />
           </div>
         );
       },

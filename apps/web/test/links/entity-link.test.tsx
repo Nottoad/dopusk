@@ -1,4 +1,16 @@
-import { createMeResponse, createSecondPersonSummary } from "@dopusk/contract/testing";
+import {
+  createAdminUser,
+  createDriftItem,
+  createEffectiveSettings,
+  createMeResponse,
+  createPersonCard,
+  createPersonHistoryEntry,
+  createPersonSummary,
+  createRequestListItem,
+  createSecondPersonSummary,
+} from "@dopusk/contract/testing";
+import { ThemeProvider, ToastProvider } from "@dopusk/ui";
+import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -6,9 +18,10 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { HttpResponse, http } from "msw";
 import type { ReactNode } from "react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import {
   type EntityLinkViewer,
   PersonLink,
@@ -16,6 +29,11 @@ import {
   ResourceLink,
   SystemLink,
 } from "../../src/features/links";
+import { I18nProvider } from "../../src/lib/i18n";
+import { createQueryClient } from "../../src/lib/query";
+import { mockServer } from "../../src/mocks/server";
+import { routeTree } from "../../src/routeTree.gen";
+import { effectiveSettingsQueryOptions } from "../../src/services";
 
 const user = createMeResponse({ role: "user", owns: [] });
 const owner = createMeResponse({ role: "user", owns: [10] });
@@ -147,6 +165,141 @@ describe("Entity links", () => {
     );
     expect((await screen.findByRole("link", { name: "#0214" })).getAttribute("href")).toBe(
       "/requests/214",
+    );
+  });
+});
+
+describe("Entity links in tables and history", () => {
+  beforeAll(() => mockServer.listen({ onUnhandledFrame: "error" }));
+  afterEach(() => {
+    mockServer.resetHandlers();
+    window.localStorage.clear();
+    window.sessionStorage.clear();
+  });
+  afterAll(() => mockServer.close());
+
+  async function renderRoute(
+    pathname: string,
+    me = admin,
+    settings: EntityLinkViewer["settings"] = publicSettings,
+  ) {
+    mockServer.use(
+      http.get("*/api/me", () => HttpResponse.json({ ...me, locale: "en" })),
+      http.get("*/api/settings/effective", () =>
+        HttpResponse.json(createEffectiveSettings(settings)),
+      ),
+    );
+    const router = createRouter({
+      routeTree,
+      history: createMemoryHistory({ initialEntries: [pathname] }),
+      context: { productName: "dopusk" },
+    });
+    const queryClient = createQueryClient({ retry: false });
+    await queryClient.fetchQuery(effectiveSettingsQueryOptions());
+    render(
+      <QueryClientProvider client={queryClient}>
+        <I18nProvider initialLocale="en">
+          <ThemeProvider>
+            <ToastProvider closeLabel="Close">
+              <RouterProvider router={router} />
+            </ToastProvider>
+          </ThemeProvider>
+        </I18nProvider>
+      </QueryClientProvider>,
+    );
+    return router;
+  }
+
+  it.each(["all", "admins"] as const)(
+    "keeps the request row action separate from the person at access visibility %s",
+    async (accessVisibility) => {
+      const request = createRequestListItem({ author: user.person, beneficiary: person });
+      mockServer.use(http.get("*/api/requests", () => HttpResponse.json({ items: [request] })));
+      const router = await renderRoute("/requests?tab=sent", user, {
+        accessVisibility,
+        requestVisibility: "all",
+      });
+
+      const name = await screen.findByText(person.fullName);
+      const row = name.closest("tr");
+      const requestLink = row?.querySelector("a.row-link");
+      expect(requestLink?.getAttribute("href")).toBe(`/requests/${request.id}`);
+
+      const personLink = name.closest("a");
+      if (accessVisibility === "admins") {
+        expect(personLink).toBeNull();
+        return;
+      }
+
+      expect(personLink?.getAttribute("href")).toBe(`/people/${person.id}`);
+      expect(personLink?.classList.contains("row-link")).toBe(false);
+      expect(personLink?.parentElement?.closest("a")).toBeNull();
+      const avatar = personLink?.querySelector("svg");
+      if (!avatar) throw new Error("Missing avatar inside the person link");
+      fireEvent.click(avatar);
+      await waitFor(() => expect(router.state.location.pathname).toBe(`/people/${person.id}`));
+    },
+  );
+
+  it("links history participants without linking the actor to the current card", async () => {
+    const card = createPersonCard();
+    const selfActor = createPersonSummary({ id: card.person.id, fullName: "Jordan Lee" });
+    const otherActor = createPersonSummary({ id: 42, fullName: "Sam Lee" });
+    mockServer.use(
+      http.get(`*/api/people/${card.person.id}`, () =>
+        HttpResponse.json({
+          ...card,
+          history: [
+            createPersonHistoryEntry({ actor: selfActor, approvedBy: [person] }),
+            createPersonHistoryEntry({ id: 702, actor: otherActor, approvedBy: [] }),
+          ],
+        }),
+      ),
+    );
+    await renderRoute(`/people/${card.person.id}?tab=history`, admin, privateSettings);
+
+    expect((await screen.findByText(selfActor.fullName)).closest("a")).toBeNull();
+    expect(screen.getByText(otherActor.fullName).closest("a")?.getAttribute("href")).toBe(
+      `/people/${otherActor.id}`,
+    );
+    expect(screen.getByText(person.fullName).closest("a")?.getAttribute("href")).toBe(
+      `/people/${person.id}`,
+    );
+  });
+
+  it("links the person in drift only when the account is linked", async () => {
+    const linked = createDriftItem({ person });
+    const unlinked = {
+      ...createDriftItem({
+        id: 402,
+        account: { id: 302, externalId: "external-302", login: "standalone" },
+      }),
+      person: null,
+    };
+    mockServer.use(http.get("*/api/drift", () => HttpResponse.json({ items: [linked, unlinked] })));
+    await renderRoute("/drift", admin, privateSettings);
+
+    const accountLabel = await screen.findByText("standalone");
+    const accountCell = accountLabel.closest("td");
+    if (!accountCell) throw new Error("Missing drift account cell");
+    expect(within(accountCell).getByText("Unlinked account")).toBeTruthy();
+    expect(within(accountCell).queryByRole("link")).toBeNull();
+    expect(screen.getByText(person.fullName).closest("a")?.getAttribute("href")).toBe(
+      `/people/${person.id}`,
+    );
+  });
+
+  it("links the person in Users & Roles only when the user is linked", async () => {
+    const linked = createAdminUser({ person });
+    const unlinked = { ...createAdminUser({ id: "user-2", role: "user" }), person: null };
+    mockServer.use(
+      http.get("*/api/admin/users", () => HttpResponse.json({ items: [linked, unlinked] })),
+    );
+    await renderRoute("/admin/users", admin, privateSettings);
+
+    expect((await screen.findByText("Not linked")).closest("a")).toBeNull();
+    expect(screen.getByText(person.fullName).closest("a")?.getAttribute("href")).toBe(
+      `/people/${person.id}`,
     );
   });
 });

@@ -1,6 +1,5 @@
 import type { CatalogDetail, ConnectorErrorReason } from "@dopusk/contract";
 import {
-  Avatar,
   Button,
   ConfirmDialog,
   InfoDialog,
@@ -24,8 +23,10 @@ import {
   applyEntitlementMutationOptions,
   catalogKeys,
   deleteEntitlementMutationOptions,
+  meQueryOptions,
   restoreEntitlementMutationOptions,
   retireEntitlementMutationOptions,
+  useEffectiveSettings,
 } from "../../services";
 import {
   formatTermSummary,
@@ -37,6 +38,7 @@ import {
   renderEntitlementState,
 } from "../catalog-admin/CatalogAdminShared";
 import { getConnectorActionHint } from "../drift/driftHelpers";
+import { PersonLink } from "../links";
 import { accessLevelLabel } from "../request-form/accessLevel";
 import { BlockErrorState } from "../shell/StateScreens";
 import { useJobPoll } from "../tasks/useJobPoll";
@@ -60,6 +62,8 @@ export function ResourceSidebar({
   const toast = useToast();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const { data: me } = useQuery(meQueryOptions());
+  const { data: settings } = useEffectiveSettings();
 
   const adminDetailQuery = useQuery({
     ...adminEntitlementQueryOptions(detail.id),
@@ -366,19 +370,13 @@ export function ResourceSidebar({
             <div>
               {detail.owners.map((owner) => (
                 <div key={owner.id} className="li">
-                  <Avatar seed={owner.login} size={24} />
-                  <div className="col min-w-0 flex-fill">
-                    <Link
-                      to={`/people/${owner.id}` as "/"}
-                      className="b cut"
-                      title={owner.fullName}
-                    >
-                      {owner.fullName}
-                    </Link>
-                    <span className="sm mu mono cut" title={owner.login}>
-                      {owner.login}
-                    </span>
-                  </div>
+                  <PersonLink
+                    person={owner}
+                    viewer={{ me, settings }}
+                    avatarSize={24}
+                    showLogin
+                    className="b flex-fill"
+                  />
                   {owner.inherited ? <Tag>{t("catalogAdmin.form.inheritedFromSystem")}</Tag> : null}
                 </div>
               ))}
