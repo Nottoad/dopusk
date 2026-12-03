@@ -163,6 +163,7 @@ Full documentation index by audience: [docs/README.md](docs/README.md).
 | [TESTING.md](docs/TESTING.md) | test policy and minimum automated test scope |
 | [UI.md](docs/UI.md) | web panel tokens, surfaces, components, page templates, screen behavior, graphics |
 | [apps/site/](apps/site/README.md) | landing page `dopusk.dev`: static English and Russian pages on the panel styles |
+| [apps/telemetry/](apps/telemetry/README.md) | usage report receiver, retention, local tests and deployment |
 | [WRITING.md](docs/WRITING.md) | interface copy rules, templates, reason catalog, and RU → EN term table |
 | [design/logo/](docs/design/logo/README.md) | dopusk wordmark and sign assets |
 

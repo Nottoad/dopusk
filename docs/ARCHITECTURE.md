@@ -52,7 +52,7 @@ Dependency direction is enforced bottom-up by `bun run layers:check` ([`scripts/
 3. **Tier 2:** `@dopusk/db` (Kysely client, migrations, `pg-boss` setup, role grants).
 4. **Tier 3:** `@dopusk/core` (domain use cases and state machines; pure runtime: forbids `Bun.*`, runtime `node:*`, `fetch`, and `elysia`; uses `Clock` rather than `Date.now()`).
 5. **Tier 4:** `@dopusk/connector-keycloak`, `@dopusk/connector-gitlab`, `@dopusk/notify`, `@dopusk/ui`.
-6. **Apps:** `apps/api`, `apps/worker`, `apps/cli`, `apps/web`, and `apps/mcp` (thin adapters over `core` and `contract`).
+6. **Apps:** `apps/api`, `apps/worker`, `apps/cli`, `apps/web`, `apps/mcp` (thin adapters over `core` and `contract`), `apps/site` (static landing page), and `apps/telemetry` (separately deployed Cloudflare Worker for usage reports).
 
 `core` and `api` may import from `connector-*` only the `/schema` subpath (zod schemas and metadata, zero network code).
 
