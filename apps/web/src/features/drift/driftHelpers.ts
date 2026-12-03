@@ -2,12 +2,16 @@ import type {
   DriftItem,
   DriftKind,
   DriftResolution,
+  ManagedBy,
   ReconcileCeilingOverride,
   ReconcileMode,
   ReconcileRun,
   ReconcileSummaryResponse,
 } from "@dopusk/contract";
 import { getCatalog, getReasonText, type Locale, type TranslationKey } from "@dopusk/i18n";
+
+import type { useI18n } from "../../lib/i18n";
+import { accessLevelLabel } from "../request-form/accessLevel";
 
 export type DriftTab = "drift" | "closed" | "runs";
 export type DriftKindFilter = "all" | DriftKind;
@@ -16,6 +20,7 @@ export interface DriftFilters {
   tab: DriftTab;
   system?: string;
   kind?: DriftKind;
+  managedBy?: ManagedBy;
   entitlement?: number;
   q?: string;
 }
@@ -118,10 +123,28 @@ export function getObjectDriftText(item: DriftItem, locale: Locale): string | un
   });
 }
 
+export function getDriftLevelText(
+  item: DriftItem,
+  locale: Locale,
+  t: ReturnType<typeof useI18n>["t"],
+): string | undefined {
+  if (item.level) {
+    return getReasonText(locale, "drift", "level_differs", {
+      actual: accessLevelLabel(item.level.actual, t),
+      expected: accessLevelLabel(item.level.expected, t),
+    });
+  }
+  if (item.actualLevel !== undefined) {
+    return t("common.accessLevelValue", { level: accessLevelLabel(item.actualLevel, t) });
+  }
+  return undefined;
+}
+
 export function getClosedResolutionText(
   item: DriftItem,
   locale: Locale,
   resolution: Exclude<DriftResolution, "disappeared">,
+  t: ReturnType<typeof useI18n>["t"],
 ): string {
   if (resolution === "accepted") {
     return getReasonText(locale, "drift", "accepted");
@@ -133,7 +156,9 @@ export function getClosedResolutionText(
     return getReasonText(locale, "drift", "settings_restored");
   }
   if (item.level) {
-    return getReasonText(locale, "drift", "level_restored", { expected: item.level.expected });
+    return getReasonText(locale, "drift", "level_restored", {
+      expected: accessLevelLabel(item.level.expected, t),
+    });
   }
   return getReasonText(locale, "drift", "reconcile_regranted");
 }

@@ -4,6 +4,7 @@ import { Link } from "@tanstack/react-router";
 import { createColumnHelper, tableFeatures, useTable } from "@tanstack/react-table";
 import { useI18n } from "../../lib/i18n";
 import { TableMeta } from "../lists/TableMeta";
+import { accessLevelLabel } from "../request-form/accessLevel";
 import { formatElapsedDuration, formatRequestNumber, mapPersonKindToAvatar } from "./utils";
 
 const noApproverFeatures = tableFeatures({});
@@ -22,8 +23,16 @@ export function NoApproverTable({ items }: NoApproverTableProps) {
       header: () => t("approvals.colAccess"),
       cell: ({ row }) => {
         const item = row.original;
-        const { entitlement, requestId } = item;
-        const subtitle = `${entitlement.system.name} · ${entitlement.code}`;
+        const { level, entitlement, requestId } = item;
+        const subtitle = [
+          entitlement.system.name,
+          entitlement.code,
+          level === undefined
+            ? undefined
+            : t("common.accessLevelValue", { level: accessLevelLabel(level, t) }),
+        ]
+          .filter(Boolean)
+          .join(" · ");
         return (
           <div className="cell-cut">
             <div className="row gap-ui-12 min-w-0">

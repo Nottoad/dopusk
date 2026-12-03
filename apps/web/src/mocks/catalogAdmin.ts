@@ -190,6 +190,7 @@ function createInitialEntitlements(): AdminEntitlementDetail[] {
       externalRef: {
         object: "group:engineering/core",
         level: "maintainer",
+        maxLevel: "maintainer",
       },
       owners: [...(SYSTEM_INHERITED_OWNERS.gitlab ?? [])],
       term: { perpetual: false, defaultDays: 30, maxDays: 90 },
@@ -786,6 +787,17 @@ export function createCatalogAdminMock(): CatalogAdminMockController {
         body.reconcileMode === "off" || body.reconcileMode === "enforce"
           ? body.reconcileMode
           : "observe";
+      const managedBy = body.managedBy === "leads" ? "leads" : "dopusk";
+      if (managedBy === "leads" && reconcileMode === "enforce") {
+        return HttpResponse.json(
+          {
+            code: "conflict",
+            message: "Invalid reconciliation mode",
+            details: { reason: "managed_by_leads" },
+          },
+          { status: 409 },
+        );
+      }
       const ceiling = sys?.effectiveCeiling ?? "observe";
       const approvalsRequired =
         body.approvalsRequired === 2 ||
@@ -822,6 +834,7 @@ export function createCatalogAdminMock(): CatalogAdminMockController {
                 : { perpetual: true, defaultDays: 90, maxDays: 180 },
         isRequestable: body.isRequestable !== false,
         draft: false,
+        managedBy,
         reconcileMode,
         effectiveMode: computeEffectiveMode(reconcileMode, ceiling),
         ceiling,
@@ -889,6 +902,20 @@ export function createCatalogAdminMock(): CatalogAdminMockController {
         body.reconcileMode === "enforce"
           ? body.reconcileMode
           : current.reconcileMode;
+      const managedBy =
+        body.managedBy === "leads" || body.managedBy === "dopusk"
+          ? body.managedBy
+          : current.managedBy;
+      if (managedBy === "leads" && reconcileMode === "enforce") {
+        return HttpResponse.json(
+          {
+            code: "conflict",
+            message: "Invalid reconciliation mode",
+            details: { reason: "managed_by_leads" },
+          },
+          { status: 409 },
+        );
+      }
       const approvalClass =
         body.approvalClass === "privileged" || body.approvalClass === "standard"
           ? body.approvalClass
@@ -954,6 +981,7 @@ export function createCatalogAdminMock(): CatalogAdminMockController {
         isRequestable:
           typeof body.isRequestable === "boolean" ? body.isRequestable : current.isRequestable,
         draft: false,
+        managedBy,
         reconcileMode,
         effectiveMode: computeEffectiveMode(reconcileMode, current.ceiling),
         applyState: refChanged && isKeycloak ? "pending" : current.applyState,

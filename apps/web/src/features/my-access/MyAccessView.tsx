@@ -37,6 +37,7 @@ import { grantsMineQueryOptions, meQueryOptions, useEffectiveSettings } from "..
 import { formatCountWithMore, ShowMoreButton } from "../lists/ShowMoreButton";
 import { TableMeta } from "../lists/TableMeta";
 import { useInfiniteList } from "../lists/useInfiniteList";
+import { accessLevelLabel } from "../request-form/accessLevel";
 import { RetryRevokeButton } from "../resource-card/RetryRevokeButton";
 import { BlockErrorState, LostConnectionBanner } from "../shell/StateScreens";
 import { ExtendGrantDialog } from "./ExtendGrantDialog";
@@ -272,7 +273,15 @@ export function MyAccessView({
       header: () => t("myAccess.col.access"),
       cell: ({ row }) => {
         const grant = row.original;
-        const subtitle = `${grant.system.name} · ${grant.entitlement.code}`;
+        const subtitle = [
+          grant.system.name,
+          grant.entitlement.code,
+          grant.level === undefined
+            ? undefined
+            : t("common.accessLevelValue", { level: accessLevelLabel(grant.level, t) }),
+        ]
+          .filter(Boolean)
+          .join(" · ");
         return (
           <div className="cell-cut">
             <div className="row gap-ui-12 min-w-0">
@@ -464,7 +473,15 @@ export function MyAccessView({
       header: () => t("myAccess.col.access"),
       cell: ({ row }) => {
         const grant = row.original;
-        const subtitle = `${grant.system.name} · ${grant.entitlement.code}`;
+        const subtitle = [
+          grant.system.name,
+          grant.entitlement.code,
+          grant.level === undefined
+            ? undefined
+            : t("common.accessLevelValue", { level: accessLevelLabel(grant.level, t) }),
+        ]
+          .filter(Boolean)
+          .join(" · ");
         return (
           <div className="cell-cut">
             <div className="row gap-ui-12 min-w-0">

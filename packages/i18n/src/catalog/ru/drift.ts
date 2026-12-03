@@ -42,6 +42,7 @@ export const drift = {
   "drift.filterSystemAria": "Фильтр по\u00a0системе",
   "drift.filterAllSystems": "Все системы",
   "drift.filterKindAria": "Фильтр по\u00a0виду расхождения",
+  "drift.filterAllManagement": "Любой режим ведения",
   "drift.filterAllKinds": "Все",
   "drift.filterExtra": "Лишние",
   "drift.filterMissing": "Отсутствующие",
