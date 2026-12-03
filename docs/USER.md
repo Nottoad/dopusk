@@ -23,6 +23,19 @@ Open the account menu in the header and choose **My sessions** to see your devic
 
 For access with multiple levels, request another level on the active grant. Increases and downgrades requested by regular holders go through approval. The current level stays in place until the target system confirms the change. The request history shows the result.
 
+### Connecting over SSH
+
+1. Request SSH access in **Catalog** for the host group and local account you need.
+2. After approval, open the active SSH grant in **My access** and request an SSH certificate. Paste your OpenSSH public key, for example the contents of `~/.ssh/id_ed25519.pub`. Keep the matching private key on your computer.
+3. Save the issued certificate as `~/.ssh/dopusk-cert.pub`. Inspect its validity and principals, then connect using the account and host provided by your administrator.
+
+   ```sh
+   ssh-keygen -L -f ~/.ssh/dopusk-cert.pub
+   ssh -i ~/.ssh/id_ed25519 -o CertificateFile=~/.ssh/dopusk-cert.pub deploy@web.example.com
+   ```
+
+Request a fresh certificate when the current one expires. Its lifetime is limited by the system's certificate lifetime and the earliest expiry of the grants it uses. Giving up access stops new issuance immediately. A certificate already issued can still start a session until its displayed expiry.
+
 ## Requesting access
 
 Open **Catalog** (`/catalog`) to browse requestable access items across connected systems. Click an item's name to open its access card (properties, owners, and holders if visibility allows).

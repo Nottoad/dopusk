@@ -1,4 +1,4 @@
-# Compromise of a service account or token
+# Credential compromise
 
 ## Symptoms
 
@@ -60,3 +60,10 @@ kubectl -n dopusk rollout status deploy/dopusk-worker deploy/dopusk-api
 - `dopusk-worker` and `dopusk-api` run with the new secret values from the updated Secrets.
 - `systems[].secretExpiresAt` reflects the new expiration date.
 - **Systems -> Test connection** returns **Connected**, `DopuskSecretRejected` clears within 15 minutes of rotation and restart, and no unexplained changes remain in target systems or **Reconciliation -> Drift**.
+
+## Compromised SSH certificate authority
+
+1. Remove the compromised public key from `TrustedUserCAKeys` on every affected host through infrastructure configuration. Verify with `sshd -t` and reload `sshd`. New sign-ins with certificates signed by that CA fail after trust is removed. Identify and terminate unauthorized active SSH sessions separately.
+2. Pause issuance in the affected installation until the CA can be replaced. Generate a fresh Ed25519 CA for the zone. Store the new private key in the secret store and place its public key in the hosts' trust file. Use the emergency SSH access managed outside dopusk if needed.
+3. Set the fresh `caPublicKey`, remove the compromised key from `additionalTrustedKeys`, and update the worker's `caPrivateKeyEnv` secret. Redeploy dopusk and check the connection on the SSH system.
+4. Ask holders with active grants to obtain fresh certificates. Check host authentication logs for the old CA fingerprint during the exposure window. Compare recorded serials with dopusk's certificate history and `ssh_certificate.issued` audit events. A stolen CA key can produce certificates outside dopusk, so the host logs are essential.
