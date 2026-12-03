@@ -9,7 +9,7 @@ export const status = {
   "status.revoking": "Revoking",
   "status.revoked": "Revoked",
   "status.autoRevokeOn": "Automatically revoked on {date}",
-  "status.notRevoked": "Not revoked: {reason}",
+  "status.notRevokedLabel": "Not revoked",
   "status.cancelled": "Cancelled",
   "status.active": "Active",
   "status.notGranted": "Not granted",

@@ -81,15 +81,12 @@ export function renderApplyState(
       return <StatusBadge label={t("catalogAdmin.state.pending")} shape="clock" />;
     case "retrying":
       return (
-        <span className="block max-w-52 [&_.st]:whitespace-normal [&_svg]:shrink-0">
-          <StatusBadge
-            label={t("catalogAdmin.state.retrying", {
-              reason: getReasonText(locale, "connector", lastApplyError ?? "unknown"),
-            })}
-            tone="now"
-            shape="progress"
-          />
-        </span>
+        <StatusBadge
+          label={t("catalogAdmin.state.retrying")}
+          reason={getReasonText(locale, "connector", lastApplyError ?? "unknown")}
+          tone="now"
+          shape="progress"
+        />
       );
     case "applied":
       return <StatusBadge label={t("catalogAdmin.state.applied")} shape="check" />;
@@ -97,15 +94,12 @@ export function renderApplyState(
       return <StatusBadge label={t("catalogAdmin.state.notNeeded")} tone="muted" shape="circle" />;
     case "failed":
       return (
-        <span className="block max-w-52 [&_.st]:whitespace-normal [&_svg]:shrink-0">
-          <StatusBadge
-            label={t("catalogAdmin.state.failedReason", {
-              reason: getReasonText(locale, "connector", lastApplyError ?? "unknown"),
-            })}
-            tone="err"
-            shape="cross"
-          />
-        </span>
+        <StatusBadge
+          label={t("catalogAdmin.state.failed")}
+          reason={getReasonText(locale, "connector", lastApplyError ?? "unknown")}
+          tone="err"
+          shape="cross"
+        />
       );
   }
 }

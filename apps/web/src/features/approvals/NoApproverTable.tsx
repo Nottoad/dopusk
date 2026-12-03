@@ -119,13 +119,18 @@ export function NoApproverTable({ items }: NoApproverTableProps) {
       cell: ({ row }) => {
         const item = row.original;
         const waiting = formatElapsedDuration(item.requestCreatedAt, locale, t);
-        const reasonLabel =
+        const reason =
           item.stepsTotal === 2 && item.step === 2
             ? t("approvals.noApproverStep2")
             : t("approvals.noApproverNoOwner");
         return (
-          <div className="col cell-wrap">
-            <StatusBadge label={reasonLabel} tone="warn" shape="clock" />
+          <div className="col">
+            <StatusBadge
+              label={t("approvals.tabNoApprover")}
+              reason={reason}
+              tone="warn"
+              shape="clock"
+            />
             <span className="sm mu">{t("approvals.waitingDuration", { duration: waiting })}</span>
           </div>
         );

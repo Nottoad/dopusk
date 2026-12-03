@@ -34,11 +34,9 @@ export function connectionCheckPollFailure(
 export function ConnectionCheckStatus({
   lastCheck,
   outcome,
-  compact = false,
 }: {
   lastCheck?: SystemLastCheck;
   outcome?: ConnectionCheckOutcome;
-  compact?: boolean;
 }) {
   const { t, locale } = useI18n();
   const failureText = useJobFailureText();
@@ -72,28 +70,16 @@ export function ConnectionCheckStatus({
     text: getReasonText(locale, "checkWarning", code),
   }));
 
-  if (compact) {
-    return (
-      <>
-        {[label, summary, permissions].filter(Boolean).join(" · ")}
-        {warnings.map(({ code, text }) => (
-          <span key={code} className="cut block" title={text}>
-            {text}
-          </span>
-        ))}
-      </>
-    );
-  }
-
   return (
     <div className="col gap-1 max-w-52">
       <div className="row flex-wrap gap-2">
         <StatusBadge
           label={label}
+          reason={ok ? undefined : summary}
           tone={ok === undefined ? "muted" : ok ? "default" : "err"}
           shape={ok === undefined ? "circle" : ok ? "check" : "cross"}
         />
-        {summary ? <span className={ok ? "sm mu mono" : "sm mu"}>{summary}</span> : null}
+        {ok && summary ? <span className="sm mu mono">{summary}</span> : null}
       </div>
       {permissions ? <span className="sm mu">{permissions}</span> : null}
       {warnings.length > 0 ? (

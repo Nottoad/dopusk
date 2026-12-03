@@ -9,7 +9,7 @@ export const status = {
   "status.revoking": "отзывается",
   "status.revoked": "отозван",
   "status.autoRevokeOn": "Отзовётся автоматически {date}",
-  "status.notRevoked": "Не\u00a0отозван: {reason}",
+  "status.notRevokedLabel": "Не\u00a0отозван",
   "status.cancelled": "отменено",
   "status.active": "действует",
   "status.notGranted": "не\u00a0выдано",

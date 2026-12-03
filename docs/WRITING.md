@@ -64,6 +64,8 @@ Every system reason (§4) has a short form and, where needed, a full form:
 
 User comments (on rejection, revocation, or cancellation) follow in quotes verbatim: `Rejected · Elena Sokolova: “{comment}”`.
 
+In table status cells, show the short reason on a separate line below the label.
+
 ### 3.3. Channel Notification and Email
 
 ```text
@@ -465,10 +467,10 @@ the operation supports it.
 |---|---|---|
 | `imported` | From system | The group and roles were read from the system. |
 | `pending` | Waiting to apply | The catalog change is queued. |
-| `retrying` | Retrying: {reason} | The last attempt failed. dopusk will retry automatically. |
+| `retrying` | Retrying | The last attempt failed. dopusk will retry automatically. |
 | `applied` | Applied | The group and roles match the catalog. |
 | `not_needed` | Not needed | dopusk manages membership only in this system. |
-| `failed` | Not applied: {reason} | The operation stopped. An admin can retry. |
+| `failed` | Not applied | The operation stopped. An admin can retry. |
 
 Apply state describes the group and roles. Reconciliation mode describes how
 dopusk handles drift. In observe mode, dopusk records drift after each snapshot.
