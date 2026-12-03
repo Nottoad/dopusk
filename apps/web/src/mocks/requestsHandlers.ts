@@ -134,6 +134,7 @@ function buildInitialRequests(): Map<number, RequestDetail> {
         }),
         createRequestItemDetail({
           id: 502,
+          level: "maintainer",
           entitlement: {
             id: 11,
             code: "gitlab-core",
@@ -738,6 +739,16 @@ function toListItem(detail: RequestDetail): RequestListItem {
     createdAt: detail.createdAt,
     closedAt: detail.closedAt,
   };
+}
+
+export function saveCreatedRequest(detail: RequestDetail): RequestDetail {
+  const saved = {
+    ...detail,
+    id: nextRequestId++,
+    items: detail.items.map((item) => ({ ...item, id: nextItemId++ })),
+  };
+  requestsStore.set(saved.id, saved);
+  return saved;
 }
 
 export const requestsDevHandlers = [

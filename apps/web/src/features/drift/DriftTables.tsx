@@ -26,6 +26,7 @@ import {
   getAccountLabel,
   getClosedResolutionText,
   getConnectorActionHint,
+  getDriftLevelText,
   getModeLabelKey,
   getNextRunText,
   getObjectDriftText,
@@ -112,6 +113,7 @@ export function DriftItemsTable({
           return (
             <div className="col gap-ui-4">
               <span>{t(getModeLabelKey(item.effectiveMode))}</span>
+              <span className="sm mu">{t(`common.managedBy.${item.managedBy}`)}</span>
               {showNextRun ? (
                 <span className="sm mu">{getNextRunText(item.kind, locale)}</span>
               ) : mode === "open" && item.effectiveMode === "observe" && !isInProgress ? (
@@ -167,6 +169,7 @@ export function DriftItemsTable({
           const item = row.original;
           const effectiveError = item.lastError ?? localErrors[item.id] ?? null;
           const objectDetails = getObjectDriftText(item, locale);
+          const levelText = getDriftLevelText(item, locale, t);
           const actionHint = effectiveError ? getConnectorActionHint(locale, effectiveError) : null;
           const isGroupIssue =
             effectiveError === "group_missing" || effectiveError === "role_missing";
@@ -181,14 +184,7 @@ export function DriftItemsTable({
               {item.kind === "extra" ? (
                 <span className="sm mu">{t("drift.note.noSuchAccess")}</span>
               ) : null}
-              {mode === "open" && item.kind === "missing" && item.level ? (
-                <span className="sm mu">
-                  {getReasonText(locale, "drift", "level_differs", {
-                    actual: item.level.actual,
-                    expected: item.level.expected,
-                  })}
-                </span>
-              ) : null}
+              {levelText ? <span className="sm mu">{levelText}</span> : null}
               {objectDetails ? <span className="sm mu">{objectDetails}</span> : null}
               {effectiveError ? (
                 <div className="col gap-ui-4">
@@ -263,7 +259,9 @@ export function DriftItemsTable({
                   label={t(labelKey)}
                 />
                 {resolution !== "disappeared" ? (
-                  <span className="sm mu">{getClosedResolutionText(item, locale, resolution)}</span>
+                  <span className="sm mu">
+                    {getClosedResolutionText(item, locale, resolution, t)}
+                  </span>
                 ) : null}
               </div>
             );

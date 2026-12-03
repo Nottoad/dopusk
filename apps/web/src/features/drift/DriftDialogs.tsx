@@ -1,5 +1,4 @@
 import type { DriftItem, PersonDirectoryItem } from "@dopusk/contract";
-import { getReasonText } from "@dopusk/i18n";
 import { Avatar, Button, ConfirmDialog, FormDialog, SkeletonRows, useToast } from "@dopusk/ui";
 import { useForm } from "@tanstack/react-form";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -16,7 +15,7 @@ import {
   meQueryOptions,
   peopleListQueryOptions,
 } from "../../services";
-import { getAccountLabel, getTargetDisplayName } from "./driftHelpers";
+import { getAccountLabel, getDriftLevelText, getTargetDisplayName } from "./driftHelpers";
 
 export interface AcceptDriftDialogProps {
   item: DriftItem | null;
@@ -127,13 +126,11 @@ export function EnforceDriftDialog({ item, onOpenChange, onTaskStarted }: Enforc
             account: accountLabel,
           });
 
+  const levelText = item?.level ? getDriftLevelText(item, locale, t) : undefined;
   const levelNote =
-    item?.kind === "missing" && item.level
+    item?.kind === "missing" && levelText
       ? t("drift.enforceMissing.levelNote", {
-          levelText: getReasonText(locale, "drift", "level_differs", {
-            actual: item.level.actual,
-            expected: item.level.expected,
-          }),
+          levelText,
           system: item.entitlement.system.name,
         })
       : null;

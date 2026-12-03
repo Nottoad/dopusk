@@ -8,7 +8,7 @@ import { createDriftDevHandlers } from "./driftHandlers";
 import { createMetricsMockHandlers } from "./metrics";
 import { createMyAccessMockHandlers } from "./myAccessHandlers";
 import { devPeopleHandlers } from "./people";
-import { requestsDevHandlers } from "./requestsHandlers";
+import { requestsDevHandlers, saveCreatedRequest } from "./requestsHandlers";
 import { createResourceCardDevHandlers } from "./resourceCardHandlers";
 import { sessionDevHandlers } from "./sessionHandlers";
 import { setupDevHandlers } from "./setup";
@@ -23,7 +23,7 @@ export const browserMockHandlers = [
   ...catalogAdminMock.handlers,
   ...adminDevHandlers,
   ...devPeopleHandlers,
-  ...createCatalogMockHandlers(catalogAdminMock.getEntitlement),
+  ...createCatalogMockHandlers(catalogAdminMock.getEntitlement, saveCreatedRequest),
   ...requestsDevHandlers,
   ...createResourceCardDevHandlers({ getAdminEntitlement: catalogAdminMock.getEntitlement }),
   ...createAuditMockHandlers(),

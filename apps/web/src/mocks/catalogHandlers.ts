@@ -1,9 +1,12 @@
-import type {
-  AdminEntitlementDetail,
-  CatalogItem,
-  EntitlementHolder,
-  PersonDirectoryItem,
-  SystemSummaryRef,
+import {
+  type AdminEntitlementDetail,
+  type CatalogItem,
+  type CreateRequestItemInput,
+  type EntitlementHolder,
+  gitlabImportAccessLevelSchema,
+  type PersonDirectoryItem,
+  type RequestDetail,
+  type SystemSummaryRef,
 } from "@dopusk/contract";
 import {
   createCatalogDetail,
@@ -163,6 +166,9 @@ export const BASE_CATALOG_ITEMS: readonly CatalogItem[] = [
   createCatalogItem({
     id: 13,
     system: GITLAB_SYSTEM,
+    managedBy: "leads",
+    levels: ["developer"],
+    defaultLevel: "developer",
     code: "backend-developers",
     name: "Backend Developer",
     description: "Developer access to backend services group",
@@ -199,6 +205,8 @@ export const BASE_CATALOG_ITEMS: readonly CatalogItem[] = [
   createCatalogItem({
     id: 16,
     system: GITLAB_SYSTEM,
+    levels: ["maintainer"],
+    defaultLevel: "maintainer",
     code: "release-approvers",
     name: "Release Approver",
     description: "Approve protected release tags and deployments",
@@ -270,8 +278,29 @@ function enrichCatalogForPerson(item: CatalogItem, personId: number): CatalogIte
   };
 }
 
+function withCatalogAccessPolicy(
+  item: CatalogItem,
+  detail: AdminEntitlementDetail | undefined,
+): CatalogItem {
+  if (!detail || item.system.code !== detail.system.code) return item;
+  const { level, maxLevel } = detail.externalRef;
+  const ladder: readonly string[] = gitlabImportAccessLevelSchema.options;
+  const maxIndex = ladder.indexOf(maxLevel ?? "");
+  return {
+    ...item,
+    managedBy: detail.managedBy,
+    ...(item.system.code === "gitlab" && level !== undefined
+      ? {
+          defaultLevel: level,
+          levels: maxIndex < 0 ? [level] : ladder.slice(0, maxIndex + 1),
+        }
+      : {}),
+  };
+}
+
 export const createCatalogMockHandlers = (
   getAdminEntitlement: (id: number) => AdminEntitlementDetail | undefined,
+  saveCreatedRequest: (detail: RequestDetail) => RequestDetail,
 ) => [
   http.get("*/api/systems", () => {
     if (getMockScenario() !== "default") return undefined;
@@ -294,7 +323,10 @@ export const createCatalogMockHandlers = (
     const offset = Number.isInteger(cursorRaw) && cursorRaw >= 0 ? cursorRaw : 0;
 
     const filtered = BASE_CATALOG_ITEMS.map((item) =>
-      enrichCatalogForPerson(item, forPersonId),
+      enrichCatalogForPerson(
+        withCatalogAccessPolicy(item, getAdminEntitlement(item.id)),
+        forPersonId,
+      ),
     ).filter((item) => {
       if (systemFilter && item.system.code !== systemFilter) return false;
       if (queryFilter) {
@@ -322,7 +354,7 @@ export const createCatalogMockHandlers = (
     const adminDetail = getAdminEntitlement(id);
     return HttpResponse.json(
       createCatalogDetail({
-        ...found,
+        ...withCatalogAccessPolicy(found, adminDetail),
         holdersCount: found.holdersCount ?? 0,
         holdersVisible: true,
         ...(adminDetail && {
@@ -330,6 +362,9 @@ export const createCatalogMockHandlers = (
           details: adminDetail.details,
           applyState: adminDetail.applyState,
           lastApplyError: adminDetail.lastApplyError,
+          reconcileMode: adminDetail.reconcileMode,
+          effectiveMode: adminDetail.effectiveMode,
+          ceiling: adminDetail.ceiling,
         }),
       }),
     );
@@ -420,7 +455,7 @@ export const createCatalogMockHandlers = (
     const body = (await request.json().catch(() => ({}))) as {
       beneficiaryId?: number;
       justification?: string;
-      items?: Array<{ entitlementId: number; requestedUntil?: string; perpetual?: boolean }>;
+      items?: CreateRequestItemInput[];
     };
 
     const items = Array.isArray(body.items) ? body.items : [];
@@ -444,7 +479,21 @@ export const createCatalogMockHandlers = (
           { status: 409 },
         );
       }
-      const entitlement = BASE_CATALOG_ITEMS.find((e) => e.id === item.entitlementId);
+      const base = BASE_CATALOG_ITEMS.find((e) => e.id === item.entitlementId);
+      const entitlement = base && withCatalogAccessPolicy(base, getAdminEntitlement(base.id));
+      if (item.level !== undefined && !entitlement?.levels?.includes(item.level)) {
+        return HttpResponse.json(
+          {
+            code: "validation",
+            message: "Access level outside the allowed range",
+            details: {
+              reason: "level_not_allowed",
+              issues: [{ path: `items.${idx}.level`, message: "level_not_allowed" }],
+            },
+          },
+          { status: 422 },
+        );
+      }
       if (entitlement?.term.maxDays && item.requestedUntil) {
         const maxDate = new Date();
         maxDate.setDate(maxDate.getDate() + entitlement.term.maxDays + 1);
@@ -464,10 +513,11 @@ export const createCatalogMockHandlers = (
       }
     }
 
-    const requestItems = items.map((input, idx) => {
-      const ent = BASE_CATALOG_ITEMS.find((e) => e.id === input.entitlementId);
+    const requestItems = items.map((input) => {
+      const base = BASE_CATALOG_ITEMS.find((e) => e.id === input.entitlementId);
+      const ent = base && withCatalogAccessPolicy(base, getAdminEntitlement(base.id));
       return createRequestItemDetail({
-        id: 501 + idx,
+        level: input.level ?? ent?.defaultLevel,
         requestedUntil: input.perpetual ? undefined : input.requestedUntil,
         entitlement: ent
           ? {
@@ -483,13 +533,14 @@ export const createCatalogMockHandlers = (
     });
 
     return HttpResponse.json(
-      createRequestDetail({
-        id: 214,
-        author: createPersonSummary(),
-        beneficiary,
-        justification: typeof body.justification === "string" ? body.justification : "",
-        items: requestItems,
-      }),
+      saveCreatedRequest(
+        createRequestDetail({
+          author: createPersonSummary(),
+          beneficiary,
+          justification: typeof body.justification === "string" ? body.justification : "",
+          items: requestItems,
+        }),
+      ),
       { status: 201 },
     );
   }),

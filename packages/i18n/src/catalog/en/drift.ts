@@ -43,6 +43,7 @@ export const drift = {
   "drift.filterSystemAria": "Filter by system",
   "drift.filterAllSystems": "All systems",
   "drift.filterKindAria": "Filter by drift kind",
+  "drift.filterAllManagement": "Any management mode",
   "drift.filterAllKinds": "All",
   "drift.filterExtra": "Extra",
   "drift.filterMissing": "Missing",

@@ -18,7 +18,7 @@ import { useCallback, useMemo } from "react";
 import { ApiError, getErrorDisplay } from "../../lib/errors";
 import { useI18n } from "../../lib/i18n";
 import { driftListQueryOptions } from "../../services";
-import { getNextRunText, getObjectDriftText } from "../drift/driftHelpers";
+import { getDriftLevelText, getNextRunText, getObjectDriftText } from "../drift/driftHelpers";
 import { TableMeta } from "../lists/TableMeta";
 import { BlockErrorState } from "../shell/StateScreens";
 
@@ -50,12 +50,7 @@ export function DriftTab({ entitlementId, isAdmin }: DriftTabProps) {
       const object = item.kind === "object";
       const details = object
         ? getObjectDriftText(item, locale)
-        : item.level
-          ? getReasonText(locale, "drift", "level_differs", {
-              actual: item.level.actual,
-              expected: item.level.expected,
-            })
-          : undefined;
+        : getDriftLevelText(item, locale, t);
       const status = item.lastError
         ? getReasonText(locale, "connector", item.lastError)
         : item.effectiveMode === "observe"

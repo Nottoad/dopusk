@@ -37,6 +37,7 @@ import {
   renderEntitlementState,
 } from "../catalog-admin/CatalogAdminShared";
 import { getConnectorActionHint } from "../drift/driftHelpers";
+import { accessLevelLabel } from "../request-form/accessLevel";
 import { BlockErrorState } from "../shell/StateScreens";
 import { useJobPoll } from "../tasks/useJobPoll";
 
@@ -134,6 +135,7 @@ export function ResourceSidebar({
         : null
       : effectiveApplyState && getApplyStateHint(effectiveApplyState, detail.system.name, t);
   const effectiveMode = detail.effectiveMode ?? detail.reconcileMode;
+  const maxLevel = detail.levels?.at(-1);
 
   const handleLifecycleConfirm = () => {
     if (!lifecycleConfirm || !adminDetail) return;
@@ -236,6 +238,22 @@ export function ResourceSidebar({
                   ? t("catalogAdmin.form.approvalsTwo")
                   : t("catalogAdmin.form.approvalsOne")}
               </dd>
+            </div>
+            {detail.defaultLevel && maxLevel ? (
+              <>
+                <div>
+                  <dt>{t("common.defaultAccessLevel")}</dt>
+                  <dd>{accessLevelLabel(detail.defaultLevel, t)}</dd>
+                </div>
+                <div>
+                  <dt>{t("common.maxAccessLevel")}</dt>
+                  <dd>{accessLevelLabel(maxLevel, t)}</dd>
+                </div>
+              </>
+            ) : null}
+            <div>
+              <dt>{t("common.managedBy")}</dt>
+              <dd>{t(`common.managedBy.${detail.managedBy}`)}</dd>
             </div>
             <div>
               <dt>{t("resourceCard.sidebar.duration")}</dt>

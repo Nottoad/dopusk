@@ -95,6 +95,8 @@ function createInitialDriftItems(): DriftItem[] {
     createDriftItem({
       id: 402,
       kind: "extra",
+      managedBy: "leads",
+      actualLevel: "developer",
       entitlement: {
         id: 14,
         code: "backend-developers",
@@ -502,12 +504,14 @@ export function createDriftDevHandlers(): HttpHandler[] {
       const url = new URL(request.url);
       const system = url.searchParams.get("system");
       const kind = url.searchParams.get("kind");
+      const managedBy = url.searchParams.get("managedBy");
       const entitlement = url.searchParams.get("entitlement");
       const openParam = url.searchParams.get("open");
 
       const items = driftItems.filter((item) => {
         if (system && item.entitlement.system.code !== system) return false;
         if (kind && item.kind !== kind) return false;
+        if (managedBy && item.managedBy !== managedBy) return false;
         if (entitlement && String(item.entitlement.id) !== entitlement) return false;
         if (openParam === "true" && item.resolution) return false;
         if (openParam === "false" && !item.resolution) return false;

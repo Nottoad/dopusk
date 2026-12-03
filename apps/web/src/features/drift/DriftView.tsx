@@ -10,6 +10,7 @@ import {
   Banner,
   Button,
   EmptyState,
+  FilterSelect,
   PageHead,
   Panel,
   PanelBody,
@@ -120,9 +121,10 @@ export function DriftView({ filters, onFiltersChange }: DriftViewProps) {
       open: true,
       system: filters.system || undefined,
       kind: filters.kind || undefined,
+      managedBy: filters.managedBy,
       entitlement: filters.entitlement,
     }),
-    [filters.entitlement, filters.kind, filters.system],
+    [filters.entitlement, filters.kind, filters.managedBy, filters.system],
   );
 
   const closedApiQuery: DriftListQuery = useMemo(
@@ -130,9 +132,10 @@ export function DriftView({ filters, onFiltersChange }: DriftViewProps) {
       open: false,
       system: filters.system || undefined,
       kind: filters.kind || undefined,
+      managedBy: filters.managedBy,
       entitlement: filters.entitlement,
     }),
-    [filters.entitlement, filters.kind, filters.system],
+    [filters.entitlement, filters.kind, filters.managedBy, filters.system],
   );
 
   const runsApiQuery: ReconcileRunsQuery = useMemo(
@@ -366,7 +369,7 @@ export function DriftView({ filters, onFiltersChange }: DriftViewProps) {
 
   const hasActiveFilters = Boolean(
     filters.system ||
-      (filters.tab !== "runs" && filters.kind) ||
+      (filters.tab !== "runs" && (filters.kind || filters.managedBy)) ||
       filters.entitlement ||
       normalizedQuery.length > 0,
   );
@@ -518,6 +521,7 @@ export function DriftView({ filters, onFiltersChange }: DriftViewProps) {
                 ...filters,
                 tab: nextTab,
                 kind: nextTab === "runs" ? undefined : filters.kind,
+                managedBy: nextTab === "runs" ? undefined : filters.managedBy,
               })
             }
             items={[
@@ -601,6 +605,21 @@ export function DriftView({ filters, onFiltersChange }: DriftViewProps) {
                 { value: "extra", label: t("drift.filterExtra") },
                 { value: "missing", label: t("drift.filterMissing") },
                 { value: "object", label: t("drift.filterObject") },
+              ]}
+            />
+          ) : null}
+
+          {filters.tab !== "runs" ? (
+            <FilterSelect
+              ariaLabel={t("common.managedBy")}
+              value={filters.managedBy ?? ""}
+              onValueChange={(managedBy) =>
+                onFiltersChange({ ...filters, managedBy: managedBy || undefined })
+              }
+              options={[
+                { value: "", label: t("drift.filterAllManagement") },
+                { value: "dopusk", label: t("common.managedBy.dopusk") },
+                { value: "leads", label: t("common.managedBy.leads") },
               ]}
             />
           ) : null}

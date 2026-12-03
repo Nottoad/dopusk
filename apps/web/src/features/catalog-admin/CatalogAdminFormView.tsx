@@ -4,7 +4,8 @@ import {
   approvalClassSchema,
   type ConnectorErrorReason,
   type ExternalRef,
-  gitlabImportAccessLevelSchema,
+  type ManagedBy,
+  managedBySchema,
   type OwnerPerson,
   type PersonDirectoryItem,
   type ReconcileMode,
@@ -61,13 +62,13 @@ import { getConnectorActionHint } from "../drift/driftHelpers";
 import { BlockErrorState, NoAccessState, NotFoundState } from "../shell/StateScreens";
 import { SnapshotData } from "../snapshot/SnapshotData";
 import { useJobPoll } from "../tasks/useJobPoll";
+import { GitLabLevelFields, ReconciliationFields } from "./CatalogAccessFields";
 import {
   countRemovedKeycloakRoles,
   ENTITLEMENT_APPLY_WAIT_LIMITS,
   extractKeycloakRoles,
   getApplyStateHint,
   getMembershipFields,
-  getModeLabel,
   isApplyPending,
   isEntitlementApplyPending,
   renderApplyState,
@@ -98,6 +99,8 @@ interface ResourceFormValues {
   realmRoles: string[];
   clientRoles: Record<string, string[]>;
   gitlabLevel: string;
+  gitlabMaxLevel: string;
+  managedBy: ManagedBy;
   memberRole: string;
   reconcileMode: ReconcileMode;
 }
@@ -139,6 +142,8 @@ function buildInitialValues(
       realmRoles: [],
       clientRoles: {},
       gitlabLevel: "developer",
+      gitlabMaxLevel: "",
+      managedBy: "dopusk",
       memberRole: "MEMBER",
       reconcileMode: "observe",
     };
@@ -168,6 +173,8 @@ function buildInitialValues(
     realmRoles: kcRoles.realmRoles,
     clientRoles: kcRoles.clientRoles,
     gitlabLevel: level,
+    gitlabMaxLevel: detail.externalRef.maxLevel ?? "",
+    managedBy: detail.managedBy,
     memberRole: detail.externalRef.memberRole === "MANAGER" ? "MANAGER" : "MEMBER",
     reconcileMode: detail.reconcileMode,
   };
@@ -311,6 +318,8 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
           realmRoles: z.array(z.string()),
           clientRoles: z.record(z.string(), z.array(z.string())),
           gitlabLevel: z.string(),
+          gitlabMaxLevel: z.string(),
+          managedBy: managedBySchema,
           memberRole: z.enum(["MEMBER", "MANAGER"]),
           reconcileMode: reconcileModeSchema,
         })
@@ -368,11 +377,10 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
       };
     }
     if (systemType === "gitlab") {
-      const maxLevel = detail?.externalRef.maxLevel;
       return {
         object: values.externalObject.trim(),
         level: values.gitlabLevel,
-        ...(maxLevel !== undefined ? { maxLevel } : {}),
+        maxLevel: values.gitlabMaxLevel || undefined,
       };
     }
     return {
@@ -435,6 +443,7 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
           maxTermDays,
           approvalsRequired,
           isRequestable: values.isRequestable,
+          managedBy: values.managedBy,
           reconcileMode: values.reconcileMode,
         });
 
@@ -470,6 +479,7 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
           maxTermDays: values.termPolicy === "fixed" ? maxTermDays : null,
           approvalsRequired: approvalsRequired ?? null,
           isRequestable: values.isRequestable,
+          managedBy: values.managedBy,
           reconcileMode: values.reconcileMode,
           revision: detail.revision,
           ...(flags.removeRoles ? { confirm: true } : {}),
@@ -1258,17 +1268,20 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
                   ) : null}
                   {systemType === "gitlab" ? (
                     <form.Field name="gitlabLevel">
-                      {(field) => (
-                        <SelectField
-                          id="catalog-admin-gitlab-level"
-                          label={t("catalogAdmin.form.gitlabAccessLevel")}
-                          value={field.state.value}
-                          options={gitlabImportAccessLevelSchema.options.map((value) => ({
-                            value,
-                            label: t(`catalogImport.accessLevel.${value}`),
-                          }))}
-                          onValueChange={field.handleChange}
-                        />
+                      {(level) => (
+                        <form.Field name="gitlabMaxLevel">
+                          {(maxLevel) => (
+                            <GitLabLevelFields
+                              idPrefix="catalog-admin"
+                              level={level.state.value}
+                              maxLevel={maxLevel.state.value}
+                              onLevelChange={level.handleChange}
+                              onMaxLevelChange={maxLevel.handleChange}
+                              levelError={serverFieldErrors["externalRef.level"]}
+                              maxLevelError={serverFieldErrors["externalRef.maxLevel"]}
+                            />
+                          )}
+                        </form.Field>
                       )}
                     </form.Field>
                   ) : null}
@@ -1309,36 +1322,29 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
           <Panel>
             <PanelHeader title={t("catalogAdmin.form.sectionReconcile")} />
             <PanelBody pad>
-              <form.Field name="reconcileMode">
-                {(field) => (
-                  <div className="col gap-ui-8">
-                    <span className="lab">{t("catalogAdmin.form.reconcileMode")}</span>
-                    <PillGroup
-                      label={t("catalogAdmin.form.reconcileMode")}
-                      value={field.state.value}
-                      onValueChange={(nextMode) => {
-                        field.handleChange(nextMode);
-                        setConfirmFlags((prev) => ({ ...prev, enforce: false }));
-                      }}
-                      options={[
-                        { value: "off", label: t("catalogAdmin.mode.off") },
-                        { value: "observe", label: t("catalogAdmin.mode.observe") },
-                        { value: "enforce", label: t("catalogAdmin.mode.enforce") },
-                      ]}
-                    />
-                    <span className="hint">
-                      {t("catalogAdmin.form.systemCeiling", {
-                        system: selectedSystem?.name ?? effectiveSystemCode,
-                        mode: getModeLabel(systemCeiling, t),
-                      })}
-                    </span>
-                    {field.state.value === "observe" ? (
-                      <span className="hint">{t("resourceCard.sidebar.modeHint.observe")}</span>
-                    ) : null}
-                    {field.state.value === "enforce" ? (
-                      <span className="hint">{t("catalogAdmin.form.enforceHint")}</span>
-                    ) : null}
-                  </div>
+              <form.Field name="managedBy">
+                {(managedBy) => (
+                  <form.Field name="reconcileMode">
+                    {(mode) => (
+                      <ReconciliationFields
+                        managedBy={managedBy.state.value}
+                        mode={mode.state.value}
+                        systemName={selectedSystem?.name ?? effectiveSystemCode}
+                        systemCeiling={systemCeiling}
+                        onManagedByChange={(value) => {
+                          managedBy.handleChange(value);
+                          if (value === "leads" && mode.state.value === "enforce") {
+                            mode.handleChange("observe");
+                            setConfirmFlags((prev) => ({ ...prev, enforce: false }));
+                          }
+                        }}
+                        onModeChange={(value) => {
+                          mode.handleChange(value);
+                          setConfirmFlags((prev) => ({ ...prev, enforce: false }));
+                        }}
+                      />
+                    )}
+                  </form.Field>
                 )}
               </form.Field>
             </PanelBody>

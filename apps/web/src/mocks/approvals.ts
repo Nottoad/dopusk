@@ -91,6 +91,7 @@ function createInitialQueue(): ApprovalQueueItem[] {
     }),
     createApprovalQueueItem({
       itemId: 502,
+      level: "maintainer",
       requestId: 214,
       requestCreatedAt: twoDaysAgo,
       justification: "Need dashboard and repo access for incident triage",
@@ -227,6 +228,7 @@ function createInitialDecided(): DecidedApprovalItem[] {
     createDecidedApprovalItem({
       item: createApprovalQueueItem({
         itemId: 491,
+        level: "developer",
         requestId: 209,
         requestCreatedAt: hoursAgoIso(8),
         justification: "Release hotfix verification",
