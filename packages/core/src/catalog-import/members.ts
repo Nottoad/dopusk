@@ -391,11 +391,11 @@ async function loadPlans(
         orphan("external_member");
         continue;
       }
-      if (attrs.enabled === false) {
+      if (attrs.enabled === false || (email === null && account?.disabled_at != null)) {
         orphan("disabled");
         continue;
       }
-      if (rules.linkedAccountsOnly ? personId === null : email === null) {
+      if (personId === null && (rules.linkedAccountsOnly || email === null)) {
         orphan("no_email");
         continue;
       }
