@@ -1,5 +1,7 @@
 import type { Messages } from "./types.ts";
 
+const publicStatistics = { label: "Public statistics", href: "https://telemetry.dopusk.dev/" };
+
 export const en = {
   locale: "en",
   path: "/",
@@ -221,7 +223,10 @@ export const en = {
       "`api` and `worker` communicate only through PostgreSQL.",
       "Only `worker` reaches external systems and holds connector secrets; the database holds none.",
       "State change, audit entry and outbox job commit in one transaction.",
-      "By default, `worker` sends one anonymous usage report a day with the version and size ranges. Turn it off in Settings or with `DOPUSK_TELEMETRY=off`.",
+      {
+        text: "By default, `worker` sends one anonymous usage report a day with the version and size ranges. Turn it off in Settings or with `DOPUSK_TELEMETRY=off`.",
+        link: publicStatistics,
+      },
     ],
     link: { label: "Read the architecture guide", path: "docs/ARCHITECTURE.md" },
   },
@@ -319,6 +324,7 @@ export const en = {
           { label: "Administrator guide", path: "docs/ADMIN.md" },
           { label: "Installation", path: "docs/INSTALL.md" },
           { label: "Usage reports", path: "docs/TELEMETRY.md" },
+          publicStatistics,
           { label: "Adoption", path: "docs/ADOPTION.md" },
           { label: "Runbooks", path: "docs/runbooks/" },
         ],
