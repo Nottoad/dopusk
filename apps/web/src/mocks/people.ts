@@ -16,6 +16,7 @@ import {
 import { HttpResponse, http } from "msw";
 import { getMockScenario } from "./controller";
 import { getDemoPersonById, matchesMockPersonSearch, withDemoDirectory } from "./demoPeople";
+import { getMockGrantLevelChange } from "./requestsHandlers";
 
 const grafanaSystem = createSystemSummaryRef({
   code: "grafana",
@@ -351,7 +352,7 @@ function buildMockPersonCard(item: PersonDirectoryItem): PersonCard {
       ? []
       : [
           createPersonGrant({
-            id: 110 + item.id,
+            id: item.id === PERSON_7.id ? 204 : 110 + item.id,
             entitlement: {
               id: 11,
               code: "gitlab-core",
@@ -359,6 +360,7 @@ function buildMockPersonCard(item: PersonDirectoryItem): PersonCard {
               system: gitlabSystem,
             },
             status: "active",
+            level: item.id === PERSON_7.id ? "maintainer" : "developer",
             origin: item.kind === "service" ? "bootstrap" : "request",
             validFrom: "2026-10-15T10:00:00Z",
             expiresAt: item.kind === "guest" ? "2026-12-10T00:00:00Z" : undefined,
@@ -467,6 +469,13 @@ function buildMockPersonCard(item: PersonDirectoryItem): PersonCard {
 }
 
 const statefulCards = new Map<number, PersonCard>();
+
+export function getLoadedPersonGrant(id: number) {
+  for (const card of statefulCards.values()) {
+    const grant = card.grants.find((item) => item.id === id);
+    if (grant) return { grant, person: card.person };
+  }
+}
 const offboardPollStep = new Map<number, number>();
 const revokingGrantPolls = new Map<number, number>();
 let nextOffboardRequestId = 310;
@@ -676,7 +685,14 @@ export const devPeopleHandlers = [
       return HttpResponse.json(createErrorEnvelope("not_found"), { status: 404 });
     }
 
-    const updated = advanceStatefulCard(id, card);
+    const state = advanceStatefulCard(id, card);
+    const updated = {
+      ...state,
+      grants: state.grants.map((grant) => ({
+        ...grant,
+        level: getMockGrantLevelChange(grant.id).level ?? grant.level,
+      })),
+    };
     const admin = isMockAdmin();
     if (admin) {
       return HttpResponse.json(updated);

@@ -198,7 +198,10 @@ function createInitialEntitlements(): AdminEntitlementDetail[] {
         level: "maintainer",
         maxLevel: "maintainer",
       },
-      owners: [...(SYSTEM_INHERITED_OWNERS.gitlab ?? [])],
+      owners: [
+        ...(SYSTEM_INHERITED_OWNERS.gitlab ?? []),
+        createOwnerPerson({ id: 7, login: "maria.orlova", fullName: "Maria Orlova" }),
+      ],
       term: { perpetual: false, defaultDays: 30, maxDays: 90 },
       termPolicy: "fixed",
       defaultTermDays: 30,

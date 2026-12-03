@@ -24,6 +24,9 @@ import {
 } from "@dopusk/contract/testing";
 import { HttpResponse, http } from "msw";
 import { getMockScenario } from "./controller";
+import { submitMockGrantLevel } from "./grantLevels";
+import { getLoadedPersonGrant } from "./people";
+import { getMockGrantLevelChange } from "./requestsHandlers";
 import { getMockActor } from "./sessionHandlers";
 
 const INITIAL_CATALOG_DETAILS: Record<number, CatalogDetail> = {
@@ -221,8 +224,9 @@ const INITIAL_HOLDERS_BY_ENTITLEMENT: Record<number, EntitlementHolder[]> = {
   11: [
     createEntitlementHolder({
       grantId: 204,
+      level: "maintainer",
       person: createPersonSummary({
-        id: 6,
+        id: 7,
         login: "maria.orlova",
         fullName: "Maria Orlova",
         title: "Frontend Developer",
@@ -235,6 +239,7 @@ const INITIAL_HOLDERS_BY_ENTITLEMENT: Record<number, EntitlementHolder[]> = {
     }),
     createEntitlementHolder({
       grantId: 205,
+      level: "maintainer",
       person: createPersonSummary({
         id: 3,
         login: "anna.smirnova",
@@ -247,6 +252,24 @@ const INITIAL_HOLDERS_BY_ENTITLEMENT: Record<number, EntitlementHolder[]> = {
       expiresAt: undefined,
       status: "revoking",
       lastRevokeError: "system_denied",
+    }),
+    createEntitlementHolder({
+      grantId: 112,
+      level: "developer",
+      person: createSecondPersonSummary(),
+      validFrom: "2026-10-15T10:00:00Z",
+      expiresAt: undefined,
+    }),
+    createEntitlementHolder({
+      grantId: 118,
+      level: "developer",
+      person: createPersonSummary({
+        id: 8,
+        login: "dmitry.volkov",
+        fullName: "Dmitry Volkov",
+      }),
+      validFrom: "2026-10-15T10:00:00Z",
+      expiresAt: undefined,
     }),
   ],
   12: [],
@@ -444,13 +467,40 @@ export function createResourceCardDevHandlers(options?: ResourceCardDevHandlersO
       const limit = Number.isInteger(limitRaw) && limitRaw > 0 ? Math.min(100, limitRaw) : 50;
       const cursorRaw = Number(sp.get("cursor") ?? "0");
       const offset = Number.isInteger(cursorRaw) && cursorRaw >= 0 ? cursorRaw : 0;
-      const slice = items.slice(offset, offset + limit);
+      const slice = items.slice(offset, offset + limit).map((holder) => ({
+        ...holder,
+        level: getMockGrantLevelChange(holder.grantId).level ?? holder.level,
+      }));
       const nextCursor =
         offset + slice.length < items.length ? String(offset + slice.length) : null;
       return HttpResponse.json({
         items: slice,
         nextCursor,
       });
+    }),
+
+    http.post("*/api/grants/:id/level", ({ params, request }) => {
+      if (getMockScenario() !== "default") return undefined;
+      const id = Number(params.id);
+      for (const [entitlementId, holders] of Object.entries(holdersByEntitlement)) {
+        const holder = holders.find((candidate) => candidate.grantId === id);
+        if (holder) {
+          return submitMockGrantLevel(
+            request,
+            { ...holder, id },
+            options?.getAdminEntitlement?.(Number(entitlementId)),
+            holder.person,
+          );
+        }
+      }
+      const entry = getLoadedPersonGrant(id);
+      if (entry) {
+        const entitlement = options?.getAdminEntitlement?.(entry.grant.entitlement.id);
+        if (entitlement?.externalRef.level) {
+          return submitMockGrantLevel(request, entry.grant, entitlement, entry.person);
+        }
+      }
+      return undefined;
     }),
 
     http.post("*/api/grants/:id/revoke", async ({ params, request }) => {

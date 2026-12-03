@@ -1123,6 +1123,9 @@ export function RequestDetailView({ requestId }: RequestDetailViewProps) {
                           {item.kind === "extension" ? (
                             <Tag>{t("requests.typeExtension")}</Tag>
                           ) : null}
+                          {item.kind === "level" ? (
+                            <Tag>{t("requests.typeLevelChange")}</Tag>
+                          ) : null}
                         </div>
 
                         <div className="request-item-meta sm mu">

@@ -40,6 +40,7 @@ import { useInfiniteList } from "../lists/useInfiniteList";
 import { accessLevelLabel } from "../request-form/accessLevel";
 import { RetryRevokeButton } from "../resource-card/RetryRevokeButton";
 import { BlockErrorState, LostConnectionBanner } from "../shell/StateScreens";
+import { ChangeGrantLevelDialog } from "./ChangeGrantLevelDialog";
 import { ExtendGrantDialog } from "./ExtendGrantDialog";
 import { GiveUpGrantDialog } from "./GiveUpGrantDialog";
 import {
@@ -148,6 +149,7 @@ export function MyAccessView({
 
   const [extendTargetGrants, setExtendTargetGrants] = useState<readonly MyGrant[]>([]);
   const [extendDialogOpen, setExtendDialogOpen] = useState(false);
+  const [levelTarget, setLevelTarget] = useState<MyGrant | null>(null);
   const [giveUpGrant, setGiveUpGrant] = useState<MyGrant | null>(null);
 
   const serverTimeMs = parseServerTimeMs(
@@ -457,6 +459,11 @@ export function MyAccessView({
             {isGrantEligibleForExtendButton(grant, serverTimeMs) ? (
               <Button variant="secondary" size="sm" onClick={() => openExtendDialog([grant])}>
                 {t("common.extend")}
+              </Button>
+            ) : null}
+            {grant.canChangeLevel ? (
+              <Button variant="secondary" size="sm" onClick={() => setLevelTarget(grant)}>
+                {t("myAccess.level.action")}
               </Button>
             ) : null}
             <PopoverMenu
@@ -1052,6 +1059,14 @@ export function MyAccessView({
         effectiveSettings={effectiveSettingsQuery.data}
         onOpenChange={handleExtendOpenChange}
       />
+
+      {levelTarget ? (
+        <ChangeGrantLevelDialog
+          key={levelTarget.id}
+          grant={levelTarget}
+          onClose={() => setLevelTarget(null)}
+        />
+      ) : null}
 
       <GiveUpGrantDialog
         grant={giveUpGrant}

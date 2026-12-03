@@ -1,4 +1,9 @@
-import type { CatalogDetail, MyGrant, RequestDetail } from "@dopusk/contract";
+import type {
+  AdminEntitlementDetail,
+  CatalogDetail,
+  MyGrant,
+  RequestDetail,
+} from "@dopusk/contract";
 import {
   createCatalogDetail,
   createGitLabSystemRef,
@@ -11,6 +16,9 @@ import {
 } from "@dopusk/contract/testing";
 import { HttpResponse, http } from "msw";
 import { getMockScenario } from "./controller";
+import { submitMockGrantLevel } from "./grantLevels";
+import { getMockGrantLevelChange } from "./requestsHandlers";
+import { getMockActor } from "./sessionHandlers";
 
 const INITIAL_ACTIVE_GRANTS: readonly MyGrant[] = [
   {
@@ -53,7 +61,7 @@ const INITIAL_ACTIVE_GRANTS: readonly MyGrant[] = [
     approvedBy: [createSecondPersonSummary()],
     origin: "request",
     canExtend: true,
-    canChangeLevel: false,
+    canChangeLevel: true,
   },
   {
     id: 103,
@@ -298,7 +306,9 @@ const INITIAL_HISTORY_GRANTS: readonly MyGrant[] = [
   }),
 ];
 
-export function createMyAccessMockHandlers() {
+export function createMyAccessMockHandlers(
+  getEntitlement: (id: number) => AdminEntitlementDetail | undefined,
+) {
   let activeGrants: MyGrant[] = INITIAL_ACTIVE_GRANTS.map((g) => ({ ...g }));
   let historyGrants: MyGrant[] = INITIAL_HISTORY_GRANTS.map((g) => ({ ...g }));
   const createdRequests = new Map<number, RequestDetail>();
@@ -315,13 +325,45 @@ export function createMyAccessMockHandlers() {
       const limit = Number.isInteger(limitRaw) && limitRaw > 0 ? Math.min(100, limitRaw) : 50;
       const cursorRaw = Number(sp.get("cursor") ?? "0");
       const offset = Number.isInteger(cursorRaw) && cursorRaw >= 0 ? cursorRaw : 0;
-      const slice = all.slice(offset, offset + limit);
+      const slice = all.slice(offset, offset + limit).map((grant) => {
+        if (isHistory) return grant;
+        const { level, pending } = getMockGrantLevelChange(grant.id);
+        return {
+          ...grant,
+          level: level ?? grant.level,
+          canChangeLevel:
+            grant.canChangeLevel &&
+            grant.status === "active" &&
+            !pending &&
+            grant.pendingExtensionItemId === undefined,
+          canExtend: grant.canExtend && !pending,
+          pendingLevelItemId: pending?.itemId,
+          pendingLevelRequestId: pending?.requestId,
+        };
+      });
       const nextCursor = offset + slice.length < all.length ? String(offset + slice.length) : null;
       return HttpResponse.json({
         items: slice,
         nextCursor,
         serverTime: MOCK_NOW,
       });
+    }),
+
+    http.post("*/api/grants/:id/level", ({ params, request }) => {
+      if (getMockScenario() !== "default") return undefined;
+      const grant = activeGrants.find((item) => item.id === Number(params.id));
+      if (!grant) {
+        return HttpResponse.json(
+          { code: "not_found", message: "Grant not found" },
+          { status: 404 },
+        );
+      }
+      return submitMockGrantLevel(
+        request,
+        grant,
+        getEntitlement(grant.entitlement.id),
+        getMockActor().person,
+      );
     }),
 
     http.post("*/api/grants/:id/extend", async ({ params, request }) => {

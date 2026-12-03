@@ -29,7 +29,7 @@ export const browserMockHandlers = [
   ...createResourceCardDevHandlers({ getAdminEntitlement: catalogAdminMock.getEntitlement }),
   ...createAuditMockHandlers(),
   ...createMetricsMockHandlers(),
-  ...createMyAccessMockHandlers(),
+  ...createMyAccessMockHandlers(catalogAdminMock.getEntitlement),
   ...sessionDevHandlers,
   ...setupDevHandlers,
   ...usersStatefulHandlers,

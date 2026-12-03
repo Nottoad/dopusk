@@ -157,6 +157,7 @@ export const entitlementHoldersQuerySchema = listQuerySchema;
 const entitlementHolderSchema = z.object({
   person: personSummarySchema,
   grantId: positiveIdSchema,
+  level: accessLevelSchema.optional(),
   origin: grantOriginSchema,
   validFrom: isoDatetimeSchema,
   expiresAt: isoDatetimeSchema.optional(),

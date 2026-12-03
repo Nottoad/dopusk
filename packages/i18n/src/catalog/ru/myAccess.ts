@@ -1,6 +1,21 @@
 export const myAccess = {
   // Мои доступы (/)
   "myAccess.title": "Мои доступы",
+  "myAccess.level.action": "Сменить уровень",
+  "myAccess.level.title": "Сменить уровень доступа «{resource}»",
+  "myAccess.level.forPerson": "Держатель доступа: {name}",
+  "myAccess.level.choose": "Выберите уровень",
+  "myAccess.level.current": "{level} (текущий)",
+  "myAccess.level.justificationRequired": "Укажите причину смены уровня.",
+  "myAccess.level.justificationOptional": "Необязательно",
+  "myAccess.level.directHint": "Понижение применится без согласования.",
+  "myAccess.level.approvalHint":
+    "Текущий уровень сохранится до\u00a0согласования и\u00a0применения изменения.",
+  "myAccess.level.lower": "Понизить уровень",
+  "myAccess.level.sendForApproval": "Отправить на\u00a0согласование",
+  "myAccess.level.unavailable": "Для этого доступа нет других доступных уровней.",
+  "myAccess.level.sent": "Смена уровня отправлена на\u00a0согласование",
+  "myAccess.level.queued": "Смена уровня поставлена в\u00a0очередь",
   "myAccess.lead": "Ваши действующие доступы со\u00a0сроками действия и\u00a0продлением.",
   "myAccess.summary.unit": "действуют",
   "myAccess.summary.aria": "Сводка действующих доступов",

@@ -354,6 +354,7 @@ async function loadPersonGrants(
       "access_grant.entitlement_id",
       "access_grant.request_item_id",
       "access_grant.status",
+      "access_grant.level",
       "access_grant.origin",
       "access_grant.valid_from",
       "access_grant.expires_at",
@@ -403,6 +404,7 @@ async function loadPersonGrants(
       system: toSystemRef(row),
     },
     status: row.status as GrantStatus,
+    ...(row.level !== null ? { level: row.level } : {}),
     ...(revokeErrors.has(row.id) ? { lastRevokeError: revokeErrors.get(row.id) } : {}),
     origin: row.origin as GrantOrigin,
     validFrom: row.valid_from.toISOString(),
@@ -845,6 +847,7 @@ export async function listEntitlementHolders(
     .innerJoin("person", "person.id", "access_grant.person_id")
     .select([
       "access_grant.id as grant_id",
+      "access_grant.level",
       "access_grant.origin",
       "access_grant.valid_from",
       "access_grant.expires_at",
@@ -877,6 +880,7 @@ export async function listEntitlementHolders(
   const items: EntitlementHolder[] = page.map((row) => ({
     person: toPersonSummary(row),
     grantId: Number(row.grant_id),
+    ...(row.level !== null ? { level: row.level } : {}),
     origin: row.origin as GrantOrigin,
     validFrom: row.valid_from.toISOString(),
     ...(row.expires_at !== null ? { expiresAt: row.expires_at.toISOString() } : {}),
