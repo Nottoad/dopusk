@@ -541,7 +541,7 @@ describe("@dopusk/web infinite lists pagination (#61)", () => {
         }),
       ),
     );
-    renderRoute(view === "catalog" ? "/admin/catalog" : "/");
+    renderRoute(view === "catalog" ? "/admin/catalog" : "/access");
     await screen.findByText(view === "catalog" ? "Catalog Summary Item" : "Access Summary Item");
     expect(document.querySelector(".summary .sleg")).toBeNull();
   });
