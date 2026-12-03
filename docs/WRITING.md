@@ -208,6 +208,8 @@ Prefixed by operation outcome: `Not granted`, `Not revoked`, `Not applied`, `Acc
 | `email_mismatch` | account with this login has a different email | Check the login and the email |
 | `mail_not_configured` | email is not set up in the sign-in system | Set up email delivery, then retry |
 | `system_unavailable` | the system is unavailable | Retry later |
+| `ssh_grant_inactive` | the selected SSH access is no longer active | Select active SSH access and try again |
+| `ssh_key_unsupported` | this SSH public key cannot be used | Choose a supported SSH public key and try again |
 | `unknown` | cause not identified | See the audit log for details |
 
 A connection check (`GET /api/admin/systems`, `lastCheck`) reports a failed check with the same failure codes in `error.code` and adds two closed lists that the panel shows by code: the permissions the service account lacks (`missingPermissions[]`, keys `reason.checkPermission.<code>`) and the notices of the check (`warnings[]`, keys `reason.checkWarning.<code>`), also present on a passed check. The check carries no free text. A warning code outside the list below is dropped when a stored check is read.
