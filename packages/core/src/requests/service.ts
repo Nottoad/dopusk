@@ -1,4 +1,4 @@
-import { systemClock } from "@dopusk/config";
+import { type AppConfig, systemClock } from "@dopusk/config";
 import type {
   AdminSettings,
   CancelCommentBody,
@@ -36,6 +36,7 @@ import {
 import { resolveRequestedLevel } from "../catalog/levels";
 import { toTerm } from "../catalog/service";
 import type { Clock } from "../clock";
+import { findSystemConnection } from "../connector-schemas";
 import { AppError, type ValidationIssue } from "../errors";
 import type { OutboxService, WorkerScheduleRegistration } from "../outbox";
 import { getEffectiveSettings, getSettings } from "../settings";
@@ -60,6 +61,7 @@ import {
 import { buildRequestDetail, stepsTotalOf } from "./read";
 
 export interface RequestOptions {
+  config?: Pick<AppConfig, "systems">;
   clock?: Clock;
   correlationId?: string;
   logger?: AuditLogger;
@@ -75,7 +77,7 @@ const AUTO_CANCEL_ACTOR: Actor = { kind: "system", login: "system" };
 const AUTO_CANCEL_SCHEDULE_NAME = "requests.auto_cancel";
 const DEFAULT_AUTO_CANCEL_CRON = "0 * * * *";
 
-type EntitlementRow = Selectable<Entitlement> & { connector_type: string };
+type EntitlementRow = Selectable<Entitlement> & { connector_type: string; system_code: string };
 type ItemRow = Selectable<RequestItem>;
 type RecordAudit = AuditedTransactionContext["audit"];
 
@@ -234,7 +236,7 @@ export async function createRequest(
           .selectFrom("entitlement")
           .innerJoin("target_system", "target_system.id", "entitlement.system_id")
           .selectAll("entitlement")
-          .select("target_system.connector_type")
+          .select(["target_system.connector_type", "target_system.code as system_code"])
           .where("entitlement.id", "=", entitlementId)
           .forUpdate("entitlement")
           .executeTakeFirst();
@@ -271,7 +273,12 @@ export async function createRequest(
           issues.push(term.issue);
           continue;
         }
-        const level = resolveRequestedLevel(entitlement, item.level);
+        const connection = findSystemConnection(
+          options.config?.systems,
+          entitlement.system_code,
+          entitlement.connector_type,
+        );
+        const level = resolveRequestedLevel(entitlement, item.level, connection);
         if (level === undefined) {
           issues.push({ path: `${path}.level`, message: "level_not_allowed" });
           continue;

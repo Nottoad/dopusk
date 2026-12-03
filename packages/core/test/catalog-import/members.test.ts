@@ -52,6 +52,14 @@ systems:
     type: gitlab
     connection:
       baseUrl: https://git.example.com
+  - code: kubernetes
+    name: Kubernetes
+    type: kubernetes
+    connection:
+      server: https://kubernetes.example.com
+      subject: { prefix: "oidc:" }
+      scope: { namespaces: [team] }
+      levels: [team-viewer, team-developer, team-admin]
 `;
 
 interface SeedAccount {
@@ -792,6 +800,80 @@ describe("core member import: people resolution", () => {
       orphans: expectedOrphans,
       emptyEntitlements: [],
     });
+  });
+
+  it("imports Kubernetes member levels using the ladder from the connection", async () => {
+    const system = await db
+      .selectFrom("target_system")
+      .select("id")
+      .where("code", "=", "kubernetes")
+      .executeTakeFirstOrThrow();
+    const object = "ns:team";
+    const access = await db
+      .insertInto("entitlement")
+      .values({
+        system_id: system.id,
+        code: "kubernetes-team",
+        name: "Kubernetes Team",
+        external_ref: JSON.stringify({
+          object,
+          level: "team-viewer",
+          maxLevel: "team-developer",
+        }),
+        reconcile_mode: "off",
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    const members = [
+      { login: "team.dev", level: "team-developer" },
+      { login: "team.admin", level: "team-admin" },
+    ];
+    await applySystemSnapshot(db, {
+      systemId: system.id,
+      systemCode: "kubernetes",
+      identitySystemCode: "keycloak",
+      objects: [
+        { kind: "group", externalId: object, name: "Team", attrs: {} },
+        ...members.map(({ login }) => ({
+          kind: "account" as const,
+          externalId: `oidc:${login}`,
+          name: login,
+          attrs: { email: `${login}@example.com` },
+        })),
+      ],
+      membersByGroup: new Map([
+        [
+          object,
+          members.map(({ login, level }) => ({
+            account: { externalId: `oidc:${login}`, login },
+            attrs: { level },
+          })),
+        ],
+      ]),
+      clock,
+    });
+
+    const entitlementId = Number(access.id);
+    const orphans = [
+      {
+        entitlementId,
+        externalId: "oidc:team.admin",
+        login: "team.admin",
+        reason: "level_not_allowed",
+      },
+    ];
+    expect(await preview([entitlementId])).toMatchObject({
+      grants: [{ entitlementId, count: 1 }],
+      orphans,
+    });
+    expect(await apply([entitlementId])).toMatchObject({ created: 1, orphans });
+    expect(
+      await db
+        .selectFrom("access_grant")
+        .select("level")
+        .where("entitlement_id", "=", access.id)
+        .execute(),
+    ).toEqual([{ level: "team-developer" }]);
   });
 
   it("does not link an unverified sign-in account to an existing person by email on import", async () => {

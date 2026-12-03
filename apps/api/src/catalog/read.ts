@@ -47,7 +47,7 @@ export function createCatalogReadHandlers(
 
   return {
     "catalog.list": async ({ request, query }) =>
-      listCatalog(deps.db, await deps.resolveRequestActor(request), query, deps.clock),
+      listCatalog(deps.db, await deps.resolveRequestActor(request), query, readOptions),
     "catalog.tags": async ({ request, query }) =>
       listCatalogTags(deps.db, await deps.resolveRequestActor(request), query),
     "catalog.get": async ({ request, params }) =>

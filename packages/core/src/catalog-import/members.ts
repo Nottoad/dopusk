@@ -1,4 +1,4 @@
-import { type AppConfig, systemClock } from "@dopusk/config";
+import { type AppConfig, type SystemConfig, systemClock } from "@dopusk/config";
 import type {
   AdminSettings,
   CatalogTerm,
@@ -55,6 +55,7 @@ export interface MemberImportOptions {
 
 // Account lists of the system's `connection.import`; an account is matched by login or external id.
 interface ImportRules {
+  connection: SystemConfig["connection"] | undefined;
   forbiddenGroups: ReadonlySet<string>;
   excluded: ReadonlySet<string>;
   service: ReadonlySet<string>;
@@ -154,10 +155,8 @@ function auditOptions(
 
 function importRules(accesses: LoadedAccesses, config: AppConfig): ImportRules {
   const system = config.systems.find((entry) => entry.code === accesses.systemCode);
-  const schema = getConnectorSchema(
-    accesses.connectorType,
-    system?.type === accesses.connectorType ? system.connection : undefined,
-  );
+  const connection = system?.type === accesses.connectorType ? system.connection : undefined;
+  const schema = getConnectorSchema(accesses.connectorType, connection);
   const linkedScope = linkedMemberImportScope(schema);
   if (
     linkedScope &&
@@ -191,6 +190,7 @@ function importRules(accesses: LoadedAccesses, config: AppConfig): ImportRules {
     }
   }
   return {
+    connection,
     forbiddenGroups: forbiddenGroupNames(system?.connection),
     excluded,
     service: list("serviceAccounts"),
@@ -349,7 +349,7 @@ async function loadPlans(
       object !== null && !isForbiddenGroup(rules.forbiddenGroups, object, groupAttrs.get(object))
         ? (membersByObject.get(object) ?? [])
         : [];
-    const policy = catalogAccessLevels(connectorType, row.external_ref);
+    const policy = catalogAccessLevels(connectorType, row.external_ref, rules.connection);
     const entitlementId = Number(row.id);
     const toImport: PlannedMember[] = [];
     const orphans: ImportMemberOrphan[] = [];

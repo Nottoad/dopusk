@@ -16,6 +16,7 @@ import { externalObject } from "../catalog/external-ref";
 import { catalogAccessLevels } from "../catalog/levels";
 import { toTerm } from "../catalog/service";
 import type { Clock } from "../clock";
+import { findSystemConnection } from "../connector-schemas";
 import { AppError } from "../errors";
 import type { OutboxService } from "../outbox";
 import { isProtectedAccount, normalizeProtectedAccounts } from "../reconcile";
@@ -280,7 +281,16 @@ export async function acceptDrift(
           .executeTakeFirstOrThrow(),
       ]);
 
-      const policy = catalogAccessLevels(system.connector_type, entitlement.external_ref);
+      const connection = findSystemConnection(
+        options.config.systems,
+        system.code,
+        system.connector_type,
+      );
+      const policy = catalogAccessLevels(
+        system.connector_type,
+        entitlement.external_ref,
+        connection,
+      );
       const object = externalObject(entitlement.external_ref);
       let level: string | null = null;
       if (policy !== undefined && object !== null) {
