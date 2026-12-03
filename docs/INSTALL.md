@@ -12,7 +12,7 @@ The examples in [`deploy/examples/`](../deploy/examples/) are the starting point
 
 CI renders and validates the three files together with the chart; `bun run neutral:check` keeps them free of names, addresses and secrets of a real installation.
 
-Without Kubernetes, [`deploy/compose/minimal`](../deploy/compose/minimal/README.md) runs the same three processes on one host with Docker Compose — PostgreSQL, a one-shot `migrate`, `api` and `worker` — with the addresses and the secrets of the installation in one `.env` file. Steps [2](#2-keycloak-realm), [3](#3-gitlab-token) and [8](#8-first-sign-in) apply to both; everything else on this page describes the chart. [`deploy/compose/full`](../deploy/compose/full/README.md) adds Keycloak with a demo realm, Mailpit, Prometheus and Grafana to try everything on one host; it is a demo, not for production.
+Without Kubernetes, [`deploy/compose/minimal`](../deploy/compose/minimal/README.md) runs the same three processes on one host with Docker Compose — PostgreSQL, a one-shot `migrate`, `api` and `worker` — with public URLs and client IDs in `config.yaml` and secrets in `.env`. Steps [2](#2-keycloak-realm), [3](#3-gitlab-token) and [8](#8-first-sign-in) apply to both; everything else on this page describes the chart. [`deploy/compose/full`](../deploy/compose/full/README.md) adds Keycloak with a demo realm, Mailpit, Prometheus and Grafana to try everything on one host; it is a demo, not for production.
 
 ## Try it in GitHub Codespaces
 
@@ -608,8 +608,8 @@ The keys of the image, the ServiceAccounts, the workloads (replicas, ports, prob
 
 ### Rollback
 
-- **Chart rollback without restoring the database** (when `migrate` failed before changing the schema, or when the applied migrations of the new release are backward-compatible and no incompatible data was written): roll back the chart (`helm rollback dopusk <revision> --namespace dopusk`, or revert `targetRevision` in Argo CD and sync). `job-migrate.yaml` runs on `pre-install` and `pre-upgrade` only, not on `helm rollback`, and dopusk does not run `down` migrations in production. Because `api` `/readyz` and `worker` check only that the migrations they require are present, the previous version of the code can run against a backward-compatible newer schema.
-- **Rollback with database restore** (whenever a failed migration changed the schema or changes written by the new release must be undone): restore the pre-upgrade backup by following [database-restore.md](runbooks/database-restore.md). In short: set `worker.replicas: 0` and `reconcileCeiling: observe`, restore PostgreSQL from the backup, roll back the chart to the version matching that backup's schema, inspect unfinished `outbox_task` rows and expired grants per the runbook, start `worker` in `observe` mode, review drift, and only then remove the override. Otherwise `worker` executes old grants and revocations from the copy, and the reconciler may return access to offboarded people.
+- **Restore the database before rolling back.** Follow [database-restore.md](runbooks/database-restore.md) with the pre-upgrade backup. Set `worker.replicas: 0` and `reconcileCeiling: observe`, restore PostgreSQL, and roll back the chart to the version matching the backup's schema with the worker still stopped. Inspect unfinished `outbox_task` rows and expired grants before starting `worker` in `observe` mode. Review drift before removing the override.
+- **Skip the restore only if the release notes explicitly say `Rollback without restore: yes` for the previous release.** This requires that the upgrade added no dopusk migrations and left the pg-boss schema unchanged. Run `helm rollback dopusk <revision> --namespace dopusk`, or revert `targetRevision` in Argo CD and sync. A Helm rollback does not revert database or queue migrations.
 
 ### Routine maintenance
 

@@ -249,11 +249,12 @@ export const ru = {
         icon: "server",
         label: "Docker Compose",
         summary:
-          "Один хост: PostgreSQL, `migrate`, `api` и\u00a0`worker`. Перед проверкой и\u00a0запуском заполните все значения и\u00a0секреты в\u00a0`.env`.",
+          "Один хост с\u00a0PostgreSQL, `migrate`, `api` и\u00a0`worker`. Укажите версию образа и\u00a0секреты в\u00a0`.env`, адреса и\u00a0идентификаторы клиентов в\u00a0`config.yaml`.",
         commands: [
           "cd deploy/compose/minimal",
           "[ -e .env ] || install -m 600 .env.example .env",
-          "# заполните .env: DOPUSK_VERSION, адреса и секреты",
+          "[ -e config.yaml ] || install -m 644 config.example.yaml config.yaml",
+          "# заполните .env и config.yaml перед запуском",
           "docker compose config -q && docker compose up -d",
         ],
         link: {

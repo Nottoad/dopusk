@@ -84,7 +84,12 @@ Prometheus scrapes `/metrics` of `api` and `worker` every 15 seconds (port `9464
 1. Take a backup ([Backup](#backup)).
 2. Set the new `DOPUSK_VERSION` in `.env`.
 3. `docker compose up -d`: `migrate` and `keycloak-setup` run again on the new image before `api` and `worker` are recreated; the panel is down until then. `migrate` validates the configuration (including `systems[].connection`) before running migrations, so a refused configuration leaves the database untouched. If `migrate` fails, they stay stopped (`docker compose logs migrate`; `worker` also refuses to start and exits on a schema older than its migrations, and its `/healthz` returns `503` if the queue stops while running).
-4. To roll back, set the previous `DOPUSK_VERSION` and run `docker compose up -d` again. If the failed migration changed the schema or data written by the new version must be undone, restore the pre-upgrade backup first by following [database-restore.md](../../../docs/runbooks/database-restore.md) (or recreate the demo stack with `docker compose down -v`).
+
+## Rollback
+
+Stop `api` and `worker` with `docker compose stop api worker`. Restore the pre-upgrade database backup by following [database-restore.md](../../../docs/runbooks/database-restore.md), including inspection of unfinished jobs and expired grants before starting the worker. Set the previous `DOPUSK_VERSION` and run `docker compose up -d` with the configuration for that release.
+
+Skip the restore only if the release notes explicitly say `Rollback without restore: yes` for the previous release. This requires that the upgrade added no dopusk migrations and left the pg-boss schema unchanged.
 
 ## Backup
 

@@ -14,7 +14,7 @@ dopusk поставляется как один образ контейнера,
 
 CI рендерит и валидирует все три файла вместе с chart; `bun run neutral:check` не даёт им содержать имена, адреса и секреты реальной инсталляции.
 
-Без Kubernetes [`deploy/compose/minimal`](../../deploy/compose/minimal/README.md) запускает те же три процесса на одном хосте в Docker Compose — PostgreSQL, одноразовый `migrate`, `api` и `worker` — с адресами и секретами инсталляции в одном файле `.env`. Шаги [2](#2-realm-keycloak), [3](#3-токен-gitlab) и [8](#8-первый-вход) подходят для обоих вариантов; всё остальное на этой странице описывает chart. [`deploy/compose/full`](../../deploy/compose/full/README.md) добавляет Keycloak с демо-realm, Mailpit, Prometheus и Grafana, чтобы попробовать всё на одном хосте; это демо, не для продакшена.
+Без Kubernetes [`deploy/compose/minimal`](../../deploy/compose/minimal/README.md) запускает те же три процесса на одном хосте в Docker Compose — PostgreSQL, одноразовый `migrate`, `api` и `worker` — с публичными адресами и идентификаторами клиентов в `config.yaml` и секретами в `.env`. Шаги [2](#2-realm-keycloak), [3](#3-токен-gitlab) и [8](#8-первый-вход) подходят для обоих вариантов; всё остальное на этой странице описывает chart. [`deploy/compose/full`](../../deploy/compose/full/README.md) добавляет Keycloak с демо-realm, Mailpit, Prometheus и Grafana, чтобы попробовать всё на одном хосте; это демо, не для продакшена.
 
 ## Попробовать в GitHub Codespaces
 
@@ -610,8 +610,8 @@ kubectl -n dopusk exec deploy/dopusk-api -- dopusk admin reactivate <login>
 
 ### Откат
 
-- **Откат chart без восстановления базы** (когда `migrate` упал до изменения схемы или когда применённые миграции нового релиза обратно совместимы и несовместимых данных не записано): откатите chart (`helm rollback dopusk <revision> --namespace dopusk` или верните `targetRevision` в Argo CD и синхронизируйте). `job-migrate.yaml` выполняется только на `pre-install` и `pre-upgrade`, не на `helm rollback`, и dopusk не запускает миграции `down` в продакшене. Поскольку `/readyz` `api` и `worker` проверяют только наличие требуемых ими миграций, предыдущая версия кода может работать против обратно совместимой более новой схемы.
-- **Откат с восстановлением базы** (всякий раз, когда упавшая миграция изменила схему или изменения, записанные новым релизом, нужно отменить): восстановите копию, сделанную до обновления, по [database-restore.md](../runbooks/database-restore.md). Коротко: установите `worker.replicas: 0` и `reconcileCeiling: observe`, восстановите PostgreSQL из копии, откатите chart на версию, соответствующую схеме этой копии, разберите незавершённые строки `outbox_task` и истёкшие доступы по runbook, запустите `worker` в режиме `observe`, просмотрите drift и только затем снимите ограничение. Иначе `worker` выполнит старые выдачи и отзывы из копии, а сверка может вернуть доступы отключённым людям.
+- **Восстановите базу перед откатом.** Используйте резервную копию, сделанную до обновления, и следуйте [database-restore.md](../runbooks/database-restore.md). Установите `worker.replicas: 0` и `reconcileCeiling: observe`, восстановите PostgreSQL и откатите chart на версию со схемой из копии, пока `worker` остановлен. Проверьте незавершённые строки `outbox_task` и истёкшие доступы перед запуском `worker` в режиме `observe`. Просмотрите расхождения перед снятием ограничения.
+- **Пропустите восстановление, только если в примечаниях к релизу есть явная отметка `Rollback without restore: yes` для предыдущего релиза.** Это возможно, если обновление не добавило миграций dopusk и сохранило схему pg-boss. Выполните `helm rollback dopusk <revision> --namespace dopusk` или верните `targetRevision` в Argo CD и синхронизируйте. Откат Helm не отменяет миграции базы данных и очереди.
 
 ### Регулярное обслуживание
 

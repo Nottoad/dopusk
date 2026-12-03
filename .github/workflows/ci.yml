@@ -199,13 +199,7 @@ jobs:
           ENV_FILE="${RUNNER_TEMP}/compose-minimal.env"
           cat > "${ENV_FILE}" <<'EOF'
           DOPUSK_VERSION=ci
-          DOPUSK_APP_URL=https://dopusk.example.com
           DOPUSK_BOOTSTRAP_ADMIN=admin@example.com
-          DOPUSK_KEYCLOAK_URL=https://idp.example.com
-          DOPUSK_KEYCLOAK_REALM=main
-          DOPUSK_OIDC_CLIENT_ID=dopusk-web
-          DOPUSK_KEYCLOAK_CLIENT_ID=dopusk-service
-          DOPUSK_GITLAB_URL=https://git.example.com
           DOPUSK_AUTH_SECRET=ci-session-secret
           DOPUSK_OIDC_CLIENT_SECRET=ci-oidc-secret
           DOPUSK_KEYCLOAK_CLIENT_SECRET=ci-keycloak-secret
@@ -213,6 +207,7 @@ jobs:
           DOPUSK_DB_OWNER_PASSWORD=ci-owner-password
           DOPUSK_DB_APP_PASSWORD=ci-app-password
           EOF
+          install -m 644 config.example.yaml config.yaml
           docker compose --env-file "${ENV_FILE}" config -q
 
           # Every variable of the env file is required: without it config fails and names it.
