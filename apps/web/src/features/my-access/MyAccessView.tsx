@@ -388,15 +388,22 @@ export function MyAccessView({
         if (grant.status === "failed") {
           return <StatusBadge label={t("status.notGranted")} tone="err" shape="cross" />;
         }
-        if (grant.pendingExtensionItemId) {
+        const pendingRequestId = grant.pendingLevelRequestId ?? grant.pendingExtensionRequestId;
+        if (grant.pendingExtensionItemId || grant.pendingLevelItemId) {
           return (
             <div className="col gap-ui-4">
-              <StatusBadge label={t("status.extensionPending")} tone="warn" shape="clock" />
-              {grant.pendingExtensionRequestId ? (
-                <Link to={`/requests/${grant.pendingExtensionRequestId}` as "/"} className="sm">
-                  {t("myAccess.pendingRequestLink", {
-                    id: grant.pendingExtensionRequestId,
-                  })}
+              <StatusBadge
+                label={t(
+                  grant.pendingLevelItemId
+                    ? "status.levelChangePending"
+                    : "status.extensionPending",
+                )}
+                tone="warn"
+                shape="clock"
+              />
+              {pendingRequestId ? (
+                <Link to={`/requests/${pendingRequestId}` as "/"} className="sm">
+                  {t("myAccess.pendingRequestLink", { id: pendingRequestId })}
                 </Link>
               ) : null}
             </div>

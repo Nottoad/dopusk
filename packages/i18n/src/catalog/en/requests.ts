@@ -24,6 +24,8 @@ export const requests = {
   "requests.typeAll": "All types",
   "requests.typeAccess": "Access request",
   "requests.typeExtension": "Extension",
+  "requests.typeLevelChange": "Access level change",
+  "requests.levelChangeValue": "Level: {previous} → {level}",
   "requests.typeOnboarding": "Onboarding",
   "requests.typeOffboarding": "Offboarding",
   "requests.colNumber": "Number",

@@ -4,7 +4,7 @@ import { Link } from "@tanstack/react-router";
 import { createColumnHelper, tableFeatures, useTable } from "@tanstack/react-table";
 import { useI18n } from "../../lib/i18n";
 import { TableMeta } from "../lists/TableMeta";
-import { accessLevelLabel } from "../request-form/accessLevel";
+import { formatRequestItemLevel } from "../requests/requestFormatters";
 import { formatElapsedDuration, formatRequestNumber, mapPersonKindToAvatar } from "./utils";
 
 const noApproverFeatures = tableFeatures({});
@@ -23,13 +23,11 @@ export function NoApproverTable({ items }: NoApproverTableProps) {
       header: () => t("approvals.colAccess"),
       cell: ({ row }) => {
         const item = row.original;
-        const { level, entitlement, requestId } = item;
+        const { entitlement, requestId } = item;
         const subtitle = [
           entitlement.system.name,
           entitlement.code,
-          level === undefined
-            ? undefined
-            : t("common.accessLevelValue", { level: accessLevelLabel(level, t) }),
+          formatRequestItemLevel(item, t),
         ]
           .filter(Boolean)
           .join(" · ");

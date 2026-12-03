@@ -16,7 +16,7 @@ import { Fragment, useMemo } from "react";
 import { useI18n } from "../../lib/i18n";
 import { ActionHint } from "../lists/ActionHint";
 import { TableMeta } from "../lists/TableMeta";
-import { accessLevelLabel } from "../request-form/accessLevel";
+import { formatRequestItemLevel } from "../requests/requestFormatters";
 import {
   formatElapsedDuration,
   formatRequestNumber,
@@ -91,11 +91,8 @@ export function ApprovalsQueueTable({
           if (item.kind === "extension") {
             subtitleParts.push(t("approvals.kindExtension"));
           }
-          if (item.level !== undefined) {
-            subtitleParts.push(
-              t("common.accessLevelValue", { level: accessLevelLabel(item.level, t) }),
-            );
-          }
+          const levelLabel = formatRequestItemLevel(item, t);
+          if (levelLabel) subtitleParts.push(levelLabel);
           const subtitle = subtitleParts.join(" · ");
 
           return (

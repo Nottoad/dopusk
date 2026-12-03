@@ -20,8 +20,24 @@ import {
   type TranslationParams,
 } from "@dopusk/i18n";
 import type { ActivityLogEntry, AvatarKind, StatusShape, StatusTone } from "@dopusk/ui";
+import { accessLevelLabel } from "../request-form/accessLevel";
 
 export type TranslatorFn = (key: TranslationKey, params?: TranslationParams) => string;
+
+export function formatRequestItemLevel(
+  item: Pick<RequestItemDetail, "kind" | "level" | "currentLevel">,
+  t: TranslatorFn,
+): string | undefined {
+  if (item.level === undefined) return undefined;
+  const level = accessLevelLabel(item.level, t);
+  if (item.kind === "level" && item.currentLevel !== undefined) {
+    return t("requests.levelChangeValue", {
+      previous: accessLevelLabel(item.currentLevel, t),
+      level,
+    });
+  }
+  return t("common.accessLevelValue", { level });
+}
 
 export function formatRequestNumber(id: number): string {
   return String(id).padStart(4, "0");

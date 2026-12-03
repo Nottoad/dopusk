@@ -24,6 +24,8 @@ export const requests = {
   "requests.typeAll": "Все виды",
   "requests.typeAccess": "Заявка на\u00a0доступ",
   "requests.typeExtension": "Продление",
+  "requests.typeLevelChange": "Смена уровня доступа",
+  "requests.levelChangeValue": "Уровень: {previous} → {level}",
   "requests.typeOnboarding": "Онбординг",
   "requests.typeOffboarding": "Оффбординг",
   "requests.colNumber": "Номер",
