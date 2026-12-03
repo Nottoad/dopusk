@@ -359,6 +359,15 @@ export function CatalogView({
   // Step 1 must not move on with the draft as it was before the refill.
   const requestAgainPending =
     Boolean(requestAgainKey) && handledRequestAgainRef.current !== requestAgainKey;
+  const requestAgainRecipientQuery = !settingsQuery.isSuccess
+    ? settingsQuery
+    : requestForOthers && search.for !== undefined
+      ? urlForPersonQuery
+      : undefined;
+  const requestAgainRecipientError =
+    requestAgainPending &&
+    !requestAgainRecipientReady &&
+    requestAgainRecipientQuery?.isError === true;
 
   useEffect(() => {
     if (!requestAgainIds?.length) {
@@ -1207,11 +1216,14 @@ export function CatalogView({
           requestForOthersClosed={effectiveSettings?.requestForOthers === true && !requestForOthers}
           recipientResetNotice={recipientResetNotice}
           draft={draft}
+          requestAgainPending={requestAgainPending}
           catalogItemsById={catalogItemsById}
           catalogLoaded={catalogReconciledLoaded && !requestAgainPending}
-          catalogError={reconciliationQuery.isError}
+          catalogError={requestAgainRecipientError || (canReconcile && reconciliationQuery.isError)}
           onRetryCatalog={() => {
-            if (reconciliationQuery.isFetchNextPageError) {
+            if (requestAgainRecipientError) {
+              void requestAgainRecipientQuery?.refetch();
+            } else if (reconciliationQuery.isFetchNextPageError) {
               void reconciliationQuery.fetchNextPage();
             } else {
               void reconciliationQuery.refetch();
