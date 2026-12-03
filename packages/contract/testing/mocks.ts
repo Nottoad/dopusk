@@ -316,6 +316,11 @@ export function createContractMocks(options: ContractMockOptions = {}): Contract
       return HttpResponse.json({ items, nextCursor: null });
     }),
 
+    "catalog.tags": http.get(
+      url("catalog.tags"),
+      () => maybeScenarioError("catalog.tags") ?? HttpResponse.json({ items: [] }),
+    ),
+
     "catalog.get": http.get(url("catalog.get"), ({ params }) => {
       const err = maybeScenarioError("catalog.get");
       if (err) return err;
@@ -346,6 +351,11 @@ export function createContractMocks(options: ContractMockOptions = {}): Contract
         nextCursor: null,
       });
     }),
+
+    "adminCatalog.tags": http.get(
+      url("adminCatalog.tags"),
+      () => maybeScenarioError("adminCatalog.tags") ?? HttpResponse.json({ items: [] }),
+    ),
 
     "adminEntitlements.get": http.get(url("adminEntitlements.get"), ({ params }) => {
       const err = maybeScenarioError("adminEntitlements.get");

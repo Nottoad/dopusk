@@ -141,6 +141,9 @@ export const reason = {
   "reason.auth.group_membership_unverified":
     "Обновите снимок, чтобы проверить состав группы перед включением приведения.",
   "reason.auth.external_object_locked": "Объект нельзя менять, когда доступ уже выдан",
+  "reason.auth.invalid_catalog_tag":
+    "От 1 до 32 символов на тег. Начните с буквы или цифры. Используйте буквы, цифры, дефис и подчёркивание.",
+  "reason.auth.too_many_catalog_tags": "Добавьте не больше 10 тегов.",
   "reason.auth.confirmation_required":
     "Подтвердите снятие ролей группы: у\u00a0доступа есть держатели",
   "reason.auth.already_retired": "Доступ уже выведен из\u00a0оборота",

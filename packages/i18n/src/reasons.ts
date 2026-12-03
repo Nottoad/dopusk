@@ -103,6 +103,8 @@ export const WRITING_REASON_CODES = {
     "snapshot_missing",
     "group_membership_unverified",
     "managed_by_leads",
+    "invalid_catalog_tag",
+    "too_many_catalog_tags",
     "nested_groups",
     "external_object_taken",
     "external_object_locked",

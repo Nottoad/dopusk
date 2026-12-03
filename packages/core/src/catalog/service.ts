@@ -42,6 +42,7 @@ import {
 } from "./external-ref";
 import { ownersByEntitlement } from "./owners";
 import { recalculateRequestStatuses } from "./request-status";
+import { normalizeTags } from "./tags";
 
 export type CatalogDb = DopuskDatabase | Transaction<DB>;
 type EntitlementRow = Selectable<Entitlement>;
@@ -328,6 +329,7 @@ function auditSnapshot(row: EntitlementRow, systemCode: string): Record<string, 
     name: row.name,
     description: row.description,
     details: row.details,
+    tags: row.tags,
     externalRef: toContractExternalRef(row.external_ref),
     approvalClass: asApprovalClass(row.approval_class),
     termPolicy: asTermPolicy(row.term_policy),
@@ -385,6 +387,7 @@ export async function loadDetail(
     name: row.name,
     ...(row.description !== null ? { description: row.description } : {}),
     ...(row.details !== null ? { details: row.details } : {}),
+    tags: row.tags,
     externalObject: externalObject(row.external_ref) ?? "",
     externalRef: externalRef ?? { object: externalObject(row.external_ref) ?? "" },
     owners,
@@ -464,6 +467,7 @@ export async function createEntitlement(
           name: input.name,
           description: input.description ?? null,
           details: input.details ?? null,
+          tags: normalizeTags(input.tags ?? [], "tags"),
           external_ref: externalRef,
           approval_class: input.approvalClass,
           term_policy: term.termPolicy,
@@ -572,6 +576,7 @@ export async function updateEntitlement(
           name: input.name ?? current.name,
           description: input.description === undefined ? current.description : input.description,
           details: input.details === undefined ? current.details : input.details,
+          tags: input.tags === undefined ? current.tags : normalizeTags(input.tags, "tags"),
           external_ref: externalRef,
           approval_class: input.approvalClass ?? current.approval_class,
           term_policy: term.termPolicy,

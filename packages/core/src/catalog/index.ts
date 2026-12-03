@@ -11,7 +11,9 @@ export {
   getCatalogItem,
   getEntitlementDetail,
   listAdminCatalog,
+  listAdminCatalogTags,
   listCatalog,
+  listCatalogTags,
 } from "./read";
 export { recalculateRequestStatuses } from "./request-status";
 export {

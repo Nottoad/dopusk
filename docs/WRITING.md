@@ -271,7 +271,7 @@ Mode status lines: `Observe: drift is recorded, actions are manual`; `Enforce: e
 
 ### 4.6. Sign-in Denial and Action Rejection
 
-Source: `details.reason` on `forbidden`, `conflict`, and `unauthenticated` responses ([API.md](API.md)). `message` is for logs/developers only and never shown in the UI. Conflict items that the caller is not allowed to inspect are masked behind `request_unavailable` (and non-admin requests for others under `participants` visibility return `403 request_for_others_closed` before checking items; [ARCHITECTURE.md](ARCHITECTURE.md) §1).
+Source: `details.reason` on `forbidden`, `conflict`, and `unauthenticated` responses, or `details.issues[].message` for coded `validation` issues ([API.md](API.md)). `message` is for logs/developers only and never shown in the UI. Conflict items that the caller is not allowed to inspect are masked behind `request_unavailable` (and non-admin requests for others under `participants` visibility return `403 request_for_others_closed` before checking items; [ARCHITECTURE.md](ARCHITECTURE.md) §1).
 
 | Code | EN text | Where shown |
 |---|---|---|
@@ -311,6 +311,8 @@ Source: `details.reason` on `forbidden`, `conflict`, and `unauthenticated` respo
 | `nested_groups` | This group has indirect members. Choose Observe. | Catalog edit |
 | `group_membership_unverified` | Refresh the snapshot to verify group membership before enabling Enforce. | Catalog edit |
 | `managed_by_leads` | Leads manage this access. Choose Observe or Off. | Catalog edit |
+| `invalid_catalog_tag` | Use 1–32 characters per tag. Start with a letter or digit and use only letters, digits, hyphens, and underscores. | Catalog tag field (`validation` issue) |
+| `too_many_catalog_tags` | Use up to 10 tags. | Catalog tag field (`validation` issue) |
 | `confirmation_required` | Confirm removing the group roles: the access has holders | Resource edit (opens confirmation dialog) |
 | `already_retired` | The access is already retired | Catalog management |
 | `not_retired` | The access is not retired | Same |
