@@ -1,9 +1,14 @@
-import { type CreateRequestBody, createRequestBodySchema } from "@dopusk/contract";
+import {
+  type CreateRequestBody,
+  createRequestBodySchema,
+  type PersonSummary,
+} from "@dopusk/contract";
 import {
   createCatalogItem,
   createEffectiveSettings,
   createMeResponse,
   createRequestDetail,
+  createSecondPersonSummary,
 } from "@dopusk/contract/testing";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
@@ -36,16 +41,29 @@ afterAll(() => {
 const firstItem = createCatalogItem({ id: 10, name: "First Page Access" });
 const laterItem = createCatalogItem({ id: 51, name: "Second Page Access" });
 
-function renderRequestStep(path: string) {
+function renderRequestStep(
+  path: string,
+  {
+    recipient = null,
+    failNextPage = false,
+  }: { recipient?: PersonSummary | null; failNextPage?: boolean } = {},
+) {
   const me = createMeResponse();
   const settings = createEffectiveSettings();
   const submitted: CreateRequestBody[] = [];
+  const catalogQueries: { cursor: string | null; recipientId: string | null }[] = [];
   mockServer.use(
     http.get("*/api/me", () => HttpResponse.json(me)),
     http.get("*/api/settings/effective", () => HttpResponse.json(settings)),
     http.get("*/api/catalog", ({ request }) => {
-      const cursor = new URL(request.url).searchParams.get("cursor");
+      const params = new URL(request.url).searchParams;
+      const cursor = params.get("cursor");
+      catalogQueries.push({ cursor, recipientId: params.get("for") });
       if (cursor === "page-2") {
+        if (failNextPage) {
+          failNextPage = false;
+          return new HttpResponse(null, { status: 500 });
+        }
         return HttpResponse.json({ items: [laterItem], nextCursor: null });
       }
       return HttpResponse.json({ items: [firstItem], nextCursor: "page-2" });
@@ -56,8 +74,8 @@ function renderRequestStep(path: string) {
     }),
   );
   writeRequestDraft(me.person.id, {
-    recipientMode: "me",
-    recipient: null,
+    recipientMode: recipient ? "other" : "me",
+    recipient,
     items: [firstItem, laterItem].map(catalogItemToDraftItem),
     justification: "Access needed for the planned maintenance",
     updatedAt: Date.now(),
@@ -76,7 +94,7 @@ function renderRequestStep(path: string) {
       </I18nProvider>
     </QueryClientProvider>,
   );
-  return submitted;
+  return { catalogQueries, submitted };
 }
 
 it("keeps a second-page item in the request form", async () => {
@@ -88,8 +106,9 @@ it("keeps a second-page item in the request form", async () => {
   ]);
 });
 
-it("submits a second-page item from the request review", async () => {
-  const submitted = renderRequestStep("/requests/new/review");
+it("submits a second-page item for the selected recipient", async () => {
+  const recipient = createSecondPersonSummary();
+  const { catalogQueries, submitted } = renderRequestStep("/requests/new/review", { recipient });
 
   await screen.findByText(firstItem.name);
   fireEvent.click(screen.getByRole("button", { name: "Send request" }));
@@ -99,4 +118,20 @@ it("submits a second-page item from the request review", async () => {
     firstItem.id,
     laterItem.id,
   ]);
+  expect(submitted[0]?.beneficiaryId).toBe(recipient.id);
+  expect(catalogQueries).toEqual([
+    { cursor: null, recipientId: String(recipient.id) },
+    { cursor: "page-2", recipientId: String(recipient.id) },
+  ]);
+});
+
+it("waits for a failed second page to be retried before allowing submission", async () => {
+  const { catalogQueries } = renderRequestStep("/requests/new/review", { failNextPage: true });
+
+  await screen.findByRole("button", { name: /^(Retry|Send request)$/ });
+  expect(screen.queryByRole("button", { name: "Send request" })?.textContent).toBeUndefined();
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+
+  await screen.findByRole("button", { name: "Send request" });
+  expect(catalogQueries.map(({ cursor }) => cursor)).toEqual([null, "page-2", "page-2"]);
 });

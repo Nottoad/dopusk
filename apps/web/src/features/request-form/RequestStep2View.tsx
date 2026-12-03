@@ -21,12 +21,7 @@ import { Link } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { z } from "zod";
 import { useI18n } from "../../lib/i18n";
-import {
-  canRequestForOthers,
-  catalogListQueryOptions,
-  effectiveSettingsQueryOptions,
-  meQueryOptions,
-} from "../../services";
+import { canRequestForOthers, effectiveSettingsQueryOptions, meQueryOptions } from "../../services";
 import { resolveCartItemStatus } from "../catalog/CartPanel";
 import {
   addDaysLocal,
@@ -39,6 +34,8 @@ import {
   toLocalIsoDate,
   useRequestDraft,
 } from "../catalog/draftStore";
+import { useDraftReconcile } from "../catalog/useDraftReconcile";
+import { BlockErrorState } from "../shell/StateScreens";
 import { accessLevelLabel } from "./accessLevel";
 import { RequestStepHeader } from "./RequestStepHeader";
 
@@ -367,31 +364,22 @@ export function RequestStep2View({ onBackToCatalog, onProceedToReview }: Request
 
   const { draft, updateDraft } = useRequestDraft(me?.person.id);
 
-  const activeRecipientId =
-    requestForOthers && draft.recipientMode === "other" && draft.recipient
-      ? draft.recipient.id
-      : undefined;
-
-  const catalogQuery = useQuery({
-    ...catalogListQueryOptions({ for: activeRecipientId }),
-    enabled: Boolean(me),
-  });
-
-  const catalogItemsById = useMemo(() => {
-    const map = new Map<number, NonNullable<typeof catalogQuery.data>["items"][number]>();
-    for (const item of catalogQuery.data?.items ?? []) {
-      map.set(item.id, item);
-    }
-    return map;
-  }, [catalogQuery.data?.items]);
+  const draftRecipient = draft.recipientMode === "other" ? draft.recipient : null;
+  const activeRecipientId = requestForOthers ? draftRecipient?.id : undefined;
+  const needsRecipientSettings = draftRecipient !== null && !effectiveSettings;
+  const recipientSettingsError = needsRecipientSettings && settingsQuery.isError;
+  const hasDraftItems = draft.items.length > 0;
+  const { catalogItemsById, catalogLoaded, catalogError, retryCatalog } = useDraftReconcile(
+    activeRecipientId,
+    Boolean(me) && hasDraftItems && !needsRecipientSettings,
+  );
 
   const sendableItems = useMemo(
     () =>
       draft.items.filter(
-        (item) =>
-          resolveCartItemStatus(item, catalogItemsById, catalogQuery.isSuccess).kind === "ok",
+        (item) => resolveCartItemStatus(item, catalogItemsById, catalogLoaded).kind === "ok",
       ),
-    [draft.items, catalogItemsById, catalogQuery.isSuccess],
+    [draft.items, catalogItemsById, catalogLoaded],
   );
 
   const hasPrivileged = sendableItems.some((item) => item.approvalClass === "privileged");
@@ -611,10 +599,7 @@ export function RequestStep2View({ onBackToCatalog, onProceedToReview }: Request
     }
   };
 
-  const recipientPerson =
-    requestForOthers && draft.recipientMode === "other" && draft.recipient
-      ? draft.recipient
-      : me?.person;
+  const recipientPerson = (requestForOthers ? draftRecipient : null) ?? me?.person;
 
   const recipientCountText = selectPlural(sendableItems.length, locale, {
     one: `${sendableItems.length}\u00a0${t("catalog.summaryUnitOne")}`,
@@ -632,12 +617,24 @@ export function RequestStep2View({ onBackToCatalog, onProceedToReview }: Request
       : []),
   ];
 
-  if (!me || catalogQuery.isLoading) {
+  if (!me || (hasDraftItems && !catalogLoaded)) {
     return (
       <div className="stack">
         <RequestStepHeader step={2} />
         <Panel>
-          <SkeletonRows rows={4} />
+          {recipientSettingsError || catalogError ? (
+            <BlockErrorState
+              onRetry={() => {
+                if (recipientSettingsError) {
+                  void settingsQuery.refetch();
+                } else {
+                  void retryCatalog();
+                }
+              }}
+            />
+          ) : (
+            <SkeletonRows rows={4} />
+          )}
         </Panel>
       </div>
     );
