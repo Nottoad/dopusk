@@ -31,7 +31,7 @@
 | Документ | Содержание |
 |---|---|
 | [ARCHITECTURE.md](../ARCHITECTURE.md) (англ.) | Процессы, границы доверия, слои пакетов, модель данных, машины состояний, гарантии надёжности, коннекторы, значения по умолчанию для sizing и остаточные риски |
-| [adr/](../adr/) (англ.) | Записи архитектурных решений: [ADR-0001](../adr/0001-better-auth-and-pg-boss.md) (`better-auth` и transactional outbox на `pg-boss`), [ADR-0002](../adr/0002-keycloak-service-client.md) (служебный клиент Keycloak на FGAP v2), [ADR-0003](../adr/0003-gitlab-admin-token.md) (политика admin-токена GitLab и ограничения scope) |
+| [adr/](../adr/) (англ.) | Записи архитектурных решений: [ADR-0001](../adr/0001-better-auth-and-pg-boss.md) (`better-auth` и transactional outbox на `pg-boss`), [ADR-0002](../adr/0002-keycloak-service-client.md) (служебный клиент Keycloak на FGAP v2), [ADR-0003](../adr/0003-gitlab-admin-token.md) (политика admin-токена GitLab и ограничения scope), [ADR-0009](../adr/0009-vpn-module.md) (модуль VPN: агент на шлюзе, mTLS, доставка профилей письмом и переход WireGuard, AmneziaWG и OpenVPN) |
 | [API.md](../API.md) (англ.) | Каноническая таблица HTTP-маршрутов, правила доступа, защита от чужих origin и конверт ошибок |
 | [STACK.md](../STACK.md) (англ.) | Зафиксированные версии runtime, базы и библиотек и правило «одна задача — одна библиотека» |
 | [TESTING.md](../TESTING.md) (англ.) | Каноническая политика «Tests — minimum», уровни тестов, локальные команды проверки и нецели |

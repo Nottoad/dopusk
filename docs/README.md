@@ -31,7 +31,7 @@ English · [Русский](ru/README.md)
 | Document | Covers |
 |---|---|
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Processes, trust boundaries, package layering, data model, state machines, reliability guarantees, connectors, sizing defaults, and residual risks |
-| [adr/](adr/) | Architecture decision records: [ADR-0001](adr/0001-better-auth-and-pg-boss.md) (`better-auth` and `pg-boss` transactional outbox), [ADR-0002](adr/0002-keycloak-service-client.md) (Keycloak FGAP v2 service client), [ADR-0003](adr/0003-gitlab-admin-token.md) (GitLab admin token policy and scope guards) |
+| [adr/](adr/) | Architecture decision records: [ADR-0001](adr/0001-better-auth-and-pg-boss.md) (`better-auth` and `pg-boss` transactional outbox), [ADR-0002](adr/0002-keycloak-service-client.md) (Keycloak FGAP v2 service client), [ADR-0003](adr/0003-gitlab-admin-token.md) (GitLab admin token policy and scope guards), [ADR-0009](adr/0009-vpn-module.md) (VPN module: gateway agent, mTLS transport, email profile delivery, and OpenVPN/WireGuard/AmneziaWG adoption) |
 | [API.md](API.md) | Canonical HTTP route table, access rules, cross-origin guard, and error envelope |
 | [STACK.md](STACK.md) | Pinned runtime, database, and library versions and one-job–one-library rules |
 | [TESTING.md](TESTING.md) | Canonical "Tests — minimum" policy, test levels, local check commands, and non-goals |
