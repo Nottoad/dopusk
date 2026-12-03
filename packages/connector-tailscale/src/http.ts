@@ -8,10 +8,13 @@ export interface PolicyClientOptions {
 
 export function createPolicyFetch(options: PolicyClientOptions) {
   const fetcher = options.fetch ?? globalThis.fetch;
-  return async (url: URL, init: RequestInit): Promise<Response> => {
+  return async (url: URL, init: RequestInit, bearer?: string): Promise<Response> => {
     try {
+      const headers = new Headers(init.headers);
+      if (bearer !== undefined) headers.set("authorization", `Bearer ${bearer}`);
       return await fetcher(url, {
         ...init,
+        headers,
         redirect: "manual",
         signal: AbortSignal.timeout(options.timeoutMs ?? 10_000),
       });
@@ -26,11 +29,8 @@ export function createPolicyRequest(
   options: PolicyClientOptions,
 ) {
   const fetcher = createPolicyFetch(options);
-  return async (url: URL, init: RequestInit): Promise<Response> => {
-    const headers = new Headers(init.headers);
-    headers.set("authorization", `Bearer ${await credential()}`);
-    return fetcher(url, { ...init, headers });
-  };
+  return async (url: URL, init: RequestInit): Promise<Response> =>
+    fetcher(url, init, await credential());
 }
 
 export async function assertResponseOk(response: Response): Promise<void> {
