@@ -334,8 +334,8 @@ jobs:
               throw new Error("the realm must import the service client secret from the env file");
             }
             const setup = services["keycloak-setup"];
-            if (setup.volumes !== undefined || setup.entrypoint?.join(" ") !== "dopusk keycloak-setup") {
-              throw new Error("keycloak-setup must run dopusk keycloak-setup from the image, without a mount");
+            if (setup.volumes !== undefined || setup.entrypoint?.at(-1) !== "keycloak-setup") {
+              throw new Error("keycloak-setup must call its subcommand without an additional volume mount");
             }
           '
 

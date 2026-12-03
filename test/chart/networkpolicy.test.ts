@@ -133,15 +133,20 @@ describe("chart: NetworkPolicy ingress and migration", () => {
     expect(policy?.spec.podSelector.matchLabels).toEqual(job?.spec.template.metadata.labels);
   });
 
-  it("denies ingress by default and opens only the port of each configured peer", () => {
-    const defaultRender = helm({ networkPolicy: PEERS });
-    expect(defaultRender.code).toBe(0);
+  it.each([
+    ["with default metrics values", PEERS],
+    ["without a metrics policy section", { ...PEERS, metrics: null }],
+  ])("denies ingress %s", (_description, networkPolicy) => {
+    const res = helm({ networkPolicy });
+    expect(res.code).toBe(0);
     expect(
-      policies(defaultRender.stdout)
+      policies(res.stdout)
         .filter(({ metadata }) => /-(api|worker)$/.test(metadata.name))
         .map(({ spec }) => spec.ingress),
     ).toEqual([[], []]);
+  });
 
+  it("opens only the port of each configured peer", () => {
     const gateway = {
       namespaceSelector: { matchLabels: { "kubernetes.io/metadata.name": "gateway-data" } },
     };

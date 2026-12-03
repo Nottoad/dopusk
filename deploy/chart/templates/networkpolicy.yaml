@@ -1,7 +1,7 @@
 {{- if .Values.networkPolicy.enabled -}}
 {{- $fullName := include "dopusk.fullname" . -}}
 {{- $apiFrom := .Values.networkPolicy.api.ingress.from -}}
-{{- $metricsFrom := .Values.networkPolicy.metrics.from -}}
+{{- $metricsFrom := get (.Values.networkPolicy.metrics | default dict) "from" -}}
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
