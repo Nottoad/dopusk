@@ -1175,7 +1175,6 @@ export function CatalogView({
                               <GroupHeader
                                 title={group.title}
                                 count={group.rows.length}
-                                note={group.note}
                                 first={gIdx === 0}
                               />
                             </td>
