@@ -60,7 +60,9 @@ describe("VPN profile worker", () => {
   let apiBoss: ReturnType<typeof createApiBoss>;
   let worker: ReturnType<typeof createWorker>;
   let entitlementId: string;
+  let systemId: string;
   const gateway = new Gateway({ capabilities: ["devices"] });
+  const accountNames = new Map<string, string>();
   const deliveries = new Map<string, Delivery[]>();
   const failures = new Map<string, TaskError["kind"]>();
   const logs: unknown[] = [];
@@ -68,10 +70,11 @@ describe("VPN profile worker", () => {
   async function sendProfile(message: VpnProfileEmail) {
     const keys = profileKeys(message.profile);
     const login = message.to.slice(0, message.to.indexOf("@"));
+    const account = accountNames.get(login) ?? login;
     const history = deliveries.get(message.to) ?? [];
     history.push({
       keys,
-      activePskMatches: [...(gateway.active.get(login)?.values() ?? [])].includes(keys[1]),
+      activePskMatches: [...(gateway.active.get(account)?.values() ?? [])].includes(keys[1]),
       qrMatches: message.qrPng?.equals(renderProfileQrPng(message.profile)) === true,
     });
     deliveries.set(message.to, history);
@@ -89,11 +92,12 @@ describe("VPN profile worker", () => {
     tdb = await createTestDatabase();
     await migratePgBoss(tdb.url);
     await grantAppRolePrivileges(tdb.ownerDb);
-    const { id: systemId } = await tdb.appDb
+    const { id } = await tdb.appDb
       .insertInto("target_system")
       .values({ code: "gateway", name: "Gateway", connector_type: "vpn", mark: 0 })
       .returning("id")
       .executeTakeFirstOrThrow();
+    systemId = id;
     const entitlement = await tdb.appDb
       .insertInto("entitlement")
       .values({
@@ -197,6 +201,18 @@ describe("VPN profile worker", () => {
       })
       .returning("id")
       .executeTakeFirstOrThrow();
+    const account = accountNames.get(login);
+    if (account) {
+      await tdb.appDb
+        .insertInto("external_account")
+        .values({
+          person_id: personId,
+          system_id: systemId,
+          external_id: account,
+          login: account,
+        })
+        .execute();
+    }
     const { id: grantId } = await tdb.appDb
       .insertInto("access_grant")
       .values({
@@ -255,6 +271,8 @@ describe("VPN profile worker", () => {
 
   it("applies the device and its PSK before sending the profile and QR", async () => {
     const login = "profile-first";
+    const account = "linked-profile-account";
+    accountNames.set(login, account);
     const { grantId, taskId } = await issue(login);
     expect((await awaitTask(taskId)).status).toBe("done");
 
@@ -264,7 +282,7 @@ describe("VPN profile worker", () => {
     expect(mail[0]?.qrMatches).toBe(true);
     const [device] = await devices(grantId);
     expect(device?.delivered_at).toEqual(clock.now());
-    expect(gateway.applied.get(login)).toEqual([[device?.public_key ?? "missing"]]);
+    expect(gateway.applied.get(account)).toEqual([[device?.public_key ?? "missing"]]);
   });
 
   it("keeps the private key and PSK out of database columns, logs, and audit", async () => {
@@ -327,6 +345,8 @@ describe("VPN profile worker", () => {
 
   it("revokes the undelivered peer on an SMTP retry and generates a new pair and PSK", async () => {
     const login = "profile-retry";
+    const account = "linked-retry-account";
+    accountNames.set(login, account);
     failures.set(recipient(login), "retryable");
     const { grantId, taskId } = await issue(login);
     const task = await awaitTask(taskId);
@@ -339,7 +359,7 @@ describe("VPN profile worker", () => {
     expect(replacement?.revoked_at).toBeNull();
     expect(replacement?.delivered_at).toEqual(clock.now());
     expect(old?.public_key).not.toBe(replacement?.public_key);
-    expect(gateway.applied.get(login)).toEqual([
+    expect(gateway.applied.get(account)).toEqual([
       [old?.public_key ?? "missing"],
       [],
       [replacement?.public_key ?? "missing"],

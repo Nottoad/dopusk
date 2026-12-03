@@ -127,21 +127,32 @@ function grantIsActive(grant: { status: string; expires_at: Date | null }, now: 
   return grant.status === "active" && (grant.expires_at === null || grant.expires_at > now);
 }
 
+async function loadAccount(
+  trx: Transaction<DB>,
+  systemId: string,
+  person: { id: string; login: string },
+): Promise<ConnectorAccount> {
+  const account = await trx
+    .selectFrom("external_account")
+    .select(["external_id", "login"])
+    .where("system_id", "=", systemId)
+    .where("person_id", "=", person.id)
+    .executeTakeFirst();
+  return {
+    externalId: account?.external_id ?? person.login,
+    login: account?.login ?? person.login,
+  };
+}
+
 async function applyDevices(
   options: VpnProfileOptions,
   target: Awaited<ReturnType<typeof loadTarget>>,
-  login: string,
+  account: ConnectorAccount,
   devices: Devices,
   secretValues: readonly string[],
 ) {
   try {
-    await options.apply(
-      target.code,
-      { externalId: login, login },
-      target.ref,
-      devices,
-      secretValues,
-    );
+    await options.apply(target.code, account, target.ref, devices, secretValues);
   } catch (error) {
     throw secretSafeFailure(error, "VPN gateway update failed", secretValues);
   }
@@ -169,7 +180,8 @@ export async function revokeUndeliveredVpnProfile(
       .execute();
   }
   const devices = await readActiveGrantDevices(trx, task.grantId);
-  await applyDevices(options, target, person.login, devices, options.secretValues ?? []);
+  const account = await loadAccount(trx, target.id, person);
+  await applyDevices(options, target, account, devices, options.secretValues ?? []);
 }
 
 function toIpv4Number(address: string): number {
@@ -307,11 +319,12 @@ export async function issueVpnProfile(
         .executeTakeFirstOrThrow();
 
       const devices = await readActiveGrantDevices(trx, task.grantId);
+      const account = await loadAccount(trx, target.id, person);
       signal.throwIfAborted();
       await applyDevices(
         options,
         target,
-        person.login,
+        account,
         devices.map((device) =>
           device.id === id ? { ...device, presharedKey: keys.presharedKey } : device,
         ),
