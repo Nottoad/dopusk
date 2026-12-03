@@ -85,7 +85,8 @@ function mockApplyPanel() {
 it("shows the connector action with the stored apply failure", async () => {
   mockApplyPanel();
   renderRoute("/admin/catalog/10");
-  await screen.findByText("Not applied: group not found in the system");
+  await screen.findByText("Not applied");
+  expect(screen.getByText("group not found in the system")).toBeDefined();
   expect(screen.getByText("Fix the resource in the catalog, then retry")).toBeDefined();
 });
 
@@ -96,7 +97,8 @@ it("keeps the catalog retry state while its job is polled", async () => {
   await waitFor(() => expect(started()).toBe(true));
   await screen.findByText("Waiting to apply");
   await act(() => queryClient.refetchQueries({ queryKey: catalogKeys.adminDetail(10) }));
-  expect(await screen.findByText("Retrying: the system is unavailable")).toBeDefined();
+  expect(await screen.findByText("Retrying")).toBeDefined();
+  expect(screen.getByText("the system is unavailable")).toBeDefined();
   expect(screen.getByText("dopusk will retry automatically.")).toBeDefined();
   expect(screen.queryByText("Waiting to apply")).toBeNull();
 });
