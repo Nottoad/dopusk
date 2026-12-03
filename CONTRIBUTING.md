@@ -8,10 +8,10 @@ Do **not** open a public issue or pull request for security vulnerabilities; rep
 
 ## Before you start
 
-- **Your branches.** Create branches in your fork. They are yours: nobody else can push to them unless you leave "Allow edits by maintainers" ticked on your pull request. Open pull requests from them against `main`.
-- **Repository branches.** Only the repository owner and automation acting on the owner's behalf can write to upstream branches. The maintainer reviews and merges every change into `main`; direct pushes to `main` are not accepted. Do not target release, integration, or task branches with a pull request: such a pull request is closed or retargeted to `main`.
-- **Open an issue first for larger changes:** Before starting work on a new feature, architectural change or multi-step refactor, open an issue to align on scope and approach. Small bug fixes and documentation fixes can go straight to a pull request.
-- **Where to discuss:** Bugs, feature requests and questions go to [GitHub Issues](https://github.com/Nottoad/dopusk/issues) with the matching template (bug, feature request or question); blank issues are disabled. A larger change is agreed in its issue, a change under review is discussed in its pull request.
+- **Your branches.** Create branches in your fork. If you enable **Allow edits by maintainers**, anyone with push access to the upstream repository can also push to your pull request branch.
+- **Repository branches.** Only the repository owner (the maintainer) and automation acting on the owner's behalf can write to upstream branches. Changes to `main` go through pull requests. The maintainer retargets contributions aimed at other branches to `main` or closes them.
+- **Open an issue first for larger changes:** Before starting work on a new feature, architectural change or multi-step refactor, open an issue to align on scope and approach. Small bug fixes and documentation fixes need no prior discussion.
+- **Where to discuss.** Use the matching template in [GitHub Issues](https://github.com/Nottoad/dopusk/issues) to report a bug, propose a feature or ask a question. Discuss changes under review in their pull requests.
 - **Language:** Code, identifiers, comments, commits, branches, issues and pull requests are written in English.
 - **No organization-specific data:** Never commit secrets, credentials, internal hostnames or real organization names, addresses or paths (`bun run neutral:check`).
 
@@ -61,28 +61,28 @@ Run `bun run db:schema:check` if your change affects the database schema, and `b
   ```
 
   GitHub `users.noreply.github.com` addresses are accepted. No CLA is required.
-- Use `git commit -S -s` to sign the commit and add the `Signed-off-by` trailer. Commits must be signed: register your signing key (GPG, SSH or S/MIME) with GitHub so that the commit shows as **Verified**.
+- Use `git commit -S -s` to sign the commit and add the `Signed-off-by` trailer. Register your signing key with GitHub so that the commit shows as **Verified**.
 - Local `commit-msg` hooks (`lefthook` + `commitlint`, installed by `bun install`) validate both Conventional Commits and `Signed-off-by`.
 - CI verifies DCO sign-off on every non-merge commit in a pull request (automated `dependabot[bot]` updates are exempt).
 
 ## Fork and pull request workflow
 
-1. Fork `Nottoad/dopusk` on GitHub and create a branch from `main` using `<type>/<issue>-<slug>`, for example `feat/12-config` or `fix/42-expiry-check`.
+1. Fork `Nottoad/dopusk` on GitHub and create a branch from `main` in your fork using `<type>/<issue>-<slug>`, for example `feat/12-config` or `fix/42-expiry-check`.
 2. Keep each pull request focused on a single issue and include `Closes #N` in the PR description.
 3. Run the local checks listed above and confirm `git status` has no unintended edits.
-4. Open a pull request against `main` using the pull request template.
-5. If you are new to the project, a maintainer must approve the GitHub Actions run for your fork before CI starts. Keep your branch up to date with `main` (the **Update branch** button of the pull request, or `git fetch upstream && git merge upstream/main`): the required checks must pass on a branch that is not behind. Address feedback with new commits in your fork.
-6. The maintainer reviews your change. One approving review from the code owner (the repository owner) is required and must cover your last push: a new push dismisses it. The maintainer merges after the required checks pass.
+4. Push your branch to your fork and open a pull request against `main` in `Nottoad/dopusk` using the pull request template.
+5. If you are new to the project, the maintainer must approve the first GitHub Actions run before CI starts. Address feedback with new commits in your fork.
+6. The maintainer merges your change once the four required checks pass and the code owner (the repository owner) has approved it. One approval is required, and the last person to push cannot give it. A new push dismisses the approval.
 
 ### Required checks
 
-A pull request merges only after these four checks pass on its latest commit:
+A pull request merges only after these four checks pass for its latest revision:
 
 | Check | What it runs |
 |---|---|
-| **Check, typecheck, and test** | Lint and layer boundaries (`bun run check`), `bun run neutral:check`, `bun run typecheck`, the schema dump check, backend tests and web tests |
-| **Verify DCO sign-off** | A `Signed-off-by` trailer on every non-merge commit of the pull request |
-| **Lint and validate Helm chart** | `helm lint` and schema validation (`kubeconform`) of the chart and of `deploy/examples/`, the Prometheus alert rules, and the minimal Compose deployment |
+| **Check, typecheck, and test** | Lint and layer boundaries (`bun run check`), the neutrality check, dashboard and alert rule consistency, TypeScript, the database schema dump, backend tests and web tests |
+| **Verify DCO sign-off** | A matching `Signed-off-by` trailer for every non-merge commit, with an exception for automated Dependabot updates |
+| **Lint and validate Helm chart** | Helm lint and render tests, Kubernetes schema validation, Prometheus alert rule tests, and validation of the minimal and full Compose deployments |
 | **Build, scan, and verify image** | The image built from the pull request: a vulnerability scan that fails on high or critical findings with a fix, no test code or development packages inside, and `migrate`, `api` and `worker` running as non-root on a read-only filesystem |
 
 The E2E smoke scenarios, the arm64 image build and the site build run on every pull request as well.

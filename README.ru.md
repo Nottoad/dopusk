@@ -15,7 +15,7 @@ Self-hosted управление жизненным циклом доступо�
 
 [![CI](https://github.com/Nottoad/dopusk/actions/workflows/ci.yml/badge.svg)](https://github.com/Nottoad/dopusk/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
-[![Release](https://img.shields.io/github/v/release/Nottoad/dopusk)](https://github.com/Nottoad/dopusk/releases)
+[![Релиз](https://img.shields.io/github/v/release/Nottoad/dopusk)](https://github.com/Nottoad/dopusk/releases)
 [![DCO](https://img.shields.io/badge/DCO-required-brightgreen.svg)](https://developercertificate.org/)
 [![Conventional Commits](https://img.shields.io/badge/Conventional%20Commits-1.0.0-fe5196.svg?logo=conventionalcommits&logoColor=white)](https://www.conventionalcommits.org/)
 <br>
@@ -55,7 +55,7 @@ dopusk никогда не стоит на пути входа в ваши ин�
 - **Журнал аудита только для добавления записей**, защищённый ролями БД и триггером.
 - **Веб-панель** на английском и русском, со светлой и тёмной темой.
 
-**Коннекторы MVP:** Keycloak (группы, роли групп, членство, учётные записи) и GitLab (участники со сроком, пользователи). Набор коннекторов позволяет добавить другие системы.
+**Коннекторы:** Keycloak (группы, роли групп, членство, учётные записи) и GitLab (участники со сроком, пользователи). Набор коннекторов позволяет добавить другие системы.
 
 Для входа нужен Keycloak 26.8.2 или новее ([Установка](docs/ru/INSTALL.md)).
 
@@ -98,8 +98,9 @@ dopusk никогда не стоит на пути входа в ваши ин�
 
 ## Статус
 
-Релизы выходят регулярно, версии — CalVer `YYYY.M.MICRO` (например, `2026.12.2`); выпуски и заметки к ним — в [GitHub Releases](https://github.com/Nottoad/dopusk/releases).
-В планах: [открытые issues](../../issues); крупные идеи — веха [Later](../../milestones).
+Релизы выходят регулярно. Версии в формате CalVer `YYYY.M.MICRO` и заметки к релизам опубликованы в [GitHub Releases](https://github.com/Nottoad/dopusk/releases).
+
+Текущие задачи — в [GitHub Issues](https://github.com/Nottoad/dopusk/issues), крупные идеи — в вехе [Later](https://github.com/Nottoad/dopusk/milestone/1).
 
 ## Быстрый старт
 

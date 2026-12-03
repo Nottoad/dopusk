@@ -98,6 +98,10 @@ Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 Exact pins: [docs/STACK.md](docs/STACK.md).
 
+## Status
+
+dopusk publishes regular CalVer releases (`YYYY.M.MICRO`). Find published versions and release notes in [GitHub Releases](https://github.com/Nottoad/dopusk/releases).
+
 ## Quick start
 
 The local stand runs PostgreSQL, a Keycloak fixture realm, Mailpit, a GitLab stub, `api` and `worker` in Docker Compose. The steps below take you from a clone to an access that dopusk requested, approved and granted.
