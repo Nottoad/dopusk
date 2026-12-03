@@ -86,13 +86,15 @@ async function renderRequestWithApprovers(approvers: CurrentApprovers, locale: "
     </QueryClientProvider>,
   );
 
-  await screen.findByText("Grafana Editor");
+  await screen.findByRole("heading", { name: locale === "ru" ? "Позиции" : "Items" });
 }
 
 describe("RequestDetailView approver pool display", () => {
   it("shows both owners and admins for owners_or_admins in EN and RU", async () => {
     await renderRequestWithApprovers({ kind: "owners_or_admins", people: [OWNER] }, "en");
-    await screen.findByText(/Decides: Alice Owner or admins/);
+    const englishCaption = await screen.findByText(/Decides:\s+or admins$/);
+    const ownerLink = await within(englishCaption).findByRole("link", { name: OWNER.fullName });
+    expect(ownerLink.getAttribute("href")).toBe(`/people/${OWNER.id}`);
     expect(
       within(screen.getByRole("list", { name: "Item stages" })).getByText(
         /Waiting for access owners or admins · Alice Owner/,
@@ -102,7 +104,8 @@ describe("RequestDetailView approver pool display", () => {
     cleanup();
 
     await renderRequestWithApprovers({ kind: "owners_or_admins", people: [OWNER] }, "ru");
-    await screen.findByText(/Решает: Alice Owner или администраторы/);
+    const russianCaption = await screen.findByText(/Решает:\s+или администраторы$/);
+    expect(within(russianCaption).getByRole("link", { name: OWNER.fullName })).toBeDefined();
     expect(
       within(screen.getByRole("list", { name: "Этапы позиции" })).getByText(
         /Ждёт владельцев доступа или администраторов · Alice Owner/,
@@ -112,7 +115,8 @@ describe("RequestDetailView approver pool display", () => {
 
   it("keeps owners-only and admins-only captions distinct", async () => {
     await renderRequestWithApprovers({ kind: "owners", people: [OWNER] }, "en");
-    const ownersLine = await screen.findByText(/Decides: Alice Owner/);
+    const ownersLine = await screen.findByText(/Decides:$/);
+    expect(within(ownersLine).getByRole("link", { name: OWNER.fullName })).toBeDefined();
     expect(ownersLine.textContent).not.toContain("or admins");
 
     cleanup();
