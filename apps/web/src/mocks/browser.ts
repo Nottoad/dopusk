@@ -1,7 +1,9 @@
 import { setupWorker } from "msw/browser";
-import { browserMockHandlers } from "./registry";
+import { browserMockHandlers, demoMockHandlers } from "./registry";
 
-const worker = setupWorker(...browserMockHandlers);
+const worker = setupWorker(
+  ...(import.meta.env.MODE === "demo" ? demoMockHandlers : browserMockHandlers),
+);
 
 let startPromise: Promise<void> | null = null;
 

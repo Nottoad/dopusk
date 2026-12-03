@@ -253,7 +253,12 @@ export function AppShell({ productName, children }: AppShellProps) {
       if (!isCurrent()) return undefined;
       if (!patchMe) throw new Error("Missing locale mutation function");
       try {
-        return await patchMe({ locale: nextLocale, expectedPersonId: userId }, context);
+        const profile = await patchMe({ locale: nextLocale, expectedPersonId: userId }, context);
+        if (import.meta.env.MODE === "demo" && isCurrent()) {
+          queryClient.removeQueries({ type: "inactive" });
+          await queryClient.invalidateQueries({ type: "active" });
+        }
+        return profile;
       } catch (error) {
         // The cookies now belong to another user: the choice is not theirs to save.
         if (error instanceof ApiError && error.reason === "session_user_changed") return undefined;

@@ -20,6 +20,7 @@ import {
 } from "@dopusk/contract/testing";
 import { type HttpHandler, HttpResponse, http } from "msw";
 import { getMockScenario } from "./controller";
+import { demoPersonId, mockPersonEmail } from "./demoPeople";
 
 const KEYCLOAK_SYS: SystemSummaryRef = createSystemSummaryRef({
   code: "keycloak",
@@ -635,7 +636,9 @@ export function createDriftDevHandlers(): HttpHandler[] {
       const url = new URL(request.url);
       const email = url.searchParams.get("email")?.trim().toLowerCase();
       if (!email) return undefined;
-      const items = LINKABLE_PEOPLE.filter((p) => p.email?.toLowerCase() === email);
+      const items = LINKABLE_PEOPLE.filter(
+        (p) => mockPersonEmail(p.email)?.toLowerCase() === email,
+      );
       return HttpResponse.json({ items, nextCursor: null });
     }),
 
@@ -643,7 +646,7 @@ export function createDriftDevHandlers(): HttpHandler[] {
       if (getMockScenario() !== "default") return undefined;
       const accountId = Number(params.id);
       const body = (await request.json().catch(() => ({}))) as { personId?: number };
-      const person = LINKABLE_PEOPLE.find((p) => p.id === body.personId);
+      const person = LINKABLE_PEOPLE.find((p) => demoPersonId(p.login, p.id) === body.personId);
       if (!person) {
         return HttpResponse.json(
           { code: "not_found", message: "Person not found" },

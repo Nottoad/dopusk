@@ -1,7 +1,7 @@
 import type { Locale, Theme } from "@dopusk/contract";
 import { createMeResponse } from "@dopusk/contract/testing";
 import { HttpResponse, http } from "msw";
-import { readDemoPersona } from "../features/demo/demo";
+import { readDemoPersona, readMockLocale } from "../features/demo/demo";
 import { getMockScenario } from "./controller";
 import { getMockAdminCount } from "./users";
 
@@ -47,15 +47,6 @@ function setSignedIn(next: boolean): void {
     window.sessionStorage.setItem(SIGNED_IN_KEY, next ? "true" : "false");
   } catch {
     // Ignore storage errors in restricted contexts.
-  }
-}
-
-function getStoredLocale(): Locale | undefined {
-  try {
-    const val = window.sessionStorage.getItem(LOCALE_KEY);
-    return val === "ru" || val === "en" ? val : undefined;
-  } catch {
-    return undefined;
   }
 }
 
@@ -123,7 +114,7 @@ export const sessionDevHandlers = [
         { status: 401 },
       );
     }
-    const storedLocale = getStoredLocale();
+    const storedLocale = readMockLocale();
     const storedRole = getStoredRole();
     return HttpResponse.json(
       createMeResponse({
@@ -146,7 +137,7 @@ export const sessionDevHandlers = [
     }
     const body = (await request.json().catch(() => ({}))) as { locale?: unknown; theme?: unknown };
     const locale: Locale =
-      body.locale === "ru" || body.locale === "en" ? body.locale : (getStoredLocale() ?? "en");
+      body.locale === "ru" || body.locale === "en" ? body.locale : (readMockLocale() ?? "en");
     if (body.theme === "light" || body.theme === "dark" || body.theme === "system")
       mockTheme = body.theme;
     setStoredLocale(locale);

@@ -15,6 +15,7 @@ import {
 } from "@dopusk/contract/testing";
 import { HttpResponse, http } from "msw";
 import { getMockScenario } from "./controller";
+import { getDemoPersonById, matchesMockPersonSearch, withDemoDirectory } from "./demoPeople";
 
 const grafanaSystem = createSystemSummaryRef({
   code: "grafana",
@@ -135,6 +136,14 @@ export const MOCK_PEOPLE_DIRECTORY: readonly PersonDirectoryItem[] = [
   PERSON_8,
   PERSON_9,
 ];
+
+export function getMockPeopleDirectory(): readonly PersonDirectoryItem[] {
+  return withDemoDirectory(MOCK_PEOPLE_DIRECTORY);
+}
+
+export function getMockPersonById(id: number): PersonDirectoryItem | undefined {
+  return MOCK_PEOPLE_DIRECTORY.find((item) => item.id === id) ?? getDemoPersonById(id);
+}
 
 function buildMockPersonCard(item: PersonDirectoryItem): PersonCard {
   const approver = createPersonSummary({
@@ -464,6 +473,19 @@ let nextOffboardRequestId = 310;
 let nextHistoryEntryId = 850;
 let nextTaskId = 950;
 
+export function getMockPersonEdits(
+  id: number,
+): Partial<Pick<PersonDirectoryItem, "fullName" | "title" | "team">> | undefined {
+  const person = statefulCards.get(id)?.person;
+  const fixture = person && getMockPersonById(id);
+  if (!person || !fixture) return undefined;
+  return {
+    ...(person.fullName !== fixture.fullName ? { fullName: person.fullName } : {}),
+    ...(person.title !== fixture.title ? { title: person.title } : {}),
+    ...(person.team !== fixture.team ? { team: person.team } : {}),
+  };
+}
+
 export function resetPeopleMockState(): void {
   statefulCards.clear();
   offboardPollStep.clear();
@@ -476,7 +498,7 @@ export function resetPeopleMockState(): void {
 function getOrCreateCard(id: number): PersonCard | undefined {
   const existing = statefulCards.get(id);
   if (existing) return existing;
-  const match = MOCK_PEOPLE_DIRECTORY.find((item) => item.id === id);
+  const match = getMockPersonById(id);
   if (!match) return undefined;
   const built = buildMockPersonCard(match);
   statefulCards.set(id, built);
@@ -606,7 +628,7 @@ export const devPeopleHandlers = [
     const status = search.get("status");
     const kind = search.get("kind");
 
-    const items = MOCK_PEOPLE_DIRECTORY.map((base) => {
+    const items = getMockPeopleDirectory().map((base) => {
       const card = statefulCards.get(base.id);
       return card
         ? {
@@ -623,19 +645,25 @@ export const devPeopleHandlers = [
       .filter((item) => {
         if (status && item.status !== status) return false;
         if (kind && item.kind !== kind) return false;
-        if (q) {
-          const matchesName = item.fullName.toLowerCase().includes(q);
-          const matchesLogin = item.login.toLowerCase().includes(q);
-          const matchesEmail = admin && (item.email?.toLowerCase().includes(q) ?? false);
-          if (!matchesName && !matchesLogin && !matchesEmail) return false;
-        }
-        return true;
+        return (
+          !q ||
+          matchesMockPersonSearch(q, {
+            fullName: item.fullName,
+            login: item.login,
+            email: admin ? item.email : undefined,
+          })
+        );
       })
       .map((item) => (admin ? item : stripEmail(item)));
 
+    const limit = Number(search.get("limit") ?? "50");
+    const itemsPerPage = Number.isInteger(limit) && limit > 0 ? Math.min(100, limit) : 50;
+    const cursor = Number(search.get("cursor") ?? "0");
+    const offset = Number.isInteger(cursor) && cursor >= 0 ? cursor : 0;
+    const next = offset + itemsPerPage;
     return HttpResponse.json({
-      items: filtered,
-      nextCursor: null,
+      items: filtered.slice(offset, next),
+      nextCursor: next < filtered.length ? String(next) : null,
     });
   }),
 

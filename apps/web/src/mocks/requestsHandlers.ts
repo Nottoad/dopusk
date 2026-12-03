@@ -19,7 +19,8 @@ import {
 import { HttpResponse, http } from "msw";
 import { BASE_CATALOG_ITEMS } from "./catalogHandlers";
 import { getMockScenario } from "./controller";
-import { MOCK_PEOPLE_DIRECTORY } from "./people";
+import { matchesMockPersonSearch, mockPersonEmail, mockPersonLogin } from "./demoPeople";
+import { getMockPeopleDirectory } from "./people";
 
 const ELENA = createPersonSummary();
 const OLEG = createSecondPersonSummary();
@@ -765,10 +766,8 @@ export const requestsDevHandlers = [
         return (
           padded.includes(q) ||
           String(r.id).includes(q) ||
-          r.author.fullName.toLowerCase().includes(q) ||
-          r.author.login.toLowerCase().includes(q) ||
-          r.beneficiary.fullName.toLowerCase().includes(q) ||
-          r.beneficiary.login.toLowerCase().includes(q)
+          matchesMockPersonSearch(q, r.author) ||
+          matchesMockPersonSearch(q, r.beneficiary)
         );
       });
     }
@@ -950,13 +949,15 @@ export const requestsDevHandlers = [
 
     const loginTakenInDopusk =
       login.length > 0 &&
-      (MOCK_PEOPLE_DIRECTORY.some((p) => p.login.toLowerCase() === login) ||
-        createdOnboardingPeople.some((p) => p.login.toLowerCase() === login));
+      (getMockPeopleDirectory().some((p) => mockPersonLogin(p.login).toLowerCase() === login) ||
+        createdOnboardingPeople.some((p) => mockPersonLogin(p.login).toLowerCase() === login));
     const emailTakenInDopusk =
       email.length > 0 &&
-      (MOCK_PEOPLE_DIRECTORY.some((p) => p.email?.toLowerCase() === email) ||
-        createdOnboardingPeople.some((p) => p.email.toLowerCase() === email));
-    const takenInSnapshot = login.length > 0 && SNAPSHOT_TAKEN_LOGINS.has(login);
+      (getMockPeopleDirectory().some((p) => mockPersonEmail(p.email)?.toLowerCase() === email) ||
+        createdOnboardingPeople.some((p) => mockPersonEmail(p.email)?.toLowerCase() === email));
+    const takenInSnapshot = [...SNAPSHOT_TAKEN_LOGINS].some(
+      (value) => mockPersonLogin(value) === login,
+    );
 
     return HttpResponse.json({
       takenInDopusk: loginTakenInDopusk || emailTakenInDopusk,
@@ -976,9 +977,9 @@ export const requestsDevHandlers = [
     const email = body.email.trim().toLowerCase();
 
     const loginTaken =
-      MOCK_PEOPLE_DIRECTORY.some((p) => p.login.toLowerCase() === login) ||
-      createdOnboardingPeople.some((p) => p.login.toLowerCase() === login) ||
-      SNAPSHOT_TAKEN_LOGINS.has(login);
+      getMockPeopleDirectory().some((p) => mockPersonLogin(p.login).toLowerCase() === login) ||
+      createdOnboardingPeople.some((p) => mockPersonLogin(p.login).toLowerCase() === login) ||
+      [...SNAPSHOT_TAKEN_LOGINS].some((value) => mockPersonLogin(value) === login);
     if (loginTaken) {
       return HttpResponse.json(
         {
@@ -991,8 +992,8 @@ export const requestsDevHandlers = [
     }
 
     const emailTaken =
-      MOCK_PEOPLE_DIRECTORY.some((p) => p.email?.toLowerCase() === email) ||
-      createdOnboardingPeople.some((p) => p.email.toLowerCase() === email);
+      getMockPeopleDirectory().some((p) => mockPersonEmail(p.email)?.toLowerCase() === email) ||
+      createdOnboardingPeople.some((p) => mockPersonEmail(p.email)?.toLowerCase() === email);
     if (emailTaken) {
       return HttpResponse.json(
         {
