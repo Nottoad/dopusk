@@ -55,6 +55,7 @@
       "typescript": "7.0.2",
       "vite": "8.4.0",
       "vitest": "5.1.2",
+      "wrangler": "4.168.0",
       "yaml": "2.9.1",
       "zod": "4.6.7"
     }
@@ -83,7 +84,8 @@
     "stand:verify": "bun run scripts/stand.ts verify",
     "verify:connectors": "bun run scripts/verify-connectors.ts",
     "typecheck": "bunx tsc --noEmit && bun run --filter '*' typecheck",
-    "test": "bun test --timeout 60000 apps/api apps/worker apps/cli apps/site packages scripts",
+    "test": "bun test --timeout 60000 apps/api apps/worker apps/cli apps/site packages scripts && bun run test:telemetry",
+    "test:telemetry": "bun --filter @dopusk/telemetry test",
     "test:web": "bun --filter @dopusk/web test",
     "prepare": "lefthook install"
   },

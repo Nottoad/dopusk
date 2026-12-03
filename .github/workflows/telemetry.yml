@@ -1,0 +1,61 @@
+name: Deploy telemetry receiver
+
+on:
+  push:
+    branches: [main]
+    paths: ["apps/telemetry/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: telemetry-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: cloudflare
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .tool-versions
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .tool-versions
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Test receiver
+        run: bun run test:telemetry
+
+      - name: Migrate D1 and deploy Worker
+        working-directory: apps/telemetry
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TELEMETRY_D1_DATABASE_ID: ${{ vars.TELEMETRY_D1_DATABASE_ID }}
+        run: |
+          set -euo pipefail
+          placeholder=00000000-0000-0000-0000-000000000000
+          if [[ ! "$TELEMETRY_D1_DATABASE_ID" =~ ^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$ ||
+             "$TELEMETRY_D1_DATABASE_ID" == "$placeholder" ]]; then
+            echo "::error::Set TELEMETRY_D1_DATABASE_ID in the cloudflare environment"
+            exit 1
+          fi
+          sed "s/$placeholder/$TELEMETRY_D1_DATABASE_ID/" wrangler.toml > wrangler.deploy.toml
+          bun run wrangler d1 migrations apply DB --remote --config wrangler.deploy.toml
+          bun run wrangler deploy --config wrangler.deploy.toml

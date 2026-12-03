@@ -27,6 +27,7 @@ Goal — finish the MVP quickly rather than chase coverage. Test only what is ex
   - `api` has no connector secrets, route permissions match [API.md](API.md).
 - **Connectors.** Shared contract suite: against a fake connector; against Keycloak in testcontainers — one integration test covering group, membership, account; GitLab — against a stub. GitLab scope guards — test: on a live instance, a mistake is costly.
 - **Frontend.** Vitest — only for non-trivial logic (role-based navigation in the app shell) and for the browser mocks shipped in the static demo: every GET route answers each demo persona with data that passes the contract's zod schema. No visual snapshots, no axe, no per-page test suites.
+- **Telemetry receiver.** Wrangler's local Workers and D1 harness covers report validation, byte limits, rate limiting, daily upserts, persisted fields, and scheduled aggregation and retention. The suite uses Node's built-in test runner and runs without Internet access or a Cloudflare account.
 - **E2E.** Three Playwright scenarios in [`apps/web/e2e/`](../apps/web/e2e/):
   1. request → approval → grant;
   2. revocation on expiry;
@@ -48,7 +49,8 @@ Goal — finish the MVP quickly rather than chase coverage. Test only what is ex
 bun run check          # Biome, layer boundaries, i18n checks, and web token lint
 bun run neutral:check  # verify no installation-specific names, addresses, or paths
 bun run typecheck      # TypeScript checks across workspaces
-bun run test           # backend and package suites (Docker required for testcontainers)
+bun run test           # backend, package, and telemetry suites (Docker required for testcontainers)
+bun run test:telemetry # local Worker and D1 integration suite
 bun run test:web       # Vitest suite for apps/web
 bun run e2e            # three Playwright scenarios against the local stand
 ```

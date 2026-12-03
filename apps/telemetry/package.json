@@ -1,0 +1,19 @@
+{
+  "name": "@dopusk/telemetry",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "test": "CLOUDFLARE_CF_FETCH_ENABLED=false WRANGLER_SEND_METRICS=false node --test test/*.test.ts",
+    "typecheck": "mkdir -p .wrangler && wrangler types .wrangler/worker-configuration.d.ts && tsc --noEmit"
+  },
+  "dependencies": {
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@types/bun": "catalog:",
+    "typescript": "catalog:",
+    "wrangler": "catalog:"
+  }
+}
