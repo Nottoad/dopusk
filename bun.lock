@@ -105,6 +105,21 @@
         "wrangler": "catalog:",
       },
     },
+    "apps/vpn-agent": {
+      "name": "@dopusk/vpn-agent",
+      "version": "0.0.0",
+      "bin": {
+        "dopusk-vpn-agent": "./src/main.ts",
+      },
+      "dependencies": {
+        "@dopusk/connector-vpn": "workspace:*",
+        "zod": "catalog:",
+      },
+      "devDependencies": {
+        "@types/bun": "catalog:",
+        "typescript": "catalog:",
+      },
+    },
     "apps/web": {
       "name": "@dopusk/web",
       "version": "0.0.0",
@@ -292,6 +307,13 @@
       "devDependencies": {
         "@types/bun": "catalog:",
         "typescript": "catalog:",
+      },
+    },
+    "packages/connector-vpn": {
+      "name": "@dopusk/connector-vpn",
+      "version": "0.0.0",
+      "dependencies": {
+        "zod": "catalog:",
       },
     },
     "packages/contract": {
@@ -645,6 +667,8 @@
 
     "@dopusk/connector-tailscale": ["@dopusk/connector-tailscale@workspace:packages/connector-tailscale"],
 
+    "@dopusk/connector-vpn": ["@dopusk/connector-vpn@workspace:packages/connector-vpn"],
+
     "@dopusk/contract": ["@dopusk/contract@workspace:packages/contract"],
 
     "@dopusk/core": ["@dopusk/core@workspace:packages/core"],
@@ -666,6 +690,8 @@
     "@dopusk/testing": ["@dopusk/testing@workspace:packages/testing"],
 
     "@dopusk/ui": ["@dopusk/ui@workspace:packages/ui"],
+
+    "@dopusk/vpn-agent": ["@dopusk/vpn-agent@workspace:apps/vpn-agent"],
 
     "@dopusk/web": ["@dopusk/web@workspace:apps/web"],
 

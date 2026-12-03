@@ -23,6 +23,11 @@ One image (`dopusk`) runs five subcommands:
 | `dopusk admin` | Break-glass CLI commands (`set-role`, `reactivate`, `list`) | DB URL (`dopusk_app`) | On demand |
 | `dopusk keycloak-setup` | Sets up the fine-grained permissions of the service client in the Keycloak realm (`--protect-only` re-syncs protected accounts and privileged groups) and verifies them with denial probes ([ADR-0002](adr/0002-keycloak-service-client.md)); reads neither the configuration nor the database of dopusk | Credentials of the Keycloak setup administrator | On demand (one-shot job) |
 
+The standalone `dopusk-vpn-agent` runs outside the image on VPN gateways. It
+accepts mTLS connections from the worker and keeps protected local peer state
+for recovery without access to PostgreSQL or dopusk.
+[VPN gateway agent](adr/0011-vpn-agent-on-gateway.md)
+
 ```text
 Browser ──HTTPS──> api ──SQL──> PostgreSQL <──SQL── worker ──> Keycloak (groups, roles, accounts)
                     │          (state, sessions,      ├──────> GitLab (members, accounts)
@@ -52,8 +57,8 @@ Dependency direction is enforced bottom-up by `bun run layers:check` ([`scripts/
 2. **Tier 1:** `@dopusk/observability`, `@dopusk/connector-kit`, `@dopusk/contract` (`createApp(handlers)`, zod DTOs, OpenAPI, `App` type for Eden Treaty).
 3. **Tier 2:** `@dopusk/db` (Kysely client, migrations, `pg-boss` setup, role grants).
 4. **Tier 3:** `@dopusk/core` (domain use cases and state machines; pure runtime: forbids `Bun.*`, runtime `node:*`, `fetch`, and `elysia`; uses `Clock` rather than `Date.now()`).
-5. **Tier 4:** `@dopusk/connector-keycloak`, `@dopusk/connector-gitlab`, `@dopusk/notify`, `@dopusk/ui`.
-6. **Apps:** `apps/api`, `apps/worker`, `apps/cli`, `apps/web`, `apps/mcp` (thin adapters over `core` and `contract`), `apps/site` (static landing page), and `apps/telemetry` (separately deployed Cloudflare Worker for usage reports).
+5. **Tier 4:** `@dopusk/connector-keycloak`, `@dopusk/connector-gitlab`, `@dopusk/connector-vpn`, `@dopusk/notify`, `@dopusk/ui`.
+6. **Apps:** `apps/api`, `apps/worker`, `apps/cli`, `apps/web`, `apps/mcp` (thin adapters over `core` and `contract`), `apps/site` (static landing page), `apps/telemetry` (separately deployed Cloudflare Worker for usage reports), and the standalone `apps/vpn-agent`.
 
 `core` and `api` may import from `connector-*` only the `/schema` subpath (zod schemas and metadata, zero network code).
 

@@ -1,0 +1,121 @@
+import { randomBytes } from "node:crypto";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createAgent } from "../src/agent";
+import type { TunnelEndpoint } from "../src/config";
+import type { LivePeer, RunTunnelCommand } from "../src/drivers/tunnel";
+import { createStateStore } from "../src/state";
+
+export const key = () => randomBytes(32).toString("base64");
+
+export const peer = (address = "192.0.2.10") => ({
+  publicKey: key(),
+  address,
+  presharedKey: key(),
+});
+
+export async function fixture(mode: TunnelEndpoint["mode"] = "enforce") {
+  const directory = await mkdtemp(join(tmpdir(), "vpn-agent-test-"));
+  const stateFile = join(directory, "state.json");
+  const peers = new Map<string, LivePeer>();
+  const calls: string[][] = [];
+  const interfaceKey = key();
+  let setStatus = 0;
+  const command: RunTunnelCommand = async (args, psks = []) => {
+    calls.push(args);
+    const [, action, , field] = args;
+    const values = [...peers.values()];
+    if (action === "set") {
+      if (setStatus !== 0) return { status: setStatus, output: "" };
+      const peerArgs = args.slice(3);
+      let index = 0;
+      while (index < peerArgs.length) {
+        const [keyword, publicKey, operation, address, , fd] = peerArgs.slice(index, index + 6);
+        if (keyword !== "peer" || !publicKey) throw new Error("Invalid peer command");
+        if (operation === "remove") {
+          peers.delete(publicKey);
+          index += 3;
+          continue;
+        }
+        if (operation !== "allowed-ips" || !address || !fd) throw new Error("Invalid peer update");
+        const presharedKey = psks[Number(fd.split("/").at(-1)) - 3];
+        peers.set(publicKey, { publicKey, allowedIps: [address], presharedKey });
+        index += 6;
+      }
+      return { status: 0, output: "" };
+    }
+    const rows = (value: (peer: LivePeer) => string) =>
+      values.map((peer) => `${peer.publicKey}\t${value(peer)}`).join("\n");
+    const show = {
+      "public-key": interfaceKey,
+      "listen-port": "51820",
+      "allowed-ips": rows(({ allowedIps }) => allowedIps.join(",") || "(none)"),
+      "latest-handshakes": rows(({ lastSeenAt }) =>
+        lastSeenAt === undefined ? "0" : String(Date.parse(lastSeenAt) / 1000),
+      ),
+      "preshared-keys": rows(({ presharedKey }) => presharedKey ?? "(none)"),
+      jc: "7",
+      s1: "0",
+      h3: "newer value",
+    };
+    if (action !== "show" || field === undefined || !Object.hasOwn(show, field)) {
+      return { status: 1, output: "" };
+    }
+    return { status: 0, output: show[field as keyof typeof show] ?? "" };
+  };
+  const endpoints: TunnelEndpoint[] = [
+    { id: "wg", protocol: "wireguard", interface: "wg0", mode },
+    { id: "awg", protocol: "amneziawg", interface: "awg0", mode },
+  ];
+  return {
+    directory,
+    stateFile,
+    peers,
+    calls,
+    endpoints,
+    command,
+    agent: createAgent("0.0.0", endpoints, createStateStore(stateFile), command),
+    setResult(status: number) {
+      setStatus = status;
+    },
+    setCalls: () => calls.filter(([, operation]) => operation === "set"),
+    close: () => rm(directory, { recursive: true, force: true }),
+  };
+}
+
+export function certificate(commonName: string) {
+  const { stdout, exitCode } = Bun.spawnSync(
+    [
+      "openssl",
+      "req",
+      "-x509",
+      "-newkey",
+      "ec",
+      "-pkeyopt",
+      "ec_paramgen_curve:secp384r1",
+      "-nodes",
+      "-days",
+      "1",
+      "-subj",
+      `/CN=${commonName}`,
+      "-addext",
+      "basicConstraints=critical,CA:FALSE",
+      "-addext",
+      "keyUsage=digitalSignature",
+      "-addext",
+      "subjectAltName=IP:127.0.0.1",
+      "-keyout",
+      "/dev/stdout",
+      "-out",
+      "/dev/stdout",
+    ],
+    { stderr: "ignore" },
+  );
+  if (exitCode !== 0) throw new Error("Unable to create TLS fixture");
+  const pem = stdout.toString();
+  const cert = pem.match(/-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/)?.[0];
+  const key = pem.match(/-----BEGIN PRIVATE KEY-----[\s\S]*?-----END PRIVATE KEY-----/)?.[0];
+  if (!cert || !key) throw new Error("Invalid TLS fixture");
+  return { cert, key };
+}
