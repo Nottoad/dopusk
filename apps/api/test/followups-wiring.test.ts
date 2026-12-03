@@ -11,7 +11,8 @@ import {
 } from "@dopusk/db";
 import { createTestDatabase, ManualClock, type TestDatabase } from "@dopusk/testing";
 import { sql } from "kysely";
-import { type ApiApp, createApp } from "../src/index";
+import type { ApiApp } from "../src/index";
+import { createTestApp } from "./app";
 import { blockOutboundNetwork } from "./offline";
 
 blockOutboundNetwork();
@@ -129,7 +130,7 @@ describe("createApp followups wiring", () => {
     };
 
     const boss = createApiBoss(testDb.appUrl);
-    app = createApp({
+    app = createTestApp({
       config,
       db,
       clock,

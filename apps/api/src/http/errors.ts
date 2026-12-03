@@ -22,7 +22,6 @@ const ERROR_HTTP_STATUS: Record<ErrorCode, number> = {
   not_found: 404,
   conflict: 409,
   validation: 422,
-  not_implemented: 501,
   internal: 500,
 };
 
