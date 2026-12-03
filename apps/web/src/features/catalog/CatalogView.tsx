@@ -284,7 +284,7 @@ export function CatalogView({
       };
     },
     getItemKey: getCatalogItemKey,
-    enabled: Boolean(!picker && (draft.items.length > 0 || search.items !== undefined)),
+    enabled: Boolean(!picker && (draft.items.length > 0 || search.items?.length)),
     loadAll: true,
   });
 
@@ -340,17 +340,22 @@ export function CatalogView({
   // "Request again" arrives as ?items=<ids>: the items the recipient can still request join the draft,
   // then step 1 opens.
   const requestAgainIds = search.items;
+  const requestAgainKey = requestAgainIds?.join(",");
   const handledRequestAgainRef = useRef<string | undefined>(undefined);
+  // Step 1 must not move on with the draft as it was before the refill.
+  const requestAgainPending =
+    Boolean(requestAgainKey) && handledRequestAgainRef.current !== requestAgainKey;
 
   useEffect(() => {
     if (!requestAgainIds?.length) {
       handledRequestAgainRef.current = undefined;
       return;
     }
-    const key = requestAgainIds.join(",");
     // The list rows carry the recipient's granted and pending markers.
-    if (!me || handledRequestAgainRef.current === key || !catalogReconciledLoaded) return;
-    handledRequestAgainRef.current = key;
+    if (!me || handledRequestAgainRef.current === requestAgainKey || !catalogReconciledLoaded) {
+      return;
+    }
+    handledRequestAgainRef.current = requestAgainKey;
     const additions = [...new Set(requestAgainIds)]
       .flatMap((id) => catalogItemsById.get(id) ?? [])
       // Same condition as the Request button in the list row.
@@ -369,7 +374,15 @@ export function CatalogView({
     onUpdateSearch((prev) => ({ ...prev, panel: "cart", holdersId: undefined, items: undefined }), {
       replace: true,
     });
-  }, [me, requestAgainIds, catalogReconciledLoaded, catalogItemsById, updateDraft, onUpdateSearch]);
+  }, [
+    me,
+    requestAgainIds,
+    requestAgainKey,
+    catalogReconciledLoaded,
+    catalogItemsById,
+    updateDraft,
+    onUpdateSearch,
+  ]);
 
   const handleRemoveFromCart = (entitlementId: number) => {
     updateDraft((prev) => ({
@@ -1181,7 +1194,7 @@ export function CatalogView({
           recipientResetNotice={recipientResetNotice}
           draft={draft}
           catalogItemsById={catalogItemsById}
-          catalogLoaded={catalogReconciledLoaded}
+          catalogLoaded={catalogReconciledLoaded && !requestAgainPending}
           catalogError={reconciliationQuery.isError}
           onRetryCatalog={() => {
             if (reconciliationQuery.isFetchNextPageError) {
