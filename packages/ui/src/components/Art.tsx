@@ -194,7 +194,7 @@ export function EmptyState({
   if (variant === "inline") {
     return (
       <div className="empa-inline">
-        <div className="col" style={{ gap: 4 }}>
+        <div className="col gap-ui-4">
           <p className="b">{title}</p>
           {description ? <p className="mu">{description}</p> : null}
         </div>
@@ -348,8 +348,7 @@ export function Wordmark({
         height={height}
         viewBox={`0 0 ${WORDMARK_VIEWBOX_WIDTH} ${WORDMARK_VIEWBOX_HEIGHT}`}
         fill="none"
-        className={className}
-        style={{ flex: "none", display: "block" }}
+        className={["flex-none block", className].filter(Boolean).join(" ")}
         aria-hidden="true"
       >
         {content}
@@ -363,8 +362,7 @@ export function Wordmark({
       height={height}
       viewBox={`0 0 ${WORDMARK_VIEWBOX_WIDTH} ${WORDMARK_VIEWBOX_HEIGHT}`}
       fill="none"
-      className={className}
-      style={{ flex: "none", display: "block" }}
+      className={["flex-none block", className].filter(Boolean).join(" ")}
       role="img"
       aria-label={label}
     >

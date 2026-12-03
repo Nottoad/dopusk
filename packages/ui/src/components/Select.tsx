@@ -32,7 +32,7 @@ export function SelectField<T extends string = string>({
   const selectedOption = options.find((opt) => opt.value === value);
 
   return (
-    <BaseField.Root invalid={invalid} className="col" style={{ gap: 4 }}>
+    <BaseField.Root invalid={invalid} className="col gap-ui-4">
       <BaseField.Label className="lab" htmlFor={id}>
         {label}
       </BaseField.Label>
@@ -102,7 +102,7 @@ export function PillGroup<T extends string = string>({
   onValueChange,
 }: PillGroupProps<T>) {
   return (
-    <fieldset className="pills" style={{ border: 0, margin: 0, padding: 0 }} aria-label={label}>
+    <fieldset className="pills border-0 m-0 p-0" aria-label={label}>
       {options.map((opt) => {
         const selected = opt.value === value;
         return (

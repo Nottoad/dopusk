@@ -243,7 +243,7 @@ export function SetupSummaryStep({
           <PanelBody>
             {rows.map((row) => (
               <div key={row.id} className="li setup-row">
-                <div className="setup-facts col" style={{ gap: 4 }}>
+                <div className="setup-facts col gap-ui-4">
                   <span className="b">{row.label}</span>
                   <span className="sm mu">{row.facts}</span>
                 </div>
@@ -283,7 +283,7 @@ export function SetupSummaryStep({
           <Panel>
             <PanelHeader title={t("nav.reconciliation")} />
             <PanelBody pad>
-              <div className="col" style={{ gap: 8 }}>
+              <div className="col gap-ui-8">
                 <span>{t("setup.summary.driftNote")}</span>
                 <span>
                   {t("setup.summary.openDrift", { count: formatNumber(observedDrift, locale) })} ·{" "}

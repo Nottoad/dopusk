@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 
 export interface SummarySegment {
   tone: "ink" | "now" | "now-o" | "warn" | "err" | "neutral";
@@ -30,7 +30,7 @@ export function Summary({ figure, unit, tone = "default", segments, ariaLabel }:
               <i
                 key={idx}
                 className={seg.tone === "neutral" ? undefined : seg.tone}
-                style={{ flex: seg.value }}
+                style={{ "--summary-segment": seg.value } as CSSProperties}
               />
             ))}
           </div>
@@ -191,7 +191,7 @@ export function TermBar({ dateLabel, remainingLabel, ratio, tone = "default" }: 
       <div className="term-b">
         <span className="mono">{dateLabel}</span>
         <span className={tbarClass} aria-hidden="true">
-          <i style={{ width: `${pct}%` }} />
+          <i style={{ "--term-progress": `${pct}%` } as CSSProperties} />
         </span>
       </div>
       <span className="sm mu">{remainingLabel}</span>
@@ -199,14 +199,8 @@ export function TermBar({ dateLabel, remainingLabel, ratio, tone = "default" }: 
   );
 }
 
-export function Skeleton({
-  width = "100%",
-  height = 8,
-}: {
-  width?: string | number;
-  height?: number;
-}) {
-  return <div className="sk" style={{ width, height }} aria-hidden="true" />;
+export function Skeleton({ className }: { className?: string }) {
+  return <div className={className ? `sk ${className}` : "sk"} aria-hidden="true" />;
 }
 
 export function SkeletonRows({ rows = 4 }: { rows?: number }) {
@@ -214,12 +208,12 @@ export function SkeletonRows({ rows = 4 }: { rows?: number }) {
     <div className="sk-rows" aria-busy="true">
       {Array.from({ length: rows }, (_, idx) => (
         <div key={idx} className="li">
-          <Skeleton width={32} height={32} />
-          <div className="col" style={{ flex: "1 1 0", gap: 4 }}>
-            <Skeleton width={idx % 2 === 0 ? "45%" : "60%"} height={8} />
-            <Skeleton width="30%" height={8} />
+          <Skeleton className="size-ui-32" />
+          <div className="col flex-fill gap-ui-4">
+            <Skeleton className={idx % 2 === 0 ? "w-9/20" : "w-3/5"} />
+            <Skeleton className="w-3/10" />
           </div>
-          <Skeleton width={80} height={8} />
+          <Skeleton className="w-ui-80" />
         </div>
       ))}
     </div>

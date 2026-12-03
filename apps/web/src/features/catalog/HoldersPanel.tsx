@@ -77,13 +77,13 @@ export function HoldersPanel({ entitlementId, onClose }: HoldersPanelProps) {
       closeLabel={t("common.close")}
       footer={
         entitlementId !== null ? (
-          <div className="col" style={{ gap: 8 }}>
+          <div className="col gap-ui-8">
             {holdersQuery.isFetchNextPageError ? (
               <span className="sm err-tx">
                 {getErrorDisplay(holdersQuery.error, locale).description}
               </span>
             ) : null}
-            <div className="row justify-between" style={{ gap: 12 }}>
+            <div className="row justify-between gap-ui-12">
               <Link
                 to={"/catalog/$id" as "/"}
                 params={{ id: String(entitlementId) } as never}
@@ -134,7 +134,7 @@ export function HoldersPanel({ entitlementId, onClose }: HoldersPanelProps) {
                 size={32}
               />
               <div className="col min-w-0 flex-1">
-                <div className="row" style={{ gap: 8 }}>
+                <div className="row gap-ui-8">
                   <Link
                     to={"/people/$id" as "/"}
                     params={{ id: String(holder.person.id) } as never}

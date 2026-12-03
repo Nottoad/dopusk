@@ -201,11 +201,7 @@ export function RequestDurationsPanel({
               );
 
               return (
-                <div
-                  key={item.entitlementId}
-                  className="li items-start"
-                  style={{ paddingTop: 16, paddingBottom: 16 }}
-                >
+                <div key={item.entitlementId} className="li items-start py-ui-16">
                   <SystemMark
                     name={item.system.name}
                     code={item.system.code}
@@ -213,10 +209,10 @@ export function RequestDurationsPanel({
                     iconAt={item.system.iconAt}
                     size={32}
                   />
-                  <div className="col min-w-0 flex-1" style={{ gap: 12 }}>
-                    <div className="row flex-wrap justify-between" style={{ gap: 8 }}>
-                      <div className="col min-w-0 flex-1" style={{ gap: 4 }}>
-                        <div className="row flex-wrap" style={{ gap: 8 }}>
+                  <div className="col min-w-0 flex-1 gap-ui-12">
+                    <div className="row flex-wrap justify-between gap-ui-8">
+                      <div className="col min-w-0 flex-1 gap-ui-4">
+                        <div className="row flex-wrap gap-ui-8">
                           <span className="b cut" title={item.name}>
                             {item.name}
                           </span>
@@ -246,12 +242,12 @@ export function RequestDurationsPanel({
                     {renderAccessLevel?.(item)}
 
                     {perpetual ? (
-                      <div className="col" style={{ gap: 4 }}>
+                      <div className="col gap-ui-4">
                         <span className="b">{t("common.noExpiry")}</span>
                         <span className="hint">{t("requestForm.noExpiryHint")}</span>
                       </div>
                     ) : (
-                      <div className="col" style={{ gap: 8 }}>
+                      <div className="col gap-ui-8">
                         <PillGroup
                           label={t("common.duration")}
                           value={activePillValue}
@@ -305,7 +301,7 @@ export function RequestDurationsPanel({
                             }
                           />
                         ) : (
-                          <div className="col" style={{ gap: 4 }}>
+                          <div className="col gap-ui-4">
                             {resolvedDateLabel ? (
                               <span className="hint">
                                 {t("requestForm.untilDateValue", { date: resolvedDateLabel })}
@@ -333,7 +329,7 @@ export function RequestDurationsPanel({
                       </div>
                     )}
 
-                    <div className="col" style={{ gap: 4 }}>
+                    <div className="col gap-ui-4">
                       <span className="sm mu">
                         {t("requestForm.approverLabel")}:{" "}
                         {item.owners.length > 0
@@ -691,7 +687,7 @@ export function RequestStep2View({ onBackToCatalog, onProceedToReview }: Request
         >
           {submitAttempted && errorEntries.length > 0 ? (
             <div className="ban err" role="alert">
-              <div className="col" style={{ gap: 4 }}>
+              <div className="col gap-ui-4">
                 <span className="b">{t("requestForm.errorSummaryTitle")}</span>
                 {errorEntries.map((err) => (
                   <a
@@ -713,11 +709,11 @@ export function RequestStep2View({ onBackToCatalog, onProceedToReview }: Request
           <Panel>
             <PanelHeader title={t("cart.requestForLabel")} />
             <PanelBody pad>
-              <div className="row flex-wrap justify-between" style={{ gap: 12 }}>
-                <div className="row flex-wrap" style={{ gap: 8 }}>
+              <div className="row flex-wrap justify-between gap-ui-12">
+                <div className="row flex-wrap gap-ui-8">
                   <span>{t("requestForm.recipientRow", { count: recipientCountText })}</span>
                   {recipientPerson ? (
-                    <span className="row" style={{ gap: 8 }}>
+                    <span className="row gap-ui-8">
                       <Avatar
                         seed={recipientPerson.login}
                         kind={recipientPerson.kind === "guest" ? "external" : "person"}

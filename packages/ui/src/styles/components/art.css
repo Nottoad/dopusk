@@ -1,117 +1,117 @@
 @layer components {
   .av {
     flex: none;
-    width: 32px;
-    height: 32px;
+    width: var(--size-32);
+    height: var(--size-32);
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    border-radius: 8px;
+    border-radius: var(--radius-sm);
     overflow: hidden;
   }
 
   .av.s {
-    width: 24px;
-    height: 24px;
-    border-radius: 6px;
+    width: var(--size-24);
+    height: var(--size-24);
+    border-radius: var(--size-6);
   }
 
   .av.l {
-    width: 40px;
-    height: 40px;
+    width: var(--size-40);
+    height: var(--size-40);
   }
 
   .av.xl {
-    width: 56px;
-    height: 56px;
+    width: var(--size-56);
+    height: var(--size-56);
   }
 
   .avs {
     display: inline-flex;
-    gap: 4px;
+    gap: var(--size-4);
   }
 
   .sys {
     flex: none;
-    width: 32px;
-    height: 32px;
+    width: var(--size-32);
+    height: var(--size-32);
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    border-radius: 8px;
+    border-radius: var(--radius-sm);
     background: var(--sunken);
     color: var(--ink);
     overflow: hidden;
   }
 
   .sys.s {
-    width: 24px;
-    height: 24px;
-    border-radius: 6px;
+    width: var(--size-24);
+    height: var(--size-24);
+    border-radius: var(--size-6);
   }
 
   .sys.l {
-    width: 40px;
-    height: 40px;
+    width: var(--size-40);
+    height: var(--size-40);
   }
 
   .sys.xl {
-    width: 56px;
-    height: 56px;
+    width: var(--size-56);
+    height: var(--size-56);
   }
 
   .sys.fav {
-    border: 1px solid var(--line);
+    border: var(--line-thin) solid var(--line);
     background: var(--card);
   }
 
   .sys.fav img {
-    width: 20px;
-    height: 20px;
+    width: var(--size-20);
+    height: var(--size-20);
     display: block;
   }
 
   .sys.s.fav img {
-    width: 16px;
-    height: 16px;
+    width: var(--size-16);
+    height: var(--size-16);
   }
 
   .empa {
     min-width: 0;
-    padding: 24px;
+    padding: var(--size-24);
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 16px 24px;
+    gap: var(--size-16) var(--size-24);
   }
 
   .empa-inline {
     min-width: 0;
-    padding: 16px;
+    padding: var(--size-16);
     display: flex;
     flex-direction: column;
     align-items: flex-start;
-    gap: 12px;
+    gap: var(--size-12);
   }
 
   .empa + .empa,
   .empa + .empa-inline,
   .empa-inline + .empa,
   .empa-inline + .empa-inline {
-    border-top: 1px solid var(--line);
+    border-top: var(--line-thin) solid var(--line);
   }
 
   .empa > .tx {
-    flex: 1 1 240px;
+    flex: 1 1 var(--size-240);
     min-width: 0;
     display: flex;
     flex-direction: column;
     align-items: flex-start;
-    gap: 12px;
+    gap: var(--size-12);
   }
 
   .empa > .tx > .col {
-    gap: 4px;
+    gap: var(--size-4);
   }
 
   .art-l,
@@ -128,7 +128,7 @@
     display: block;
   }
 
-  @container app (max-width: 767px) {
+  @variant app-mobile {
     .art-l {
       display: none;
     }
@@ -138,7 +138,7 @@
     }
 
     .empa {
-      padding: 16px;
+      padding: var(--size-16);
       flex-direction: column;
       align-items: flex-start;
     }

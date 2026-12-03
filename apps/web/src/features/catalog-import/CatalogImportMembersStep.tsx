@@ -451,7 +451,7 @@ function MembersStepInner({
         />
 
         {grants.length > 0 && !snapshotMissing ? (
-          <div className="m-flex" style={{ flexDirection: "column" }}>
+          <div className="m-flex flex-col">
             <PanelHeader tools>
               <Checkbox
                 id="catalog-import-step2-select-all-mobile"
@@ -490,7 +490,7 @@ function MembersStepInner({
               title={t("catalogImport.snapshotMissingTitle")}
               description={t("catalogImport.snapshotMissingBody", { system: systemName })}
               action={
-                <div className="col" style={{ gap: 12 }}>
+                <div className="col gap-ui-12">
                   <Button
                     variant="secondary"
                     size="sm"

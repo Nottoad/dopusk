@@ -8,7 +8,7 @@ Contributor guide for the web panel (`apps/web`), shared component kit (`package
 - **Copy, templates, terms, and reason catalog:** [WRITING.md](WRITING.md).
 - **System architecture, visibility controls, and API:** [ARCHITECTURE.md](ARCHITECTURE.md) and [API.md](API.md).
 
-Automated enforcement runs under `bun run check`: [`apps/web/scripts/lint-tokens.ts`](../apps/web/scripts/lint-tokens.ts) forbids raw color literals, arbitrary Tailwind `[...]` values, raw CSS size units, and off-scale inline spacing outside `packages/ui/src/styles/tokens.css`, `packages/ui/src/styles/components/`, and `packages/ui/src/art/dopusk-art.ts`.
+The [token lint](../apps/web/scripts/lint-tokens.ts) runs under `bun run check`. It rejects raw CSS lengths (including `px`) and color literals in component and app styles, arbitrary Tailwind `[...]` values, and size properties in JSX inline styles. The standalone SVG generator carries its own palette for graphics rendered without the stylesheet.
 
 ---
 
@@ -81,7 +81,7 @@ Every element on a page must belong to a region (`PageHead`, `Panel`, `Banner`, 
 - **Fonts:** `IBM Plex Sans` (`--fs`) and `IBM Plex Mono` (`--fm`), tabular numbers (`font-variant-numeric: tabular-nums`), `hyphens: none`.
 - **Type scale:** **11, 12, 13, 15, 18, 24, 32** px (line-heights are multiples of 4). Weights: `400` body, `500` control labels/table headers, `600` headings/titles/buttons. No uppercase styling anywhere.
 - **Mono usage:** only machine values — logins, group/role names, request numbers, dates, and times. In Russian copy, render the `№` sign in `--fs` and digits in `.mono` inside `.nom` (`№\u00a0<span class="mono">0142</span>`).
-- **Spacing scale:** **0, 4, 8, 12, 16, 24, 32, 48** px (enforced by `lint-tokens.ts`).
+- **Spacing scale:** **0, 4, 8, 12, 16, 24, 32, 48** at the default browser text size. Use `0` for reset values, `var(--size-8)` in CSS, or a token utility such as `gap-ui-8` or `p-ui-16` in JSX.
   - `4` — label to field, field to hint, breadcrumbs to `h1`, between nav items
   - `8` — between buttons, icon to label, title to lead
   - `12` — row columns, table cell padding, panel footer vertical padding
@@ -89,10 +89,14 @@ Every element on a page must belong to a region (`PageHead`, `Panel`, `Banner`, 
   - `24` — top page padding, `PageHead` to first `Panel`, between panels, dialog/side-panel padding, form to action panel
   - `32` — desktop horizontal page padding, main column to `320px` sidebar
   - `48` — bottom page padding
-- **Radii:** `4px` (checkboxes, tags, count badges, stepper nodes), `8px` (buttons, fields, nav items, avatars/marks — `6px` at `24px` size, sunken zones), `12px` (panels, page-heads, menus, popovers, toasts, banners), `16px` (dialogs, side panels, drawers).
+- **Radii:** `--radius-xs` (4) for checkboxes, tags, count badges and stepper nodes; `--radius-sm` (8) for buttons, fields, nav items, avatars and sunken zones; `--radius-md` (12) for panels, menus and toasts; `--radius-lg` (16) for dialogs, side panels and drawers.
+- **Line widths:** `--line-thin` (1) for borders and dividers, `--line-strong` (2) for focus rings, and `--line-half` (½) for the inset tab outline.
+- **Widths and icon sizes:** Use the shared `--size-*` tokens for fixed lengths, such as `--size-320` for a sidebar and `--size-16` for an icon. Token names reflect the equivalent size at the default browser text size and the values scale in `rem`.
 - **Heights:** `36px` compact buttons/filters/nav items/table headers/group headers; `44px` panel headers/footers, form inputs/buttons, table rows, mobile touch targets; `48px` mobile sticky primary button; `52px` top bar and `.panel-h.tools`; `88–96px` `PageHead` with `Summary`.
 - **Frame:** `240px` sidebar (`220px` at 1024–1279px), `52px` top bar. The top bar stays at the safe-area top while the page scrolls; the viewport-height sidebar stays in place and its navigation scrolls independently. The centered `.page` has a maximum outer width of `1664px` for lists and objects, `1264px` for settings, and `1056px` for forms; content widths are respectively `1600px`, `1200px`, and `992px` with desktop padding. Form columns are at most `640px`; lead text is at most `720px`.
 - **Labels and truncation:** Button, select, tab, pill, tag, status, and table-header labels stay on one line. When space is insufficient, controls can truncate with an ellipsis and expose the full text in `title`; data values use `.cut` with `title`. Field focus uses a thin accent ring at the field edge in both themes.
+
+Define new fixed lengths in `tokens.css` when the existing scale has no suitable value. Use the named `@variant` rules from that file for responsive thresholds. Proportional values such as percentages and grid fractions stay in CSS. Pass measured positions and data-dependent progress through CSS custom properties. The **Size tokens** panel on `/__kit` shows the spacing, radius, line, icon and width samples.
 
 ---
 

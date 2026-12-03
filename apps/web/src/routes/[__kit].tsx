@@ -80,6 +80,55 @@ interface SampleGrantRow {
 const SAMPLE_DATE = new Date("2026-11-27T12:40:05Z");
 const MAX_EXPIRY_DATE = new Date("2027-02-25T00:00:00Z");
 
+const SIZE_SAMPLES = [
+  {
+    label: "kit.sizes.spacing",
+    samples: [
+      ["--size-4", "w-ui-4 h-ui-4 bg-ink"],
+      ["--size-8", "w-ui-8 h-ui-4 bg-ink"],
+      ["--size-12", "w-ui-12 h-ui-4 bg-ink"],
+      ["--size-16", "w-ui-16 h-ui-4 bg-ink"],
+      ["--size-24", "w-ui-24 h-ui-4 bg-ink"],
+      ["--size-32", "w-ui-32 h-ui-4 bg-ink"],
+      ["--size-48", "w-ui-48 h-ui-4 bg-ink"],
+    ],
+  },
+  {
+    label: "kit.sizes.radii",
+    samples: [
+      ["--radius-xs", "size-ui-32 rounded-xs bg-field"],
+      ["--radius-sm", "size-ui-32 rounded-sm bg-field"],
+      ["--radius-md", "size-ui-32 rounded-md bg-field"],
+      ["--radius-lg", "size-ui-32 rounded-lg bg-field"],
+    ],
+  },
+  {
+    label: "kit.sizes.lines",
+    samples: [
+      ["--line-half", "w-ui-48 h-(--line-half) bg-ink"],
+      ["--line-thin", "w-ui-48 h-(--line-thin) bg-ink"],
+      ["--line-strong", "w-ui-48 h-(--line-strong) bg-ink"],
+    ],
+  },
+  {
+    label: "kit.sizes.icons",
+    samples: [
+      ["--size-12", "size-ui-12 bg-field rounded-xs"],
+      ["--size-16", "size-ui-16 bg-field rounded-xs"],
+      ["--size-24", "size-ui-24 bg-field rounded-xs"],
+      ["--size-32", "size-ui-32 bg-field rounded-xs"],
+    ],
+  },
+  {
+    label: "kit.sizes.widths",
+    samples: [
+      ["--size-240", "w-(--size-240) h-ui-4 bg-ink"],
+      ["--size-320", "w-(--size-320) h-ui-4 bg-ink"],
+      ["--size-560", "w-(--size-560) h-ui-4 bg-ink"],
+    ],
+  },
+] as const;
+
 // Neutral 16x16 monochrome PNG data URI for demonstrating favicon state without hitting API
 const SAMPLE_FAVICON_DATA_URI =
   "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAH0lEQVQ4T2NkYGD4z0ABYBw1gGE0DBhGw4BhWIQBAE8AAf8B9Y6GAAAAAElFTkSuQmCC";
@@ -250,7 +299,7 @@ function KitPage() {
       key: "holder",
       header: t("kit.table.colHolder"),
       render: (row) => (
-        <div className="row" style={{ gap: 8 }}>
+        <div className="row gap-ui-8">
           <Avatar seed={row.holderLogin} size={24} />
           <span className="cut" title={row.holder}>
             {row.holder}
@@ -409,7 +458,7 @@ function KitPage() {
         <Panel>
           <PanelHeader title={t("kit.section.long")} subtitle={t("kit.section.longSub")} />
           <PanelBody pad>
-            <div className="col" style={{ gap: 16 }}>
+            <div className="col gap-ui-16">
               <div className="acts">
                 {longTags.map((label) => (
                   <Button key={label} variant="secondary" size="sm">
@@ -435,7 +484,7 @@ function KitPage() {
               subtitle={t("kit.section.typographySub")}
             />
             <PanelBody pad>
-              <div className="col" style={{ gap: 12 }}>
+              <div className="col gap-ui-12">
                 <div className="sum-top">
                   <span className="sum-n">32</span>
                   <span className="sum-u">{t("kit.summary.unit")}</span>
@@ -458,7 +507,7 @@ function KitPage() {
           <Panel>
             <PanelHeader title={t("kit.section.buttons")} subtitle={t("kit.section.buttonsSub")} />
             <PanelBody pad>
-              <div className="col" style={{ gap: 16 }}>
+              <div className="col gap-ui-16">
                 <div className="acts">
                   <Button variant="primary">{t("kit.btn.primary")}</Button>
                   <Button variant="secondary">{t("kit.btn.secondary")}</Button>
@@ -491,7 +540,7 @@ function KitPage() {
             <Panel>
               <PanelHeader title={t("kit.section.fields")} subtitle={t("kit.section.fieldsSub")} />
               <PanelBody pad>
-                <div className="col" style={{ gap: 16 }}>
+                <div className="col gap-ui-16">
                   <TextField
                     id="kit-just-ok"
                     label={t("kit.field.justification")}
@@ -541,7 +590,7 @@ function KitPage() {
             <Panel>
               <PanelHeader title={t("kit.section.controls")} />
               <PanelBody pad>
-                <div className="col" style={{ gap: 16 }}>
+                <div className="col gap-ui-16">
                   <Checkbox
                     id="kit-cb-1"
                     label={t("kit.controls.checkboxLabel")}
@@ -587,7 +636,7 @@ function KitPage() {
           <Panel>
             <PanelHeader title={t("kit.section.badges")} />
             <PanelBody pad>
-              <div className="col" style={{ gap: 16 }}>
+              <div className="col gap-ui-16">
                 <div className="acts">
                   <Tag>{t("common.privileged")}</Tag>
                   <Tag tone="now">{t("common.needsYourDecision")}</Tag>
@@ -613,7 +662,7 @@ function KitPage() {
                   <StatusBadge label={t("status.cancelled")} tone="muted" shape="cross" />
                   <StatusBadge label={t("status.notGranted")} tone="err" shape="cross" />
                 </div>
-                <div className="row" style={{ gap: 12 }}>
+                <div className="row gap-ui-12">
                   <MiniProgress
                     ariaLabel={t("kit.stepper.stagesSummary")}
                     states={["done", "done", "current", "upcoming"]}
@@ -795,7 +844,7 @@ function KitPage() {
                 subtitle={t("kit.section.avatarsSub")}
               />
               <PanelBody pad>
-                <div className="col" style={{ gap: 16 }}>
+                <div className="col gap-ui-16">
                   {(["person", "service", "external"] as const).map((kind) => {
                     const seed =
                       kind === "person"
@@ -810,13 +859,9 @@ function KitPage() {
                           ? t("kit.avatar.service")
                           : t("kit.avatar.external");
                     return (
-                      <div
-                        key={kind}
-                        className="row"
-                        style={{ justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}
-                      >
+                      <div key={kind} className="row justify-between gap-ui-12 flex-wrap">
                         <span className="sm mu">{label}</span>
-                        <div className="row" style={{ gap: 12 }}>
+                        <div className="row gap-ui-12">
                           <Avatar seed={seed} kind={kind} size={24} />
                           <Avatar seed={seed} kind={kind} size={32} />
                           <Avatar seed={seed} kind={kind} size={40} />
@@ -835,7 +880,7 @@ function KitPage() {
                 subtitle={t("kit.section.systemsSub")}
               />
               <PanelBody pad>
-                <div className="col" style={{ gap: 16 }}>
+                <div className="col gap-ui-16">
                   <div className="acts">
                     {Array.from({ length: SYSTEM_GLYPHS }, (_, glyph) => (
                       <SystemMark
@@ -846,7 +891,7 @@ function KitPage() {
                       />
                     ))}
                   </div>
-                  <div className="row" style={{ gap: 12 }}>
+                  <div className="row gap-ui-12">
                     <SystemMark
                       name={t("kit.mono.sampleSystem")}
                       code="grafana"
@@ -858,7 +903,7 @@ function KitPage() {
                     />
                     <span className="sm">{t("kit.system.withFavicon")}</span>
                   </div>
-                  <div className="row" style={{ gap: 12 }}>
+                  <div className="row gap-ui-12">
                     <SystemMark
                       name={t("kit.mono.sampleSystem")}
                       code="broken"
@@ -894,34 +939,34 @@ function KitPage() {
               }
             />
             <PanelBody pad>
-              <div className="col" style={{ gap: 8 }}>
-                <div className="row" style={{ justifyContent: "space-between", gap: 16 }}>
+              <div className="col gap-ui-8">
+                <div className="row justify-between gap-ui-16">
                   <span className="mu">{t("kit.intl.shortDate")}</span>
                   <span className="mono">{formatDate(SAMPLE_DATE, locale, "short")}</span>
                 </div>
-                <div className="row" style={{ justifyContent: "space-between", gap: 16 }}>
+                <div className="row justify-between gap-ui-16">
                   <span className="mu">{t("kit.intl.longDate")}</span>
                   <span>{formatDate(SAMPLE_DATE, locale, "long")}</span>
                 </div>
-                <div className="row" style={{ justifyContent: "space-between", gap: 16 }}>
+                <div className="row justify-between gap-ui-16">
                   <span className="mu">{t("kit.intl.dateTime")}</span>
                   <span className="mono">
                     {formatDateTime(SAMPLE_DATE, locale, { seconds: true })}
                   </span>
                 </div>
-                <div className="row" style={{ justifyContent: "space-between", gap: 16 }}>
+                <div className="row justify-between gap-ui-16">
                   <span className="mu">{t("kit.intl.number")}</span>
                   <span className="mono">{formatNumber(12480.5, locale)}</span>
                 </div>
-                <div className="row" style={{ justifyContent: "space-between", gap: 16 }}>
+                <div className="row justify-between gap-ui-16">
                   <span className="mu">{t("kit.intl.unitDays")}</span>
                   <span>{formatUnitDays(9, locale)}</span>
                 </div>
-                <div className="row" style={{ justifyContent: "space-between", gap: 16 }}>
+                <div className="row justify-between gap-ui-16">
                   <span className="mu">{t("kit.intl.relative")}</span>
                   <span>{formatRelativeTime(2, "day", locale)}</span>
                 </div>
-                <div className="row" style={{ justifyContent: "space-between", gap: 16 }}>
+                <div className="row justify-between gap-ui-16">
                   <span className="mu">{t("kit.intl.plural")}</span>
                   <span>
                     {selectPlural(samplePluralCount, locale, {
@@ -933,6 +978,27 @@ function KitPage() {
                   </span>
                 </div>
               </div>
+            </PanelBody>
+          </Panel>
+
+          <Panel>
+            <PanelHeader title={t("kit.section.sizes")} />
+            <PanelBody pad>
+              <dl className="col gap-ui-16 m-0">
+                {SIZE_SAMPLES.map(({ label, samples }) => (
+                  <div key={label} className="col gap-ui-8">
+                    <dt className="b">{t(label)}</dt>
+                    <dd className="row flex-wrap gap-ui-16 m-0">
+                      {samples.map(([token, sampleClass]) => (
+                        <div key={token} className="col gap-ui-4 max-w-full">
+                          <span className={`${sampleClass} max-w-full`} aria-hidden="true" />
+                          <code className="mono sm">{token}</code>
+                        </div>
+                      ))}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
             </PanelBody>
           </Panel>
 

@@ -25,25 +25,9 @@ export function SettingRow({
   children,
 }: SettingRowProps) {
   return (
-    <div
-      className="li"
-      style={{
-        flexWrap: "wrap",
-        justifyContent: "space-between",
-        alignItems: "center",
-      }}
-    >
-      <div
-        className="col"
-        style={{
-          flexGrow: 1,
-          flexShrink: 1,
-          flexBasis: "60%",
-          minWidth: "60%",
-          gap: 4,
-        }}
-      >
-        <div className="row" style={{ gap: 8 }}>
+    <div className="li flex-wrap justify-between items-center">
+      <div className="col gap-ui-4 setting-label">
+        <div className="row gap-ui-8">
           {modified ? <span className="sdot now" aria-hidden="true" /> : null}
           {htmlFor ? (
             <label htmlFor={htmlFor} className="b">
@@ -57,12 +41,7 @@ export function SettingRow({
         {meta ? <span className="sm mu">{meta}</span> : null}
         {error ? <span className="hint err-tx">{error}</span> : null}
       </div>
-      <div
-        className={controlClassName}
-        style={controlClassName ? undefined : { flex: "0 1 auto", maxWidth: "100%" }}
-      >
-        {children}
-      </div>
+      <div className={controlClassName || "setting-control-auto"}>{children}</div>
     </div>
   );
 }
@@ -153,17 +132,7 @@ export function OwnerChip({
   disabled = false,
 }: OwnerChipProps) {
   return (
-    <span
-      className="sunk"
-      style={{
-        display: "inline-flex",
-        alignItems: "center",
-        gap: 8,
-        paddingBlock: 4,
-        paddingInline: 8,
-        maxWidth: "100%",
-      }}
-    >
+    <span className="sunk inline-flex items-center gap-ui-8 py-ui-4 px-ui-8 max-w-full">
       {avatar ?? null}
       <span className="b cut" title={label}>
         {label}

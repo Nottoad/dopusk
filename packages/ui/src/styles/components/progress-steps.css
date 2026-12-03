@@ -1,13 +1,13 @@
 @layer components {
   .seg {
     display: inline-flex;
-    gap: 2px;
+    gap: var(--size-2);
   }
 
   .seg i {
-    width: 16px;
-    height: 4px;
-    border-radius: 2px;
+    width: var(--size-16);
+    height: var(--size-4);
+    border-radius: var(--size-2);
     background: var(--line);
   }
 
@@ -32,24 +32,24 @@
   .stp li {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: var(--size-8);
   }
 
   .stp .rail {
-    height: 16px;
+    height: var(--size-16);
     display: flex;
     align-items: center;
   }
 
   .stp .nd {
     flex: none;
-    width: 16px;
-    height: 16px;
+    width: var(--size-16);
+    height: var(--size-16);
     display: flex;
     align-items: center;
     justify-content: center;
-    border: 1px solid var(--field);
-    border-radius: 4px;
+    border: var(--line-thin) solid var(--field);
+    border-radius: var(--radius-xs);
     background: var(--card);
     color: var(--onbtn);
   }
@@ -60,7 +60,7 @@
   }
 
   .stp .nd.n {
-    border: 2px solid var(--accent);
+    border: var(--line-strong) solid var(--accent);
   }
 
   .stp .nd.e {
@@ -71,7 +71,7 @@
 
   .stp .ln {
     flex: 1 1 auto;
-    height: 1px;
+    height: var(--size-1);
     background: var(--line);
   }
 
@@ -79,27 +79,27 @@
     background: var(--ink);
   }
 
-  @container app (max-width: 767px) {
+  @variant app-mobile {
     .stp {
       grid-template-columns: minmax(0, 1fr);
     }
 
     .stp li {
       flex-direction: row;
-      gap: 12px;
-      min-height: 48px;
+      gap: var(--size-12);
+      min-height: var(--size-48);
     }
 
     .stp .rail {
       flex: none;
-      width: 16px;
+      width: var(--size-16);
       height: auto;
       flex-direction: column;
     }
 
     .stp .ln {
       flex: 1 1 auto;
-      width: 1px;
+      width: var(--size-1);
       height: auto;
     }
   }

@@ -1,5 +1,70 @@
 @import "./fonts.css";
 @import "tailwindcss";
+@custom-variant app-setup-compact {
+  @container app (max-width: calc(760rem / 13)) {
+    @slot;
+  }
+}
+@custom-variant app-mobile {
+  @container app (max-width: calc(767rem / 13)) {
+    @slot;
+  }
+}
+@custom-variant app-hide-sidebar {
+  @container app (max-width: calc(1023rem / 13)) {
+    @slot;
+  }
+}
+@custom-variant app-compact {
+  @container app (max-width: calc(1279rem / 13)) {
+    @slot;
+  }
+}
+@custom-variant app-stack-columns {
+  @container app (max-width: calc(1359rem / 13)) {
+    @slot;
+  }
+}
+@custom-variant app-compact-admin-table {
+  @container app (max-width: calc(1399rem / 13)) {
+    @slot;
+  }
+}
+@custom-variant table-compact {
+  @container tbl (max-width: calc(767rem / 13)) {
+    @slot;
+  }
+}
+@custom-variant table-hide-secondary {
+  @container tbl (max-width: calc(1040rem / 13)) {
+    @slot;
+  }
+}
+@custom-variant site-extra-narrow {
+  @media (max-width: 22.4375rem) {
+    @slot;
+  }
+}
+@custom-variant site-narrow {
+  @media (max-width: 39.9375rem) {
+    @slot;
+  }
+}
+@custom-variant site-mobile {
+  @media (max-width: 47.4375rem) {
+    @slot;
+  }
+}
+@custom-variant viewport-mobile {
+  @media (max-width: 47.9375rem) {
+    @slot;
+  }
+}
+@custom-variant site-compact {
+  @media (max-width: 63.9375rem) {
+    @slot;
+  }
+}
 
 @theme {
   --color-bg: var(--bg);
@@ -31,25 +96,112 @@
   --font-sans: var(--fs);
   --font-mono: var(--fm);
 
-  --text-summary: 32px;
-  --text-summary--line-height: 40px;
+  --text-summary: var(--size-32);
+  --text-summary--line-height: var(--size-40);
 
-  --radius-xs: 4px;
-  --radius-sm: 8px;
-  --radius-md: 12px;
-  --radius-lg: 16px;
-  --panel-unit: 4px;
-  --panel-width: 560px;
-  --panel-border-width: 1px;
-  --panel-subtitle-size: 13px;
+  --radius-xs: var(--size-4);
+  --radius-sm: var(--size-8);
+  --radius-md: var(--size-12);
+  --radius-lg: var(--size-16);
+  --panel-unit: var(--size-4);
+  --panel-width: var(--size-560);
+  --panel-border-width: var(--line-thin);
+  --panel-subtitle-size: var(--size-13);
 
   --shadow-pop: var(--sh-pop);
   --shadow-modal: var(--sh-modal);
 }
 
+@theme inline {
+  --spacing-ui-4: var(--size-4);
+  --spacing-ui-8: var(--size-8);
+  --spacing-ui-12: var(--size-12);
+  --spacing-ui-16: var(--size-16);
+  --spacing-ui-24: var(--size-24);
+  --spacing-ui-32: var(--size-32);
+  --spacing-ui-48: var(--size-48);
+  --spacing-ui-80: var(--size-80);
+}
+
 @layer base {
+  :root {
+    --size-unit: 0.0625rem;
+    --size-1: var(--size-unit);
+    --size-2: calc(var(--size-unit) * 2);
+    --size-3: calc(var(--size-unit) * 3);
+    --size-4: calc(var(--size-unit) * 4);
+    --size-5: calc(var(--size-unit) * 5);
+    --size-6: calc(var(--size-unit) * 6);
+    --size-8: calc(var(--size-unit) * 8);
+    --size-10: calc(var(--size-unit) * 10);
+    --size-11: calc(var(--size-unit) * 11);
+    --size-12: calc(var(--size-unit) * 12);
+    --size-13: calc(var(--size-unit) * 13);
+    --size-14: calc(var(--size-unit) * 14);
+    --size-15: calc(var(--size-unit) * 15);
+    --size-16: calc(var(--size-unit) * 16);
+    --size-18: calc(var(--size-unit) * 18);
+    --size-20: calc(var(--size-unit) * 20);
+    --size-22: calc(var(--size-unit) * 22);
+    --size-24: calc(var(--size-unit) * 24);
+    --size-26: calc(var(--size-unit) * 26);
+    --size-28: calc(var(--size-unit) * 28);
+    --size-30: calc(var(--size-unit) * 30);
+    --size-32: calc(var(--size-unit) * 32);
+    --size-36: calc(var(--size-unit) * 36);
+    --size-38: calc(var(--size-unit) * 38);
+    --size-40: calc(var(--size-unit) * 40);
+    --size-43: calc(var(--size-unit) * 43);
+    --size-44: calc(var(--size-unit) * 44);
+    --size-48: calc(var(--size-unit) * 48);
+    --size-52: calc(var(--size-unit) * 52);
+    --size-56: calc(var(--size-unit) * 56);
+    --size-60: calc(var(--size-unit) * 60);
+    --size-64: calc(var(--size-unit) * 64);
+    --size-72: calc(var(--size-unit) * 72);
+    --size-80: calc(var(--size-unit) * 80);
+    --size-88: calc(var(--size-unit) * 88);
+    --size-104: calc(var(--size-unit) * 104);
+    --size-120: calc(var(--size-unit) * 120);
+    --size-124: calc(var(--size-unit) * 124);
+    --size-136: calc(var(--size-unit) * 136);
+    --size-160: calc(var(--size-unit) * 160);
+    --size-200: calc(var(--size-unit) * 200);
+    --size-220: calc(var(--size-unit) * 220);
+    --size-240: calc(var(--size-unit) * 240);
+    --size-320: calc(var(--size-unit) * 320);
+    --size-360: calc(var(--size-unit) * 360);
+    --size-380: calc(var(--size-unit) * 380);
+    --size-440: calc(var(--size-unit) * 440);
+    --size-480: calc(var(--size-unit) * 480);
+    --size-500: calc(var(--size-unit) * 500);
+    --size-520: calc(var(--size-unit) * 520);
+    --size-560: calc(var(--size-unit) * 560);
+    --size-640: calc(var(--size-unit) * 640);
+    --size-660: calc(var(--size-unit) * 660);
+    --size-720: calc(var(--size-unit) * 720);
+    --size-1056: calc(var(--size-unit) * 1056);
+    --size-1200: calc(var(--size-unit) * 1200);
+    --size-1264: calc(var(--size-unit) * 1264);
+    --size-1664: calc(var(--size-unit) * 1664);
+
+    --line-half: calc(var(--size-unit) / 2);
+    --line-thin: var(--size-1);
+    --line-strong: var(--size-2);
+    --mask-opaque: #000;
+    --tracking-tight: -0.01em;
+    --tracking-title: -0.02em;
+    --tracking-display: -0.025em;
+    --underline-offset-relative: 0.15em;
+    --viewport-width: 100vw;
+    --viewport-height: 100vh;
+    --drawer-max-width: 88vw;
+    --table-primary-min-width: 13rem;
+    --table-cell-max-width: 20rem;
+  }
+
   html:has(.app-top) {
-    scroll-padding-top: calc(52px + env(safe-area-inset-top, 0px));
+    scroll-padding-top: calc(var(--size-52) + env(safe-area-inset-top, 0));
   }
 
   body {
@@ -81,8 +233,8 @@
     --onerr: #fbfaf6;
     --errbg: #f3dfe2;
     --scrim: rgba(17, 17, 19, 0.42);
-    --sh-pop: 0 6px 20px rgba(17, 17, 19, 0.12);
-    --sh-modal: 0 24px 64px rgba(17, 17, 19, 0.24);
+    --sh-pop: 0 var(--size-6) var(--size-20) rgba(17, 17, 19, 0.12);
+    --sh-modal: 0 var(--size-24) var(--size-64) rgba(17, 17, 19, 0.24);
     --dim: #2f6fb5;
     --art-tint: #d9d2c5;
     --av0-bg: #e4d9c8;
@@ -108,14 +260,20 @@
     --fh: var(--fs);
     --ft: var(--fs);
     font-family: var(--fs);
-    font-size: 13px;
-    line-height: 20px;
+    font-size: var(--size-13);
+    line-height: var(--size-20);
     color: var(--ink);
     background: var(--bg);
     font-variant-numeric: tabular-nums;
     hyphens: none;
     -webkit-hyphens: none;
     overflow-wrap: normal;
+  }
+
+  :root:where(.dk) {
+    /* Preserve the 13px root font and scale lengths with the browser text size. */
+    --size-unit: calc(1rem / 13);
+    font-size: 0.8125rem;
   }
 
   .dk.dark {
@@ -143,8 +301,8 @@
     --onerr: #0a0a0b;
     --errbg: #3b2c30;
     --scrim: rgba(0, 0, 0, 0.6);
-    --sh-pop: 0 6px 20px rgba(0, 0, 0, 0.45);
-    --sh-modal: 0 24px 64px rgba(0, 0, 0, 0.6);
+    --sh-pop: 0 var(--size-6) var(--size-20) rgba(0, 0, 0, 0.45);
+    --sh-modal: 0 var(--size-24) var(--size-64) rgba(0, 0, 0, 0.6);
     --dim: #7fb2e8;
     --art-tint: #55514d;
     --av0-bg: #42392b;
@@ -175,7 +333,7 @@
   .dk a {
     color: inherit;
     text-decoration-color: var(--field);
-    text-underline-offset: 3px;
+    text-underline-offset: var(--size-3);
   }
 
   .dk a:hover {
@@ -192,8 +350,8 @@
   }
 
   .dk :focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
+    outline: var(--line-strong) solid var(--accent);
+    outline-offset: var(--line-strong);
   }
 
   .dk p,

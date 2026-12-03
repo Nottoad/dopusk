@@ -880,7 +880,7 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
           <Panel>
             <PanelHeader title={t("catalogAdmin.form.sectionProperties")} />
             <PanelBody pad>
-              <div className="col" style={{ gap: 16 }}>
+              <div className="col gap-ui-16">
                 {mode === "create" ? (
                   <form.Field name="system">
                     {(field) => (
@@ -995,10 +995,10 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
           <Panel>
             <PanelHeader title={t("catalogAdmin.form.sectionApproval")} />
             <PanelBody pad>
-              <div className="col" style={{ gap: 16 }}>
+              <div className="col gap-ui-16">
                 <form.Field name="approvalClass">
                   {(field) => (
-                    <div className="col" style={{ gap: 4 }}>
+                    <div className="col gap-ui-4">
                       <span className="lab">{t("catalogAdmin.form.approvalClass")}</span>
                       <PillGroup
                         label={t("catalogAdmin.form.approvalClass")}
@@ -1017,7 +1017,7 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
                   {(approvalClass) => (
                     <form.Field name="approvalsChoice">
                       {(field) => (
-                        <div className="col" style={{ gap: 4 }}>
+                        <div className="col gap-ui-4">
                           <span className="lab">{t("catalogAdmin.form.approvalsCount")}</span>
                           <PillGroup
                             label={t("catalogAdmin.form.approvalsCount")}
@@ -1047,10 +1047,10 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
                   })}
                 >
                   {({ termPolicy, approvalClass }) => (
-                    <div className="col" style={{ gap: 12 }}>
+                    <div className="col gap-ui-12">
                       <form.Field name="termPolicy">
                         {(field) => (
-                          <div className="col" style={{ gap: 4 }}>
+                          <div className="col gap-ui-4">
                             <span className="lab">{t("catalogAdmin.form.termPolicy")}</span>
                             <PillGroup
                               label={t("catalogAdmin.form.termPolicy")}
@@ -1074,7 +1074,7 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
                       </form.Field>
 
                       {termPolicy === "fixed" ? (
-                        <div className="col" style={{ gap: 12 }}>
+                        <div className="col gap-ui-12">
                           <form.Field name="defaultTermDays">
                             {(field) => {
                               const err =
@@ -1199,7 +1199,7 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
                   )}
                 </form.Subscribe>
               ) : (
-                <div className="col" style={{ gap: 16 }}>
+                <div className="col gap-ui-16">
                   <form.Field name="externalObject">
                     {(field) => {
                       const err =
@@ -1311,7 +1311,7 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
             <PanelBody pad>
               <form.Field name="reconcileMode">
                 {(field) => (
-                  <div className="col" style={{ gap: 8 }}>
+                  <div className="col gap-ui-8">
                     <span className="lab">{t("catalogAdmin.form.reconcileMode")}</span>
                     <PillGroup
                       label={t("catalogAdmin.form.reconcileMode")}
@@ -1380,7 +1380,7 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
               <Panel>
                 <PanelHeader title={t("catalogAdmin.colState")} />
                 <PanelBody pad>
-                  <div className="col" style={{ gap: 12 }}>
+                  <div className="col gap-ui-12">
                     {detail.retired
                       ? renderEntitlementState(detail, locale, t)
                       : effectiveApplyState &&

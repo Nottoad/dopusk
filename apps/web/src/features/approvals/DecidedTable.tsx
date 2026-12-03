@@ -27,7 +27,7 @@ export function DecidedTable({ items }: DecidedTableProps) {
         const subtitle = `${entitlement.system.name} · ${entitlement.code}`;
         return (
           <div className="cell-cut">
-            <div className="row" style={{ gap: 12, minWidth: 0 }}>
+            <div className="row gap-ui-12 min-w-0">
               <SystemMark
                 name={entitlement.system.name}
                 code={entitlement.system.code}
@@ -36,7 +36,7 @@ export function DecidedTable({ items }: DecidedTableProps) {
                 size={32}
               />
               <div className="col flex-1 min-w-0">
-                <div className="row" style={{ gap: 8, minWidth: 0 }}>
+                <div className="row gap-ui-8 min-w-0">
                   <span className="b cut" title={entitlement.name}>
                     {entitlement.name}
                   </span>
@@ -44,7 +44,7 @@ export function DecidedTable({ items }: DecidedTableProps) {
                     <Tag>{t("common.privileged")}</Tag>
                   ) : null}
                 </div>
-                <div className="row sm mu" style={{ gap: 8, minWidth: 0 }}>
+                <div className="row sm mu gap-ui-8 min-w-0">
                   <span className="cut" title={subtitle}>
                     {subtitle}
                   </span>
@@ -70,7 +70,7 @@ export function DecidedTable({ items }: DecidedTableProps) {
         const { beneficiary } = row.original.item;
         return (
           <div className="cell-cut">
-            <div className="row" style={{ gap: 8, minWidth: 0 }}>
+            <div className="row gap-ui-8 min-w-0">
               <Avatar
                 seed={beneficiary.login}
                 kind={mapPersonKindToAvatar(beneficiary.kind)}

@@ -126,8 +126,8 @@ export function KeycloakGroupSection({
       : t("catalogAdmin.form.groupPathNewHint");
 
   return (
-    <div className="col" style={{ gap: 16 }}>
-      <div className="col" style={{ gap: 8 }}>
+    <div className="col gap-ui-16">
+      <div className="col gap-ui-8">
         <TextField
           id="catalog-admin-group-path"
           label={t("catalogAdmin.form.groupPath")}
@@ -140,7 +140,7 @@ export function KeycloakGroupSection({
         />
 
         {!isPathLocked && !snapshotMissing && groupSuggestions.length > 0 ? (
-          <div className="col" style={{ gap: 4 }}>
+          <div className="col gap-ui-4">
             <span className="sm mu">{t("catalogAdmin.form.groupSuggestions")}</span>
             <div className="pills">
               {groupSuggestions.map((g) => (
@@ -178,11 +178,11 @@ export function KeycloakGroupSection({
           }
         />
       ) : (
-        <div className="col" style={{ gap: 16 }}>
+        <div className="col gap-ui-16">
           {realmRoles.length > 0 ? (
-            <div className="col" style={{ gap: 8 }}>
+            <div className="col gap-ui-8">
               <span className="lab">{t("catalogAdmin.form.realmRoles")}</span>
-              <div className="col" style={{ gap: 4 }}>
+              <div className="col gap-ui-4">
                 {realmRoles.map((role) => {
                   const roleName = getRoleName(role);
                   const checked = roles.realmRoles.includes(roleName);
@@ -191,7 +191,7 @@ export function KeycloakGroupSection({
                       ? role.attrs.forbiddenReason
                       : t("catalogAdmin.form.roleForbiddenDefault");
                   return (
-                    <div key={role.externalId} className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+                    <div key={role.externalId} className="row gap-ui-8 flex-wrap">
                       <Checkbox
                         id={`kc-realm-role-${role.externalId}`}
                         label={roleName}
@@ -213,10 +213,10 @@ export function KeycloakGroupSection({
           ) : null}
 
           {clientRolesByClient.size > 0 ? (
-            <div className="col" style={{ gap: 12 }}>
+            <div className="col gap-ui-12">
               <span className="lab">{t("catalogAdmin.form.clientRoles")}</span>
               {Array.from(clientRolesByClient.entries()).map(([clientId, clientRoles]) => (
-                <div key={clientId} className="sunk col" style={{ gap: 4, padding: 12 }}>
+                <div key={clientId} className="sunk col gap-ui-4 p-ui-12">
                   <span className="sm b mono">{clientId}</span>
                   {clientRoles.map((role) => {
                     const roleName = getRoleName(role);
@@ -226,11 +226,7 @@ export function KeycloakGroupSection({
                         ? role.attrs.forbiddenReason
                         : t("catalogAdmin.form.roleForbiddenDefault");
                     return (
-                      <div
-                        key={role.externalId}
-                        className="row"
-                        style={{ gap: 8, flexWrap: "wrap" }}
-                      >
+                      <div key={role.externalId} className="row gap-ui-8 flex-wrap">
                         <Checkbox
                           id={`kc-client-role-${clientId}-${role.externalId}`}
                           label={roleName}

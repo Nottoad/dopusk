@@ -502,7 +502,7 @@ export function CatalogAdminListView({ filters, onFiltersChange }: CatalogAdminL
           const role = parseAccessCode(item.code).role;
           return (
             <div className="cell-cut">
-              <div className="row" style={{ gap: 12, minWidth: 0 }}>
+              <div className="row gap-ui-12 min-w-0">
                 <SystemMark
                   name={item.system.name}
                   code={item.system.code}
@@ -576,7 +576,7 @@ export function CatalogAdminListView({ filters, onFiltersChange }: CatalogAdminL
         cell: ({ row }) => {
           const item = row.original;
           return (
-            <div className="col" style={{ gap: 4 }}>
+            <div className="col gap-ui-4">
               <div>
                 <ApprovalClassBadge approvalClass={item.approvalClass} t={t} />
               </div>
@@ -621,7 +621,7 @@ export function CatalogAdminListView({ filters, onFiltersChange }: CatalogAdminL
           // The dated label is wider than the column, so the date moves under it.
           if (item.retired && item.retiredAt) {
             return (
-              <div className="col" style={{ gap: 4 }}>
+              <div className="col gap-ui-4">
                 <StatusBadge
                   label={t("catalogAdmin.state.retiredNoDate")}
                   tone="muted"
@@ -901,7 +901,7 @@ export function CatalogAdminListView({ filters, onFiltersChange }: CatalogAdminL
               }
             />
           </div>
-          <div className="fld c" style={{ width: "auto" }}>
+          <div className="fld c w-auto">
             <select
               id="catalog-admin-system-filter"
               aria-label={t("catalogAdmin.filterSystemAria")}
@@ -1132,7 +1132,7 @@ export function CatalogAdminListView({ filters, onFiltersChange }: CatalogAdminL
             </>
           ) : null}
           {Object.keys(bulkErrors).length > 0 ? (
-            <div className="col" style={{ gap: 4 }} role="alert">
+            <div className="col gap-ui-4" role="alert">
               <span className="b">
                 {t("catalogAdmin.bulk.partialFailure", { count: Object.keys(bulkErrors).length })}
               </span>
