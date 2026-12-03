@@ -16,6 +16,7 @@ describe("core request timeline", () => {
   let testDb: TestDatabase;
   let db: DopuskDatabase;
   const clock = new ManualClock("2026-07-12T10:00:00.000Z");
+  const timelineOptions = { clock, identitySystemCode: "keycloak" };
 
   let systemId: string;
   let admin1: Extract<Actor, { kind: "user" }>;
@@ -164,7 +165,7 @@ describe("core request timeline", () => {
 
     // Before any decisions: stdItem awaits owners [owner1], privItem awaits admins [admin1, admin2] step 1 of 2
     const detailAsOwner = requestDetailSchema.parse(
-      await getRequestTimelineDetail(db, owner1, Number(req.id), { clock }),
+      await getRequestTimelineDetail(db, owner1, Number(req.id), timelineOptions),
     );
     const stdBefore = detailAsOwner.items.find((i) => i.id === Number(stdItem.id));
     const privBefore = detailAsOwner.items.find((i) => i.id === Number(privItem.id));
@@ -271,10 +272,10 @@ describe("core request timeline", () => {
 
     // Check as admin1 (who decided step 1, so cannot decide step 2) and admin2 (can decide step 2)
     const detailAsAdmin1 = requestDetailSchema.parse(
-      await getRequestTimelineDetail(db, admin1, Number(req.id), { clock }),
+      await getRequestTimelineDetail(db, admin1, Number(req.id), timelineOptions),
     );
     const detailAsAdmin2 = requestDetailSchema.parse(
-      await getRequestTimelineDetail(db, admin2, Number(req.id), { clock }),
+      await getRequestTimelineDetail(db, admin2, Number(req.id), timelineOptions),
     );
 
     const stdAfter = detailAsAdmin1.items.find((i) => i.id === Number(stdItem.id));
@@ -410,7 +411,7 @@ describe("core request timeline", () => {
     });
 
     const failedDetail = requestDetailSchema.parse(
-      await getRequestTimelineDetail(db, user1, Number(req.id), { clock }),
+      await getRequestTimelineDetail(db, user1, Number(req.id), timelineOptions),
     );
     expect(JSON.stringify(failedDetail)).not.toContain(TECHNICAL_TEXT);
     expect(failedDetail.items[0]?.grantId).toBe(Number(grant.id));
@@ -460,7 +461,7 @@ describe("core request timeline", () => {
       .execute();
 
     const retriedDetail = requestDetailSchema.parse(
-      await getRequestTimelineDetail(db, user1, Number(req.id), { clock }),
+      await getRequestTimelineDetail(db, user1, Number(req.id), timelineOptions),
     );
     expect(retriedDetail.items[0]?.timeline).toEqual([
       { stage: "submitted", at: createdAt.toISOString(), actor: retriedDetail.author },
@@ -522,7 +523,7 @@ describe("core request timeline", () => {
     });
 
     const detail = requestDetailSchema.parse(
-      await getRequestTimelineDetail(db, user1, Number(req.id), { clock }),
+      await getRequestTimelineDetail(db, user1, Number(req.id), timelineOptions),
     );
     expect(detail.items[0]?.cancelReason).toBe("retired");
     expect(detail.items[0]?.timeline).toEqual([
@@ -569,10 +570,7 @@ describe("core request timeline", () => {
 
     // 1. Before ensure_account task exists -> awaiting_approval
     const d1 = requestDetailSchema.parse(
-      await getRequestTimelineDetail(db, admin1, Number(req.id), {
-        clock,
-        identitySystemCode: "keycloak",
-      }),
+      await getRequestTimelineDetail(db, admin1, Number(req.id), timelineOptions),
     );
     expect(d1.accountStep).toEqual({ status: "awaiting_approval" });
 
@@ -591,10 +589,7 @@ describe("core request timeline", () => {
       .executeTakeFirstOrThrow();
 
     const d2 = requestDetailSchema.parse(
-      await getRequestTimelineDetail(db, admin1, Number(req.id), {
-        clock,
-        identitySystemCode: "keycloak",
-      }),
+      await getRequestTimelineDetail(db, admin1, Number(req.id), timelineOptions),
     );
     expect(d2.accountStep).toEqual({ status: "creating", taskId: Number(ensureTask.id) });
 
@@ -632,10 +627,7 @@ describe("core request timeline", () => {
       .execute();
 
     const d3 = requestDetailSchema.parse(
-      await getRequestTimelineDetail(db, admin1, Number(req.id), {
-        clock,
-        identitySystemCode: "keycloak",
-      }),
+      await getRequestTimelineDetail(db, admin1, Number(req.id), timelineOptions),
     );
     expect(d3.accountStep).toEqual({
       status: "created",
@@ -678,14 +670,14 @@ describe("core request timeline", () => {
 
     try {
       await expect(
-        getRequestTimelineDetail(db, outsider, Number(req.id), { clock }),
+        getRequestTimelineDetail(db, outsider, Number(req.id), timelineOptions),
       ).rejects.toMatchObject({
         code: "forbidden",
         details: { reason: "visibility" },
       });
 
       const ownerDetail = requestDetailSchema.parse(
-        await getRequestTimelineDetail(db, owner1, Number(req.id), { clock }),
+        await getRequestTimelineDetail(db, owner1, Number(req.id), timelineOptions),
       );
       expect(ownerDetail.items[0]?.canDecide).toBe(false);
       const escalatedPool = {
@@ -705,7 +697,7 @@ describe("core request timeline", () => {
         ],
       });
       const adminDetail = requestDetailSchema.parse(
-        await getRequestTimelineDetail(db, admin1, Number(req.id), { clock }),
+        await getRequestTimelineDetail(db, admin1, Number(req.id), timelineOptions),
       );
       expect(adminDetail.items[0]?.canDecide).toBe(true);
     } finally {
@@ -802,7 +794,7 @@ describe("core request timeline", () => {
       .execute();
 
     const accessDetail = requestDetailSchema.parse(
-      await getRequestTimelineDetail(db, user1, Number(req.id), { clock }),
+      await getRequestTimelineDetail(db, user1, Number(req.id), timelineOptions),
     );
     const extDetail = accessDetail.items.find((i) => i.id === Number(extItem.id));
     const rejDetail = accessDetail.items.find((i) => i.id === Number(rejItem.id));
@@ -872,10 +864,7 @@ describe("core request timeline", () => {
       .executeTakeFirstOrThrow();
 
     const failOnbDetail = requestDetailSchema.parse(
-      await getRequestTimelineDetail(db, admin1, Number(failOnbReq.id), {
-        clock,
-        identitySystemCode: "keycloak",
-      }),
+      await getRequestTimelineDetail(db, admin1, Number(failOnbReq.id), timelineOptions),
     );
     expect(failOnbDetail.accountStep).toEqual({
       status: "failed",
@@ -899,7 +888,7 @@ describe("core request timeline", () => {
       .executeTakeFirstOrThrow();
 
     const offDetail = requestDetailSchema.parse(
-      await getRequestTimelineDetail(db, admin1, Number(offReq.id), { clock }),
+      await getRequestTimelineDetail(db, admin1, Number(offReq.id), timelineOptions),
     );
     expect(offDetail.items).toEqual([]);
     expect(offDetail.accountStep).toBeUndefined();
@@ -973,7 +962,7 @@ describe("core request timeline", () => {
 
     const readDetail = async () =>
       requestDetailSchema.parse(
-        await getRequestTimelineDetail(db, user1, Number(req.id), { clock }),
+        await getRequestTimelineDetail(db, user1, Number(req.id), timelineOptions),
       );
     const firstDetail = await readDetail();
     const grantedSteps: TimelineStep[] = [
@@ -1102,7 +1091,7 @@ describe("core request timeline", () => {
 
     const readDetail = async () =>
       requestDetailSchema.parse(
-        await getRequestTimelineDetail(db, user1, Number(req.id), { clock }),
+        await getRequestTimelineDetail(db, user1, Number(req.id), timelineOptions),
       );
     const detail = await readDetail();
     const submittedStep: TimelineStep = {

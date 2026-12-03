@@ -7,7 +7,4 @@ export {
   handleOnboardingEnsureAccountSuccess,
   retryOnboardingAccount,
 } from "./service";
-export {
-  enrichOnboardingRequestDetail,
-  resolveOnboardingAccountStep,
-} from "./status";
+export { resolveOnboardingAccountStep } from "./status";
