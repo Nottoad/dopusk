@@ -6,7 +6,7 @@ Closes #
 
 ## Checks
 
-- [ ] Followed [AGENTS.md](https://github.com/Nottoad/dopusk/blob/main/AGENTS.md) and [CONTRIBUTING.md](https://github.com/Nottoad/dopusk/blob/main/CONTRIBUTING.md)
+- [ ] Followed [AGENTS.md](https://github.com/nottoad/dopusk/blob/main/AGENTS.md) and [CONTRIBUTING.md](https://github.com/nottoad/dopusk/blob/main/CONTRIBUTING.md)
 - [ ] Commit messages follow Conventional Commits and carry `Signed-off-by` (DCO, `git commit -s`)
 - [ ] No secrets or organization-specific data (`bun run neutral:check`)
 - [ ] Local checks pass (`bun run check`, `bun run typecheck`, relevant tests)

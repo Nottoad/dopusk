@@ -60,7 +60,7 @@ The notes are built from the Conventional Commits between the previous release r
 - a line naming the added migrations: rolling back over them needs a restore from a backup;
 - `Rollback without restore: yes` or `Rollback without restore: no` for the previous release. Use `yes` only after verifying that the new release adds no dopusk migrations, leaves the pg-boss schema unchanged and supports rolling back to that release with the upgraded database. Use `no` if any of these conditions is unverified.
 
-Commit headers become the lines of the notes, so write them for the people who install dopusk. Read the notes for published versions in [GitHub Releases](https://github.com/Nottoad/dopusk/releases).
+Commit headers become the lines of the notes, so write them for the people who install dopusk. Read the notes for published versions in [GitHub Releases](https://github.com/nottoad/dopusk/releases).
 
 ## Fixing a past series
 

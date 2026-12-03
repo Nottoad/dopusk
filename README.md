@@ -13,8 +13,8 @@ request → approval → automatic grant → expiry or extension → revocation 
 
 English · [Русский](README.ru.md)
 
-[![CI](https://github.com/Nottoad/dopusk/actions/workflows/ci.yml/badge.svg)](https://github.com/Nottoad/dopusk/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/Nottoad/dopusk)](https://github.com/Nottoad/dopusk/releases)
+[![CI](https://github.com/nottoad/dopusk/actions/workflows/ci.yml/badge.svg)](https://github.com/nottoad/dopusk/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/Nottoad/dopusk)](https://github.com/nottoad/dopusk/releases)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![DCO](https://img.shields.io/badge/DCO-required-brightgreen.svg)](https://developercertificate.org/)
 [![Conventional Commits](https://img.shields.io/badge/Conventional%20Commits-1.0.0-fe5196.svg?logo=conventionalcommits&logoColor=white)](https://www.conventionalcommits.org/)
@@ -100,7 +100,7 @@ Exact pins: [docs/STACK.md](docs/STACK.md).
 
 ## Status
 
-dopusk publishes regular CalVer releases (`YYYY.M.MICRO`). Find published versions and release notes in [GitHub Releases](https://github.com/Nottoad/dopusk/releases).
+dopusk publishes regular CalVer releases (`YYYY.M.MICRO`). Find published versions and release notes in [GitHub Releases](https://github.com/nottoad/dopusk/releases).
 
 ## Quick start
 
@@ -115,7 +115,7 @@ The local stand runs PostgreSQL, a Keycloak fixture realm, Mailpit, a GitLab stu
 - A browser that opens private windows.
 
 ```sh
-git clone https://github.com/Nottoad/dopusk.git && cd dopusk
+git clone https://github.com/nottoad/dopusk.git && cd dopusk
 bun install
 bun run stand:up     # builds the image, starts the services, configures Keycloak; ends with the URLs and test accounts
 bun run stand:seed   # sample catalog, system owners and sign-up for @example.com

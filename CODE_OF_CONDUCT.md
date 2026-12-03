@@ -61,7 +61,7 @@ representative at an online or offline event.
 Instances of abusive, harassing, or otherwise unacceptable behavior may be
 reported to the community leaders responsible for enforcement via the
 repository's private reporting form
-(<https://github.com/Nottoad/dopusk/security/advisories/new>) or by contacting
+(<https://github.com/nottoad/dopusk/security/advisories/new>) or by contacting
 the maintainers of the Nottoad organization on GitHub. Do not use public issues
 for private reports. All complaints will be reviewed and investigated promptly
 and fairly.

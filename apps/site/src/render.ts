@@ -7,7 +7,7 @@ import { icon } from "./icons.ts";
 import type { Messages, RepoLink } from "./messages/types.ts";
 
 export const SITE_URL = "https://dopusk.dev";
-export const REPO_URL = "https://github.com/Nottoad/dopusk";
+export const REPO_URL = "https://github.com/nottoad/dopusk";
 
 const PUBLIC_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../public");
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);

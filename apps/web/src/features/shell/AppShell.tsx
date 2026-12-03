@@ -522,7 +522,7 @@ export function AppShell({ productName, children }: AppShellProps) {
         <div className="side-foot-project sm mu">
           {t("shell.projectName")}{" "}
           <a
-            href="https://github.com/Nottoad/dopusk"
+            href="https://github.com/nottoad/dopusk"
             target="_blank"
             rel="noopener noreferrer"
             aria-label={t("shell.projectLinkAria")}
