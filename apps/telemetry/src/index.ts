@@ -1,4 +1,5 @@
 import { aggregateReports } from "./aggregate.ts";
+import { publicPage } from "./public-page.ts";
 import { usageReportSchema } from "./schema.ts";
 
 const maxBodyBytes = 4096;
@@ -36,7 +37,14 @@ async function readReport(request: Request) {
 
 export default {
   async fetch(request: Request, env) {
-    if (new URL(request.url).pathname !== "/v1/report") return new Response(null, { status: 404 });
+    const { pathname } = new URL(request.url);
+    if (pathname === "/" || pathname === "/ru/") {
+      if (request.method !== "GET") {
+        return new Response(null, { status: 405, headers: { Allow: "GET" } });
+      }
+      return publicPage(env.DB, pathname === "/" ? "en" : "ru");
+    }
+    if (pathname !== "/v1/report") return new Response(null, { status: 404 });
     if (request.method !== "POST") {
       return new Response(null, { status: 405, headers: { Allow: "POST" } });
     }
