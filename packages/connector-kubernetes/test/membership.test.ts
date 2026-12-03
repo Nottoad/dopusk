@@ -100,7 +100,7 @@ it("derives case-sensitive sub and email accounts without HTTP", async () => {
   const person = {
     login: "example",
     fullName: "Example User",
-    email: "Example@example.test",
+    email: "Example@example.com",
     externUid: "UserID",
   };
   for (const [claim, value, reason] of [
