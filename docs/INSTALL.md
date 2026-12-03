@@ -56,7 +56,8 @@ Only `worker` holds the secrets of the connectors. `api` leaves the cluster only
 | | `DOPUSK_KEYCLOAK_CLIENT_SECRET` | `worker` | Secret of the Keycloak service client |
 | | `GITLAB_ADMIN_TOKEN` | `worker` | Token of the dedicated GitLab administrator account |
 | | `DOPUSK_NOTIFY_WEBHOOK_URL` | `worker` | Incoming webhook of a messenger or webhook channel; only when a channel in `notify.channels` names this variable. Without channels the Secret needs no webhook |
-| | `DOPUSK_SMTP_PASSWORD` | `worker` | Password of the SMTP relay account; only with `notify.email.enabled`, an SMTP `user` and `secrets.worker.smtp.enabled`. A relay without authentication needs no key |
+| | `DOPUSK_SMTP_USER` | `worker` | Example variable name for the SMTP relay account when `notify.email.smtp.userEnv` is set and email is enabled |
+| | `DOPUSK_SMTP_PASSWORD` | `worker` | Password of the SMTP relay account. Used with `notify.email.enabled`, either SMTP `user` or `userEnv`, and `secrets.worker.smtp.enabled` |
 | `dopusk-migrate-secrets` | `DOPUSK_DATABASE_URL` | `migrate` | Connection string of the schema owner |
 
 The names of the Secrets, of their keys and of the connector variables are values (`secrets.*`, `systems[].secrets`); the table shows the defaults that the examples keep. The database stores no secret.
@@ -453,7 +454,7 @@ networkPolicy:
 ```
 
 - **Relay, port and TLS mode.** Use a relay of the installation (or a corporate one) that accepts mail from the cluster. The mode follows the port: `starttls` on 587, `tls` (implicit TLS) on 465, `none` only for a trusted relay inside the network on 25 or a local port. The relay certificate must be trusted by the image; for a private CA mount it through `worker.extraVolumes` and set `NODE_EXTRA_CA_CERTS` through `worker.extraEnv`, as in [Extra environment and volumes](#extra-environment-and-volumes).
-- **Password.** The key `DOPUSK_SMTP_PASSWORD` goes into the Secret of `worker` (see [the secrets](#the-secrets) and `externalsecret.example.yaml`); `secrets.worker.smtp.existingSecret`, `key` and `envName` point at another Secret, key or variable name. With an SMTP `user` and no password `worker` stops at start and logs the missing variable; `api` only warns when it sees the variable. Without `user` the relay is used without authentication and no key is needed.
+- **SMTP account and password.** Set `notify.email.smtp.user` for a literal account name or set `notify.email.smtp.userEnv: DOPUSK_SMTP_USER` when the account name is stored in a Secret. Enable `secrets.worker.smtp.enabled` to pass the password. Both credentials are read from `secrets.worker.smtp.existingSecret`, which defaults to `secrets.worker.existingSecret`. The user key defaults to the variable name and can be overridden with `secrets.worker.smtp.userKey`. The password key and variable default to `DOPUSK_SMTP_PASSWORD` and can be overridden with `key` and `envName` in the same section. If a configured credential is missing, `worker` stops at startup and reports the variable name. For a relay without authentication, omit `user` and `userEnv` and leave the password mapping disabled.
 - **Sender.** `from` is an address with an optional display name. The installation owns the domain of the address: publish an SPF record that allows the relay, sign the mail with DKIM at the relay, and add a DMARC policy; without them mail clients move the emails to junk. dopusk sends from the address as is and sets `Auto-Submitted: auto-generated` and a `Message-ID` of the form `<notification.<id>@<domain of from>>`.
 - **Egress.** The NetworkPolicy of `worker` allows only the listed peers: add the address and port of the relay to `networkPolicy.worker.egress`. Without the rule the emails stay `failed` after the retry window. NetworkPolicy knows no host names: give the CIDR of the relay address.
 - **Language.** The email follows the language of the recipient, falling back to the default language (**Settings**).
@@ -572,7 +573,7 @@ The behavior and the secrets keys of [`deploy/chart/values.yaml`](../deploy/char
 | `notify.routes` | `{}` | Event to channel name; `"*"` is the default route |
 | `notify.email.enabled` | `false` | Participant emails; see [Email](#email). Off renders nothing SMTP-related |
 | `notify.email.from` | empty | Sender with an optional display name; required when enabled |
-| `notify.email.smtp.host`, `.port`, `.security`, `.user` | empty, `587`, `starttls`, empty | The SMTP relay: host (required when enabled), port, `starttls`, `tls` or `none`, and the account (empty: no authentication) |
+| `notify.email.smtp.host`, `.port`, `.security`, `.user`, `.userEnv` | empty, `587`, `starttls`, empty, empty | SMTP relay host (required when enabled), port, TLS mode (`starttls`, `tls` or `none`), literal account name or account variable name. Omit both account settings for a relay without authentication |
 | `observability.otlpEndpoint` | empty | OTLP endpoint for traces; empty turns the export off |
 | `observability.metricsPort` | `9464` | Port of `/metrics` on `api` and `worker` |
 
@@ -592,7 +593,7 @@ The behavior and the secrets keys of [`deploy/chart/values.yaml`](../deploy/char
 | `secrets.worker.databaseUrlKey` | `DOPUSK_DATABASE_URL` | Key with the connection string of the application role |
 | `secrets.worker.stringData` | `{}` | Key to value of the Secret of `worker`; only with `secrets.create: true` |
 | `secrets.worker.connectorKeys` | `{}` | Per variable (`existingSecret`, `key`) when a connector secret or a channel webhook lives in another Secret or under another key |
-| `secrets.worker.smtp` | disabled | `enabled`, `existingSecret` (empty: the Secret of `worker`), `key` and `envName` (both `DOPUSK_SMTP_PASSWORD`): the SMTP password for `worker`, used while `notify.email.enabled` |
+| `secrets.worker.smtp` | disabled | `existingSecret` supplies both credentials when configured and defaults to the Secret of `worker`. `userKey` defaults to the account variable name. `enabled` passes the password, and its `key` and `envName` both default to `DOPUSK_SMTP_PASSWORD` |
 | `secrets.migrate.existingSecret` | `dopusk-migrate-secrets` | Secret of `migrate` |
 | `secrets.migrate.databaseUrlKey` | `DOPUSK_DATABASE_URL` | Key with the connection string of the schema owner |
 | `secrets.migrate.stringData` | `{}` | Key to value of the Secret of `migrate`; only with `secrets.create: true` |
