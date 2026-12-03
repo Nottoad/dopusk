@@ -32,6 +32,7 @@ Goal — finish the MVP quickly rather than chase coverage. Test only what is ex
   - GitHub runs the shared contract suite against a stub. GitHub scope guards — test: out-of-scope reads, grants, and revocations make zero HTTP requests.
   - Kubernetes read scope guards — test: member reads outside the namespace allowlist or in denied namespaces make zero HTTP requests.
   - Tailscale and Headscale policy membership — test against stub APIs: edits preserve comments and bytes outside the selected array, invalid groups fail, repeated changes are idempotent, out-of-scope operations make zero requests, and concurrent edits trigger a reread or a retryable error.
+  - Tailscale and Headscale lifecycle — test against stub APIs: a rejected policy check leaves the original policy in place, limited credentials or read-only policies prevent policy writes, and offboarding is idempotent and preserves protected accounts. Headscale retries offboarding after an unconfirmed node expiry and skips pre-auth keys already expired on the previous attempt.
   - GitHub membership behavior — test: owner team grants are idempotent, role mismatches for regular members are rejected, snapshots tolerate missing team metadata and unknown invitation roles, and organization mutations reject billing managers.
   - SSH CA — test with OpenSSH in testcontainers: `ssh-keygen` decodes the issued certificate and `sshd` accepts a valid certificate, while refusing an unauthorized principal, an expired certificate, and a certificate from another CA. Public-key parsing rejects private and unsupported keys without echoing their contents. An invalid or mismatched CA key prevents signing.
 - **Frontend.** Vitest — only for non-trivial logic (role-based navigation in the app shell) and for the browser mocks shipped in the static demo: every GET route answers each demo persona with data that passes the contract's zod schema. No visual snapshots, no axe, no per-page test suites.
@@ -50,6 +51,7 @@ Goal — finish the MVP quickly rather than chase coverage. Test only what is ex
 
 - Tests live outside `src/` (`<pkg>/test/*.test.ts` or `<pkg>/*.test.ts`); `@dopusk/testing` is a `devDependency` imported only from tests, never from `src/`.
 - A new test counts only if it fails on its own defect; an import error or a timeout is not a failure.
+- Tests use local dependencies. PostgreSQL and Keycloak run in testcontainers. GitLab, GitHub, Kubernetes, Tailscale, and Headscale use stubs.
 - Tests never hit the network: PostgreSQL and Keycloak run in testcontainers, GitLab, GitHub, and Kubernetes use stubs.
 
 ```sh
@@ -59,4 +61,40 @@ bun run typecheck      # TypeScript checks across workspaces
 bun run test           # backend and package suites (Docker required for testcontainers)
 bun run test:web       # Vitest suite for apps/web
 bun run e2e            # three Playwright scenarios against the local stand
+```
+
+## Headscale local stand
+
+Start the Headscale 0.29.8 API fixture in its own local Compose project.
+
+```sh
+docker compose -p dopusk-headscale-check -f deploy/compose/docker-compose.dev.yml --profile headscale up -d --wait headscale
+```
+
+Use the optional Headscale system example in
+[`config.stand.yaml`](../deploy/compose/config.stand.yaml) in the configuration
+for a locally running dopusk worker. Set `DOPUSK_STAND_HEADSCALE_PORT` and
+update the example's `baseUrl` together if port 8090 is in use. Create a
+short-lived API key in the local container and supply its value in the
+worker environment.
+
+1. Declare two policy groups, add only one to `connection.scope.groups`,
+   and seed a direct member linked to a local dopusk person. Refresh the
+   snapshot, import the group and import its member. Confirm that the group
+   outside scope is absent and that the policy is unchanged.
+2. Open the managed item for requests. Approve a request from a different
+   person and verify their address appears in the managed group. Revoke
+   the grant and verify that the address disappears. Compare the rest of the
+   policy with the original.
+3. Give the imported member a personal node and a reusable pre-auth key
+   in this Headscale instance. Offboard the person and verify that their
+   membership is removed, the node and key are expired, and their Headscale
+   user record still exists.
+
+Record the observed outcomes in the review. Run Tailscale checks against
+the [stub](../packages/connector-tailscale/test/tailscale.test.ts).
+Remove the isolated Compose project and its fixture data after checking.
+
+```sh
+docker compose -p dopusk-headscale-check -f deploy/compose/docker-compose.dev.yml --profile headscale down -v
 ```

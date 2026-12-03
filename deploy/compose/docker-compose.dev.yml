@@ -93,6 +93,25 @@ services:
       retries: 10
       start_period: 3s
 
+  headscale:
+    profiles: ["headscale"]
+    image: headscale/headscale:0.29.8@sha256:f549a444481d7ab0ad8b506a7ee43cadb00001a20fbaec34b56f8ccb136735e0
+    command: ["serve"]
+    ports:
+      - "127.0.0.1:${DOPUSK_STAND_HEADSCALE_PORT:-8090}:8090"
+    configs:
+      - source: headscale_config
+        target: /etc/headscale/config.yaml
+      - source: headscale_derp
+        target: /etc/headscale/derp.yaml
+    volumes:
+      - headscale_data:/var/lib/headscale
+    healthcheck:
+      test: ["CMD", "headscale", "health"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
   migrate:
     profiles: ["app"]
     image: ${DOPUSK_STAND_IMAGE:-dopusk:stand}
@@ -233,7 +252,46 @@ services:
       retries: 12
       start_period: 10s
 
+configs:
+  headscale_config:
+    content: |
+      server_url: http://127.0.0.1:${DOPUSK_STAND_HEADSCALE_PORT:-8090}
+      listen_addr: 0.0.0.0:8090
+      disable_check_updates: true
+      noise:
+        private_key_path: /var/lib/headscale/noise_private.key
+      prefixes:
+        v6: fd7a:115c:a1e0::/48
+      derp:
+        urls: []
+        paths: [/etc/headscale/derp.yaml]
+        auto_update_enabled: false
+      database:
+        type: sqlite
+        sqlite:
+          path: /var/lib/headscale/db.sqlite
+      policy:
+        mode: database
+      dns:
+        magic_dns: false
+        override_local_dns: false
+  headscale_derp:
+    # Headscale requires a nonempty DERP map. The API fixture uses no relay.
+    content: |
+      regions:
+        900:
+          regionid: 900
+          regioncode: stand
+          regionname: Local stand
+          nodes:
+            - name: stand
+              regionid: 900
+              hostname: 127.0.0.1
+              stunport: -1
+              derpport: 8090
+
 volumes:
+  headscale_data:
   postgres_data:
   keycloak_data:
   clock_data:

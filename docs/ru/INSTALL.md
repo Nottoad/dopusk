@@ -62,6 +62,8 @@ Chart создаёт для `worker` отдельный ServiceAccount с име
 | | `DOPUSK_KEYCLOAK_CLIENT_SECRET` | `worker` | Секрет служебного клиента Keycloak |
 | | `GITLAB_ADMIN_TOKEN` | `worker` | Токен выделенной учётной записи администратора GitLab |
 | | `DOPUSK_GOOGLE_WORKSPACE_KEY` | `worker` | JSON служебной учётной записи Google Workspace, если настроен коннектор |
+| | `DOPUSK_TAILSCALE_OAUTH_CLIENT_SECRET` | `worker` | Секрет OAuth-клиента настроенного tailnet Tailscale |
+| | `DOPUSK_HEADSCALE_API_KEY` | `worker` | Ключ API настроенного сервера Headscale |
 | | `DOPUSK_NOTIFY_WEBHOOK_URL` | `worker` | Входящий webhook мессенджера или webhook-канала; только когда канал в `notify.channels` называет эту переменную. Без каналов Secret не нуждается в webhook |
 | | `DOPUSK_SMTP_PASSWORD` | `worker` | Пароль учётной записи SMTP-релея; только с `notify.email.enabled`, SMTP `user` и `secrets.worker.smtp.enabled`. Релей без аутентификации не нуждается в ключе |
 | `dopusk-migrate-secrets` | `DOPUSK_DATABASE_URL` | `migrate` | Строка подключения владельца схемы |
@@ -389,6 +391,49 @@ kubectl -n dopusk logs -l job-name=dopusk-migrate --prefix --tail=-1
 - В разделе **Системы** нажмите **Проверить связь** для Keycloak и GitLab. После успешной проверки нажмите **Обновить снимок** и дождитесь появления времени снимка.
 - Администраторов двое.
 - С включённой почтой: `worker` в состоянии Ready, и тестовая заявка даёт письмо «Заявка подана» ([Почта](#почта)).
+
+## Подключение Tailscale и Headscale
+
+Создайте учётные данные и объявите группы по
+[инструкции администратора](ADMIN.md#tailscale-и-headscale). Добавьте
+нужные записи в `systems`.
+
+```yaml
+systems:
+  - code: tailscale
+    name: Tailscale
+    type: tailscale
+    connection:
+      tailnet: "-"
+      oauthClientId: example-client
+      scope:
+        groups: [staff]
+    secrets:
+      oauthClientSecretEnv: DOPUSK_TAILSCALE_OAUTH_CLIENT_SECRET
+    reconcileCeiling: observe
+  - code: headscale
+    name: Headscale
+    type: headscale
+    connection:
+      baseUrl: https://headscale.example.com
+      scope:
+        groups: [staff]
+    secrets:
+      apiKeyEnv: DOPUSK_HEADSCALE_API_KEY
+    reconcileCeiling: observe
+```
+
+`tailnet: "-"` выбирает tailnet OAuth-клиента. Разрешите `worker` исходящие
+HTTPS-подключения к `api.tailscale.com` и к настроенному адресу Headscale по
+необходимости. Для Headscale используйте HTTPS, а для локальной проверки
+допускается HTTP на loopback.
+
+Сохраните секреты в Secret процесса `worker` и свяжите ключи с переменными
+через `secrets.worker.connectorKeys` в Helm chart. При запуске без Helm
+задайте переменные только в окружении `worker`. Выполните штатный шаг
+миграции для регистрации систем, затем проверьте связь и обновите снимок
+каждой системы в панели. Укажите в `systems[].secrets` имена переменных,
+которые вы используете.
 
 ## Публикация панели
 

@@ -60,6 +60,8 @@ The chart creates a dedicated ServiceAccount for `worker`, named after the worke
 | | `DOPUSK_KEYCLOAK_CLIENT_SECRET` | `worker` | Secret of the Keycloak service client |
 | | `GITLAB_ADMIN_TOKEN` | `worker` | Token of the dedicated GitLab administrator account |
 | | `DOPUSK_GOOGLE_WORKSPACE_KEY` | `worker` | Service account JSON for the Google Workspace connector, if configured |
+| | `DOPUSK_TAILSCALE_OAUTH_CLIENT_SECRET` | `worker` | OAuth client secret for the configured Tailscale tailnet |
+| | `DOPUSK_HEADSCALE_API_KEY` | `worker` | API key for the configured Headscale server |
 | | `DOPUSK_NOTIFY_WEBHOOK_URL` | `worker` | Incoming webhook of a messenger or webhook channel; only when a channel in `notify.channels` names this variable. Without channels the Secret needs no webhook |
 | | `DOPUSK_SMTP_PASSWORD` | `worker` | Password of the SMTP relay account; only with `notify.email.enabled`, an SMTP `user` and `secrets.worker.smtp.enabled`. A relay without authentication needs no key |
 | `dopusk-migrate-secrets` | `DOPUSK_DATABASE_URL` | `migrate` | Connection string of the schema owner |
@@ -427,6 +429,48 @@ Configure personal sign-in in PostgreSQL with an authentication method that need
 Set `accounts: jit` to create accounts with `NOLOGIN` and enable sign-in during a grant. When enabling JIT on an existing target, first switch existing personal roles that hold no managed access to `NOLOGIN` and end their sessions. To adopt a pre-existing personal role, enable `adoptExisting`, give `dopusk_conn` `ADMIN OPTION` with `INHERIT FALSE, SET FALSE` on that role, and prepare its authentication separately. The connector must be its only member. Start an adopted role without a grant at `NOLOGIN`.
 
 Use `accountRoles` for pre-existing authentication roles without data access. These roles and the requestable group list `roles` are disjoint. Give the connector `ADMIN OPTION` on each authentication role with `INHERIT FALSE, SET FALSE`, as for the access groups. For AWS RDS IAM authentication, set `accountRoles: [rds_iam]` and enable RDS IAM authentication on the cluster. In IAM, grant `rds-db:connect` for each person and their exact PostgreSQL login. dopusk adds the SQL membership when it creates the account. [AWS RDS database authentication](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/database-authentication.html)
+
+## Connecting Tailscale and Headscale
+
+Follow [the administrator setup](ADMIN.md#tailscale-and-headscale) to create the
+credentials and declare the groups. Add the relevant entries to `systems`.
+
+```yaml
+systems:
+  - code: tailscale
+    name: Tailscale
+    type: tailscale
+    connection:
+      tailnet: "-"
+      oauthClientId: example-client
+      scope:
+        groups: [staff]
+    secrets:
+      oauthClientSecretEnv: DOPUSK_TAILSCALE_OAUTH_CLIENT_SECRET
+    reconcileCeiling: observe
+  - code: headscale
+    name: Headscale
+    type: headscale
+    connection:
+      baseUrl: https://headscale.example.com
+      scope:
+        groups: [staff]
+    secrets:
+      apiKeyEnv: DOPUSK_HEADSCALE_API_KEY
+    reconcileCeiling: observe
+```
+
+`tailnet: "-"` uses the tailnet associated with the Tailscale OAuth client.
+Give the worker HTTPS egress to `api.tailscale.com` and the configured
+Headscale URL as applicable. Use HTTPS for Headscale. An HTTP loopback
+address is allowed for local verification.
+
+Put each credential value in the worker's Secret and map its key to the
+referenced variable with `secrets.worker.connectorKeys` in the Helm chart,
+or set only the worker's environment if running without Helm. Run the normal
+migration step to register the systems, then check the connection and refresh
+the snapshot for each system in the panel. Set `systems[].secrets` to match
+the environment variable names you use.
 
 ## Exposing the panel
 
