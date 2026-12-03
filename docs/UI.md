@@ -57,7 +57,7 @@ There are exactly four surface levels:
 |---|---|---|---|
 | `0` Page background | `--bg` | None | Spacing between regions only |
 | `1` Panel | `--card` | `1px` `--line`, radius `12px`, no shadow | `PageHead`, section `Panel`, shell sidebar and top bar |
-| `2` Sunken | `--sunken` | No border, radius `8px` | Inside a panel or shell only: hover rows, selected nav item, read-only fields, skeletons, avatars/marks |
+| `2` Sunken | `--sunken` | No border, radius `8px` | Inside a panel or shell only: hover rows, selected nav item, read-only fields, skeletons, avatars/marks, resource tiles |
 | `3` Overlay | `--raise` | `1px` `--line`; `--sh-pop` (radius `12px`) or `--sh-modal` (radius `16px`) + `--scrim` | Dialogs, side panels, drawers, menus, popovers, toasts, sticky action bars |
 
 ### Region Rules
@@ -111,8 +111,9 @@ Use the exported components from [`packages/ui/src/index.ts`](../packages/ui/src
 | **Forms & controls** | `TextField`, `DateField`, `TextAreaField`, `SelectField`, `InlineSelect`, `PillGroup`, `Checkbox`, `RadioGroup`, `Switch`, `FilterSelect`, `SettingRow`, `OwnerChip` | `DateField` uses native `<input type="date">` (no custom calendar). Use `SelectField` for 5+ or long options, `PillGroup` for 2–4 short options. `Switch` applies immediately; deferred settings use `Checkbox` or explicit save. `SettingRow` marks unsaved changes with `modified`. |
 | **Navigation & status** | `Tabs`, `Tag`, `StatusBadge`, `CountBadge`, `TwoApprovals`, `ProgressSteps`, `MiniProgress` | `StatusBadge` shapes: `check`, `clock`, `progress`, `cross`, `circle`; tones: `default`, `now`, `warn`, `err`, `muted`. `TwoApprovals` renders two `24px` circles with initials for 2-step privileged approvals. `MiniProgress` shows 4 segments (`16×4`); `ProgressSteps` expands only for failed items or step details. |
 | **Tables & logs** | `Table`, `TableCheckbox`, `ActivityLog` | `Table` groups rows with `GroupHeader` when total rows `>= groupThreshold` (default `7`), supports `renderAnchor` (`32×32` `SystemMark` or `Avatar`, omitted when identical across all rows), and avoids vertical borders or zebra striping. `ActivityLog` shows newest first with `human` (filled), `system` (hollow), or `error` (red) square markers. |
+| **Launcher** | `ResourceTiles`, `ResourceTile` | Responsive grid of `--sunken` borderless tiles inside a `Panel`. Each tile shows a `36px` built-in monochrome `SystemMark` on `--card` (never favicons), resource name, monospace host (`.mono .mu`), optional `warn` expiry mark and role count, `ExternalLinkIcon`, and a hover/focus/pinned `PinIcon` button; opens safe `http(s)` links in a new tab with an explicit `aria-label`. Switches to a 2-column compact grid at `<= 767px` of `app` (`>= 44px` touch target). |
 | **Overlays** | `ConfirmDialog`, `FormDialog`, `InfoDialog`, `SidePanel`, `SlideDrawer`, `SearchModal`, `ToastProvider`, `useToast` | `ConfirmDialog` focuses the safe cancel button on open; `"Keep"` vs `"Back"` follows [WRITING.md](WRITING.md) §3.7. `SidePanel` is `560px` wide on desktop, inset `12px`, with a `--card` surface and a dimming backdrop; on mobile it is a `90%` bottom sheet. It closes on `Esc`. `useToast` provides `showSuccess` (`5s` auto-dismiss) and `showConflict` (persistent). |
-| **Graphics & icons** | `StateArt`, `EmptyState`, `Avatar`, `SystemMark`, `SignMark`, `Icons` | `16px` stroke icons (`1.6px` stroke, `12px` status icons). `ThemeProvider` / `useTheme` toggle `.dk` and `.dk.dark`. |
+| **Graphics & icons** | `StateArt`, `EmptyState`, `Avatar`, `SystemMark`, `SignMark`, `Icons` | `16px` stroke icons (`1.6px` stroke, `square` caps, `12px` status icons, including `HomeIcon`, `ExternalLinkIcon`, `PinIcon`). `ThemeProvider` / `useTheme` toggle `.dk` and `.dk.dark`. |
 
 ---
 
@@ -128,6 +129,7 @@ Every screen starts with `PageHead`, followed `24px` below by `Panel` sections.
 
 | Template | Screens | Composition |
 |---|---|---|
+| **Launcher** | Home (`/`) | `PageHead` (with `Summary`, no tabs) → optional `"Now"` router `Panel` (shown only when approvals or expiring items exist, linking to `/approvals` and `/access?filter=expiring`) → single `Panel` (`52px` search and group `PillGroup` toolbar → `ResourceTiles` grid grouped with `GroupHeader` from 9+ items, pinned group first without duplicates → single `PanelFooter` noting resources without links and linking to `/access`). |
 | **List** | My access, Catalog, Requests, People, Approvals, Drift, Audit log | `PageHead` (with `Summary` + optional page tabs) → single `Panel` (optional view tabs → `52px` filter toolbar → `36px` table header + rows grouped at 7+ items → single `PanelFooter`). Approvals groups items by request inside one panel using `.grp.req` headers and a select-all checkbox in the table header. |
 | **Object + Sidebar** | Request detail, Person card, Resource card, System detail, Offboarding progress | `PageHead` (breadcrumbs, title, `"who and when"`, `Summary`, actions) → `.cols`: main stack (`"Now"` → items/members → `ActivityLog`) + `320px` right sidebar of metadata `Panel`s. |
 | **Multi-step Form** | New request (steps 2–3), Onboarding, Catalog import | `PageHead` without `Summary` (breadcrumbs, stable title, step indicator) → `.fcols`: field group `Panel`s (`<= 640px`) + `44px` action `Panel` (`24px` below) + optional `320px` help `Panel`s. |
