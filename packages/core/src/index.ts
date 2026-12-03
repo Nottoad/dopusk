@@ -277,3 +277,4 @@ export {
   type VpnProfileDelivery,
   type VpnProfileOptions,
 } from "./vpn/issue";
+export { cleanUpVpnPickups } from "./vpn/pickup-cleanup";
