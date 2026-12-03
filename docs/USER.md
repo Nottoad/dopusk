@@ -21,7 +21,9 @@ Open the account menu in the header and choose **My sessions** to see your devic
 
 ![My access](screens/02-my-access.png)
 
-For access with multiple levels, request another level on the active grant. Increases and downgrades requested by regular holders go through approval. The current level stays in place until the target system confirms the change. The request history shows the result.
+For access with multiple levels, request another level on the active grant. Increases and downgrades requested by regular holders go through approval. dopusk records the new level once the target system confirms the change. If the grant expires before the change is applied, dopusk cancels the change. The request history shows the result.
+
+At expiry, dopusk closes the grant in **My access**. In Observe mode, access can remain available in the target system. Ask the resource owner or an administrator if it needs to be removed.
 
 ### Sign in to a Kubernetes cluster
 
@@ -75,8 +77,8 @@ Open a person's page (`/people/:id`) to view their details, the resources they o
 
 ## For resource owners
 
-If you own a system or specific access item, **Approvals** and **My resources** appear in your navigation. Open **Approvals** (`/approvals`) to approve or reject pending items (rejection requires a comment). You can never approve your own request or a request where you are the recipient; privileged access is approved by administrators only.
+If you own a system or specific access item, **Approvals** and **My resources** appear in your navigation. Open **Approvals** (`/approvals`) to approve or reject pending items (rejection requires a comment). For manual decisions, only eligible people other than the requester and recipient can approve. If automatic approval of owner requests is on, dopusk can record your first approval when you request standard access you own for someone else. Administrators approve requests to grant or increase privileged access.
 
 ![Approvals queue](screens/08-approvals.png)
 
-Owners can revoke or lower a holder's access immediately. If the holder is a co-owner of the resource, an administrator or a third owner must approve the change. Administrators can act directly. Owners can also revoke or lower their own access immediately.
+Owners can initiate revocation or a downgrade directly, including for their own access. If the holder is another owner of the resource, an administrator or a third owner must approve the change, including for privileged access. Administrators can initiate these changes directly.
