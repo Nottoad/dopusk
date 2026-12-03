@@ -15,7 +15,7 @@ Self-hosted управление жизненным циклом доступо�
 
 [![CI](https://github.com/Nottoad/dopusk/actions/workflows/ci.yml/badge.svg)](https://github.com/Nottoad/dopusk/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
-[![Status: early development](https://img.shields.io/badge/status-early%20development-orange.svg)](#статус)
+[![Release](https://img.shields.io/github/v/release/Nottoad/dopusk)](https://github.com/Nottoad/dopusk/releases)
 [![DCO](https://img.shields.io/badge/DCO-required-brightgreen.svg)](https://developercertificate.org/)
 [![Conventional Commits](https://img.shields.io/badge/Conventional%20Commits-1.0.0-fe5196.svg?logo=conventionalcommits&logoColor=white)](https://www.conventionalcommits.org/)
 <br>
@@ -98,7 +98,7 @@ dopusk никогда не стоит на пути входа в ваши ин�
 
 ## Статус
 
-Ранняя разработка: MVP работает с тестовым realm; релиза пока нет.
+Релизы выходят регулярно, версии — CalVer `YYYY.M.MICRO` (например, `2026.12.2`); выпуски и заметки к ним — в [GitHub Releases](https://github.com/Nottoad/dopusk/releases).
 В планах: [открытые issues](../../issues); крупные идеи — веха [Later](../../milestones).
 
 ## Быстрый старт

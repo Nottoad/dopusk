@@ -2,7 +2,7 @@
 
 These rules apply to every change to dopusk, written by hand or with a coding agent. They are edited only here; `CLAUDE.md` imports this file for tools that read only `CLAUDE.md`.
 
-dopusk is a self-hosted access lifecycle service in early development: the MVP runs on the local stand and against test systems, with no release yet. Simplicity beats completeness.
+dopusk is a self-hosted access lifecycle service with regular CalVer releases (`YYYY.M.MICRO`, listed in [GitHub Releases](https://github.com/Nottoad/dopusk/releases)). Simplicity beats completeness.
 
 ## Reading order
 
