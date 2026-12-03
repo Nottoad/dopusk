@@ -7,6 +7,7 @@ import {
   type CatalogTerm,
   type CreateEntitlementBody,
   type DeleteEntitlementResponse,
+  linkModeSchema,
   type ManagedBy,
   managedBySchema,
   type ReconcileMode,
@@ -41,6 +42,7 @@ import {
   toContractExternalRef,
   validateExternalRef,
 } from "./external-ref";
+import { adminLinkFields, linkForWrite } from "./links";
 import { ownersByEntitlement } from "./owners";
 import { recalculateRequestStatuses } from "./request-status";
 import { normalizeTags } from "./tags";
@@ -331,6 +333,8 @@ function auditSnapshot(row: EntitlementRow, systemCode: string): Record<string, 
     description: row.description,
     details: row.details,
     tags: row.tags,
+    linkMode: row.link_mode,
+    link: row.link,
     externalRef: toContractExternalRef(row.external_ref),
     approvalClass: asApprovalClass(row.approval_class),
     termPolicy: asTermPolicy(row.term_policy),
@@ -350,26 +354,38 @@ export async function loadDetail(
   system: SystemRow,
   options: Pick<CatalogOptions, "config">,
 ): Promise<AdminEntitlementDetail> {
-  const [settings, owners, activeGrants, pendingItems, latestTask, coverage] = await Promise.all([
-    getSettings(db),
-    ownersByEntitlement(db, [row]).then((owners) => owners.get(row.id) ?? []),
-    countActiveGrants(db, row.id),
-    db
-      .selectFrom("request_item")
-      .select((eb) => eb.fn.countAll<string>().as("cnt"))
-      .where("entitlement_id", "=", row.id)
-      .where("status", "=", "pending")
-      .executeTakeFirst(),
-    db
-      .selectFrom("outbox_task")
-      .select(["status", "last_error", "result"])
-      .where("entitlement_id", "=", row.id)
-      .where("operation", "=", "apply_entitlement")
-      .orderBy("id", "desc")
-      .limit(1)
-      .executeTakeFirst(),
-    loadCoverageGraph(db, [row.system_id]),
-  ]);
+  const object = externalObject(row.external_ref);
+  const [settings, owners, activeGrants, pendingItems, latestTask, coverage, snapshot] =
+    await Promise.all([
+      getSettings(db),
+      ownersByEntitlement(db, [row]).then((owners) => owners.get(row.id) ?? []),
+      countActiveGrants(db, row.id),
+      db
+        .selectFrom("request_item")
+        .select((eb) => eb.fn.countAll<string>().as("cnt"))
+        .where("entitlement_id", "=", row.id)
+        .where("status", "=", "pending")
+        .executeTakeFirst(),
+      db
+        .selectFrom("outbox_task")
+        .select(["status", "last_error", "result"])
+        .where("entitlement_id", "=", row.id)
+        .where("operation", "=", "apply_entitlement")
+        .orderBy("id", "desc")
+        .limit(1)
+        .executeTakeFirst(),
+      loadCoverageGraph(db, [row.system_id]),
+      object === null
+        ? undefined
+        : db
+            .selectFrom("external_object")
+            .select("attrs")
+            .where("system_id", "=", row.system_id)
+            .where("kind", "=", "group")
+            .where("parent_external_id", "=", "")
+            .where("external_id", "=", object)
+            .executeTakeFirst(),
+    ]);
 
   const ceiling = systemCeiling(system.code, options.config);
   const reconcileMode = asReconcileMode(row.reconcile_mode);
@@ -390,8 +406,9 @@ export async function loadDetail(
     ...(row.description !== null ? { description: row.description } : {}),
     ...(row.details !== null ? { details: row.details } : {}),
     tags: row.tags,
-    externalObject: externalObject(row.external_ref) ?? "",
-    externalRef: externalRef ?? { object: externalObject(row.external_ref) ?? "" },
+    ...adminLinkFields(row, snapshot?.attrs),
+    externalObject: object ?? "",
+    externalRef: externalRef ?? { object: object ?? "" },
     owners,
     term: toTerm(row, settings),
     termPolicy: asTermPolicy(row.term_policy),
@@ -460,6 +477,7 @@ export async function createEntitlement(
       input.maxTermDays ?? null,
       input.defaultTermDays !== undefined && input.maxTermDays === undefined,
     );
+    const link = linkForWrite(input.linkMode ?? "auto", input.link ?? null);
 
     let inserted: EntitlementRow;
     try {
@@ -472,6 +490,7 @@ export async function createEntitlement(
           description: input.description ?? null,
           details: input.details ?? null,
           tags: normalizeTags(input.tags ?? [], "tags"),
+          ...link,
           external_ref: externalRef,
           approval_class: input.approvalClass,
           term_policy: term.termPolicy,
@@ -571,6 +590,10 @@ export async function updateEntitlement(
       input.maxTermDays === undefined ? current.max_term_days : input.maxTermDays,
       input.defaultTermDays !== undefined && input.maxTermDays === undefined,
     );
+    const link = linkForWrite(
+      input.linkMode ?? linkModeSchema.parse(current.link_mode),
+      input.link === undefined ? current.link : input.link,
+    );
 
     let updated: EntitlementRow;
     try {
@@ -581,6 +604,7 @@ export async function updateEntitlement(
           description: input.description === undefined ? current.description : input.description,
           details: input.details === undefined ? current.details : input.details,
           tags: input.tags === undefined ? current.tags : normalizeTags(input.tags, "tags"),
+          ...link,
           external_ref: externalRef,
           approval_class: input.approvalClass ?? current.approval_class,
           term_policy: term.termPolicy,

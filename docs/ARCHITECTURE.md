@@ -35,6 +35,7 @@ Browser ──HTTPS──> api ──SQL──> PostgreSQL <──SQL── work
 
 - **Process communication.** `api` and `worker` never call each other directly; all coordination goes through PostgreSQL.
 - **Secret isolation.** Only `worker` receives connector tokens, client secrets, notification webhooks, and SMTP passwords. `api` calls no external systems except the OIDC IdP for sign-in, and reads external object data (groups, roles, existing logins) from the local snapshot in PostgreSQL.
+- **Resource links.** The browser opens resource links directly. dopusk never requests their addresses for previews, icons, availability checks, or redirects.
 - **Zero secrets in PostgreSQL.** User passwords and IdP tokens are never stored. The `auth_account` columns populated by `better-auth` are cleared in `account.create.before` / `account.update.before` hooks (`updateAccountOnSignIn: false`) and enforced empty by a database `CHECK` constraint (`num_nonnulls(access_token, refresh_token, id_token, password) = 0`).
 - **MCP delegation.** The standalone `apps/mcp` process exposes Streamable HTTP and stdio. PostgreSQL stores credential digests, scopes, delegated identities and expiration and revocation timestamps. The adapter intersects each credential's scopes with the person's current role and calls the same core use cases as the HTTP API. The person's identity determines visibility, approval eligibility and separation of duties. MCP mutations use the transactional audit and outbox with `actor_kind = 'agent'` and the credential ID in audit details. [MCP.md](MCP.md)
 - **Database roles.** `api` and `worker` share the least-privilege `dopusk_app` role; the `api` zero-secrets boundary protects connector credentials rather than row-level isolation between `api` and `worker`. `dopusk migrate` connects as the schema owner and grants `dopusk_app` privileges (including `INSERT, SELECT` only on `audit_event` and usage on `pgboss`).
@@ -70,6 +71,7 @@ The canonical PostgreSQL 18 schema is defined by the TypeScript migrations in [`
 
 - [`014_grant_level_change.ts`](../packages/db/src/migrations/014_grant_level_change.ts) adds level-change and peer revocation items. The partial unique index allows one `pending` or `approved` change per grant.
 - [`016_vpn_device.ts`](../packages/db/src/migrations/016_vpn_device.ts) adds VPN devices and accepts `issue_vpn_profile` in the outbox with `grant_id` as its sole subject.
+- [`018_entitlement_link.ts`](../packages/db/src/migrations/018_entitlement_link.ts) adds `entitlement.link_mode` with default `auto` and the nullable manual address `entitlement.link`.
 
 ### Entities
 
@@ -83,6 +85,8 @@ The canonical PostgreSQL 18 schema is defined by the TypeScript migrations in [`
 | **Audit** | `audit_event` | Append-only log (`actor_kind`: `user`, `system`, `agent`, `action`, `object_type`, `object_id`, `correlation_id`, `details`). No foreign keys so history outlives deleted rows. |
 
 WireGuard and AmneziaWG profiles are issued by email. Their devices have origin `emailed` or `imported` and require a public key and tunnel address. Every WireGuard and AmneziaWG device uses a preshared key (PSK), which stays out of PostgreSQL. OpenVPN imports can record the certificate serial, expiration, and issuer without a public key or certificate PEM. Device writers derive the holder, system, and endpoint from the grant and its entitlement.
+
+Resource links resolve when core reads a catalog card or a person's own grants. Mode `none` omits the link, `manual` reads `entitlement.link`, and `auto` reads `external_object.attrs.webUrl` from the matching top-level group in the same system. Core validates and normalizes both sources as HTTP or HTTPS without credentials and drops invalid addresses. Snapshot addresses also exclude loopback, unspecified, and link-local hosts. GitLab already records `webUrl` in its snapshot. Manual link changes are recorded with the other catalog settings in `catalog.changed` and enqueue no apply task.
 
 For standard access, owner-or-admin pools include eligible owners and admins. In owner-only and owner-then-admin modes, the first step falls back to eligible system owners and then admins when no access-specific owner is eligible. In owner-only mode, the second step falls back to eligible admins when no owner remains eligible. The author, beneficiary and previous approvers are excluded from every pool. Privileged access increases remain admin-only, and a two-step item requires different approvers. An owner's downgrade or revocation of a co-owner's access has one step with a third owner or an admin. The holder and applicant are excluded. The decision audit records the escalation reason.
 

@@ -218,6 +218,7 @@ export function createAdminEntitlementDetail(
     ...createAdminCatalogItem(),
     covers: { includes: [], includedIn: [], removed: [] },
     externalRef: { object: "/grafana/editor" },
+    linkMode: "auto",
     defaultTermDays: 90,
     maxTermDays: 180,
     configuredApprovalsRequired: 1,

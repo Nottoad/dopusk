@@ -197,6 +197,9 @@ export const reason = {
   "reason.auth.invalid_catalog_tag":
     "От 1 до 32 символов на тег. Начните с буквы или цифры. Используйте буквы, цифры, дефис и подчёркивание.",
   "reason.auth.too_many_catalog_tags": "Добавьте не больше 10 тегов.",
+  "reason.auth.invalid_link":
+    "Введите ссылку HTTP или HTTPS без логина и пароля, до 2048 символов.",
+  "reason.auth.link_required": "Введите ссылку.",
   "reason.auth.confirmation_required":
     "Подтвердите снятие ролей группы: у\u00a0доступа есть держатели",
   "reason.auth.already_retired": "Доступ уже выведен из\u00a0оборота",

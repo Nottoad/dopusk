@@ -36,6 +36,7 @@ import {
 } from "./coverage";
 import { externalObject } from "./external-ref";
 import { catalogAccessLevels } from "./levels";
+import { resolveLink } from "./links";
 import { isResourceOwner, ownersByEntitlement } from "./owners";
 import {
   asApprovalClass,
@@ -574,7 +575,19 @@ export async function getCatalogItem(
 ): Promise<CatalogDetail> {
   const caller = callerOf(actor);
   const row = await catalogQuery(db)
+    .leftJoin("external_object", (join) =>
+      join
+        .onRef("external_object.system_id", "=", "entitlement.system_id")
+        .on("external_object.kind", "=", "group")
+        .on("external_object.parent_external_id", "=", "")
+        .on(
+          "external_object.external_id",
+          "=",
+          sql<string>`${sql.ref("entitlement.external_ref")}->>'object'`,
+        ),
+    )
     .select(SUMMARY_COLUMNS)
+    .select(["entitlement.link_mode", "entitlement.link", "external_object.attrs"])
     .where("entitlement.id", "=", String(id))
     .executeTakeFirst();
   if (!row) {
@@ -607,9 +620,11 @@ export async function getCatalogItem(
   const reconcileMode = asReconcileMode(row.reconcile_mode);
   const ceiling = systemCeiling(row.system_code, options.config);
   const isPrivileged = caller.isAdmin || owners.some((owner) => owner.id === caller.personId);
+  const link = resolveLink(row, row.attrs);
 
   return {
     ...toCatalogItem(row, owners, settings, options.config),
+    ...(link ? { link } : {}),
     ...coverage(row.id),
     ...(isDraft(row) && !isPrivileged ? { tags: [] } : {}),
     ...(markers ? markersFor(markers, row.id, true) : {}),

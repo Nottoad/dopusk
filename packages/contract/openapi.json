@@ -2111,6 +2111,32 @@
                       ],
                       "additionalProperties": false
                     },
+                    "link": {
+                      "type": "object",
+                      "properties": {
+                        "url": {
+                          "type": "string",
+                          "format": "uri",
+                          "maxLength": 2048
+                        },
+                        "source": {
+                          "type": "string",
+                          "enum": [
+                            "manual",
+                            "snapshot"
+                          ]
+                        },
+                        "label": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "required": [
+                        "url",
+                        "source"
+                      ],
+                      "additionalProperties": false
+                    },
                     "isRequestable": {
                       "type": "boolean"
                     },
@@ -3671,6 +3697,92 @@
                       ],
                       "additionalProperties": {}
                     },
+                    "linkMode": {
+                      "type": "string",
+                      "enum": [
+                        "auto",
+                        "manual",
+                        "none"
+                      ]
+                    },
+                    "link": {
+                      "type": "string",
+                      "format": "uri",
+                      "maxLength": 2048
+                    },
+                    "autoLink": {
+                      "type": "object",
+                      "properties": {
+                        "url": {
+                          "type": "string",
+                          "format": "uri",
+                          "maxLength": 2048
+                        },
+                        "source": {
+                          "type": "string",
+                          "const": "snapshot"
+                        },
+                        "from": {
+                          "type": "object",
+                          "properties": {
+                            "client": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "field": {
+                              "type": "string",
+                              "enum": [
+                                "home",
+                                "root",
+                                "redirect"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "client",
+                            "field"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "url",
+                        "source"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "autoLinkMissing": {
+                      "type": "string",
+                      "enum": [
+                        "no_snapshot",
+                        "no_client",
+                        "no_url",
+                        "ambiguous"
+                      ]
+                    },
+                    "linkCandidates": {
+                      "maxItems": 5,
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "url": {
+                            "type": "string",
+                            "format": "uri",
+                            "maxLength": 2048
+                          },
+                          "client": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "required": [
+                          "url",
+                          "client"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
                     "defaultTermDays": {
                       "type": "integer",
                       "exclusiveMinimum": 0,
@@ -3726,7 +3838,8 @@
                     "revision",
                     "retired",
                     "covers",
-                    "externalRef"
+                    "externalRef",
+                    "linkMode"
                   ],
                   "additionalProperties": false
                 }
@@ -3851,6 +3964,22 @@
                     "items": {
                       "type": "string"
                     }
+                  },
+                  "linkMode": {
+                    "type": "string",
+                    "enum": [
+                      "auto",
+                      "manual",
+                      "none"
+                    ]
+                  },
+                  "link": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "format": "uri",
+                    "maxLength": 2048
                   },
                   "externalRef": {
                     "type": "object",
@@ -4004,6 +4133,22 @@
                       "type": "string"
                     }
                   },
+                  "linkMode": {
+                    "type": "string",
+                    "enum": [
+                      "auto",
+                      "manual",
+                      "none"
+                    ]
+                  },
+                  "link": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "format": "uri",
+                    "maxLength": 2048
+                  },
                   "externalRef": {
                     "type": "object",
                     "properties": {
@@ -4155,6 +4300,22 @@
                     "items": {
                       "type": "string"
                     }
+                  },
+                  "linkMode": {
+                    "type": "string",
+                    "enum": [
+                      "auto",
+                      "manual",
+                      "none"
+                    ]
+                  },
+                  "link": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "format": "uri",
+                    "maxLength": 2048
                   },
                   "externalRef": {
                     "type": "object",
@@ -4727,6 +4888,92 @@
                       ],
                       "additionalProperties": {}
                     },
+                    "linkMode": {
+                      "type": "string",
+                      "enum": [
+                        "auto",
+                        "manual",
+                        "none"
+                      ]
+                    },
+                    "link": {
+                      "type": "string",
+                      "format": "uri",
+                      "maxLength": 2048
+                    },
+                    "autoLink": {
+                      "type": "object",
+                      "properties": {
+                        "url": {
+                          "type": "string",
+                          "format": "uri",
+                          "maxLength": 2048
+                        },
+                        "source": {
+                          "type": "string",
+                          "const": "snapshot"
+                        },
+                        "from": {
+                          "type": "object",
+                          "properties": {
+                            "client": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "field": {
+                              "type": "string",
+                              "enum": [
+                                "home",
+                                "root",
+                                "redirect"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "client",
+                            "field"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "url",
+                        "source"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "autoLinkMissing": {
+                      "type": "string",
+                      "enum": [
+                        "no_snapshot",
+                        "no_client",
+                        "no_url",
+                        "ambiguous"
+                      ]
+                    },
+                    "linkCandidates": {
+                      "maxItems": 5,
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "url": {
+                            "type": "string",
+                            "format": "uri",
+                            "maxLength": 2048
+                          },
+                          "client": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "required": [
+                          "url",
+                          "client"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
                     "defaultTermDays": {
                       "type": "integer",
                       "exclusiveMinimum": 0,
@@ -4782,7 +5029,8 @@
                     "revision",
                     "retired",
                     "covers",
-                    "externalRef"
+                    "externalRef",
+                    "linkMode"
                   ],
                   "additionalProperties": false
                 }
@@ -5014,6 +5262,22 @@
                       "type": "string"
                     }
                   },
+                  "linkMode": {
+                    "type": "string",
+                    "enum": [
+                      "auto",
+                      "manual",
+                      "none"
+                    ]
+                  },
+                  "link": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "format": "uri",
+                    "maxLength": 2048
+                  },
                   "externalRef": {
                     "type": "object",
                     "properties": {
@@ -5154,6 +5418,22 @@
                       "type": "string"
                     }
                   },
+                  "linkMode": {
+                    "type": "string",
+                    "enum": [
+                      "auto",
+                      "manual",
+                      "none"
+                    ]
+                  },
+                  "link": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "format": "uri",
+                    "maxLength": 2048
+                  },
                   "externalRef": {
                     "type": "object",
                     "properties": {
@@ -5293,6 +5573,22 @@
                     "items": {
                       "type": "string"
                     }
+                  },
+                  "linkMode": {
+                    "type": "string",
+                    "enum": [
+                      "auto",
+                      "manual",
+                      "none"
+                    ]
+                  },
+                  "link": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "format": "uri",
+                    "maxLength": 2048
                   },
                   "externalRef": {
                     "type": "object",
@@ -5851,6 +6147,92 @@
                       ],
                       "additionalProperties": {}
                     },
+                    "linkMode": {
+                      "type": "string",
+                      "enum": [
+                        "auto",
+                        "manual",
+                        "none"
+                      ]
+                    },
+                    "link": {
+                      "type": "string",
+                      "format": "uri",
+                      "maxLength": 2048
+                    },
+                    "autoLink": {
+                      "type": "object",
+                      "properties": {
+                        "url": {
+                          "type": "string",
+                          "format": "uri",
+                          "maxLength": 2048
+                        },
+                        "source": {
+                          "type": "string",
+                          "const": "snapshot"
+                        },
+                        "from": {
+                          "type": "object",
+                          "properties": {
+                            "client": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "field": {
+                              "type": "string",
+                              "enum": [
+                                "home",
+                                "root",
+                                "redirect"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "client",
+                            "field"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "url",
+                        "source"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "autoLinkMissing": {
+                      "type": "string",
+                      "enum": [
+                        "no_snapshot",
+                        "no_client",
+                        "no_url",
+                        "ambiguous"
+                      ]
+                    },
+                    "linkCandidates": {
+                      "maxItems": 5,
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "url": {
+                            "type": "string",
+                            "format": "uri",
+                            "maxLength": 2048
+                          },
+                          "client": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "required": [
+                          "url",
+                          "client"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
                     "defaultTermDays": {
                       "type": "integer",
                       "exclusiveMinimum": 0,
@@ -5906,7 +6288,8 @@
                     "revision",
                     "retired",
                     "covers",
-                    "externalRef"
+                    "externalRef",
+                    "linkMode"
                   ],
                   "additionalProperties": false
                 }
@@ -6504,6 +6887,92 @@
                       ],
                       "additionalProperties": {}
                     },
+                    "linkMode": {
+                      "type": "string",
+                      "enum": [
+                        "auto",
+                        "manual",
+                        "none"
+                      ]
+                    },
+                    "link": {
+                      "type": "string",
+                      "format": "uri",
+                      "maxLength": 2048
+                    },
+                    "autoLink": {
+                      "type": "object",
+                      "properties": {
+                        "url": {
+                          "type": "string",
+                          "format": "uri",
+                          "maxLength": 2048
+                        },
+                        "source": {
+                          "type": "string",
+                          "const": "snapshot"
+                        },
+                        "from": {
+                          "type": "object",
+                          "properties": {
+                            "client": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "field": {
+                              "type": "string",
+                              "enum": [
+                                "home",
+                                "root",
+                                "redirect"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "client",
+                            "field"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "url",
+                        "source"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "autoLinkMissing": {
+                      "type": "string",
+                      "enum": [
+                        "no_snapshot",
+                        "no_client",
+                        "no_url",
+                        "ambiguous"
+                      ]
+                    },
+                    "linkCandidates": {
+                      "maxItems": 5,
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "url": {
+                            "type": "string",
+                            "format": "uri",
+                            "maxLength": 2048
+                          },
+                          "client": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "required": [
+                          "url",
+                          "client"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
                     "defaultTermDays": {
                       "type": "integer",
                       "exclusiveMinimum": 0,
@@ -6565,6 +7034,7 @@
                     "retired",
                     "covers",
                     "externalRef",
+                    "linkMode",
                     "cancelledItems"
                   ],
                   "additionalProperties": false
@@ -7163,6 +7633,92 @@
                       ],
                       "additionalProperties": {}
                     },
+                    "linkMode": {
+                      "type": "string",
+                      "enum": [
+                        "auto",
+                        "manual",
+                        "none"
+                      ]
+                    },
+                    "link": {
+                      "type": "string",
+                      "format": "uri",
+                      "maxLength": 2048
+                    },
+                    "autoLink": {
+                      "type": "object",
+                      "properties": {
+                        "url": {
+                          "type": "string",
+                          "format": "uri",
+                          "maxLength": 2048
+                        },
+                        "source": {
+                          "type": "string",
+                          "const": "snapshot"
+                        },
+                        "from": {
+                          "type": "object",
+                          "properties": {
+                            "client": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "field": {
+                              "type": "string",
+                              "enum": [
+                                "home",
+                                "root",
+                                "redirect"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "client",
+                            "field"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "url",
+                        "source"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "autoLinkMissing": {
+                      "type": "string",
+                      "enum": [
+                        "no_snapshot",
+                        "no_client",
+                        "no_url",
+                        "ambiguous"
+                      ]
+                    },
+                    "linkCandidates": {
+                      "maxItems": 5,
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "url": {
+                            "type": "string",
+                            "format": "uri",
+                            "maxLength": 2048
+                          },
+                          "client": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "required": [
+                          "url",
+                          "client"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
                     "defaultTermDays": {
                       "type": "integer",
                       "exclusiveMinimum": 0,
@@ -7218,7 +7774,8 @@
                     "revision",
                     "retired",
                     "covers",
-                    "externalRef"
+                    "externalRef",
+                    "linkMode"
                   ],
                   "additionalProperties": false
                 }
@@ -15995,6 +16552,32 @@
                               "code",
                               "name",
                               "mark"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "link": {
+                            "type": "object",
+                            "properties": {
+                              "url": {
+                                "type": "string",
+                                "format": "uri",
+                                "maxLength": 2048
+                              },
+                              "source": {
+                                "type": "string",
+                                "enum": [
+                                  "manual",
+                                  "snapshot"
+                                ]
+                              },
+                              "label": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            },
+                            "required": [
+                              "url",
+                              "source"
                             ],
                             "additionalProperties": false
                           },

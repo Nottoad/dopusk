@@ -24,6 +24,7 @@ Goal — finish the MVP quickly rather than chase coverage. Test only what is ex
   - sign-in registration from admin settings: unknown person rejected by default, exact email-domain match, change applies on the next sign-in, existing users unaffected;
   - initial setup state: open steps computed from data, idempotent completion with one audit event, settings revision unaffected;
   - visibility of other people's access and requests per settings;
+  - Resource links — test that only valid HTTP(S) addresses without credentials reach the API from either source, the configured mode selects the link, and unusable snapshot URLs are omitted. Keycloak derivation prefers the Home URL and skips built-in and bearer-only clients, unrestricted wildcard redirects, and loopback redirect addresses. Ambiguous candidates produce no automatic link.
   - audit log is append-only;
   - The audit hash chain stays intact through concurrent inserts and upgrades of populated journals. `dopusk audit verify` reports altered or missing events and exits with a nonzero status.
   - email delivery over SMTP against a local SMTP stub: one message with a text and an HTML part, subject and body in the recipient's language (RU and EN) with the default language as fallback, no external resources and escaped slots in the HTML;
