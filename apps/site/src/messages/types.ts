@@ -9,6 +9,8 @@ export interface RepoLink {
   path: string;
 }
 
+export type SiteLink = RepoLink | { label: string; href: string };
+
 export interface FeatureCard {
   art: FeatureArtKind;
   title: string;
@@ -73,7 +75,7 @@ export interface InstallMethod {
   label: string;
   summary: string;
   commands?: string[];
-  link: RepoLink | { label: string; href: string };
+  link: SiteLink;
 }
 
 /** Copy of one locale. Inline `code` in backticks is rendered in mono; everything else is text. */
@@ -133,7 +135,7 @@ export interface Messages {
     title: string;
     lead: string;
     arch: ArchLabels;
-    facts: string[];
+    facts: (string | { text: string; link: SiteLink })[];
     link: RepoLink;
   };
   install: {
@@ -155,7 +157,7 @@ export interface Messages {
   docs: {
     title: string;
     note?: string;
-    groups: { title: string; links: RepoLink[] }[];
+    groups: { title: string; links: SiteLink[] }[];
   };
   footer: {
     license: string;

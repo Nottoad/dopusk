@@ -1,5 +1,10 @@
 import type { Messages } from "./types.ts";
 
+const publicStatistics = {
+  label: "Публичная статистика",
+  href: "https://telemetry.dopusk.dev/ru/",
+};
+
 export const ru = {
   locale: "ru",
   path: "/ru/",
@@ -222,7 +227,10 @@ export const ru = {
       "`api` и\u00a0`worker` общаются только через PostgreSQL.",
       "Во\u00a0внешние системы ходит только `worker`, и\u00a0только у\u00a0него есть секреты; в\u00a0базе секретов нет.",
       "Изменение состояния, запись в\u00a0audit log и\u00a0задача в\u00a0очереди фиксируются в\u00a0одной транзакции.",
-      "По умолчанию `worker` раз в\u00a0сутки отправляет анонимный отчёт с\u00a0версией и\u00a0диапазонами размеров. Отправку можно отключить в\u00a0настройках или переменной `DOPUSK_TELEMETRY=off`.",
+      {
+        text: "По умолчанию `worker` раз в\u00a0сутки отправляет анонимный отчёт с\u00a0версией и\u00a0диапазонами размеров. Отправку можно отключить в\u00a0настройках или переменной `DOPUSK_TELEMETRY=off`.",
+        link: publicStatistics,
+      },
     ],
     link: { label: "Подробная архитектура", path: "docs/ARCHITECTURE.md" },
   },
@@ -329,6 +337,7 @@ export const ru = {
           { label: "Руководство администратора", path: "docs/ADMIN.md" },
           { label: "Установка", path: "docs/INSTALL.md" },
           { label: "Статистика использования", path: "docs/TELEMETRY.md" },
+          publicStatistics,
           { label: "Внедрение", path: "docs/ADOPTION.md" },
           { label: "Runbooks", path: "docs/runbooks/" },
         ],

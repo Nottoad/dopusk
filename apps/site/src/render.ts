@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { connectorMark, featureMark, heroArt, stateArt } from "@dopusk/ui/art";
 import { renderArchDiagram } from "./arch-diagram.ts";
 import { icon } from "./icons.ts";
-import type { Messages, RepoLink } from "./messages/types.ts";
+import type { Messages, SiteLink } from "./messages/types.ts";
 import { themeScript } from "./theme.ts";
 
 export const SITE_URL = "https://dopusk.dev";
@@ -88,9 +88,10 @@ export function repoUrl(path: string): string {
   return `${REPO_URL}/${kind}/main/${target.replace(/\/$/, "")}${fragment ? `#${fragment}` : ""}`;
 }
 
-function repoLink(link: RepoLink, extraClass = ""): string {
+function siteLink(link: SiteLink, extraClass = ""): string {
   const cls = extraClass ? ` class="${extraClass}"` : "";
-  return `<a${cls} href="${repoUrl(link.path)}">${esc(link.label)}</a>`;
+  const href = "href" in link ? link.href : repoUrl(link.path);
+  return `<a${cls} href="${esc(href)}">${esc(link.label)}</a>`;
 }
 
 function wordmark(asset: AssetUrl, home: string): string {
@@ -280,7 +281,15 @@ export function renderHome(m: Messages, all: readonly Messages[], asset: AssetUr
     .join("");
 
   const archHtml = renderArchDiagram(m.runs.arch);
-  const archFacts = m.runs.facts.map((f) => `<li class="site-fact">${inline(f)}</li>`).join("");
+  const archFacts = m.runs.facts
+    .map((fact) => {
+      const content =
+        typeof fact === "string"
+          ? inline(fact)
+          : `${inline(fact.text)} ${siteLink(fact.link, "site-link")}`;
+      return `<li class="site-fact">${content}</li>`;
+    })
+    .join("");
 
   const installRadios = m.install.methods
     .map(
@@ -308,7 +317,7 @@ ${o.commands ? `<pre class="site-pre" tabindex="0"><code>${o.commands.map(esc).j
     .map(
       (g) => `<div class="site-doc-col">
 <h3 class="site-doc-h">${esc(g.title)}</h3>
-<ul class="site-doc-list">${g.links.map((l) => `<li>${repoLink(l)}</li>`).join("")}</ul>
+<ul class="site-doc-list">${g.links.map((l) => `<li>${siteLink(l)}</li>`).join("")}</ul>
 </div>`,
     )
     .join("");
@@ -371,7 +380,7 @@ ${splitHead("connectors", m.connectors.eyebrow, m.connectors.title, m.connectors
 ${splitHead("how-it-runs", m.runs.eyebrow, m.runs.title, m.runs.lead)}
 ${archHtml}
 <ul class="site-facts">${archFacts}</ul>
-<p class="site-link-row">${repoLink(m.runs.link, "site-link")}</p>
+<p class="site-link-row">${siteLink(m.runs.link, "site-link")}</p>
 </div>
 </section>
 
@@ -393,7 +402,7 @@ ${installRadios}
 <div class="site-setup">
 <div class="site-setup-copy">
 ${sectionHead("setup", m.setup.eyebrow, m.setup.title, m.setup.lead)}
-<p class="site-link-row">${repoLink(m.setup.link, "site-link")}</p>
+<p class="site-link-row">${siteLink(m.setup.link, "site-link")}</p>
 </div>
 <figure class="site-setup-shot">
 <div class="site-window">${windowBar(m.setup.screen.label)}${screen("setup.png", m.setup.screen.alt, "site-shot-img")}</div>
@@ -425,10 +434,10 @@ ${m.docs.note ? `<p class="site-doc-note">${esc(m.docs.note)}</p>` : ""}
 </div>
 <div class="site-foot">
 <span>${esc(copyright)}</span>
-${repoLink({ label: m.footer.license, path: "LICENSE" })}
+${siteLink({ label: m.footer.license, path: "LICENSE" })}
 <span class="sp"></span>
 <a href="${REPO_URL}">${esc(m.footer.github)}</a>
-${repoLink({ label: m.footer.security, path: "SECURITY.md" })}
+${siteLink({ label: m.footer.security, path: "SECURITY.md" })}
 <span>${esc(m.footer.privacy)}</span>
 </div>
 </div>
