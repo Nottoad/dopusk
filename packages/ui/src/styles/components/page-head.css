@@ -269,6 +269,10 @@
       padding-left: var(--size-16);
     }
 
+    .summary + .ph-acts {
+      padding-left: var(--size-16);
+    }
+
     .summary {
       order: 3;
       flex: 1 1 100%;
@@ -299,7 +303,12 @@
     }
   }
 
-  /* Missing rows keep their height, so the head does not jump when the summary loads. */
+  /* A reserved slot keeps the same box while the summary is pending or omitted. */
+  .summary-reserve .summary {
+    width: var(--size-320);
+  }
+
+  /* Missing rows keep their height. */
   .summary-reserve .summary:empty::before {
     content: "";
     height: var(--size-40);
@@ -308,5 +317,16 @@
   .summary-reserve .summary:not(:has(.sbar))::after {
     content: "";
     height: calc(var(--size-6) * 2 + var(--size-16));
+  }
+
+  /* Three legend items do not fit on one line this narrow: the legend always takes two lines. */
+  @variant site-extra-narrow {
+    .summary-reserve .sleg {
+      min-height: calc(var(--size-16) * 2 + var(--size-4));
+    }
+
+    .summary-reserve .summary:not(:has(.sbar))::after {
+      height: calc(var(--size-6) * 2 + var(--size-16) * 2 + var(--size-4));
+    }
   }
 }
