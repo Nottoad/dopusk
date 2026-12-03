@@ -321,7 +321,7 @@ ${head(m, all, asset, { title: m.meta.title, description: m.meta.description, in
 <header class="site-bar"><div class="site-wrap site-top">
 ${wordmark(asset, m.path)}
 <nav class="site-nav" aria-label="${esc(m.nav.label)}">${nav}</nav>
-<div class="site-acts">${languages}<select id="site-theme" class="site-theme" aria-label="${esc(m.theme.label)}" hidden>${themeOptions}</select><a class="btn s" href="${REPO_URL}">${icon("star", 14)} ${esc(m.nav.star)}</a></div>
+<div class="site-acts">${languages}<select id="site-theme" class="site-theme" aria-label="${esc(m.theme.label)}" autocomplete="off" hidden>${themeOptions}</select><a class="btn s" href="${REPO_URL}">${icon("star", 14)} ${esc(m.nav.star)}</a></div>
 </div></header>
 
 <main id="main" class="site-main">

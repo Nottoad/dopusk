@@ -10,22 +10,29 @@ export const themeScript = `(() => {
   };
 
   let mode = "system";
-  try {
-    const saved = localStorage.getItem(key);
-    if (saved === "light" || saved === "dark") mode = saved;
-  } catch {}
-  apply(mode);
+  const restore = () => {
+    try {
+      const saved = localStorage.getItem(key);
+      mode = saved === "light" || saved === "dark" ? saved : "system";
+    } catch {}
+    apply(mode);
+  };
+  restore();
 
   document.addEventListener("DOMContentLoaded", () => {
     const select = document.getElementById("site-theme");
+    window.addEventListener("pageshow", () => {
+      restore();
+      if (select) select.value = mode;
+    });
     if (!select) return;
     select.value = mode;
     select.addEventListener("change", () => {
-      const next = select.value;
-      apply(next);
+      mode = select.value;
+      apply(mode);
       try {
-        if (next === "system") localStorage.removeItem(key);
-        else localStorage.setItem(key, next);
+        if (mode === "system") localStorage.removeItem(key);
+        else localStorage.setItem(key, mode);
       } catch {}
     });
     select.hidden = false;
