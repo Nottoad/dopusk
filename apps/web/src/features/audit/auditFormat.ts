@@ -15,7 +15,6 @@ import {
   formatDateTime,
   getCatalog,
   type Locale,
-  type ReasonGroup,
   type TranslationKey,
   type TranslationParams,
 } from "@dopusk/i18n";
@@ -36,7 +35,7 @@ export interface AuditSearch {
   correlationId?: string;
 }
 
-const REASON_GROUPS: readonly ReasonGroup[] = ["revoke", "cancel", "connector", "drift", "auth"];
+const REASON_GROUPS = ["revoke", "cancel", "connector", "drift", "auth", "approval"] as const;
 const UNRESOLVED_PLACEHOLDER_RE = /\{[A-Za-z0-9_]+\}/;
 const ISO_DATETIME_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -470,6 +469,7 @@ const FIELD_LABELS: Readonly<Record<string, TranslationKey>> = {
   "registration.allowedDomains": "settings.registration.domains.label",
   "approvals.standardMode": "settings.approvals.standardMode.label",
   "approvals.privilegedRequired": "settings.approvals.privilegedCount.label",
+  "approvals.autoApproveOwnerRequests": "settings.approvals.ownerAutoApproval.label",
   perpetualDefault: "settings.terms.perpetualDefault",
   defaultDays: "settings.terms.colDefault",
   maxDays: "settings.terms.colMax",

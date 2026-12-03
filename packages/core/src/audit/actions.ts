@@ -28,6 +28,7 @@ const AUDIT_REASON_CODES = [
   "term_passed",
   "already_granted",
   "grant_revoked",
+  "owner_request_auto_approved",
   "expired",
   "manual",
   "given_up",

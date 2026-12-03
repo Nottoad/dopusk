@@ -811,7 +811,7 @@ export async function autoApproveOwnerRequest(
           step: 1,
           stepsTotal,
           decision: "approved",
-          approvalReason: "owner_request_auto_approved",
+          reason: "owner_request_auto_approved",
           ...(grantId !== undefined ? { grantId } : {}),
         },
       }),

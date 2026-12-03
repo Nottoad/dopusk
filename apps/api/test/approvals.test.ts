@@ -652,7 +652,7 @@ describe("Approvals HTTP API (/api/approvals, /api/request-items/:id/decision)",
         .executeTakeFirstOrThrow();
       expect(audit).toMatchObject({
         actor_kind: "system",
-        details: { approvalReason: "owner_request_auto_approved", decision: "approved", step: 1 },
+        details: { reason: "owner_request_auto_approved", decision: "approved", step: 1 },
       });
     }
     if (grant) {
