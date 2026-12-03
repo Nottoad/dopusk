@@ -1,6 +1,18 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseClockOffsetMs } from "../packages/config/src/clock";
+import type {
+  AdminEntitlementDetail,
+  ApprovalsListResponse,
+  CatalogListResponse,
+  CreateEntitlementBody,
+  GrantsMineResponse,
+  MeResponse,
+  PeopleListResponse,
+  PersonCard,
+  RequestDetail,
+  RequestsListResponse,
+} from "../packages/contract/src";
 
 const REPO_ROOT = resolve(import.meta.dir, "..");
 const COMPOSE_FILE = resolve(REPO_ROOT, "deploy/compose/docker-compose.dev.yml");
@@ -27,11 +39,16 @@ const STAND_BROWSER_HOSTS = ["localhost", "127.0.0.1"] as const;
 // Fictional catalog seeded through the API: groups and roles of the realm fixture.
 const STAND_SEED_SYSTEM = "keycloak";
 const STAND_SEED_SYSTEM_OWNERS = ["alice"];
-const STAND_SEED_ENTITLEMENTS = [
+const STAND_SEED_ENTITLEMENTS: readonly (Omit<
+  CreateEntitlementBody,
+  "system" | "isRequestable" | "reconcileMode" | "termPolicy"
+> & { termPolicy?: CreateEntitlementBody["termPolicy"] })[] = [
   {
     code: "dev-team",
     name: "Dev Team",
     description: "Developers with read-only access to sample applications",
+    details:
+      "Use this access to investigate a deployment or check a service before handing an incident over.\n\n- View deployments and service dashboards.\n- Read application logs.\n\nRequest **Dev Team Backend** if you need to change a service.",
     externalRef: { object: "/dev-team", realmRoles: ["app-viewer"] },
     approvalClass: "standard",
   },
@@ -39,6 +56,8 @@ const STAND_SEED_ENTITLEMENTS = [
     code: "dev-team-backend",
     name: "Dev Team Backend",
     description: "Backend developers with editor access to sample applications",
+    details:
+      "Use this access to maintain the sample application's backend.\n\n- Edit service configuration in the test environment.\n- Restart a failed test deployment.\n\nProduction changes require a separate request.",
     externalRef: { object: "/dev-team/backend", realmRoles: ["app-editor"] },
     approvalClass: "privileged",
   },
@@ -53,13 +72,55 @@ const STAND_SEED_ENTITLEMENTS = [
     code: "qa-team",
     name: "QA Team",
     description: "Quality engineers with the sample application reader role",
+    details:
+      "Use this access to verify a release in the test environment.\n\n- Read the release checklist and test results.\n- Inspect failed cases without changing the environment.",
     externalRef: { object: "/qa-team", clientRoles: { "sample-app": ["sample-reader"] } },
     approvalClass: "standard",
   },
-] as const;
+  {
+    code: "release-viewer",
+    name: "Release viewer",
+    description: "Read the release calendar, progress and deployment results",
+    externalRef: { object: "/release-viewer", realmRoles: ["app-viewer"] },
+    approvalClass: "standard",
+  },
+  {
+    code: "release-editor",
+    name: "Release editor",
+    description: "Update release checklists and test deployments",
+    externalRef: { object: "/release-editor", realmRoles: ["app-editor"] },
+    approvalClass: "standard",
+    termPolicy: "fixed",
+    defaultTermDays: 7,
+    maxTermDays: 30,
+  },
+  {
+    code: "support-viewer",
+    name: "Support viewer",
+    description: "View support tickets and service status",
+    externalRef: { object: "/support-viewer", realmRoles: ["app-viewer"] },
+    approvalClass: "standard",
+  },
+  {
+    code: "support-operator",
+    name: "Support operator",
+    description: "Triage tickets and coordinate support handoffs",
+    externalRef: { object: "/support-operator", realmRoles: ["app-editor"] },
+    approvalClass: "standard",
+  },
+];
 const STAND_SEED_ENTITLEMENT_OWNERS: Readonly<Record<string, readonly string[]>> = {
   "dev-team-backend": ["bob"],
 };
+const STAND_SEED_PROFILES = {
+  "dopusk-admin": { team: "IT Operations", title: "Access Administrator" },
+  alice: { team: "Platform Engineering", title: "Platform Engineer" },
+  bob: { team: "Customer Support", title: "Support Lead" },
+  carol: { team: "Quality Engineering", title: "Test Engineer" },
+} as const;
+const STAND_BOB_ACCESS = ["release-viewer", "support-viewer"] as const;
+const STAND_EXPIRING_ACCESS = "release-editor";
+const STAND_OFFBOARDING_LOGIN = "dana";
 
 interface StandContext {
   imageTag: string;
@@ -844,7 +905,196 @@ function samePeople(logins: readonly string[], people: readonly SeedPersonRef[])
   return expected === actual;
 }
 
-async function standSeed(ctx: StandContext): Promise<void> {
+async function waitForSeed(
+  description: string,
+  ready: () => Promise<boolean>,
+  timeoutMs = 45_000,
+): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (await ready()) return;
+    await Bun.sleep(500);
+  }
+  throw new Error(`Timed out waiting for ${description}`);
+}
+
+async function seedBobAccess(
+  ctx: StandContext,
+  adminCookie: string,
+  bobCookie: string,
+  codes: readonly string[],
+  requestedUntil?: string,
+): Promise<void> {
+  const catalog = (await standApi(
+    ctx,
+    bobCookie,
+    "GET",
+    "/api/catalog?limit=100",
+  )) as CatalogListResponse;
+  const access = codes.map((code) => {
+    const item = catalog.items.find((candidate) => candidate.code === code);
+    if (!item) throw new Error(`Missing access ${code} for the stand fixture`);
+    return item;
+  });
+  const unrequested = access.filter((item) => !item.mine && item.pendingItemId === undefined);
+  if (unrequested.length > 0) {
+    await standApi(ctx, bobCookie, "POST", "/api/requests", {
+      justification: requestedUntil
+        ? "Review a test deployment during the release handoff"
+        : "Review deployment status and triage support tickets during the shift",
+      items: unrequested.map((item) => ({
+        entitlementId: item.id,
+        ...(requestedUntil ? { requestedUntil } : { perpetual: true }),
+      })),
+    });
+  }
+  const approvals = (await standApi(
+    ctx,
+    adminCookie,
+    "GET",
+    "/api/approvals?limit=100",
+  )) as ApprovalsListResponse;
+  for (const item of approvals.items) {
+    if (item.beneficiary.login === "bob" && codes.includes(item.entitlement.code)) {
+      await standApi(ctx, adminCookie, "POST", `/api/request-items/${item.itemId}/decision`, {
+        decision: "approved",
+      });
+    }
+  }
+  await waitForSeed("Bob's fixture grants", async () => {
+    const grants = (await standApi(
+      ctx,
+      bobCookie,
+      "GET",
+      "/api/grants/mine",
+    )) as GrantsMineResponse;
+    return codes.every((code) =>
+      grants.items.some((item) => item.entitlement.code === code && item.status === "active"),
+    );
+  });
+}
+
+async function seedOffboarding(
+  ctx: StandContext,
+  adminCookie: string,
+  ownerCookie: string,
+  entitlementId: number,
+): Promise<void> {
+  const people = (await standApi(
+    ctx,
+    adminCookie,
+    "GET",
+    `/api/people?q=${STAND_OFFBOARDING_LOGIN}`,
+  )) as PeopleListResponse;
+  const existing = people.items.find((person) => person.login === STAND_OFFBOARDING_LOGIN);
+  const email = `${STAND_OFFBOARDING_LOGIN}@${STAND_TEST_DOMAIN}`;
+  const fullName = "Dana Example";
+  if (existing && (existing.email !== email || existing.fullName !== fullName)) {
+    throw new Error("The stand offboarding fixture login is already in use");
+  }
+  let personId: number;
+  let onboarding: RequestDetail | undefined;
+  if (existing) {
+    personId = existing.id;
+    if (existing.status === "pending") {
+      const { items } = (await standApi(
+        ctx,
+        adminCookie,
+        "GET",
+        `/api/requests?scope=all&person=${personId}&kind=onboarding`,
+      )) as RequestsListResponse;
+      const request = items[0];
+      if (!request) throw new Error("Missing onboarding request for the stand fixture");
+      onboarding = (await standApi(
+        ctx,
+        adminCookie,
+        "GET",
+        `/api/requests/${request.id}`,
+      )) as RequestDetail;
+    }
+  } else {
+    onboarding = (await standApi(ctx, adminCookie, "POST", "/api/onboarding", {
+      login: STAND_OFFBOARDING_LOGIN,
+      fullName,
+      email,
+      kind: "employee",
+      justification: "Support coverage for a test release",
+      items: [{ entitlementId, perpetual: true }],
+    })) as RequestDetail;
+    personId = onboarding.beneficiary.id;
+  }
+  const personPath = `/api/people/${personId}`;
+  if (existing?.status !== "disabled") {
+    for (const item of onboarding?.items ?? []) {
+      if (item.status === "pending") {
+        await standApi(ctx, ownerCookie, "POST", `/api/request-items/${item.id}/decision`, {
+          decision: "approved",
+        });
+      }
+    }
+    await waitForSeed(
+      "Dana's provisioned access",
+      async () => {
+        const card = (await standApi(ctx, adminCookie, "GET", personPath)) as PersonCard;
+        return card.grants.some(
+          (grant) => grant.entitlement.id === entitlementId && grant.status === "active",
+        );
+      },
+      100_000,
+    );
+    await standApi(ctx, adminCookie, "POST", `${personPath}/offboard`, {
+      justification: "The test release support assignment ended",
+    });
+  }
+  await waitForSeed("Dana's completed offboarding", async () => {
+    const card = (await standApi(ctx, adminCookie, "GET", personPath)) as PersonCard;
+    return card.offboarding?.status === "completed";
+  });
+}
+
+async function seedLifecycleMetrics(
+  ctx: StandContext,
+  adminCookie: string,
+  bobCookie: string,
+): Promise<void> {
+  const historyPath = "/api/grants/mine?history=true&limit=100";
+  const expiryRecorded = async () => {
+    const history = (await standApi(ctx, bobCookie, "GET", historyPath)) as GrantsMineResponse;
+    return history.items.some(
+      (item) => item.entitlement.code === STAND_EXPIRING_ACCESS && item.revokeReason === "expired",
+    );
+  };
+  if (!(await expiryRecorded())) {
+    const grants = (await standApi(
+      ctx,
+      bobCookie,
+      "GET",
+      "/api/grants/mine",
+    )) as GrantsMineResponse;
+    if (!grants.items.some((item) => item.entitlement.code === STAND_EXPIRING_ACCESS)) {
+      const now = grants.serverTime ? new Date(grants.serverTime).getTime() : Date.now();
+      await seedBobAccess(
+        ctx,
+        adminCookie,
+        bobCookie,
+        [STAND_EXPIRING_ACCESS],
+        new Date(now + 25_000).toISOString(),
+      );
+    }
+  }
+  const catalog = (await standApi(
+    ctx,
+    adminCookie,
+    "GET",
+    "/api/catalog?limit=100",
+  )) as CatalogListResponse;
+  const supportAccess = catalog.items.find((item) => item.code === "support-viewer");
+  if (!supportAccess) throw new Error("Missing support access for the stand fixture");
+  await seedOffboarding(ctx, adminCookie, await signInToStand(ctx, "alice"), supportAccess.id);
+  await waitForSeed("the expired grant to be revoked by the worker", expiryRecorded, 100_000);
+}
+
+async function standSeed(ctx: StandContext, screenshots = false): Promise<void> {
   const cookie = await signInToStand(ctx, STAND_ADMIN_USER);
 
   // Fixture users sign in below and have no invitation: the stand admits their email domain.
@@ -871,15 +1121,26 @@ async function standSeed(ctx: StandContext): Promise<void> {
   }
   const items = catalog.items;
   let created = 0;
-  for (const definition of STAND_SEED_ENTITLEMENTS) {
-    if (items.some((item) => item.code === definition.code)) {
+  for (const { termPolicy = "class", ...definition } of STAND_SEED_ENTITLEMENTS) {
+    const existing = items.find((item) => item.code === definition.code);
+    if (existing) {
+      if (definition.details) {
+        const path = `/api/admin/entitlements/${existing.id}`;
+        const current = (await standApi(ctx, cookie, "GET", path)) as AdminEntitlementDetail;
+        if (!current.details) {
+          await standApi(ctx, cookie, "PATCH", path, {
+            revision: current.revision,
+            details: definition.details,
+          });
+        }
+      }
       continue;
     }
     items.push(
       (await standApi(ctx, cookie, "POST", "/api/admin/entitlements", {
         system: STAND_SEED_SYSTEM,
         ...definition,
-        termPolicy: "class",
+        termPolicy,
         isRequestable: true,
         reconcileMode: "observe",
       })) as SeedCatalogItem,
@@ -887,39 +1148,41 @@ async function standSeed(ctx: StandContext): Promise<void> {
     created += 1;
   }
 
-  // An owner must exist as a person: their first sign-in creates the person row.
-  const ownerIds = new Map<string, number>();
-  for (const item of items) {
-    for (const owner of item.owners) {
-      ownerIds.set(owner.login, owner.id);
+  const directory = (await standApi(
+    ctx,
+    cookie,
+    "GET",
+    "/api/people?limit=100",
+  )) as PeopleListResponse;
+  const people = new Map(directory.items.map((person) => [person.login, person]));
+  const sessions = new Map([[STAND_ADMIN_USER, cookie]]);
+  for (const [login, profile] of Object.entries(STAND_SEED_PROFILES)) {
+    let person = people.get(login);
+    if (!person) {
+      const session = await signInToStand(ctx, login);
+      sessions.set(login, session);
+      const me = (await standApi(ctx, session, "GET", "/api/me")) as MeResponse;
+      if (me.person.login !== login) {
+        throw new Error(`Expected person ${login} after sign-in, got ${me.person.login}`);
+      }
+      person = me.person;
+      people.set(login, person);
     }
-  }
-  const ownerLogins = [
-    ...new Set([
-      ...STAND_SEED_SYSTEM_OWNERS,
-      ...Object.values(STAND_SEED_ENTITLEMENT_OWNERS).flat(),
-    ]),
-  ];
-  for (const login of ownerLogins) {
-    if (ownerIds.has(login)) {
-      continue;
+    if (!person.team || !person.title) {
+      await standApi(ctx, cookie, "PATCH", `/api/admin/people/${person.id}`, {
+        ...(!person.team ? { team: profile.team } : {}),
+        ...(!person.title ? { title: profile.title } : {}),
+      });
     }
-    const me = (await standApi(ctx, await signInToStand(ctx, login), "GET", "/api/me")) as {
-      person: SeedPersonRef;
-    };
-    if (me.person.login !== login) {
-      throw new Error(`Expected person ${login} after sign-in, got ${me.person.login}`);
-    }
-    ownerIds.set(login, me.person.id);
   }
 
   const personIds = (logins: readonly string[]) =>
     logins.map((login) => {
-      const id = ownerIds.get(login);
-      if (id === undefined) {
+      const person = people.get(login);
+      if (!person) {
         throw new Error(`Owner ${login} has no person row`);
       }
-      return id;
+      return person.id;
     });
   const currentSystemOwners = (items[0]?.owners ?? []).filter((owner) => owner.inherited);
   let ownersSet = 0;
@@ -948,6 +1211,9 @@ async function standSeed(ctx: StandContext): Promise<void> {
 
   // Seeded data stands in for the first setup, so E2E scenarios and screenshots skip the wizard.
   await standApi(ctx, cookie, "POST", "/api/admin/setup/complete");
+  const bobCookie = sessions.get("bob") ?? (await signInToStand(ctx, "bob"));
+  await seedBobAccess(ctx, cookie, bobCookie, STAND_BOB_ACCESS);
+  if (screenshots) await seedLifecycleMetrics(ctx, cookie, bobCookie);
   console.log(
     `Seed complete: ${created} entitlements created, ${STAND_SEED_ENTITLEMENTS.length - created} already present, ${ownersSet} owner assignments updated, initial setup finished.`,
   );
@@ -1057,7 +1323,7 @@ async function main(): Promise<void> {
       await standVerify(ctx);
       break;
     case "seed":
-      await standSeed(ctx);
+      await standSeed(ctx, rest.includes("--screenshots"));
       break;
     default:
       console.error("Usage: bun run scripts/stand.ts <up|down|reset|clock|verify|seed>");
