@@ -1047,6 +1047,103 @@ describe("core reconcile run", () => {
   it("compares GitLab membership in dopusk mode", () => checkGitLabMembership("dopusk"), 60_000);
   it("compares GitLab membership in leads mode", () => checkGitLabMembership("leads"), 60_000);
 
+  it("reports direct GitLab membership as extra only when the ancestor grant does not cover it", async () => {
+    const db = tdb.ownerDb;
+    const system = await db
+      .insertInto("target_system")
+      .values({ code: "gitlab-tree", name: "GitLab Tree", connector_type: "gitlab", mark: 0 })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    const parent = await db
+      .insertInto("entitlement")
+      .values({
+        system_id: system.id,
+        code: "parent",
+        name: "Parent",
+        external_ref: JSON.stringify({ object: "group:team", level: "developer" }),
+        reconcile_mode: "off",
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    const child = await db
+      .insertInto("entitlement")
+      .values({
+        system_id: system.id,
+        code: "child",
+        name: "Child",
+        external_ref: JSON.stringify({ object: "group:team/child", level: "developer" }),
+        reconcile_mode: "enforce",
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    const person = await db
+      .selectFrom("person")
+      .select("id")
+      .where("login", "=", "recon.bob")
+      .executeTakeFirstOrThrow();
+    await db
+      .insertInto("external_account")
+      .values({ system_id: system.id, external_id: "1", person_id: person.id })
+      .execute();
+    const grant = await db
+      .insertInto("access_grant")
+      .values({
+        person_id: person.id,
+        entitlement_id: parent.id,
+        origin: "import",
+        status: "active",
+        level: "developer",
+        valid_from: new Date(clock.now().getTime() - 1),
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    await db
+      .insertInto("external_object")
+      .values({
+        system_id: system.id,
+        kind: "membership",
+        external_id: "1",
+        parent_external_id: "group:team/child",
+        attrs: JSON.stringify({ level: "reporter" }),
+        seen_at: clock.now(),
+      })
+      .execute();
+
+    const reconcile = () =>
+      runSystemReconcile(tdb.appDb, system.id, {
+        clock,
+        ceiling: "enforce",
+        schema: getConnectorSchema("gitlab"),
+      });
+    expect(await reconcile()).toMatchObject({ status: "done", extraFound: 0 });
+
+    const setMembershipLevel = (level: string) =>
+      db
+        .updateTable("external_object")
+        .set({ attrs: JSON.stringify({ level }) })
+        .where("system_id", "=", system.id)
+        .execute();
+    await setMembershipLevel("maintainer");
+    expect(await reconcile()).toMatchObject({ status: "done", extraFound: 1 });
+    await setMembershipLevel("reporter");
+    expect(await reconcile()).toMatchObject({ status: "done", extraFound: 0 });
+
+    await db
+      .updateTable("access_grant")
+      .set({ expires_at: clock.now() })
+      .where("id", "=", grant.id)
+      .execute();
+    expect(await reconcile()).toMatchObject({ status: "done", extraFound: 1 });
+    expect(
+      await db
+        .selectFrom("drift_event")
+        .select(["kind", "details"])
+        .where("entitlement_id", "=", child.id)
+        .where("resolved_at", "is", null)
+        .execute(),
+    ).toEqual([{ kind: "extra", details: { actualLevel: "reporter" } }]);
+  });
+
   it("reports a missing administrator account and queues its grant", async () => {
     await migratePgBoss(tdb.url);
     await grantAppRolePrivileges(tdb.ownerDb);

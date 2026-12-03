@@ -45,13 +45,19 @@ Keep `systems[].reconcileCeiling: observe` (the default) in configuration and le
 Open **Import groups and memberships** (`/admin/import`):
 
 1. **Import groups** from the latest snapshot. Imported entitlements start as drafts (`isRequestable: false`, `reconcileMode: off`) without modifying target systems. Groups carrying forbidden roles are excluded automatically.
-2. **Import memberships** for each imported entitlement, which switches `reconcileMode` from `off` to `observe`. Active grants are created with origin `import` (using `No expiry` when the class or item is perpetual, otherwise the configured default duration). Active external accounts with an email match existing people or automatically create an active `person` record and link the account; members matched to an already `disabled` `person` in `dopusk` are skipped without linking or creating a grant (remaining as `extra` drift). Accounts that are `disabled` in the source system, lack an email, or hold a different GitLab access level than the catalog item are listed under **Unlinked accounts** for manual review.
+2. **Import memberships** for each imported entitlement, which switches `reconcileMode` from `off` to `observe`. Active grants are created with origin `import` (using `No expiry` when the class or item is perpetual, otherwise the configured default duration). Active external accounts with an email match existing people or automatically create an active `person` record and link the account; members matched to an already `disabled` `person` in `dopusk` are skipped without linking or creating a grant (remaining as `extra` drift). Accounts that are `disabled` in the source system, lack an email, or require a direct grant outside the catalog item's GitLab level range are listed under **Unlinked accounts** for manual review.
 
 3. **Prepare the catalog:** assign resource owners, verify duration and approval settings, and open selected items for requests (**Open for requests** in **Catalog management**).
 
 For PostgreSQL personal targets, an existing person link takes the place of email matching. See [Initial population by import](ADMIN.md#initial-population-by-import) for the PostgreSQL scope and how to establish a link.
 
-For GitLab, use `connection.scope.groupTrees` to discover a group and its subgroups in each snapshot. GitLab inherits group access into subgroups and projects. Import a group for the shared access and select individual subgroups or projects where direct membership needs to be managed. Set `connection.scope.treeProjects: true` if you need to discover all projects in the tree.
+#### GitLab group trees
+
+Use `connection.scope.groupTrees` to discover a group and its subgroups in each snapshot. Set `connection.scope.treeProjects: true` to include projects. GitLab inherits group access into subgroups and projects. The group import preview recommends the root and items with direct members who have a higher level there or lack membership in an ancestor. For the direct memberships that need a separate grant, the preview suggests the most common level and the highest level. Select `owner` explicitly when you intend to import that level.
+
+Membership import processes parents before their descendants. A direct membership covered by an active grant at the same or a higher level on an ancestor is counted as covered, including when that grant was imported in the same batch. Existing direct grants are retained.
+
+[GitLab group trees in Russian](ru/ADOPTION.md)
 
 ### Step 3: Observe Drift
 
@@ -60,7 +66,9 @@ Let scheduled snapshot refreshes and reconciliation runs collect drift in `obser
 - **`extra` drift** (membership exists externally without an active grant): **Accept** to create an `import` grant (link unlinked accounts by matching email first), or **Enforce** / remove manually if the access should not exist.
 - **`missing` drift** (active grant exists without matching external membership, or with a different GitLab access level): **Grant again** to re-provision the expected access, or revoke the grant from the person or entitlement page if it is no longer needed.
 
-For GitLab, a database uniqueness constraint (`entitlement_object_uq` on `(system_id, external_ref->>'object')`) permits only one catalog entitlement per `group:<path>` or `project:<path>`, each with one fixed `level` (**one object — one level**). Keep `reconcileCeiling: observe` on GitLab (or narrow `connection.scope`) if managed groups contain members at other access levels that must not be overwritten or downgraded under `enforce`.
+GitLab permits one catalog entitlement per `group:<path>` or `project:<path>`, with a default level and an optional maximum. Reconciliation treats a direct membership as covered while an active grant on an ancestor grants at least that level. A higher direct level or an uncovered membership still produces `extra` drift. When an entitlement has its own active grant, reconciliation expects direct membership for that grant.
+
+Revoking a GitLab group membership also removes direct memberships below it, including memberships managed by leads. After the revoke, dopusk queues a sync to restore separately granted, still-active descendant memberships for the same person. Access to those items can be interrupted while the jobs run. A local expiry in `observe` mode leaves GitLab memberships in place.
 
 Migration 010 carries saved GitLab membership levels forward with the catalog references. Reconciliation, drift acceptance, and member imports can use those levels before the next snapshot refresh.
 

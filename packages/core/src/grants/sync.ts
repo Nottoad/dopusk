@@ -22,6 +22,7 @@ import {
 } from "../audit";
 import { recalculateRequestStatuses } from "../catalog/request-status";
 import type { Clock } from "../clock";
+import { getConnectorSchema } from "../connector-schemas";
 import type { ExtensionNotifier } from "../extension";
 import {
   type OutboxFailureInfo,
@@ -340,6 +341,58 @@ async function enqueueEnsureAccount(
   });
 }
 
+async function lockGrantHierarchy(trx: Transaction<DB>, grantId: string) {
+  const subject = await trx
+    .selectFrom("access_grant")
+    .innerJoin("entitlement", "entitlement.id", "access_grant.entitlement_id")
+    .innerJoin("target_system", "target_system.id", "entitlement.system_id")
+    .select(["access_grant.person_id", "entitlement.system_id", "target_system.connector_type"])
+    .where("access_grant.id", "=", grantId)
+    .executeTakeFirst();
+  if (!subject) return undefined;
+  const ancestors = getConnectorSchema(subject.connector_type)?.ancestors;
+  if (ancestors) {
+    // A cascade can delete a descendant's external membership before its grant commits.
+    const key = `sync_grant_hierarchy:${subject.system_id}:${subject.person_id}`;
+    await sql`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`.execute(trx);
+  }
+  return ancestors;
+}
+
+async function enqueueDescendantSyncs(
+  trx: Transaction<DB>,
+  target: SyncTarget,
+  object: string,
+  ancestors: (object: string) => readonly string[],
+  now: Date,
+  outbox: OutboxService,
+): Promise<void> {
+  const { grant, entitlement } = target;
+  const descendants = await trx
+    .selectFrom("access_grant")
+    .innerJoin("entitlement", "entitlement.id", "access_grant.entitlement_id")
+    .select([
+      "access_grant.id",
+      sql<string | null>`${sql.ref("entitlement.external_ref")} ->> 'object'`.as("object"),
+    ])
+    .where("entitlement.system_id", "=", entitlement.system_id)
+    .where("access_grant.person_id", "=", grant.person_id)
+    .where("access_grant.status", "=", "active")
+    .where("access_grant.valid_from", "<=", now)
+    .where((eb) => eb.or([eb("expires_at", "is", null), eb("expires_at", ">", now)]))
+    .execute();
+  for (const descendant of descendants) {
+    if (descendant.object !== null && ancestors(descendant.object).includes(object)) {
+      await outbox.enqueue(trx, {
+        operation: "sync_grant",
+        grantId: descendant.id,
+        idempotencyKey: `sync_grant:${descendant.id}:cascade:${grant.id}`,
+        requestedBy: null,
+      });
+    }
+  }
+}
+
 export async function executeSyncGrant(
   ctx: OutboxHandlerContext,
   task: OutboxTaskFor<"sync_grant">,
@@ -357,6 +410,7 @@ export async function executeSyncGrant(
     await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`sync_grant:${task.grantId}`}, 0))`.execute(
       trx,
     );
+    const ancestors = await lockGrantHierarchy(trx, task.grantId);
     if (levelItemId !== undefined) {
       await sql`SAVEPOINT read_level_change`.execute(trx);
     }
@@ -382,6 +436,14 @@ export async function executeSyncGrant(
     }
     if (grant.status === "revoked" || grant.status === "failed") {
       return { status: grant.status, result: "noop" };
+    }
+    if (
+      grant.status === "active" &&
+      task.idempotencyKey?.startsWith(`sync_grant:${grant.id}:cascade:`) &&
+      grant.expires_at !== null &&
+      grant.expires_at <= now
+    ) {
+      return { status: "active", result: "noop" };
     }
 
     if (
@@ -480,6 +542,16 @@ export async function executeSyncGrant(
         .where("id", "=", grant.id)
         .execute();
       await revokeGrantDevices(trx, grant.id, now);
+      if (connectorAccount && ancestors && person.status !== "disabled") {
+        await enqueueDescendantSyncs(
+          trx,
+          loaded,
+          externalRef.object,
+          ancestors,
+          ctx.clock.now(),
+          deps.outbox,
+        );
+      }
 
       const revokeReason = asAuditReasonCode(grant.revoke_reason);
       await audit(
