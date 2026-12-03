@@ -4,7 +4,7 @@ import {
   type CreateRequestItemInput,
   catalogTagsInputSchema,
   type EntitlementHolder,
-  gitlabImportAccessLevelSchema,
+  type MyGrant,
   type PersonDirectoryItem,
   type RequestDetail,
   type SystemSummaryRef,
@@ -25,11 +25,8 @@ import {
 import { HttpResponse, http } from "msw";
 import { readTagFilter, tagCounts, tagValidationError } from "./catalogTags";
 import { getMockScenario } from "./controller";
-import {
-  kubernetesMockEntitlement,
-  kubernetesMockGrantId,
-  kubernetesMockLevels,
-} from "./kubernetes";
+import { getMockAccessLevels } from "./grantLevels";
+import { kubernetesMockEntitlement } from "./kubernetes";
 import { getMockPersonById } from "./people";
 import { getMockActor } from "./sessionHandlers";
 
@@ -266,7 +263,6 @@ export const BASE_CATALOG_ITEMS: readonly CatalogItem[] = [
 
 const GRANTS_BY_PERSON: Record<number, Record<number, { grantId: number; expiresAt?: string }>> = {
   1: {
-    [kubernetesMockEntitlement.id]: { grantId: kubernetesMockGrantId },
     12: { grantId: 101 },
     15: { grantId: 102, expiresAt: new Date(Date.now() + 8 * 86_400_000).toISOString() },
     16: { grantId: 103 },
@@ -291,8 +287,24 @@ const PENDING_BY_PERSON: Record<number, Record<number, number>> = {
   5: { 10: 217 },
 };
 
-function enrichCatalogForPerson(item: CatalogItem, personId: number): CatalogItem {
-  const mine = GRANTS_BY_PERSON[personId]?.[item.id];
+function catalogGrantForPerson(
+  entitlementId: number,
+  personId: number,
+  getKubernetesGrant: () => MyGrant | undefined,
+) {
+  if (entitlementId === kubernetesMockEntitlement.id && personId === 1) {
+    const grant = getKubernetesGrant();
+    return grant ? { grantId: grant.id, expiresAt: grant.expiresAt } : undefined;
+  }
+  return GRANTS_BY_PERSON[personId]?.[entitlementId];
+}
+
+function enrichCatalogForPerson(
+  item: CatalogItem,
+  personId: number,
+  getKubernetesGrant: () => MyGrant | undefined,
+): CatalogItem {
+  const mine = catalogGrantForPerson(item.id, personId, getKubernetesGrant);
   const pendingItemId = PENDING_BY_PERSON[personId]?.[item.id];
   return {
     ...item,
@@ -306,23 +318,11 @@ function withCatalogAccessPolicy(
   detail: AdminEntitlementDetail | undefined,
 ): CatalogItem {
   if (!detail || item.system.code !== detail.system.code) return item;
-  const { level, maxLevel } = detail.externalRef;
-  const ladder: readonly string[] =
-    item.system.code === kubernetesMockEntitlement.system.code
-      ? kubernetesMockLevels
-      : item.system.code === "gitlab"
-        ? gitlabImportAccessLevelSchema.options
-        : [];
-  const maxIndex = ladder.indexOf(maxLevel ?? "");
+  const policy = getMockAccessLevels(detail);
   return {
     ...item,
     managedBy: detail.managedBy,
-    ...(ladder.length > 0 && level !== undefined
-      ? {
-          defaultLevel: level,
-          levels: maxIndex < 0 ? [level] : ladder.slice(0, maxIndex + 1),
-        }
-      : {}),
+    ...(policy ? { defaultLevel: policy.defaultLevel, levels: policy.levels } : {}),
   };
 }
 
@@ -334,6 +334,7 @@ function visibleTags(item: CatalogItem, detail: AdminEntitlementDetail | undefin
 export const createCatalogMockHandlers = (
   getAdminEntitlement: (id: number) => AdminEntitlementDetail | undefined,
   saveCreatedRequest: (detail: RequestDetail) => RequestDetail,
+  getKubernetesGrant: () => MyGrant | undefined,
 ) => [
   http.get("*/api/systems", () => {
     if (getMockScenario() !== "default") return undefined;
@@ -370,7 +371,11 @@ export const createCatalogMockHandlers = (
     const filtered = BASE_CATALOG_ITEMS.map((item) => {
       const detail = getAdminEntitlement(item.id);
       return {
-        ...enrichCatalogForPerson(withCatalogAccessPolicy(item, detail), forPersonId),
+        ...enrichCatalogForPerson(
+          withCatalogAccessPolicy(item, detail),
+          forPersonId,
+          getKubernetesGrant,
+        ),
         tags: visibleTags(item, detail),
       };
     }).filter((item) => {
@@ -401,11 +406,16 @@ export const createCatalogMockHandlers = (
     const found = BASE_CATALOG_ITEMS.find((item) => item.id === id);
     if (!found) return undefined;
     const adminDetail = getAdminEntitlement(id);
-    const { role, owns } = getMockActor();
+    const { person, role, owns } = getMockActor();
+    const detail = withCatalogAccessPolicy(found, adminDetail);
     return HttpResponse.json(
       createCatalogDetail({
-        ...withCatalogAccessPolicy(found, adminDetail),
-        holdersCount: found.holdersCount ?? 0,
+        ...(id === kubernetesMockEntitlement.id
+          ? {
+              ...enrichCatalogForPerson(detail, person.id, getKubernetesGrant),
+              holdersCount: getKubernetesGrant() ? 1 : 0,
+            }
+          : { ...detail, holdersCount: found.holdersCount ?? 0 }),
         holdersVisible: true,
         ...(adminDetail && {
           description: adminDetail.description,
@@ -428,6 +438,22 @@ export const createCatalogMockHandlers = (
     if (id === 11) return undefined;
     if (id === 16) {
       return HttpResponse.json({ items: [], nextCursor: null });
+    }
+    if (id === kubernetesMockEntitlement.id) {
+      const grant = getKubernetesGrant();
+      const items = grant
+        ? [
+            createEntitlementHolder({
+              grantId: grant.id,
+              level: grant.level,
+              validFrom: grant.validFrom,
+              expiresAt: grant.expiresAt,
+              origin: grant.origin,
+              status: grant.status,
+            }),
+          ]
+        : [];
+      return HttpResponse.json({ items, nextCursor: null });
     }
     const items: EntitlementHolder[] = [
       createEntitlementHolder({
@@ -522,7 +548,7 @@ export const createCatalogMockHandlers = (
     for (let idx = 0; idx < items.length; idx += 1) {
       const item = items[idx];
       if (!item) continue;
-      if (GRANTS_BY_PERSON[beneficiaryId]?.[item.entitlementId]) {
+      if (catalogGrantForPerson(item.entitlementId, beneficiaryId, getKubernetesGrant)) {
         return HttpResponse.json(
           {
             code: "conflict",

@@ -1,5 +1,8 @@
-import { KUBERNETES_CONNECTOR_TYPE } from "@dopusk/connector-kubernetes/schema";
-import type { SnapshotObject, SystemObjectsResponse } from "@dopusk/contract";
+import {
+  createKubernetesConnectorSchema,
+  KUBERNETES_CONNECTOR_TYPE,
+} from "@dopusk/connector-kubernetes/schema";
+import type { AdminSystemSummary, SnapshotObject, SystemObjectsResponse } from "@dopusk/contract";
 import {
   createAdminEntitlementDetail,
   createAdminSystemSummary,
@@ -15,7 +18,7 @@ const system = createSystemSummaryRef({
   mark: 8,
 });
 const namespaces = ["team-a", "team-b"];
-export const kubernetesMockLevels = ["view", "deploy", "admin"];
+const levels = ["view", "deploy", "admin"];
 export const kubernetesMockPrefix = "oidc:";
 export const kubernetesMockGrantId = 110;
 
@@ -25,7 +28,7 @@ export const kubernetesMockSystem = createAdminSystemSummary({
   connection: {
     server: "https://kubernetes.example.com",
     scope: { namespaces },
-    levels: kubernetesMockLevels,
+    levels,
     subject: { claim: "sub", prefix: kubernetesMockPrefix },
   },
   reconcileCeiling: "observe",
@@ -56,6 +59,25 @@ export const kubernetesMockEntitlement = createAdminEntitlementDetail({
   pendingItemsCount: 0,
 });
 
+export function kubernetesMockRefError(system: AdminSystemSummary | undefined, ref: unknown) {
+  if (system?.type !== KUBERNETES_CONNECTOR_TYPE) return;
+  const parsed = createKubernetesConnectorSchema(system.connection).externalRef.safeParse(ref);
+  if (parsed.success) return;
+  return HttpResponse.json(
+    {
+      code: "validation",
+      message: "Invalid external reference",
+      details: {
+        issues: parsed.error.issues.map(({ path, message }) => ({
+          path: ["externalRef", ...path].join("."),
+          message,
+        })),
+      },
+    },
+    { status: 422 },
+  );
+}
+
 const snapshotObjects: SnapshotObject[] = [
   ...namespaces.map(
     (name): SnapshotObject => ({
@@ -66,7 +88,7 @@ const snapshotObjects: SnapshotObject[] = [
       seenAt: MOCK_NOW,
     }),
   ),
-  ...kubernetesMockLevels.map(
+  ...levels.map(
     (name): SnapshotObject => ({
       kind: "role",
       externalId: name,

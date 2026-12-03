@@ -30,7 +30,11 @@ import { canonicalCatalogTags } from "../features/catalog/catalogTags";
 import { readTagFilter, tagCounts, tagValidationError } from "./catalogTags";
 import { getMockScenario } from "./controller";
 import { demoPersonId } from "./demoPeople";
-import { kubernetesMockEntitlement, kubernetesMockSystem } from "./kubernetes";
+import {
+  kubernetesMockEntitlement,
+  kubernetesMockRefError,
+  kubernetesMockSystem,
+} from "./kubernetes";
 import { getMockPersonById } from "./people";
 import { getMockActor } from "./sessionHandlers";
 
@@ -821,6 +825,9 @@ export function createCatalogAdminMock(): CatalogAdminMockController {
         typeof body.externalRef === "object" && body.externalRef !== null
           ? (body.externalRef as AdminEntitlementDetail["externalRef"])
           : { object: "" };
+      const sys = systems.find((s) => s.code === systemCode) ?? systems[0];
+      const refError = kubernetesMockRefError(sys, body.externalRef);
+      if (refError) return refError;
 
       if (entitlements.some((e) => e.system.code === systemCode && e.code === code)) {
         return HttpResponse.json(
@@ -848,7 +855,6 @@ export function createCatalogAdminMock(): CatalogAdminMockController {
         );
       }
 
-      const sys = systems.find((s) => s.code === systemCode) ?? systems[0];
       if (!sys) {
         return HttpResponse.json(
           { code: "not_found", message: "System not found" },
@@ -961,6 +967,11 @@ export function createCatalogAdminMock(): CatalogAdminMockController {
           : current.externalRef;
 
       const currentSys = systems.find((s) => s.code === current.system.code);
+      const refError = kubernetesMockRefError(
+        currentSys,
+        body.externalRef === undefined ? current.externalRef : body.externalRef,
+      );
+      if (refError) return refError;
       const isKeycloak = currentSys?.type === "keycloak" || current.system.code === "keycloak";
       const activeCount = current.activeGrantsCount ?? 0;
       if (

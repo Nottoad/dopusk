@@ -396,7 +396,7 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
     if (systemType === SSH_CA_CONNECTOR_TYPE) {
       return { object: buildSshPrincipal(values.ssh) };
     }
-    if (isKubernetes) {
+    if (systemType === KUBERNETES_CONNECTOR_TYPE) {
       return kubernetesExternalRef(values);
     }
     const fields = getMembershipFields(systemType);

@@ -42,7 +42,7 @@ export function KubernetesCatalogFields({
   const namespaces = snapshotObjects.flatMap(({ kind, externalId, forbidden }) => {
     if (!config || kind !== "group" || forbidden) return [];
     const namespace = scopedNamespace(externalId, config);
-    return namespace ? [{ value: externalId, label: namespace }] : [];
+    return namespace ? [{ value: namespace, label: namespace }] : [];
   });
   const namespaceLabel = object.replace(/^ns:/, "");
   const levelOptions = (config?.levels ?? []).map((value) => ({ value, label: value }));
@@ -71,12 +71,12 @@ export function KubernetesCatalogFields({
         <SelectField
           id={`${idPrefix}-kubernetes-namespace`}
           label={t("catalogAdmin.form.kubernetesNamespace")}
-          value={object}
+          value={namespaceLabel}
           options={[
             { value: "", label: t("catalogAdmin.form.kubernetesNamespacePick") },
             ...namespaces,
           ]}
-          onValueChange={onObjectChange}
+          onValueChange={(namespace) => onObjectChange(namespace ? `ns:${namespace}` : "")}
           error={objectError}
         />
       )}
