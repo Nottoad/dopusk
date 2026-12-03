@@ -1,4 +1,3 @@
-import { resolve } from "node:path";
 import type { SetupStateResponse } from "@dopusk/contract";
 import { createTranslator } from "@dopusk/i18n";
 import { expect, test } from "@playwright/test";
@@ -8,12 +7,11 @@ import {
   LOCALES,
   newStandContext,
   type StandView,
-  screenshotRoot,
   signInInBrowser,
   THEMES,
 } from "./support";
 
-test("capture the first-run setup wizard for the site before stand:seed", async ({ browser }) => {
+test("capture the first-run setup wizard before stand:seed", async ({ browser }, testInfo) => {
   for (const locale of LOCALES) {
     const t = createTranslator(locale);
     for (const theme of THEMES) {
@@ -32,12 +30,7 @@ test("capture the first-run setup wizard for the site before stand:seed", async 
           await expect(
             page.getByText(t("setup.hint.signIn"), { exact: true }).first(),
           ).toBeVisible();
-          await captureScreen(
-            page,
-            view,
-            resolve(screenshotRoot(), "apps/site/public/screens", locale, theme),
-            "setup.png",
-          );
+          await captureScreen(page, view, testInfo.outputPath(locale, theme), "setup.png");
         } finally {
           await context.close();
         }

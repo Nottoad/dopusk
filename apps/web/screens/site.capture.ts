@@ -60,6 +60,13 @@ async function captureLanding(
     await expect(adminPage.getByRole("cell", { name: action, exact: true }).first()).toBeVisible();
   }
   await capture(adminPage, "audit.png");
+
+  await adminPage.goto("/admin/setup?step=summary");
+  await expect(
+    adminPage.getByRole("heading", { name: t("setup.summary.title"), exact: true }),
+  ).toBeVisible();
+  await expect(adminPage.getByText(t("setup.summary.statusDone"), { exact: true })).toHaveCount(4);
+  await capture(adminPage, "setup.png");
 }
 
 test("capture localized light and dark landing screenshots", async ({ browser }) => {
