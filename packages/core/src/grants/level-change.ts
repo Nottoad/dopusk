@@ -1,3 +1,4 @@
+import type { SystemConfig } from "@dopusk/config";
 import { type ChangeGrantLevelBody, externalRefSchema, type RequestDetail } from "@dopusk/contract";
 import type { DopuskDatabase } from "@dopusk/db";
 import type { Actor } from "../actor";
@@ -5,7 +6,7 @@ import { type AuditLogger, auditedTransaction } from "../audit";
 import { isBelowInherited, loadCoverageGraph, loadCoveringGrants } from "../catalog/coverage";
 import { catalogAccessLevels } from "../catalog/levels";
 import type { Clock } from "../clock";
-import { getConnectorSchema } from "../connector-schemas";
+import { findSystemConnection, getConnectorSchema } from "../connector-schemas";
 import { AppError } from "../errors";
 import type { OutboxService } from "../outbox";
 import { requireUser, toCaller } from "../requests/common";
@@ -17,6 +18,7 @@ import { normalizeGrantId } from "./service";
 
 interface LevelChangeOptions {
   clock?: Clock;
+  systems?: readonly SystemConfig[];
   correlationId?: string;
   logger?: AuditLogger;
   secretValues?: readonly string[];
@@ -50,7 +52,7 @@ export async function requestGrantLevelChange(
         .selectFrom("entitlement")
         .innerJoin("target_system", "target_system.id", "entitlement.system_id")
         .selectAll("entitlement")
-        .select("target_system.connector_type")
+        .select(["target_system.connector_type", "target_system.code as system_code"])
         .where("entitlement.id", "=", grant.entitlement_id)
         .forUpdate("entitlement")
         .executeTakeFirstOrThrow();
@@ -71,7 +73,16 @@ export async function requestGrantLevelChange(
       if (entitlement.retired_at !== null) {
         throw new AppError("conflict", "Access is retired", { reason: "already_retired" });
       }
-      const policy = catalogAccessLevels(entitlement.connector_type, entitlement.external_ref);
+      const connection = findSystemConnection(
+        options.systems,
+        entitlement.system_code,
+        entitlement.connector_type,
+      );
+      const policy = catalogAccessLevels(
+        entitlement.connector_type,
+        entitlement.external_ref,
+        connection,
+      );
       if (!policy?.levels.includes(body.level)) {
         throw new AppError("validation", "Level is not allowed for this access", {
           reason: "level_not_allowed",
@@ -86,7 +97,7 @@ export async function requestGrantLevelChange(
       }
       const settings = await getSettings(trx);
       if (entitlement.connector_type === "gitlab") {
-        const graph = await loadCoverageGraph(trx, [entitlement.system_id]);
+        const graph = await loadCoverageGraph(trx, [entitlement.system_id], options.systems);
         const { all, visible } = await loadCoveringGrants(
           trx,
           graph,
@@ -124,7 +135,8 @@ export async function requestGrantLevelChange(
         });
       }
       const ref = externalRefSchema.parse(entitlement.external_ref);
-      const ladder = getConnectorSchema(entitlement.connector_type)?.levels?.(ref.object) ?? [];
+      const ladder =
+        getConnectorSchema(entitlement.connector_type, connection)?.levels?.(ref.object) ?? [];
       const levelIndex = ladder.indexOf(body.level);
       const downgrade =
         grant.level !== null && levelIndex >= 0 && ladder.indexOf(grant.level) > levelIndex;

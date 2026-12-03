@@ -1,4 +1,4 @@
-import { systemClock } from "@dopusk/config";
+import { type SystemConfig, systemClock } from "@dopusk/config";
 import type {
   AdminSettings,
   CancelReason,
@@ -191,6 +191,7 @@ export async function buildRequestDetail(
   caller: Caller,
   identitySystemCode?: string,
   now?: Date,
+  systems?: readonly SystemConfig[],
 ): Promise<RequestDetail> {
   const [persons, itemRows, approvals, settings] = await Promise.all([
     db
@@ -229,7 +230,11 @@ export async function buildRequestDetail(
     now !== undefined && targets.length > 0
       ? await loadCoveringGrants(
           db,
-          await loadCoverageGraph(db, [...new Set(targets.map(({ system_id }) => system_id))]),
+          await loadCoverageGraph(
+            db,
+            [...new Set(targets.map(({ system_id }) => system_id))],
+            systems,
+          ),
           targets,
           request.beneficiary_id,
           now,
@@ -347,11 +352,12 @@ export async function getRequestDetail(
   id: number,
   identitySystemCode: string,
   clock: Clock = systemClock,
+  systems?: readonly SystemConfig[],
 ): Promise<RequestDetail> {
   const caller = callerOf(actor);
   const request = await loadRequestRow(db, id);
   await assertCanReadRequest(db, request, caller);
-  return buildRequestDetail(db, request, caller, identitySystemCode, clock.now());
+  return buildRequestDetail(db, request, caller, identitySystemCode, clock.now(), systems);
 }
 
 function pageLimit(limit: number | undefined): number {

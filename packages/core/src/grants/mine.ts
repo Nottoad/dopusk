@@ -1,4 +1,4 @@
-import { systemClock } from "@dopusk/config";
+import { type SystemConfig, systemClock } from "@dopusk/config";
 import { KUBERNETES_CONNECTOR_TYPE } from "@dopusk/connector-kubernetes/schema";
 import type {
   GrantOrigin,
@@ -19,6 +19,7 @@ import { catalogAccessLevels } from "../catalog/levels";
 import { resolveLink } from "../catalog/links";
 import { asApprovalClass, toTerm } from "../catalog/service";
 import type { Clock } from "../clock";
+import { findSystemConnection } from "../connector-schemas";
 import { AppError } from "../errors";
 import { requireRequestPrincipal } from "../requests/common";
 import { getSettings } from "../settings";
@@ -28,6 +29,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 export interface GrantReadOptions {
   clock?: Clock;
+  systems?: readonly SystemConfig[];
 }
 
 interface ActiveGrantCursor {
@@ -261,9 +263,11 @@ export async function listMyGrants(
       row.retired_at === null &&
       (row.expires_at === null || row.expires_at > now) &&
       openChange === undefined &&
-      (catalogAccessLevels(row.connector_type, row.external_ref)?.levels.some(
-        (level) => level !== row.level,
-      ) ??
+      (catalogAccessLevels(
+        row.connector_type,
+        row.external_ref,
+        findSystemConnection(options.systems, row.system_code, row.connector_type),
+      )?.levels.some((level) => level !== row.level) ??
         false);
     const withinWindow =
       row.expires_at !== null &&

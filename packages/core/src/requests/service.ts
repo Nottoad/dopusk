@@ -311,7 +311,11 @@ export async function createRequest(
           .where("request_item.status", "=", "pending")
           .where("request_item.entitlement_id", "in", entitlementIds)
           .execute(),
-        loadCoverageGraph(trx, [...new Set(positions.map(({ system_id }) => system_id))]),
+        loadCoverageGraph(
+          trx,
+          [...new Set(positions.map(({ system_id }) => system_id))],
+          options.config?.systems,
+        ),
       ]);
       const coverage = await loadCoveringGrants(
         trx,

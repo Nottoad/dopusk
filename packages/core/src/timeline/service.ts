@@ -1,4 +1,4 @@
-import { systemClock } from "@dopusk/config";
+import { type SystemConfig, systemClock } from "@dopusk/config";
 import type {
   CancelReason,
   ConnectorErrorReason,
@@ -27,6 +27,7 @@ import { assertCanReadRequest, buildRequestDetail } from "../requests/read";
 export interface RequestTimelineOptions {
   clock?: Clock;
   identitySystemCode: string;
+  systems?: readonly SystemConfig[];
 }
 
 interface GrantSummary {
@@ -590,6 +591,7 @@ async function buildRequestTimelineDetail(
     caller,
     options.identitySystemCode,
     (options.clock ?? systemClock).now(),
+    options.systems,
   );
   const pendingItemIds = detail.items
     .filter((item) => item.status === "pending")

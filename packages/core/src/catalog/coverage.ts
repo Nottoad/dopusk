@@ -1,3 +1,4 @@
+import type { SystemConfig } from "@dopusk/config";
 import {
   type AdminSettings,
   type CatalogNameParts,
@@ -8,7 +9,7 @@ import {
   NAMING_PATTERN_PRESETS,
   type OwnerPerson,
 } from "@dopusk/contract";
-import { getConnectorSchema } from "../connector-schemas";
+import { findSystemConnection, getConnectorSchema } from "../connector-schemas";
 import { readHierarchySettings } from "../settings/hierarchy";
 import { externalObject } from "./external-ref";
 import { inferNamingHierarchy } from "./naming";
@@ -35,7 +36,11 @@ function linkKey(from: string, to: string): string {
   return `${from}:${to}`;
 }
 
-export async function loadCoverageGraph(db: CatalogDb, systemIds: readonly string[]) {
+export async function loadCoverageGraph(
+  db: CatalogDb,
+  systemIds: readonly string[],
+  systems?: readonly SystemConfig[],
+) {
   const [rows, adjustments, { settings }] = await Promise.all([
     db
       .selectFrom("entitlement")
@@ -76,7 +81,8 @@ export async function loadCoverageGraph(db: CatalogDb, systemIds: readonly strin
   for (const members of bySystem.values()) {
     const system = members[0];
     if (!system) continue;
-    const connector = getConnectorSchema(system.connector_type);
+    const connection = findSystemConnection(systems, system.system_code, system.connector_type);
+    const connector = getConnectorSchema(system.connector_type, connection);
     if (!connector) continue;
 
     const patterns = settings.systems[system.system_code]?.patterns ?? [];

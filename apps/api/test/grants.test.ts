@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { type AppConfig, loadConfig } from "@dopusk/config";
 import {
   errorEnvelopeSchema,
+  grantsMineResponseSchema,
   itemDecisionResponseSchema,
   requestDetailSchema,
   revokeGrantResponseSchema,
@@ -53,6 +54,16 @@ systems:
     secrets:
       clientSecret: KC_GRANT_TEST_SECRET
     reconcileCeiling: enforce
+  - code: kubernetes
+    name: Kubernetes
+    type: kubernetes
+    connection:
+      server: https://kubernetes.example.com
+      subject: { prefix: "oidc:" }
+      scope: { namespaces: [team-read, team-raise, team-lower, team-cap, team-cover, team-covered] }
+      levels: [team-viewer, team-editor, team-admin]
+    secrets:
+      tokenEnv: KUBERNETES_GRANTS_TEST_TOKEN
 notify:
   channels:
     - name: test-log
@@ -76,6 +87,7 @@ describe("Grants HTTP API (/api/grants/:id/retry, /api/grants/:id/close)", () =>
   let ownerId: string;
   let userId: string;
   let systemId: string;
+  let kubernetesSystemId: string;
   let entitlementId: string;
   let currentActor: Actor | null = null;
 
@@ -97,6 +109,13 @@ describe("Grants HTTP API (/api/grants/:id/retry, /api/grants/:id/close)", () =>
         .selectFrom("target_system")
         .select("id")
         .where("code", "=", "keycloak")
+        .executeTakeFirstOrThrow()
+    ).id;
+    kubernetesSystemId = (
+      await db
+        .selectFrom("target_system")
+        .select("id")
+        .where("code", "=", "kubernetes")
         .executeTakeFirstOrThrow()
     ).id;
 
@@ -238,6 +257,128 @@ describe("Grants HTTP API (/api/grants/:id/retry, /api/grants/:id/close)", () =>
       }),
     );
   }
+
+  async function seedKubernetesGrant(namespace: string, level: string) {
+    const entitlement = await db
+      .insertInto("entitlement")
+      .values({
+        system_id: kubernetesSystemId,
+        code: namespace,
+        name: namespace,
+        external_ref: JSON.stringify({
+          object: `ns:${namespace}`,
+          level: "team-viewer",
+          maxLevel: "team-editor",
+        }),
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    const grant = await db
+      .insertInto("access_grant")
+      .values({
+        person_id: userId,
+        entitlement_id: entitlement.id,
+        origin: "import",
+        status: "active",
+        level,
+        valid_from: clock.now(),
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    return { ...grant, entitlementId: entitlement.id };
+  }
+
+  it("offers Kubernetes level changes and shows the linked username only on active Kubernetes grants", async () => {
+    const kubernetes = await seedKubernetesGrant("team-read", "team-viewer");
+    const gitlab = await seedManagedGrant("other-connector", false);
+    await db
+      .insertInto("external_account")
+      .values([
+        { system_id: kubernetesSystemId, external_id: "oidc:subject", person_id: userId },
+        { system_id: gitlab.systemId, external_id: "gitlab-user", person_id: userId },
+      ])
+      .execute();
+
+    currentActor = actors.user;
+    const response = await app.handle(new Request("http://localhost/api/grants/mine"));
+    expect(response.status).toBe(200);
+    const { items } = grantsMineResponseSchema.parse(await response.json());
+    expect(items.find(({ id }) => id === Number(kubernetes.id))).toMatchObject({
+      canChangeLevel: true,
+      kubernetesUsername: "oidc:subject",
+    });
+    const other = items.find(({ id }) => id === Number(gitlab.id));
+    expect(other).toBeDefined();
+    expect(other).not.toHaveProperty("kubernetesUsername");
+
+    await db
+      .updateTable("access_grant")
+      .set({ status: "revoked", revoked_at: clock.now(), revoke_reason: "manual" })
+      .where("id", "=", kubernetes.id)
+      .execute();
+    const historyResponse = await app.handle(
+      new Request("http://localhost/api/grants/mine?history=true"),
+    );
+    expect(historyResponse.status).toBe(200);
+    const history = grantsMineResponseSchema.parse(await historyResponse.json());
+    const archived = history.items.find(({ id }) => id === Number(kubernetes.id));
+    expect(archived).toMatchObject({ status: "revoked", canChangeLevel: false });
+    expect(archived).not.toHaveProperty("kubernetesUsername");
+  });
+
+  it.each([
+    {
+      namespace: "team-raise",
+      currentLevel: "team-viewer",
+      level: "team-editor",
+      status: "pending",
+    },
+    {
+      namespace: "team-lower",
+      currentLevel: "team-admin",
+      level: "team-viewer",
+      status: "approved",
+    },
+  ])(
+    "applies the configured Kubernetes ladder for $namespace",
+    async ({ namespace, currentLevel, level, status }) => {
+      const grant = await seedKubernetesGrant(namespace, currentLevel);
+      const response = await post(
+        `grants/${grant.id}/level`,
+        { level, justification: "Adjust access" },
+        actors.admin,
+      );
+      expect(response.status).toBe(201);
+      const request = requestDetailSchema.parse(await response.json());
+      expect(request.items[0]).toMatchObject({ kind: "level", level, currentLevel, status });
+    },
+  );
+
+  it("rejects Kubernetes level changes above the catalog cap", async () => {
+    const grant = await seedKubernetesGrant("team-cap", "team-viewer");
+    const response = await post(`grants/${grant.id}/level`, { level: "team-admin" }, actors.user);
+    expect(response.status).toBe(422);
+    expect(errorEnvelopeSchema.parse(await response.json()).details?.reason).toBe(
+      "level_not_allowed",
+    );
+  });
+
+  it("rejects manual coverage between Kubernetes entitlements with a ladder", async () => {
+    const covering = await seedKubernetesGrant("team-cover", "team-viewer");
+    const covered = await seedKubernetesGrant("team-covered", "team-viewer");
+    currentActor = actors.admin;
+    const response = await app.handle(
+      new Request(`http://localhost/api/admin/entitlements/${covering.entitlementId}/covers`, {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ entitlementIds: [Number(covered.entitlementId)] }),
+      }),
+    );
+    expect(response.status).toBe(422);
+    expect(errorEnvelopeSchema.parse(await response.json()).details?.issues).toEqual([
+      { path: "entitlementIds.0", message: "cover_has_levels" },
+    ]);
+  });
 
   it.each([
     { code: "level-owner", caller: "owner", peer: false, level: "reporter", status: "approved" },

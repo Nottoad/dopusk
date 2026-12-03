@@ -72,6 +72,7 @@ export function createRequestHandlers(
         params.id,
         deps.config.auth.identitySystem,
         deps.clock,
+        deps.config.systems,
       );
     },
     "requests.cancel": async ({ request, params, body }) => {

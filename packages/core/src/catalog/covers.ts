@@ -1,3 +1,4 @@
+import type { SystemConfig } from "@dopusk/config";
 import type { SetEntitlementCoversBody, SetEntitlementCoversResponse } from "@dopusk/contract";
 import type { DopuskDatabase } from "@dopusk/db";
 import { sql } from "kysely";
@@ -8,7 +9,9 @@ import { AppError } from "../errors";
 import { coverDetails, isLinked, loadCoverageGraph } from "./coverage";
 import type { CatalogOptions } from "./service";
 
-type CoverOptions = Pick<CatalogOptions, "clock" | "correlationId" | "logger" | "secretValues">;
+type CoverOptions = Pick<CatalogOptions, "clock" | "correlationId" | "logger" | "secretValues"> & {
+  systems?: readonly SystemConfig[];
+};
 
 export async function setEntitlementCovers(
   db: DopuskDatabase,
@@ -38,7 +41,7 @@ export async function setEntitlementCovers(
     const entitlement = locked.find((row) => row.id === from);
     if (!entitlement) throw new AppError("not_found", "Entitlement not found");
 
-    const graph = await loadCoverageGraph(trx, [entitlement.system_id]);
+    const graph = await loadCoverageGraph(trx, [entitlement.system_id], options.systems);
     const issues = body.entitlementIds.flatMap((targetId, index) => {
       const to = String(targetId);
       let reason: string | undefined;
@@ -107,7 +110,10 @@ export async function setEntitlementCovers(
         .execute();
     }
 
-    const covers = coverDetails(await loadCoverageGraph(trx, [entitlement.system_id]), from);
+    const covers = coverDetails(
+      await loadCoverageGraph(trx, [entitlement.system_id], options.systems),
+      from,
+    );
     const receipt = await audit({
       action: AUDIT_ACTION.CATALOG_CHANGED,
       objectType: AUDIT_OBJECT_TYPE.ENTITLEMENT,

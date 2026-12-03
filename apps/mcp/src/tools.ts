@@ -89,7 +89,7 @@ export function createTools({ db, config, clock, boss }: McpToolsOptions) {
       "List the grants of the person associated with this token.",
       "mcp:read",
       grantsMineQuerySchema.strict(),
-      (actor, input) => listMyGrants(db, actor, input, { clock }),
+      (actor, input) => listMyGrants(db, actor, input, { clock, systems: config.systems }),
     ),
     defineTool(
       "get_person_grants",

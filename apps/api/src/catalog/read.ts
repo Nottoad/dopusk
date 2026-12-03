@@ -72,13 +72,10 @@ export function createCatalogReadHandlers(
         mutationOptions(),
       ),
     "adminEntitlements.setCovers": async ({ request, params, body }) =>
-      setEntitlementCovers(
-        deps.db,
-        await deps.resolveRequestActor(request),
-        params.id,
-        body,
-        mutationOptions(),
-      ),
+      setEntitlementCovers(deps.db, await deps.resolveRequestActor(request), params.id, body, {
+        ...mutationOptions(),
+        systems: deps.config.systems,
+      }),
     "adminSystems.setOwners": async ({ request, params, body }) =>
       setSystemOwners(
         deps.db,

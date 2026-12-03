@@ -1,4 +1,4 @@
-import { type AppConfig, systemClock } from "@dopusk/config";
+import { type AppConfig, type SystemConfig, systemClock } from "@dopusk/config";
 import type {
   AdminCatalogItem,
   AdminCatalogListQuery,
@@ -528,6 +528,7 @@ export async function listCatalog(
     settings,
     caller,
     (options?.clock ?? systemClock).now(),
+    options?.config?.systems,
   );
   const items = page.map((row) => {
     const owners = ownerMap.get(row.id) ?? [];
@@ -553,9 +554,14 @@ async function catalogCoverage(
   settings: AdminSettings,
   caller: Caller,
   now: Date,
+  systems?: readonly SystemConfig[],
 ): Promise<(id: string) => Pick<CatalogItem, "covered" | "nameParts">> {
   if (rows.length === 0) return () => ({});
-  const graph = await loadCoverageGraph(db, [...new Set(rows.map(({ system_id }) => system_id))]);
+  const graph = await loadCoverageGraph(
+    db,
+    [...new Set(rows.map(({ system_id }) => system_id))],
+    systems,
+  );
   const grants =
     recipientId === null
       ? undefined
@@ -614,6 +620,7 @@ export async function getCatalogItem(
     settings,
     caller,
     (options.clock ?? systemClock).now(),
+    options.config.systems,
   );
   const owners = ownerMap.get(row.id) ?? [];
   const holdersVisible = seesOthersAccess(settings, caller, owners);
@@ -743,6 +750,7 @@ export async function listAdminCatalog(
     settings,
     caller,
     (options.clock ?? systemClock).now(),
+    options.config.systems,
   );
   const last = page[page.length - 1];
   return {

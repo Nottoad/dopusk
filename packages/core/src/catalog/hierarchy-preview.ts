@@ -36,12 +36,12 @@ export async function previewHierarchy(
       const { settings: current } = await readHierarchySettings(trx, options.logger);
       const proposed = mergeHierarchySettings(current, patch);
       const systems = config.systems.filter(
-        ({ code, type }) =>
+        ({ code, type, connection }) =>
           Object.hasOwn(patch.systems ?? {}, code) ||
           (patch.levels !== undefined &&
             Object.hasOwn(proposed.systems, code) &&
             (proposed.systems[code]?.patterns.length ?? 0) > 0 &&
-            getConnectorSchema(type)?.namingPath !== undefined),
+            getConnectorSchema(type, connection)?.namingPath !== undefined),
       );
       if (systems.length === 0) return { systems: [] };
 
@@ -65,9 +65,9 @@ export async function previewHierarchy(
 
       const previews: HierarchyPreviewSystem[] = [];
       const coveringIds = new Set<number>();
-      for (const { code, type } of systems) {
+      for (const { code, type, connection } of systems) {
         const items = entitlements.filter((item) => item.system === code);
-        const connector = getConnectorSchema(type);
+        const connector = getConnectorSchema(type, connection);
         const before = inferNamingHierarchy(
           items,
           connector,

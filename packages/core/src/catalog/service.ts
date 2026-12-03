@@ -374,7 +374,7 @@ export async function loadDetail(
         .orderBy("id", "desc")
         .limit(1)
         .executeTakeFirst(),
-      loadCoverageGraph(db, [row.system_id]),
+      loadCoverageGraph(db, [row.system_id], options.config.systems),
       object === null
         ? undefined
         : db

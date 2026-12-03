@@ -64,6 +64,7 @@ export function createGrantHandlers(
       await ensureBossReady();
       return requestGrantLevelChange(deps.db, actor, params.id, body, {
         ...options(),
+        systems: deps.config.systems,
         notify: (trx, event) => notifier.notify(trx, event),
       });
     },
@@ -73,7 +74,10 @@ export function createGrantHandlers(
     },
     "grants.mine": async ({ request, query }) => {
       const actor = await deps.resolveRequestActor(request);
-      return listMyGrants(deps.db, actor, query, { clock: deps.clock });
+      return listMyGrants(deps.db, actor, query, {
+        clock: deps.clock,
+        systems: deps.config.systems,
+      });
     },
     "grants.retry": async ({ request, params }) => {
       const actor = await deps.resolveRequestActor(request);
