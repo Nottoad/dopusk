@@ -16,7 +16,8 @@ Goal — finish the MVP quickly rather than chase coverage. Test only what is ex
   - `sync_grant`: granting, revocation, race "revoked while grant is in flight";
   - VPN devices — test the active device set sent to capable connectors, atomic revocation through the connector and on local expiry, the grant-only subject of `issue_vpn_profile`, OpenVPN imports without a public key or certificate PEM, the serial requirement for emailed and browser OpenVPN devices, and the origin and public-key constraints for WireGuard and AmneziaWG. Test that browser peers can be recorded as delivered and that the pickup table is unlogged with zero table and TOAST autovacuum thresholds.
   - VPN profile issuance — test that the private key and PSK stay out of PostgreSQL, logs, and audit; the worker applies the device before sending email; an SMTP retry revokes the undelivered device and generates fresh keys; disabled holders receive neither a device nor email; WireGuard and AmneziaWG 1.0 profiles match their expected configuration.
-  - VPN profile delivery — test that existing queued email tasks still run and that unsupported download tasks fail permanently before issuing a device.
+  - VPN profile delivery — test that unsupported download tasks fail permanently before issuing a device.
+  - VPN profile email — test MIME attachments for the profile and tunnel QR, preservation of `notification` rows, and rejection of insecure production SMTP with `smtp_insecure` before connecting ([secret-email.test.ts](../packages/notify/test/secret-email.test.ts)).
   - VPN device API — test atomic profile enqueue on first grant activation without devices, distinct addresses and retained devices after parallel profile requests, valid public WireGuard and AmneziaWG metadata, rejection of extra body fields and uploaded keys, the route access matrix, Keycloak invitation eligibility, and API startup without VPN connector secrets.
   - SSH certificates: only active people with their own active grants receive certificates; revoking a grant or disabling the holder while issuance is queued prevents issuance; certificate validity never exceeds grant expiry or system TTL, and principals are nonempty;
   - outbox: a job from a rolled-back transaction does not run, handler failure retries, idempotency key;
@@ -42,9 +43,10 @@ Goal — finish the MVP quickly rather than chase coverage. Test only what is ex
   - SSH CA — test with OpenSSH in testcontainers: `ssh-keygen` decodes the issued certificate and `sshd` accepts a valid certificate, while refusing an unauthorized principal, an expired certificate, and a certificate from another CA. Public-key parsing rejects private and unsupported keys without echoing their contents. An invalid or mismatched CA key prevents signing.
   - VPN gateway agent — test pinned mTLS and duplicate subjects, peer-only command batches, idempotent writes, the read-only guard, atomic state and local restore, reconciliation that preserves unmanaged peers and removes revoked keys, rejection of revoked keys on reissue, and AWG snapshots with unknown fields and recorded handshakes.
   - VPN connector — run the shared contract suite against the in-process gateway agent with a fake tunnel driver. Test rejection of an unpinned server certificate, retry on unavailability, public-only snapshots, connection warnings, startup rejection of OpenVPN without a CA key reference, and rejection of raw VPN keys in system connection settings.
-  - VPN profile seal — test WireGuard and OpenVPN profile round trips and rejection of changed ML-KEM ciphertext, a changed AES-GCM tag, a different recipient key, a different task context, and an unknown envelope version.
+  - VPN profile seal — test WireGuard and OpenVPN profile round trips and rejection of changed ML-KEM ciphertext, a changed AES-GCM tag, a different recipient, mismatched recipient keys, a different task context, and an unknown envelope version.
+  - VPN tunnel QR — decode the PNG QR code back to the original WireGuard and AmneziaWG profiles ([qr-png.test.ts](../packages/connector-vpn/qr-png.test.ts)).
 - **Frontend.** Vitest — only for non-trivial logic (role-based navigation in the app shell) and for the browser mocks shipped in the static demo: every GET route answers each demo persona with data that passes the contract's zod schema. No visual snapshots, no axe, no per-page test suites.
-- **Telemetry receiver.** Wrangler's local Workers and D1 harness covers report validation, byte limits, rate limiting, daily upserts, persisted fields, and scheduled aggregation and retention. The suite uses Node's built-in test runner and runs without Internet access or a Cloudflare account.
+- **Telemetry receiver.** Wrangler's local Workers and D1 harness covers report validation, byte limits, rate limiting, daily upserts, persisted fields, and scheduled aggregation and retention. The suite requires Node.js and uses its built-in test runner. It runs without Internet access or a Cloudflare account.
 - **E2E.** Three Playwright scenarios in [`apps/web/e2e/`](../apps/web/e2e/):
   1. request → approval → grant;
   2. revocation on expiry;
@@ -62,12 +64,14 @@ Goal — finish the MVP quickly rather than chase coverage. Test only what is ex
 - A new test counts only if it fails on its own defect; an import error or a timeout is not a failure.
 - Tests never hit the network: PostgreSQL and Keycloak run in testcontainers, GitLab, GitHub, and Kubernetes use stubs.
 
+`bun run test` includes the CI backend suites and adds `apps/mcp` locally. CI runs the telemetry receiver and Vitest suites in separate steps.
+
 ```sh
 bun run check          # Biome, layer boundaries, i18n checks, and web token lint
 bun run neutral:check  # verify no installation-specific names, addresses, or paths
 bun run typecheck      # TypeScript checks across workspaces
-bun run test           # backend, package, and telemetry suites (Docker required for testcontainers)
-bun run test:telemetry # local Worker and D1 integration suite
+bun run test           # backend, package, and telemetry suites (Docker and Node.js required)
+bun run test:telemetry # local Worker and D1 integration suite (Node.js)
 bun run test:web       # Vitest suite for apps/web
 bun run e2e            # three Playwright scenarios against the local stand
 ```
