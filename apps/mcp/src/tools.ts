@@ -1,6 +1,7 @@
 import { type AppConfig, getConfigSecretValues } from "@dopusk/config";
 import {
   createRequestBodySchema,
+  driftListQuerySchema,
   grantsMineQuerySchema,
   itemDecisionBodySchema,
   positiveIdSchema,
@@ -15,7 +16,9 @@ import {
   createRequest,
   decideRequestItemWithExtension,
   enforceDrift,
+  getConnectorSchema,
   getPersonCard,
+  listDrift,
   listMyGrants,
 } from "@dopusk/core";
 import type { DopuskDatabase } from "@dopusk/db";
@@ -36,13 +39,14 @@ function defineTool<Schema extends z.ZodObject>(
   scope: AgentScope,
   schema: Schema,
   execute: (actor: AgentIdentity["actor"], input: z.output<Schema>) => Promise<object>,
+  { readOnlyHint = scope === "mcp:read" }: { readOnlyHint?: boolean } = {},
 ) {
   return {
     definition: {
       name,
       description,
       inputSchema: z.toJSONSchema(schema, { io: "input" }),
-      annotations: { readOnlyHint: scope === "mcp:read" },
+      annotations: { readOnlyHint },
     },
     canUse: ({ actor, scopes }: AgentIdentity) =>
       scopes.includes(scope) && (scope !== "mcp:drift" || actor.role === "admin"),
@@ -57,6 +61,12 @@ function defineTool<Schema extends z.ZodObject>(
 }
 
 export function createTools({ db, config, clock, boss }: McpToolsOptions) {
+  const schemas = Object.fromEntries(
+    config.systems.flatMap(({ code, type, connection }) => {
+      const schema = getConnectorSchema(type, connection);
+      return schema ? [[code, schema] as const] : [];
+    }),
+  );
   const outbox = createOutbox({ boss, outboxConfig: config.outbox });
   const notifier = createNotifier({ boss, config, outboxConfig: config.outbox });
   const mutation = { clock, secretValues: getConfigSecretValues(config) };
@@ -109,6 +119,14 @@ export function createTools({ db, config, clock, boss }: McpToolsOptions) {
         ),
     ),
     defineTool(
+      "list_drift",
+      "List reconciliation drift, including differences in catalog group settings. Requires an administrator.",
+      "mcp:drift",
+      driftListQuerySchema.strict(),
+      (actor, input) => listDrift(db, actor, input, { config }),
+      { readOnlyHint: true },
+    ),
+    defineTool(
       "accept_drift",
       "Record an existing excess grant in dopusk by accepting its drift item. Requires an administrator.",
       "mcp:drift",
@@ -125,7 +143,7 @@ export function createTools({ db, config, clock, boss }: McpToolsOptions) {
       "Queue a correction for a drift item. Requires an administrator.",
       "mcp:drift",
       id,
-      (actor, { id }) => enforceDrift(db, actor, id, { ...mutation, config, outbox }),
+      (actor, { id }) => enforceDrift(db, actor, id, { ...mutation, config, outbox, schemas }),
     ),
   ];
 }

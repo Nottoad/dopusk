@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { loadConfig, systemClock } from "@dopusk/config";
 import {
   driftAcceptResponseSchema,
+  driftListResponseSchema,
   grantsMineResponseSchema,
   itemDecisionResponseSchema,
   personCardSchema,
@@ -20,7 +21,12 @@ import {
   digestAgentToken,
   registerAgentCredential,
 } from "@dopusk/core";
-import { createApiBoss, grantAppRolePrivileges, migratePgBoss } from "@dopusk/db";
+import {
+  createApiBoss,
+  grantAppRolePrivileges,
+  migratePgBoss,
+  syncTargetSystems,
+} from "@dopusk/db";
 import { configureLogging } from "@dopusk/observability";
 import { createTestDatabase, ManualClock, type TestDatabase } from "@dopusk/testing";
 import type { PgBoss } from "pg-boss";
@@ -33,7 +39,9 @@ const replySchema = z.object({
     .object({
       structuredContent: z.unknown().optional(),
       isError: z.boolean().optional(),
-      tools: z.array(z.object({ name: z.string() })).optional(),
+      tools: z
+        .array(z.object({ name: z.string(), annotations: z.object({ readOnlyHint: z.boolean() }) }))
+        .optional(),
       protocolVersion: z.string().optional(),
     })
     .optional(),
@@ -52,9 +60,25 @@ describe("MCP Streamable HTTP", () => {
     DOPUSK_APP_BASE_URL: "https://dopusk.example.com",
     DOPUSK_AUTH_ISSUER: "https://idp.example.com/realms/main",
     DOPUSK_AUTH_CLIENT_ID: "dopusk",
-    DOPUSK_AUTH_IDENTITY_SYSTEM: "keycloak",
+    DOPUSK_AUTH_IDENTITY_SYSTEM: "directory",
   };
-  const config = loadConfig(configEnv);
+  const config = loadConfig(configEnv, {
+    yaml: `
+systems:
+  - code: directory
+    name: Directory
+    type: keycloak
+    connection:
+      baseUrl: https://idp.example.com
+      realm: main
+    reconcileCeiling: observe
+  - code: gitlab
+    name: GitLab
+    type: gitlab
+    connection:
+      baseUrl: https://gitlab.example.com
+`,
+  });
   let testDb: TestDatabase;
   let store: ReturnType<typeof createPgAgentCredentials>;
   let boss: PgBoss;
@@ -220,6 +244,44 @@ describe("MCP Streamable HTTP", () => {
     return Number(id);
   }
 
+  async function seedObjectDrift(code: string, system = "directory") {
+    const { id: systemId } = await testDb.appDb
+      .selectFrom("target_system")
+      .select("id")
+      .where("code", "=", system)
+      .executeTakeFirstOrThrow();
+    const entitlement = await testDb.appDb
+      .insertInto("entitlement")
+      .values({
+        system_id: systemId,
+        code,
+        name: code,
+        approval_class: "standard",
+        external_ref: JSON.stringify({ object: `/${code}` }),
+        reconcile_mode: "observe",
+        revision: 3,
+      })
+      .returning(["id", "revision"])
+      .executeTakeFirstOrThrow();
+    const { id: runId } = await testDb.appDb
+      .insertInto("reconcile_run")
+      .values({ system_id: systemId, ceiling: "observe" })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    const { id } = await testDb.appDb
+      .insertInto("drift_event")
+      .values({
+        run_id: runId,
+        entitlement_id: entitlement.id,
+        kind: "object",
+        details: JSON.stringify({ roles: { missing: ["realm:reader"], extra: [] } }),
+        last_error: "role_missing",
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    return { id: Number(id), entitlement };
+  }
+
   function makeRequest(
     token: string | undefined,
     body: unknown,
@@ -372,11 +434,12 @@ describe("MCP Streamable HTTP", () => {
     await grantAppRolePrivileges(testDb.ownerDb);
     boss = createApiBoss(testDb.appUrl);
     await boss.start();
+    await syncTargetSystems(testDb.appDb, config.systems);
     systemId = (
       await testDb.appDb
-        .insertInto("target_system")
-        .values({ code: "gitlab", name: "GitLab", connector_type: "gitlab", mark: 1 })
-        .returning("id")
+        .selectFrom("target_system")
+        .select("id")
+        .where("code", "=", "gitlab")
         .executeTakeFirstOrThrow()
     ).id;
     requester = await seedPerson("requester");
@@ -1028,5 +1091,82 @@ describe("MCP Streamable HTTP", () => {
       .executeTakeFirstOrThrow();
     expect(task.requested_by).toBe(String(admin.personId));
     await expectAudit(AUDIT_ACTION.DRIFT_ENFORCE_ENQUEUED, id, admin.personId, adminToken);
+  });
+
+  it("lists object drift only for administrators delegated drift access", async () => {
+    const { id, entitlement } = await seedObjectDrift("listed-object-drift");
+    const filters = { kind: "object", open: true, entitlement: Number(entitlement.id) };
+    const driftToken = await issueToken(admin, ["mcp:drift"]);
+    const adminReadToken = await issueToken(admin, ["mcp:read"]);
+
+    const reply = await call(driftToken, "list_drift", filters);
+    expect(reply).toMatchObject({ result: { isError: false } });
+    const { items } = driftListResponseSchema.parse(reply.result?.structuredContent);
+    expect(items).toMatchObject([
+      { id, kind: "object", effectiveMode: "observe", object: { missingRoles: ["realm:reader"] } },
+    ]);
+    expect(items[0]?.account).toBeUndefined();
+    expect(items[0]?.person).toBeUndefined();
+    expect(items[0]?.grantId).toBeUndefined();
+    expect((await rpc(driftToken, "tools/list")).result?.tools).toContainEqual({
+      name: "list_drift",
+      annotations: { readOnlyHint: true },
+    });
+
+    for (const token of [requestToken, adminReadToken]) {
+      expect((await call(token, "list_drift", filters)).error?.code).toBe(-32001);
+      expect((await call(token, "enforce_drift", { id })).error?.code).toBe(-32001);
+    }
+  });
+
+  it("queues and reuses an object apply as the agent and rejects accepting object drift", async () => {
+    const { id, entitlement } = await seedObjectDrift("enforced-object-drift");
+    const driftToken = await issueToken(admin, ["mcp:drift"]);
+    const reply = await call(driftToken, "enforce_drift", { id });
+    expect(reply).toMatchObject({ result: { isError: false } });
+    const { taskId } = taskAcceptedSchema.parse(reply.result?.structuredContent);
+    await expectAudit(AUDIT_ACTION.DRIFT_ENFORCE_ENQUEUED, id, admin.personId, driftToken);
+
+    const repeated = await call(driftToken, "enforce_drift", { id });
+    expect(repeated.result?.structuredContent).toEqual({ taskId });
+    const rejected = await call(driftToken, "accept_drift", { id });
+    expect(rejected.result).toMatchObject({
+      isError: true,
+      structuredContent: { code: "conflict", reason: "object_not_acceptable" },
+    });
+
+    const tasks = await testDb.appDb
+      .selectFrom("outbox_task")
+      .select(["id", "operation", "requested_by", "idempotency_key"])
+      .where("entitlement_id", "=", entitlement.id)
+      .execute();
+    expect(tasks).toEqual([
+      {
+        id: String(taskId),
+        operation: "apply_entitlement",
+        requested_by: String(admin.personId),
+        idempotency_key: `apply_entitlement:${entitlement.id}:${entitlement.revision}`,
+      },
+    ]);
+    const drift = await testDb.appDb
+      .selectFrom("drift_event")
+      .select(["last_error", "resolved_at"])
+      .where("id", "=", String(id))
+      .executeTakeFirstOrThrow();
+    expect(drift).toEqual({ last_error: null, resolved_at: null });
+
+    const unsupported = await seedObjectDrift("unsupported-object-drift", "gitlab");
+    const failed = await call(driftToken, "enforce_drift", { id: unsupported.id });
+    expect(failed.result).toMatchObject({
+      isError: true,
+      structuredContent: { code: "conflict", reason: "apply_not_supported" },
+    });
+    expect(
+      await testDb.appDb
+        .selectFrom("outbox_task")
+        .select("id")
+        .where("entitlement_id", "=", unsupported.entitlement.id)
+        .executeTakeFirst(),
+    ).toBeUndefined();
   });
 });
