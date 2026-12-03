@@ -6,6 +6,11 @@ interface ComposeService {
   security_opt?: string[];
   cap_drop?: string[];
   tmpfs?: string[];
+  mem_limit?: string | number;
+  image?: string;
+  healthcheck?: { test?: string[] };
+  depends_on?: Record<string, { condition: string }>;
+  configs?: Array<{ source: string }>;
 }
 
 interface ComposeModel {
@@ -27,17 +32,32 @@ const ENV = {
   DOPUSK_DB_APP_PASSWORD: "test-app-password",
 };
 
-function render(): ComposeModel {
+function render(composeFile: string, envFile?: string): ComposeModel {
   const resolved = Bun.spawnSync(
-    ["docker", "compose", "-f", COMPOSE_FILE, "config", "--format", "json"],
+    [
+      "docker",
+      "compose",
+      "-f",
+      composeFile,
+      ...(envFile ? ["--env-file", envFile] : []),
+      "config",
+      "--format",
+      "json",
+    ],
     { env: { ...process.env, ...ENV }, stdout: "pipe", stderr: "pipe" },
   );
   expect(resolved.exitCode).toBe(0);
   return JSON.parse(resolved.stdout.toString());
 }
 
+const minimal = render(COMPOSE_FILE);
+const full = render(
+  resolve(import.meta.dir, "../deploy/compose/full/compose.yaml"),
+  resolve(import.meta.dir, "../deploy/compose/full/.env.example"),
+);
+
 describe("minimal Compose hardening", () => {
-  const { configs, services } = render();
+  const { configs, services } = minimal;
 
   it("mounts the dopusk configuration from a file on the host", () => {
     expect(configs["dopusk-config"]?.file).toBe(
@@ -61,4 +81,44 @@ describe("minimal Compose hardening", () => {
       });
     });
   }
+});
+
+describe("full Compose hardening", () => {
+  const { configs, services } = full;
+
+  for (const name of ["api", "worker", "migrate", "keycloak-setup"]) {
+    it(`${name} runs with a read-only root and no inline config mounts`, () => {
+      const service = services[name];
+      expect(service?.read_only).toBe(true);
+      expect(service?.security_opt).toContain("no-new-privileges:true");
+      expect(service?.cap_drop).toEqual(["ALL"]);
+      expect(service?.tmpfs).toContain("/tmp");
+      for (const config of service?.configs ?? []) {
+        expect(configs[config.source]?.file).toBeDefined();
+      }
+    });
+  }
+});
+
+describe("Compose resource limits", () => {
+  for (const name of ["api", "worker", "migrate"]) {
+    it(`${name} has a memory ceiling in both stacks`, () => {
+      expect(Number(minimal.services[name]?.mem_limit)).toBeGreaterThan(0);
+      expect(Number(full.services[name]?.mem_limit)).toBeGreaterThan(0);
+    });
+  }
+});
+
+describe("full Compose observability", () => {
+  for (const name of ["prometheus", "grafana"]) {
+    it(`${name} uses a pinned image and has a health probe`, () => {
+      const service = full.services[name];
+      expect(service?.image).toMatch(/@sha256:[0-9a-f]{64}$/);
+      expect(service?.healthcheck?.test?.length).toBeGreaterThan(0);
+    });
+  }
+
+  it("starts Grafana after Prometheus is healthy", () => {
+    expect(full.services.grafana?.depends_on?.prometheus?.condition).toBe("service_healthy");
+  });
 });

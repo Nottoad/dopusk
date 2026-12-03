@@ -16,7 +16,7 @@ Docker Compose project for one host with PostgreSQL 18 and one dopusk image for 
 3. Run `docker compose config -q` to check the Compose model and required variables.
 4. Run `docker compose up -d`. Compose pulls the images, starts PostgreSQL and runs `migrate`, which validates `config.yaml` and prepares the schema, queues and first administrator. Once `migrate` exits with `0`, Compose starts `api` and `worker`.
 
-`migrate`, `api` and `worker` run with a read-only root filesystem, a `tmpfs` at `/tmp`, no Linux capabilities and `no-new-privileges`, like the pods of the chart.
+`migrate`, `api` and `worker` run with a read-only root filesystem, a `tmpfs` at `/tmp`, no Linux capabilities and `no-new-privileges`, like the pods of the chart. The three processes and PostgreSQL each have a 512 MiB memory limit (`mem_limit` in [compose.yaml](compose.yaml)).
 
 Run the commands in this directory. `DOPUSK_HTTP_PORT` in `.env` sets the host port of the panel (default `3000`).
 
@@ -26,7 +26,7 @@ The two database passwords are applied on the first start only. Changing one in 
 
 - `docker compose ps -a` shows `postgres`, `api` and `worker` as `healthy` and `migrate` as `Exited (0)`. `docker compose logs migrate` shows a failed migration.
 - `curl -fsS http://127.0.0.1:3000/readyz` returns HTTP `200`. Use the value of `DOPUSK_HTTP_PORT` if you changed it.
-- In the panel, "Check connection" of Keycloak and of GitLab is green and a snapshot arrives.
+- In **Systems**, run **Test connection** for Keycloak and GitLab. Once a system shows **Connected**, select **Refresh snapshot** and wait for the snapshot time to appear.
 
 ## First sign-in
 

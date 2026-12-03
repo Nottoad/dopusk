@@ -2,7 +2,7 @@
 
 Installs dopusk, a self-hosted service for the lifecycle of access rights: two Deployments from one image (`api`, `worker`), a migration Job that runs before every install and upgrade, a Service, optional Ingress or Gateway API `HTTPRoute`, NetworkPolicies, a PodDisruptionBudget and optional monitoring objects.
 
-The chart does not install a database. dopusk needs an external PostgreSQL 18 with two roles; the step-by-step guide, including Keycloak, GitLab and the secrets, is [`docs/INSTALL.md`](../../docs/INSTALL.md). Examples of values, an Argo CD Application and External Secrets are in [`deploy/examples`](../examples/).
+The chart does not install a database. dopusk needs an external PostgreSQL 18 with two roles; the step-by-step guide, including Keycloak, GitLab and the secrets, is [`docs/INSTALL.md`](../../docs/INSTALL.md). The [values example](values.example.yaml) is next to the chart. Examples for Argo CD and External Secrets are in [`deploy/examples`](../examples/).
 
 Requires Kubernetes 1.23 or newer and a CNI that enforces NetworkPolicy.
 
@@ -11,7 +11,7 @@ helm upgrade --install dopusk oci://ghcr.io/nottoad/charts/dopusk --version <cha
   --namespace dopusk --create-namespace -f values.yaml
 ```
 
-The three Secrets (`secrets.*.existingSecret`) must exist before the install, or `secrets.create: true` makes the chart create them for a trial. Copy [`deploy/examples/values.example.yaml`](../examples/values.example.yaml) and override only what differs from the defaults below; the chart validates the values against `values.schema.json` and rejects an unknown key. The Kubernetes-shaped lists `extraEnv`, `extraEnvFrom`, `extraVolumes` and `extraVolumeMounts` are checked field by field too, so a misspelled field inside them, or a volume source the chart does not support, fails `helm lint` and `helm template`; `tolerations`, `affinity` and the peers of `networkPolicy.api.ingress.from` reach Kubernetes as written.
+The three Secrets (`secrets.*.existingSecret`) must exist before the install, or `secrets.create: true` makes the chart create them for a trial. Copy [`values.example.yaml`](values.example.yaml) and override only what differs from the defaults below; the chart validates the values against `values.schema.json` and rejects an unknown key. The Kubernetes-shaped lists `extraEnv`, `extraEnvFrom`, `extraVolumes` and `extraVolumeMounts` are checked field by field too, so a misspelled field inside them, or a volume source the chart does not support, fails `helm lint` and `helm template`; `tolerations`, `affinity` and the ingress peers reach Kubernetes as written.
 
 This table lists every key of [`values.yaml`](values.yaml). Durations are written as `30s`, `10m`, `12h`, `14d`. Keys marked "per process" exist under each of `api`, `worker` and `migrate`.
 
@@ -34,6 +34,8 @@ This table lists every key of [`values.yaml`](values.yaml). Durations are writte
 | `worker.serviceAccount.projectedToken.enabled` | `false` | Project a ServiceAccount token into the worker container |
 | `worker.serviceAccount.projectedToken.audience` | `""` | Cloud identity provider audience, required when token projection is enabled |
 | `worker.serviceAccount.projectedToken.path` | `/var/run/secrets/dopusk-workload-identity/token` | Absolute token file path. The parent directory is mounted read-only and must be dedicated to the token |
+
+For a checkout, use `helm upgrade --install dopusk ./deploy/chart --namespace dopusk --create-namespace -f values.yaml` from the repository root. The source chart pins its default image to the release in `Chart.yaml`. When deploying changes from `main`, set `image.tag` to an image built from that revision and set `image.repository` if you use a different repository.
 
 ### Behavior
 
@@ -68,7 +70,7 @@ By default there are no channels: nothing is sent and no webhook secret is neede
 | Key | Default | Description |
 |---|---|---|
 | `notify.channels` | `[]` | List of `name`, `adapter` (`pachka`, `webhook`, `log`, `none`) and `webhookUrlEnv`, the name of the variable that holds the webhook URL; `webhookUrlEnv` is required for `pachka` and `webhook`. The variable is passed to `worker` only |
-| `notify.routes` | `{}` | Event name to channel name; `"*"` is the default route. With one channel and no routes every event goes to that channel |
+| `notify.routes` | `{}` | Event name to channel name; `"*"` is the default route. An overlay can remove a route with `null`. Every remaining route must name a configured channel |
 | `notify.email.enabled` | `false` | Participant emails. While `false` nothing SMTP-related is rendered |
 | `notify.email.from` | `""` | Sender, with an optional display name (`dopusk <noreply@example.com>`); required when enabled |
 | `notify.email.smtp.host` | `""` | SMTP relay host; required when enabled |
@@ -109,7 +111,7 @@ The chart reads three Secrets, one per process. By default it only references ex
 | `worker.replicas` | `1` | Replicas of `worker`; `0` stops every background job |
 | `worker.port` | `3001` | HTTP port of `worker` for its probes |
 | `worker.probePath` | `/healthz` | Path of the probes of `worker` |
-| `migrate.backoffLimit` | `3` | Retries of the `migrate` Job before it fails |
+| `migrate.backoffLimit` | `3` | Retries of the `migrate` Job before it fails. Each attempt has its own Pod |
 | `migrate.ttlSecondsAfterFinished` | `86400` | Seconds after which the finished `migrate` Job is deleted |
 | `<process>.resources` | requests 100m CPU and 128Mi, limits 500m CPU and 512Mi | Requests and limits of the container (per process) |
 | `<process>.livenessProbe`, `<process>.readinessProbe` | delay 10s and 5s, period 15s and 10s, timeout 5s, failure threshold 3 | Probes (`api` and `worker` only) |
@@ -150,7 +152,8 @@ Ingress and `HTTPRoute` are independent; enable the one the cluster has.
 | `networkPolicy.dns.enabled` | `true` | Egress to DNS |
 | `networkPolicy.dns.namespaceSelector` | `kubernetes.io/metadata.name: kube-system` | Namespace of the DNS pods |
 | `networkPolicy.dns.podSelector` | `k8s-app: kube-dns` | The DNS pods |
-| `networkPolicy.api.ingress.from` | `[]` | Sources allowed to reach `api`, each a peer of `namespaceSelector`, `podSelector`, `ipBlock`; empty allows every source. With a Gateway: the namespace of its data plane |
+| `networkPolicy.api.ingress.from` | `[]` | Sources allowed to reach the `api` HTTP port. Empty allows no sources through this policy. With a Gateway, select its data-plane pods |
+| `networkPolicy.metrics.from` | `[]` | Sources allowed to scrape `api` and `worker`. Empty allows no sources through this policy |
 | `networkPolicy.api.database` | TCP 5432, no peer | Peer of `api` in the database; required, see below |
 | `networkPolicy.api.idp` | TCP 443, no peer | Peer of `api` in the IdP, for sign-in only; required, see below |
 | `networkPolicy.worker.database` | TCP 5432, no peer | Peer of `worker` in the database; required, see below |
@@ -159,7 +162,9 @@ Ingress and `HTTPRoute` are independent; enable the one the cluster has.
 
 With `networkPolicy.enabled: true` the four database and IdP targets each need a peer: a `podSelector` (with an optional `namespaceSelector`), a `namespaceSelector` or an `ipBlock`. Without one the chart refuses to render and names the key, because a rule with a port and no peer would allow any address on that port. Example: `networkPolicy.api.idp.ipBlock.cidr: 198.51.100.10/32`, or `podSelector.matchLabels` of the PostgreSQL pods for the database. A deliberately open rule is written out: `ipBlock.cidr: 0.0.0.0/0`. Set `networkPolicy.enabled: false` to render without policies.
 
-A peer takes `ports`, `namespaceSelector`, `podSelector` and `ipBlock`. Selectors are Kubernetes `LabelSelector` objects. A peer with only `ports` allows every address on these ports; add `namespaceSelector` with `podSelector`, or `ipBlock`, to narrow it.
+The migration policy is a pre-install and pre-upgrade hook, ordered before the Job. Helm 4 removes the policy when the hook phase ends, including when the migration fails. The failed Job and its Pods remain available for diagnosis. See [Deploy](../../docs/INSTALL.md#7-deploy) for the log command and retention.
+
+An egress target takes `ports`, `namespaceSelector`, `podSelector` and `ipBlock`. Selectors are Kubernetes `LabelSelector` objects. A peer with only `ports` allows every address on these ports; add `namespaceSelector` with `podSelector`, or `ipBlock`, to narrow it.
 
 ### Metrics
 

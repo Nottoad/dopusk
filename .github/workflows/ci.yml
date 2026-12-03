@@ -168,14 +168,14 @@ jobs:
         run: |
           set -euo pipefail
           helm lint deploy/chart --set networkPolicy.enabled=false
-          helm lint deploy/chart -f deploy/chart/values.example.yaml
+          helm lint deploy/chart -f deploy/chart/values.example.yaml -f test/chart/values.ci.yaml
 
           SCHEMA_LOCATIONS=(
             -schema-location default
             -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'
           )
           helm template dopusk deploy/chart --set networkPolicy.enabled=false | kubeconform -strict -summary "${SCHEMA_LOCATIONS[@]}" -
-          helm template dopusk deploy/chart -f deploy/chart/values.example.yaml | kubeconform -strict -summary "${SCHEMA_LOCATIONS[@]}" -
+          helm template dopusk deploy/chart -f deploy/chart/values.example.yaml -f test/chart/values.ci.yaml | kubeconform -strict -summary "${SCHEMA_LOCATIONS[@]}" -
           helm lint deploy/chart -f deploy/examples/values.example.yaml
           helm template dopusk deploy/chart -f deploy/examples/values.example.yaml | kubeconform -strict -summary "${SCHEMA_LOCATIONS[@]}" -
           helm lint deploy/chart --set networkPolicy.enabled=false --set metrics.dashboard.enabled=true --set metrics.prometheusRule.enabled=true
@@ -304,7 +304,7 @@ jobs:
           # Each service receives exactly its own variables; the demo realm renders as JSON with the secrets of the env file.
           CONFIG_JSON="${RUNNER_TEMP}/compose-full-config.json"
           docker compose --env-file "${ENV_FILE}" config --format json > "${CONFIG_JSON}"
-          CONFIG_JSON="${CONFIG_JSON}" bun -e '
+          CONFIG_JSON="${CONFIG_JSON}" bun - <<'BUN'
             const expected = {
               postgres: ["DOPUSK_DB_APP_PASSWORD", "POSTGRES_DB", "POSTGRES_PASSWORD", "POSTGRES_USER"],
               mailpit: [],
@@ -334,10 +334,26 @@ jobs:
               throw new Error("the realm must import the service client secret from the env file");
             }
             const setup = services["keycloak-setup"];
-            if (setup.volumes !== undefined || setup.entrypoint?.join(" ") !== "dopusk keycloak-setup") {
-              throw new Error("keycloak-setup must run dopusk keycloak-setup from the image, without a mount");
+            const [shell, flags, script, commandName, configPath, configText, ...args] = setup.entrypoint ?? [];
+            const expectedScript = [
+              "umask 077",
+              "printf '%s\\n' \"$2\" > \"$1\"",
+              "shift 2",
+              "exec dopusk \"$@\"",
+            ].join("\n");
+            if (
+              shell !== "/bin/sh" || flags !== "-ec" ||
+              script?.replaceAll("$$", "$").trimEnd() !== expectedScript ||
+              commandName !== "dopusk" ||
+              configPath !== setup.environment.DOPUSK_KC_SETUP_CONFIG || !configText?.trim() ||
+              args.length !== 1 || args[0] !== "keycloak-setup"
+            ) {
+              throw new Error("keycloak-setup must write its config and exec dopusk keycloak-setup");
             }
-          '
+            if (setup.volumes !== undefined) {
+              throw new Error("keycloak-setup must run without an additional volume mount");
+            }
+          BUN
 
       - name: Chart render tests
         run: bun test test/chart

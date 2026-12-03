@@ -181,3 +181,29 @@ describe("chart: worker workload identity", () => {
     expect(res.stderr).toContain("serviceAccount.name must differ");
   });
 });
+
+describe("chart: migration failure diagnostics", () => {
+  it("renders a migration Job that uses a separate Pod for each attempt", () => {
+    const res = helm({ migrate: { backoffLimit: 1, ttlSecondsAfterFinished: 600 } });
+    expect(res.code).toBe(0);
+    const job = res.stdout
+      .split(/^---$/m)
+      .map(
+        (part) =>
+          Bun.YAML.parse(part.trim()) as {
+            kind: string;
+            metadata: { annotations?: Record<string, string> };
+            spec: {
+              backoffLimit: number;
+              ttlSecondsAfterFinished: number;
+              template: { spec: { restartPolicy: string } };
+            };
+          } | null,
+      )
+      .find((doc) => doc?.kind === "Job");
+    expect(job?.spec.template.spec.restartPolicy).toBe("Never");
+    expect(job?.spec.backoffLimit).toBe(1);
+    expect(job?.spec.ttlSecondsAfterFinished).toBe(600);
+    expect(job?.metadata.annotations?.["helm.sh/hook-delete-policy"]).toBe("before-hook-creation");
+  });
+});

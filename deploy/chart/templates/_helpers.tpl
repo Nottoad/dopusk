@@ -153,9 +153,11 @@ observability:
   {{- end }}
   metricsPort: {{ .Values.observability.metricsPort }}
 notify:
+  {{- $channels := dict }}
   channels:
     {{- if .Values.notify.channels }}
     {{- range .Values.notify.channels }}
+    {{- $_ := set $channels .name true }}
     - name: {{ .name | quote }}
       adapter: {{ .adapter | quote }}
       {{- if .webhookUrlEnv }}
@@ -165,12 +167,16 @@ notify:
     {{- else }} []
     {{- end }}
   routes:
-    {{- if .Values.notify.routes }}
+    {{- $routes := dict }}
     {{- range $event, $channel := .Values.notify.routes }}
-    {{ $event | quote }}: {{ $channel | quote }}
+    {{- if ne $channel nil }}
+    {{- if not (hasKey $channels $channel) }}
+    {{- fail (printf "notify.routes[%q] references unknown channel %q" $event $channel) }}
     {{- end }}
-    {{- else }} {}
+    {{- $_ := set $routes $event $channel }}
     {{- end }}
+    {{- end }}
+    {{- toYaml $routes | nindent 4 }}
   {{- if .Values.notify.email.enabled }}
   {{- $smtp := .Values.notify.email.smtp }}
   email:
@@ -226,6 +232,14 @@ config.yaml: |
       name: {{ $cmName }}
       key: DOPUSK_RECONCILE_CEILING
 {{- end }}
+{{- end }}
+
+{{- define "dopusk.netpolIngressRule" -}}
+- ports:
+    - protocol: TCP
+      port: {{ .port }}
+  from:
+    {{- toYaml .from | nindent 4 }}
 {{- end }}
 
 {{- define "dopusk.netpolEgressRule" -}}

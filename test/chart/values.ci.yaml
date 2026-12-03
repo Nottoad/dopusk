@@ -1,0 +1,16 @@
+metrics:
+  serviceMonitor:
+    enabled: true
+
+worker:
+  extraEnv:
+    - name: NODE_EXTRA_CA_CERTS
+      value: /etc/ssl/extra/ca.crt
+  extraVolumes:
+    - name: extra-ca
+      configMap:
+        name: extra-ca
+  extraVolumeMounts:
+    - name: extra-ca
+      mountPath: /etc/ssl/extra
+      readOnly: true

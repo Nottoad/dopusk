@@ -195,6 +195,26 @@ describe("chart: email off", () => {
 });
 
 describe("chart: notify channels and routes", () => {
+  it("rejects a route to an unknown channel before installation", () => {
+    const res = helm({
+      notify: { channels: [{ name: "stand-log", adapter: "log" }], routes: { "*": "missing" } },
+    });
+    expect(res.code).not.toBe(0);
+    expect(res.stderr).toContain('notify.routes["*"] references unknown channel "missing"');
+  });
+
+  it("drops a null route from an overlay while keeping the other routes", () => {
+    const notify = configOf(
+      render({
+        notify: {
+          channels: [{ name: "stand-log", adapter: "log" }],
+          routes: { "*": null, "drift.detected": "stand-log" },
+        },
+      }),
+    ).notify;
+    expect(notify.routes).toEqual({ "drift.detected": "stand-log" });
+  });
+
   it("render in the config next to the email section", () => {
     const rendered = render({
       ...EMAIL_ON,
