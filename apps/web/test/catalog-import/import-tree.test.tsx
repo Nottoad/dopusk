@@ -10,6 +10,7 @@ import {
   createImportGroupsPreviewResponse,
   createMeResponse,
 } from "@dopusk/contract/testing";
+import { createTranslator } from "@dopusk/i18n";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -21,6 +22,8 @@ import { createQueryClient } from "../../src/lib/query";
 import { mockServer } from "../../src/mocks/server";
 import { routeTree } from "../../src/routeTree.gen";
 import { adminKeys } from "../../src/services";
+
+const t = createTranslator("en");
 
 beforeAll(() => mockServer.listen({ onUnhandledFrame: "error" }));
 
@@ -137,7 +140,7 @@ it("keeps GitLab ancestry across group states and filters and displays direct me
   expect(subgroupRow.queryByText("Recommended")).toBeNull();
   expect(rootRow.getByText("Access to 1 subgroup through Team")).toBeDefined();
 
-  fireEvent.change(screen.getByRole("searchbox", { name: "Search groups in snapshot" }), {
+  fireEvent.change(screen.getByRole("searchbox", { name: t("catalogImport.step1.searchAria") }), {
     target: { value: "App" },
   });
   await waitFor(() => expect(screen.queryByText(root, { exact: true })).toBeNull());
@@ -201,7 +204,7 @@ it("preselects recommended GitLab objects and requires a level when none is sugg
   const submit = screen.getByRole("button", { name: "Import" });
   fireEvent.click(submit);
   expect((await screen.findByRole("alert")).textContent).toBe(
-    "Choose an access level for every selected GitLab group or project.",
+    t("catalogImport.err.selectAccessLevels"),
   );
   expect(submissions).toEqual([]);
 
