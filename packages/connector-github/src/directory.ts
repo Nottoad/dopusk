@@ -13,7 +13,11 @@ import { githubTeamSlugSchema } from "./schema";
 const loginSchema = z.string().regex(/^[A-Za-z0-9_-]+$/);
 const idSchema = z.number().int().positive();
 const accountSchema = z.object({ id: idSchema, login: loginSchema });
-const teamSchema = z.object({ slug: githubTeamSlugSchema, name: z.string().min(1) });
+const linkMetadataSchema = z.object({ html_url: z.string().optional() });
+const teamSchema = linkMetadataSchema.extend({
+  slug: githubTeamSlugSchema,
+  name: z.string().min(1),
+});
 const teamLevelSchema = z.enum(["member", "maintainer"]);
 const teamMemberSchema = accountSchema.extend({
   role: teamLevelSchema.optional(),
@@ -81,6 +85,11 @@ export class GitHubDirectory {
     const url = this.http.url(`${this.orgPath}/members`);
     url.searchParams.set("per_page", "1");
     await this.request(url, z.array(accountSchema));
+  }
+
+  async orgWebUrl(): Promise<string | undefined> {
+    const { data } = await this.request(this.http.url(this.orgPath), linkMetadataSchema);
+    return data.html_url;
   }
 
   async teams(slugs: ReadonlySet<string> | undefined): Promise<GitHubTeam[]> {
