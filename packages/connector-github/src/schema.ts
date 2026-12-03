@@ -116,6 +116,7 @@ export const GITHUB_CONNECTOR_SCHEMA: ConnectorSchema<GitHubExternalRef> = {
   externalRef: githubExternalRefSchema,
   levels,
   accountDirectory: "external",
+  credentialLabel: "app_private_key",
   credentialName: "GitHub App private key",
   connectionSchema: githubConnectionSchema,
   secretKeys: ["privateKeyEnv"],

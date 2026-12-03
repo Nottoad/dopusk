@@ -71,6 +71,9 @@ export function createGitHubConnector(
         "GitHub organization owners are protected",
       );
     }
+    if (membership?.role === "billing_manager" || membership?.user === null) {
+      throw new ConnectorError("permanent", "system_denied", "GitHub membership cannot be managed");
+    }
     return membership;
   }
 
@@ -147,12 +150,21 @@ export function createGitHubConnector(
       const user = await directory.findUser(account.externalId);
       if (!user)
         throw new ConnectorError("permanent", "account_missing", "GitHub account was not found");
+      const hasRequestedRole = async (role: string) => {
+        if (role === level) return true;
+        if (target.kind !== "team" || level !== "member" || role !== "maintainer") return false;
+        const membership = await directory.orgMembership(user);
+        return (
+          membership?.state === "active" && membership.role === "admin" && membership.user !== null
+        );
+      };
       const current =
         target.kind === "org"
           ? await unprotectedOrgMembership(account, user)
           : await directory.teamMembership(user, target.slug);
       if (
-        current?.role === level &&
+        current &&
+        (await hasRequestedRole(current.role)) &&
         (current.state === "pending" ||
           !("direct_membership" in current) ||
           current.direct_membership !== false)
@@ -165,7 +177,7 @@ export function createGitHubConnector(
         target.kind === "team" ? target.slug : undefined,
       );
       if (
-        applied.role !== level ||
+        !(await hasRequestedRole(applied.role)) ||
         (applied.state === "active" &&
           "direct_membership" in applied &&
           applied.direct_membership === false)

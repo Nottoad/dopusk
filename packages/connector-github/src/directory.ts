@@ -16,21 +16,28 @@ const accountSchema = z.object({ id: idSchema, login: loginSchema });
 const teamSchema = z.object({ slug: githubTeamSlugSchema, name: z.string().min(1) });
 const teamLevelSchema = z.enum(["member", "maintainer"]);
 const teamMemberSchema = accountSchema.extend({
-  role: teamLevelSchema,
-  inherited: z.boolean(),
+  role: teamLevelSchema.optional(),
+  inherited: z.boolean().optional(),
 });
+const knownInvitationRoles = new Set([
+  "direct_member",
+  "admin",
+  "billing_manager",
+  "hiring_manager",
+  "reinstate",
+]);
 const invitationSchema = z.object({
   id: idSchema,
   login: loginSchema.nullable(),
-  role: z.enum(["direct_member", "admin", "billing_manager", "hiring_manager", "reinstate"]),
+  role: z.string(),
 });
 const teamMembershipSchema = z.object({
   state: z.enum(["active", "pending"]),
   role: teamLevelSchema,
 });
 const orgMembershipSchema = teamMembershipSchema.extend({
-  role: z.enum(["member", "admin"]),
-  user: accountSchema,
+  role: z.enum(["member", "admin", "billing_manager"]),
+  user: accountSchema.nullable(),
   direct_membership: z.boolean().optional(),
   enterprise_teams_providing_indirect_membership: z.array(z.string()).optional(),
 });
@@ -117,20 +124,23 @@ export class GitHubDirectory {
 
   async teamMemberships(slug: string): Promise<ExternalMember[]> {
     const path = `${this.orgPath}/teams/${slug}`;
-    const members = (await this.directTeamMembers(slug)).map((user) => ({
-      account: account(user),
-      attrs: { level: user.role },
-    }));
+    const members = (await this.teamMembers(slug))
+      .filter((user) => user.inherited === false)
+      .map((user) => ({
+        account: account(user),
+        attrs: user.role === undefined ? {} : { level: user.role },
+      }));
     const pending = await this.pages(`${path}/invitations`, invitationSchema, "group_missing");
     const invites: ExternalMember[] = [];
     for (const invitation of pending) {
-      const membership = invitation.login
-        ? await this.optionalRead(
-            `${path}/memberships/${invitation.login}`,
-            teamMembershipSchema,
-            "account_missing",
-          )
-        : undefined;
+      const membership =
+        invitation.login && knownInvitationRoles.has(invitation.role)
+          ? await this.optionalRead(
+              `${path}/memberships/${invitation.login}`,
+              teamMembershipSchema,
+              "account_missing",
+            )
+          : undefined;
       invites.push(
         await this.pendingMember(
           invitation,
@@ -156,7 +166,7 @@ export class GitHubDirectory {
       orgMembershipSchema,
       "account_missing",
     );
-    if (membership) this.assertMembershipUser(membership, user);
+    if (membership?.user) this.assertMembershipUser(membership, user);
     return membership;
   }
 
@@ -168,8 +178,18 @@ export class GitHubDirectory {
     );
     if (membership?.state !== "active") return membership;
     try {
-      const direct = (await this.directTeamMembers(slug)).find((member) => member.id === user.id);
-      return direct ? { state: "active", role: direct.role } : undefined;
+      const member = (await this.teamMembers(slug)).find(
+        (entry) => entry.id === user.id && entry.inherited !== true,
+      );
+      if (!member) return undefined;
+      if (member.inherited === undefined) {
+        throw new ConnectorError(
+          "permanent",
+          "system_denied",
+          "GitHub did not report whether team membership is inherited",
+        );
+      }
+      return { state: "active", role: member.role ?? membership.role };
     } catch (error) {
       if (error instanceof ConnectorError && error.reason === "group_missing") return undefined;
       throw error;
@@ -206,16 +226,14 @@ export class GitHubDirectory {
   }
 
   private assertMembershipUser(membership: OrgMembership, user: GitHubAccount): void {
-    if (membership.user.id !== user.id) {
+    if (membership.user?.id !== user.id) {
       throw new ConnectorError("permanent", "system_denied", "GitHub returned an unexpected user");
     }
   }
 
-  private async directTeamMembers(slug: string) {
+  private teamMembers(slug: string) {
     const path = `${this.orgPath}/teams/${slug}/members`;
-    return (await this.pages(path, teamMemberSchema, "group_missing")).filter(
-      (user) => !user.inherited,
-    );
+    return this.pages(path, teamMemberSchema, "group_missing");
   }
 
   private async pendingMember(

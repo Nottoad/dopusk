@@ -120,9 +120,10 @@ export function createGitHubStub(now: () => number, failOnPage?: number) {
       return team.delete(user.id) ? new Response(null, { status: 204 }) : json({}, 404);
     const level = role(body);
     if (method !== "PUT" || level === undefined) return json({}, 422);
-    const state = org.get(user.id)?.state ?? "pending";
-    if (!org.has(user.id)) org.set(user.id, { state, role: "member" });
-    const next = { state, role: level };
+    const orgMember = org.get(user.id);
+    const state = orgMember?.state ?? "pending";
+    if (!orgMember) org.set(user.id, { state, role: "member" });
+    const next = { state, role: orgMember?.role === "admin" ? "maintainer" : level } as const;
     team.set(user.id, next);
     return json(next);
   }

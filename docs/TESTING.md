@@ -29,6 +29,7 @@ Goal — finish the MVP quickly rather than chase coverage. Test only what is ex
   - `api` has no connector secrets, route permissions match [API.md](API.md).
 - **Connectors.** Shared contract suite: against a fake connector; against Keycloak in testcontainers — one integration test covering group, membership, account; GitLab — against a stub. GitLab scope guards — test: on a live instance, a mistake is costly.
   - GitHub runs the shared contract suite against a stub. GitHub scope guards — test: out-of-scope reads, grants, and revocations make zero HTTP requests.
+  - GitHub membership behavior — test: owner team grants are idempotent, role mismatches for regular members are rejected, snapshots tolerate missing team metadata and unknown invitation roles, and organization mutations reject billing managers.
 - **Frontend.** Vitest — only for non-trivial logic (role-based navigation in the app shell) and for the browser mocks shipped in the static demo: every GET route answers each demo persona with data that passes the contract's zod schema. No visual snapshots, no axe, no per-page test suites.
 - **E2E.** Three Playwright scenarios in [`apps/web/e2e/`](../apps/web/e2e/):
   1. request → approval → grant;

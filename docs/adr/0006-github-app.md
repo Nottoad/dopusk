@@ -17,6 +17,8 @@ connection to a GitHub user and inherits that user's organization access.
    organization. Set the organization login and the app's client ID (or numeric
    app ID) in the connection. The worker discovers the installation for that
    organization and checks an explicitly configured installation ID against it.
+   The connection check verifies read access. Membership changes require a
+   separate write token.
    [Finding the installation ID](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/authenticating-as-a-github-app-installation)
 2. **Worker-only signing key.** Store the GitHub-generated RSA private key (PEM)
    in the installation's secret store and expose it to the worker through
@@ -31,20 +33,25 @@ connection to a GitHub user and inherits that user's organization access.
    include all teams or set it to an empty list to include none. Set `scope.org`
    to `false` to exclude the organization membership object while keeping the
    organization's account directory. The worker rejects member reads outside
-   this scope before obtaining an installation token. It records pending
-   invitations with the role GitHub confirms and uses the invitation ID in the
-   snapshot when the user ID is unavailable.
+   this scope before obtaining an installation token. When GitHub omits
+   `inherited`, the entry is excluded from the direct snapshot and membership
+   changes for that entry are rejected. Direct entries without a role and
+   invitations with unknown roles are recorded without a level. The invitation
+   ID is used in the snapshot when the user ID is unavailable.
    [Team member REST API](https://docs.github.com/en/rest/teams/members)
 4. **Scoped membership changes.** Teams use the same allowlist for reads and
-   writes. The connector grants team member and maintainer roles. If the person
-   is outside the organization, GitHub sends an organization invitation as part
-   of the team grant. Enable
+   writes. The connector grants team member and maintainer roles. GitHub gives
+   organization owners the team maintainer role, which also satisfies their
+   requests for team member. If the person is outside the organization, GitHub
+   sends an organization invitation as part of the team grant. Enable
    `scope.org: true` explicitly to grant or revoke direct organization membership
    and to offboard accounts from the organization. The organization role granted
    by dopusk is member. Organization removal revokes access to its teams, including
    teams outside the allowlist. Organization owners and configured
    `protectedAccounts` are protected from organization membership changes.
-   The connector removes pending invitations through the membership endpoints.
+   Billing managers are outside organization membership management.
+   Revocation targets the corresponding team or organization membership endpoint,
+   including for pending memberships.
    [Organization member REST API](https://docs.github.com/en/rest/orgs/members)
 5. **Retry transient errors.** GitHub rate limits, server errors and transport
    failures are retryable. The rate-limit error carries the wait based on
