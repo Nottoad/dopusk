@@ -160,6 +160,18 @@
         "typescript": "catalog:",
       },
     },
+    "packages/connector-github": {
+      "name": "@dopusk/connector-github",
+      "version": "0.0.0",
+      "dependencies": {
+        "@dopusk/connector-kit": "workspace:*",
+        "zod": "catalog:",
+      },
+      "devDependencies": {
+        "@types/bun": "catalog:",
+        "typescript": "catalog:",
+      },
+    },
     "packages/connector-gitlab": {
       "name": "@dopusk/connector-gitlab",
       "version": "0.0.0",
@@ -519,6 +531,8 @@
     "@dopusk/cli": ["@dopusk/cli@workspace:apps/cli"],
 
     "@dopusk/config": ["@dopusk/config@workspace:packages/config"],
+
+    "@dopusk/connector-github": ["@dopusk/connector-github@workspace:packages/connector-github"],
 
     "@dopusk/connector-gitlab": ["@dopusk/connector-gitlab@workspace:packages/connector-gitlab"],
 
