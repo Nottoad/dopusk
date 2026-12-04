@@ -9650,8 +9650,7 @@
                           "type": "string"
                         },
                         "canOpenCard": {
-                          "type": "boolean",
-                          "const": true
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -9703,8 +9702,7 @@
                           "type": "string"
                         },
                         "canOpenCard": {
-                          "type": "boolean",
-                          "const": true
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -11301,8 +11299,7 @@
                           "type": "string"
                         },
                         "canOpenCard": {
-                          "type": "boolean",
-                          "const": true
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -11354,8 +11351,7 @@
                           "type": "string"
                         },
                         "canOpenCard": {
-                          "type": "boolean",
-                          "const": true
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -12600,8 +12596,7 @@
                           "type": "string"
                         },
                         "canOpenCard": {
-                          "type": "boolean",
-                          "const": true
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -12653,8 +12648,7 @@
                           "type": "string"
                         },
                         "canOpenCard": {
-                          "type": "boolean",
-                          "const": true
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -14967,8 +14961,7 @@
                                 "type": "string"
                               },
                               "canOpenCard": {
-                                "type": "boolean",
-                                "const": true
+                                "type": "boolean"
                               }
                             },
                             "required": [
@@ -15020,8 +15013,7 @@
                                 "type": "string"
                               },
                               "canOpenCard": {
-                                "type": "boolean",
-                                "const": true
+                                "type": "boolean"
                               }
                             },
                             "required": [
@@ -15243,8 +15235,7 @@
                                 "type": "string"
                               },
                               "canOpenCard": {
-                                "type": "boolean",
-                                "const": true
+                                "type": "boolean"
                               }
                             },
                             "required": [
@@ -15296,8 +15287,7 @@
                                 "type": "string"
                               },
                               "canOpenCard": {
-                                "type": "boolean",
-                                "const": true
+                                "type": "boolean"
                               }
                             },
                             "required": [
@@ -15632,8 +15622,7 @@
                                     "type": "string"
                                   },
                                   "canOpenCard": {
-                                    "type": "boolean",
-                                    "const": true
+                                    "type": "boolean"
                                   }
                                 },
                                 "required": [
@@ -15685,8 +15674,7 @@
                                     "type": "string"
                                   },
                                   "canOpenCard": {
-                                    "type": "boolean",
-                                    "const": true
+                                    "type": "boolean"
                                   }
                                 },
                                 "required": [
@@ -17874,8 +17862,7 @@
                           "type": "string"
                         },
                         "canOpenCard": {
-                          "type": "boolean",
-                          "const": true
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -17927,8 +17914,7 @@
                           "type": "string"
                         },
                         "canOpenCard": {
-                          "type": "boolean",
-                          "const": true
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -19197,8 +19183,7 @@
                           "type": "string"
                         },
                         "canOpenCard": {
-                          "type": "boolean",
-                          "const": true
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -19250,8 +19235,7 @@
                           "type": "string"
                         },
                         "canOpenCard": {
-                          "type": "boolean",
-                          "const": true
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -23167,8 +23151,7 @@
                           "type": "string"
                         },
                         "canOpenCard": {
-                          "type": "boolean",
-                          "const": true
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -23220,8 +23203,7 @@
                           "type": "string"
                         },
                         "canOpenCard": {
-                          "type": "boolean",
-                          "const": true
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -24963,8 +24945,7 @@
                           "type": "string"
                         },
                         "canOpenCard": {
-                          "type": "boolean",
-                          "const": true
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -25016,8 +24997,7 @@
                           "type": "string"
                         },
                         "canOpenCard": {
-                          "type": "boolean",
-                          "const": true
+                          "type": "boolean"
                         }
                       },
                       "required": [

@@ -1,7 +1,7 @@
 import type { EffectiveSettingsResponse, MeResponse } from "@dopusk/contract";
 
 export type EntityTarget =
-  | { kind: "person"; id?: number; canOpenCard?: true }
+  | { kind: "person"; id?: number; canOpenCard?: boolean }
   | { kind: "resource"; id?: number; admin?: boolean }
   | { kind: "system"; code?: string }
   | { kind: "request"; id?: number; isParticipant?: boolean };

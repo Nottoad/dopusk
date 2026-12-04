@@ -190,7 +190,7 @@ const onboardingAccountStepSchema = z.object({
 export type OnboardingAccountStep = z.infer<typeof onboardingAccountStepSchema>;
 
 const requestPartySchema = personSummarySchema.extend({
-  canOpenCard: z.literal(true).optional(),
+  canOpenCard: z.boolean().optional(),
 });
 
 export const requestDetailSchema = z.object({

@@ -31,7 +31,6 @@ import { loadOffboardingProgress } from "../offboarding";
 import { isDelegatedAgent, toCaller } from "../requests/common";
 import { canReadRequest } from "../requests/read";
 import { getSettings } from "../settings";
-import { hasRequestApprovalStep, personCardsArePublic } from "./card-visibility";
 
 type PeopleDb = DopuskDatabase | Transaction<DB>;
 
@@ -749,8 +748,7 @@ export async function getPersonCard(
   id: number,
   options: PersonCardOptions = {},
 ): Promise<PersonCard> {
-  const delegated = isDelegatedAgent(actor);
-  const caller = delegated ? toCaller(actor) : callerOf(actor);
+  const caller = isDelegatedAgent(actor) ? toCaller(actor) : callerOf(actor);
   const person = await db
     .selectFrom("person")
     .selectAll()
@@ -763,20 +761,6 @@ export async function getPersonCard(
   const isSelf = caller.personId !== null && caller.personId === Number(person.id);
   const isAdmin = caller.isAdmin;
   const settings = await getSettings(db);
-
-  // Delegated grant reads enforce access visibility without opening a panel card.
-  if (
-    !delegated &&
-    !isSelf &&
-    !isAdmin &&
-    !personCardsArePublic(settings) &&
-    (caller.personId === null ||
-      !(await hasRequestApprovalStep(db, caller.personId, { personId: person.id }, options.clock)))
-  ) {
-    throw new AppError("forbidden", "Person card is hidden by the visibility settings", {
-      reason: "visibility",
-    });
-  }
 
   const callerIsOwner =
     !isSelf && !isAdmin && settings.accessVisibility === "owners_admins" && caller.personId !== null

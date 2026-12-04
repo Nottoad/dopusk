@@ -118,6 +118,7 @@ describe("the request history on a person card follows the request visibility se
         .executeTakeFirstOrThrow();
       entitlement[code] = row.id;
     }
+    // The owner of `shared` decides its standard items, so they take part in the request for it.
     await db
       .insertInto("entitlement_owner")
       .values({ entitlement_id: entitlement.shared as string, person_id: String(owner.personId) })
@@ -165,15 +166,6 @@ describe("the request history on a person card follows the request visibility se
         .executeTakeFirstOrThrow();
     const sharedItem = await itemOf(byAuthor.id, "shared");
     const revokedItem = await itemOf(byAuthor.id, "revoked");
-    await db
-      .insertInto("approval")
-      .values({
-        request_item_id: sharedItem.id,
-        approver_id: String(owner.personId),
-        decision: "approved",
-        decided_at: clock.now(),
-      })
-      .execute();
     // Authored by the holder, and no owner decides its entitlements: others cannot read this request.
     const ownItem = await itemOf(own.id, "own");
     const ownRevokedItem = await itemOf(own.id, "own_revoked");
@@ -213,7 +205,7 @@ describe("the request history on a person card follows the request visibility se
     await testDb?.stop();
   }, 60_000);
 
-  it("shows an approver the requests they take part in and the grants those requests made", async () => {
+  it("shows a participant the requests they take part in and the grants those requests made", async () => {
     await setRequestVisibility("participants");
     const { byAuthor } = ids;
     const theirs = {
@@ -227,14 +219,15 @@ describe("the request history on a person card follows the request visibility se
       ].sort(),
     };
 
+    // The author of the request, and the owner who decides its item, are both participants.
+    // The holder's own request, with its grant and revocation, is not theirs to read.
+    expect(await historyOf(author)).toEqual(theirs);
     expect(await historyOf(owner)).toEqual(theirs);
   });
 
-  it("denies the private card to an unrelated person and a requester who never approved", async () => {
+  it("keeps the history of someone else's requests hidden from a stranger", async () => {
     await setRequestVisibility("participants");
-    for (const caller of [stranger, author]) {
-      await expect(historyOf(caller)).rejects.toMatchObject({ code: "forbidden" });
-    }
+    expect(await historyOf(stranger)).toEqual({ visible: false, entries: [] });
   });
 
   it("shows the whole history to the person themselves and to an admin", async () => {

@@ -53,6 +53,7 @@ import {
   notifyItemRejected,
   notifyStep2AwaitingApproval,
 } from "./notifications";
+import { canOpenCard } from "./person-links";
 import {
   type ApprovalDb,
   approversOf,
@@ -231,13 +232,15 @@ async function assertOwnerOrAdmin(db: ApprovalDb, caller: Caller): Promise<void>
   }
 }
 
-function toQueueItem(
+async function toQueueItem(
   row: {
     item_id: string;
     request_id: string;
     request_kind: string;
     request_created_at: Date;
     justification: string;
+    author_id: string;
+    beneficiary_id: string;
     kind: string;
     grant_id: string | null;
     requested_until: Date | null;
@@ -256,18 +259,20 @@ function toQueueItem(
   beneficiary: PersonSummaryRow,
   step: 1 | 2,
   stepsTotal: 1 | 2,
-  callerPersonId: number,
-): ApprovalQueueItem {
-  const isOwn = author.id === String(callerPersonId) || beneficiary.id === String(callerPersonId);
-  const cardLink = isOwn ? {} : { canOpenCard: true as const };
+  caller: Caller,
+  settings: AdminSettings,
+  hasApprovalStep: boolean,
+): Promise<ApprovalQueueItem> {
+  const pid = String(caller.personId);
+  const hasCardLink = await canOpenCard(settings, caller, row, () => hasApprovalStep);
   return {
     itemId: Number(row.item_id),
     requestId: Number(row.request_id),
     requestKind: row.request_kind as RequestKind,
     requestCreatedAt: row.request_created_at.toISOString(),
     justification: row.justification,
-    author: { ...toPersonSummary(author), ...cardLink },
-    beneficiary: { ...toPersonSummary(beneficiary), ...cardLink },
+    author: { ...toPersonSummary(author), canOpenCard: hasCardLink },
+    beneficiary: { ...toPersonSummary(beneficiary), canOpenCard: hasCardLink },
     entitlement: {
       id: Number(row.entitlement_id),
       code: row.entitlement_code,
@@ -289,7 +294,7 @@ function toQueueItem(
     ...(row.level !== null ? { level: row.level } : {}),
     step,
     stepsTotal,
-    isOwn,
+    isOwn: row.author_id === pid || row.beneficiary_id === pid,
   };
 }
 
@@ -414,27 +419,40 @@ export async function listPendingApprovals(
       // Shrinking stepsTotal after step 1 leaves a pending item without a regular step; surface it in admin noApprover[].
       if (caller.isAdmin && resolution.approvers?.noApprover) {
         noApproverAll.push(
-          toQueueItem(row, author, beneficiary, 2, resolution.stepsTotal, caller.personId),
+          await toQueueItem(
+            row,
+            author,
+            beneficiary,
+            2,
+            resolution.stepsTotal,
+            caller,
+            settings,
+            false,
+          ),
         );
       }
       continue;
     }
 
-    const queueItem = toQueueItem(
+    const isEligible = resolution.eligiblePersonIds.includes(caller.personId);
+    if (!isEligible && !(caller.isAdmin && resolution.approvers?.noApprover)) continue;
+    const queueItem = await toQueueItem(
       row,
       author,
       beneficiary,
       resolution.step,
       resolution.stepsTotal,
-      caller.personId,
+      caller,
+      settings,
+      isEligible,
     );
-    if (resolution.eligiblePersonIds.includes(caller.personId)) {
+    if (isEligible) {
       eligibleAll.push({
         queueItem,
         createdAt: row.request_created_at,
         itemId: row.item_id,
       });
-    } else if (caller.isAdmin && resolution.approvers?.noApprover) {
+    } else {
       noApproverAll.push(queueItem);
     }
   }
@@ -538,21 +556,23 @@ export async function listDecidedApprovals(
   ]);
   const personById = new Map(persons.map((person) => [person.id, person]));
 
-  const items: DecidedApprovalItem[] = page.map((row) => {
-    const author = personById.get(row.author_id);
-    const beneficiary = personById.get(row.beneficiary_id);
-    if (!author || !beneficiary) {
-      throw new AppError("internal", "Request participants not found");
-    }
-    const stepsTotal = stepsTotalOf(row, settings);
-    const step: 1 | 2 = row.step === 2 ? 2 : 1;
-    return {
-      item: toQueueItem(row, author, beneficiary, step, stepsTotal, caller.personId),
-      decision: row.decision === "rejected" ? "rejected" : "approved",
-      ...(row.comment !== null ? { comment: row.comment } : {}),
-      decidedAt: row.decided_at.toISOString(),
-    };
-  });
+  const items: DecidedApprovalItem[] = await Promise.all(
+    page.map(async (row) => {
+      const author = personById.get(row.author_id);
+      const beneficiary = personById.get(row.beneficiary_id);
+      if (!author || !beneficiary) {
+        throw new AppError("internal", "Request participants not found");
+      }
+      const stepsTotal = stepsTotalOf(row, settings);
+      const step: 1 | 2 = row.step === 2 ? 2 : 1;
+      return {
+        item: await toQueueItem(row, author, beneficiary, step, stepsTotal, caller, settings, true),
+        decision: row.decision === "rejected" ? "rejected" : "approved",
+        ...(row.comment !== null ? { comment: row.comment } : {}),
+        decidedAt: row.decided_at.toISOString(),
+      };
+    }),
+  );
 
   const last = page[page.length - 1];
   return {

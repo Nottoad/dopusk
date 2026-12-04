@@ -605,7 +605,7 @@ describe("People directory, person cards and access holders API", () => {
     expect(invalidCursor.status).toBe(422);
   });
 
-  it("applies access and history visibility to accessible person cards", async () => {
+  it("enforces independent accessVisibility and requestVisibility on person cards and self always sees own", async () => {
     await setVisibility({ accessVisibility: "all", requestVisibility: "all" });
 
     // Default settings: regular user sees Alice's active grants & history, no admin fields
@@ -657,35 +657,47 @@ describe("People directory, person cards and access holders API", () => {
       },
     ]);
 
+    // Independence: accessVisibility = all, requestVisibility = participants -> Bob sees grants but NOT history
     await setVisibility({ accessVisibility: "all", requestVisibility: "participants" });
-    expect((await call("GET", `/api/people/${people.alice}`, "bob")).status).toBe(403);
-    const asApproverWithPublicAccess = personCardSchema.parse(
-      (await call("GET", `/api/people/${people.alice}`, "sysowner")).body,
+    const accessYesHistoryNo = personCardSchema.parse(
+      (await call("GET", `/api/people/${people.alice}`, "bob")).body,
     );
-    expect(asApproverWithPublicAccess.accessVisible).toBe(true);
-    expect(asApproverWithPublicAccess.grants).toHaveLength(2);
-    expect(asApproverWithPublicAccess.historyVisible).toBe(true);
-    expect(asApproverWithPublicAccess.history.length).toBeLessThan(
-      aliceAsBobDefault.history.length,
-    );
+    expect(accessYesHistoryNo.accessVisible).toBe(true);
+    expect(accessYesHistoryNo.grants).toHaveLength(2);
+    expect(accessYesHistoryNo.historyVisible).toBe(false);
+    expect(accessYesHistoryNo.history).toEqual([]);
 
+    // Independence: accessVisibility = admins, requestVisibility = all -> Bob sees history but NOT grants
     await setVisibility({ accessVisibility: "admins", requestVisibility: "all" });
     const accessNoHistoryYes = personCardSchema.parse(
-      (await call("GET", `/api/people/${people.alice}`, "sysowner")).body,
+      (await call("GET", `/api/people/${people.alice}`, "bob")).body,
     );
     expect(accessNoHistoryYes.accessVisible).toBe(false);
     expect(accessNoHistoryYes.grants).toEqual([]);
     expect(accessNoHistoryYes.historyVisible).toBe(true);
     expect(accessNoHistoryYes.history.length).toBeGreaterThan(0);
 
+    // owners_admins: entowner sees only gl-core grant on Alice; sysowner sees only kc-ops grant on Alice; Bob sees none
     await setVisibility({ accessVisibility: "owners_admins", requestVisibility: "participants" });
-    expect((await call("GET", `/api/people/${people.alice}`, "entowner")).status).toBe(403);
+    const asEntOwner = personCardSchema.parse(
+      (await call("GET", `/api/people/${people.alice}`, "entowner")).body,
+    );
+    expect(asEntOwner.accessVisible).toBe(true);
+    expect(asEntOwner.grants.map((g) => g.entitlement.code)).toEqual(["gl-core"]);
+    expect(asEntOwner.historyVisible).toBe(false);
+    expect(asEntOwner.history).toEqual([]);
 
     const asSysOwner = personCardSchema.parse(
       (await call("GET", `/api/people/${people.alice}`, "sysowner")).body,
     );
     expect(asSysOwner.accessVisible).toBe(true);
     expect(asSysOwner.grants.map((g) => g.entitlement.code)).toEqual(["kc-ops"]);
+
+    const asRegular = personCardSchema.parse(
+      (await call("GET", `/api/people/${people.alice}`, "bob")).body,
+    );
+    expect(asRegular.accessVisible).toBe(false);
+    expect(asRegular.grants).toEqual([]);
 
     // Strictest settings (admins + participants): Alice ALWAYS sees her own grants & history, but NOT admin-only fields
     await setVisibility({ accessVisibility: "admins", requestVisibility: "participants" });

@@ -14,6 +14,8 @@ import type {
 import { DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT, requestItemKindSchema } from "@dopusk/contract";
 import { type RawBuilder, sql } from "kysely";
 import type { Actor } from "../actor";
+import { canOpenCard } from "../approvals/person-links";
+import { resolveApproversForItems } from "../approvals/pool";
 import {
   bestCoverage,
   coversLevel,
@@ -24,7 +26,6 @@ import { asApprovalClass, asApprovals } from "../catalog/service";
 import type { Clock } from "../clock";
 import { AppError } from "../errors";
 import { resolveOnboardingAccountStep } from "../onboarding/status";
-import { hasRequestApprovalStep, personCardsArePublic } from "../people/card-visibility";
 import { getSettings } from "../settings";
 import {
   type Caller,
@@ -215,14 +216,22 @@ export async function buildRequestDetail(
       ? undefined
       : await resolveOnboardingAccountStep(db, request, identitySystemCode);
   const isAuthor = author.id === String(caller.personId);
-  const canOpenCard =
-    !isAuthor &&
-    beneficiary.id !== String(caller.personId) &&
-    !caller.isAdmin &&
-    !personCardsArePublic(settings) &&
-    (await hasRequestApprovalStep(db, caller.personId, { requestId: request.id }));
-  const cardLink = canOpenCard ? { canOpenCard: true as const } : {};
   const isOpen = request.closed_at === null;
+  const hasCardLink = await canOpenCard(settings, caller, request, async () => {
+    if (approvals.some(({ id }) => id === String(caller.personId))) return true;
+    if (!isOpen) return false;
+
+    const pendingIds = itemRows
+      .filter(({ status }) => status === "pending")
+      .map(({ id }) => Number(id));
+    const pools = await resolveApproversForItems(db, pendingIds, {
+      clock: now === undefined ? undefined : { now: () => now },
+    });
+    return [...pools.values()].some(
+      ({ step, eligiblePersonIds }) =>
+        step !== undefined && eligiblePersonIds.includes(caller.personId),
+    );
+  });
   const approvalsByItem = new Map<string, ApprovalRow[]>();
   for (const approval of approvals) {
     const list = approvalsByItem.get(approval.request_item_id) ?? [];
@@ -264,8 +273,8 @@ export async function buildRequestDetail(
   return {
     id: Number(request.id),
     kind: request.kind as RequestKind,
-    author: { ...toPersonSummary(author), ...cardLink },
-    beneficiary: { ...toPersonSummary(beneficiary), ...cardLink },
+    author: { ...toPersonSummary(author), canOpenCard: hasCardLink },
+    beneficiary: { ...toPersonSummary(beneficiary), canOpenCard: hasCardLink },
     justification: request.justification,
     status: request.status as RequestStatus,
     createdAt: request.created_at.toISOString(),
@@ -339,11 +348,7 @@ export async function canReadRequest(
   if ((await getSettings(db)).requestVisibility === "all") {
     return true;
   }
-  return (
-    (await isItemApprover(db, request.id, caller.personId)) ||
-    (request.closed_at === null &&
-      (await hasRequestApprovalStep(db, caller.personId, { requestId: request.id })))
-  );
+  return isItemApprover(db, request.id, caller.personId);
 }
 
 export async function assertCanReadRequest(

@@ -4,7 +4,6 @@ export type RouteAccess =
   | "public"
   | "authenticated"
   | "visibility"
-  | "person_visibility"
   | "request_visibility"
   | "owner_or_admin"
   | "admin"
@@ -348,8 +347,8 @@ export const ROUTES = {
   "people.get": {
     method: "GET",
     path: "/api/people/:id",
-    access: "person_visibility",
-    caller: "person card visibility (self and admin always)",
+    access: "authenticated",
+    caller: "all (grants/history per visibility settings; self and admin always)",
   },
   "onboarding.create": {
     method: "POST",

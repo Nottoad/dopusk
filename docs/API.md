@@ -107,6 +107,8 @@ For GitLab, a catalog `externalRef` includes the canonical `object`, a default `
 | GET | `/api/approvals/decided` | owner, admin | decided by me: `{ item, decision, comment, decidedAt }` |
 | POST | `/api/request-items/:id/decision` | current step approver (not author, not beneficiary, not prior step) | `{ decision: approved|rejected, comment? }` (`comment` required on rejection) → item, `step` |
 
+When either visibility setting is restricted, request detail and approval rows carry `canOpenCard: true` on `author` and `beneficiary` for a non-admin caller who can decide a current step of that request or has already decided one manually. Automatic owner approval leaves the names subject to the standard link rules. Signed-in callers can read `GET /api/people/:id`, with grants and history filtered by their respective visibility settings.
+
 When `settings.approvals.autoApproveOwnerRequests` is enabled, `POST /api/requests` records step 1 as approved for each standard access item that the signed-in requester owns directly or through its system and requests for another person. One-step items enter provisioning in the same transaction. Two-step items remain pending for a different approver. The `request_item.decided` audit event has a system actor and `details.reason: owner_request_auto_approved`. Privileged items, requests for oneself, and delegated agent requests use the regular approval rules.
 
 Catalog items for systems with access levels include `levels` in ascending privilege order and `defaultLevel`. An omitted request item level uses the default. With `externalRef.maxLevel` configured, the range runs from the lowest supported level through that maximum. Without a maximum, the default is the only allowed level. A level outside the range, or one supplied for a system without levels, returns `422 validation` with `level_not_allowed` at `items.<index>.level`. Onboarding uses the same item input. Final approval stores the selected level on the grant.
@@ -156,7 +158,7 @@ For browser delivery, `deviceName` is 1–64 characters after trimming. `deviceP
 |---|---|---|---|
 | GET | `/api/people` | all | `?q=&status=&kind=&email=` → `{ id, login, fullName, kind, status, title?, team? }`; admin also receives `email` |
 | PATCH | `/api/admin/people/:id` | admin | `{ title?, team?, fullName? }` → person |
-| GET | `/api/people/:id` | person card visibility (self and admin always) | person card: profile, owned resources; active and revoking grants with `level?`, expiry and `lastRevokeError?`; history (requests, grants, revocations — who, when, approved by; under `participants`, a caller sees only requests where they are a participant plus related grants and revocations, or `historyVisible: false` if none); admin also sees auth user, target system accounts, and offboarding progress, whose grant rows include an optional `entitlementId` for the catalog resource |
+| GET | `/api/people/:id` | all (grants/history per visibility settings; self and admin always) | person card: profile, owned resources; active and revoking grants with `level?`, expiry and `lastRevokeError?`; history (requests, grants, revocations — who, when, approved by; under `participants`, a caller sees only requests where they are a participant plus related grants and revocations, or `historyVisible: false` if none); admin also sees auth user, target system accounts, and offboarding progress, whose grant rows include an optional `entitlementId` for the catalog resource |
 | POST | `/api/onboarding` | admin | `{ login, fullName, email, kind: employee|guest, justification, items[] (≥ 1) }` → request |
 | GET | `/api/onboarding/check` | admin | `?login=&email=` → `{ takenInDopusk, takenInSnapshot, snapshotAt, snapshotMissing }` |
 | POST | `/api/onboarding/:requestId/retry-account` | admin | retry `ensure_account` → `202 { taskId }` |
@@ -164,8 +166,6 @@ For browser delivery, `deviceName` is 1–64 characters after trimming. `deviceP
 | POST | `/api/people/:id/reactivate` | admin (not self) | Reactivate a disabled person, unblock sign-in and restore disabled accounts → `{ personId, login, previousStatus, userUnblocked, accountsReenabled }`; other statuses → `conflict` |
 | POST | `/api/people/:id/offboard` | admin (not self, not last admin) | `{ justification }` → `offboarding` request |
 | POST | `/api/people/:id/offboard/retry` | admin | retry failed `disable_account` and revocations → `202 { tasks: taskId[] }` |
-
-Person cards are public to signed-in callers when both visibility settings are `all`. Otherwise, besides self and admin, a caller can open another person's card if they are eligible for a current step or decided a step of a request from or for that person. Request detail and approval rows can carry `canOpenCard: true` on `author` and `beneficiary` for that caller. A denied card returns `403 forbidden` with `details.reason: visibility`. Grants and history on an accessible card still follow their respective visibility settings.
 
 ## Users and roles
 
