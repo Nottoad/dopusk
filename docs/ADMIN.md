@@ -406,14 +406,21 @@ configured endpoints. The check reports missing or read-only endpoints and
 a mismatch between the agent and worker releases. The agent provides peer
 management and local restore commands.
 
-This release issues WireGuard and AmneziaWG profiles by email. The worker
-configures the peer and sends the profile and QR code to the holder's email
-address. The VPN devices API supports listing and revoking devices and
-requesting another profile by email. OpenVPN gateway support, `dopusk vpn-ca init`,
-OpenVPN profile issuance, and browser download (DL2–DL4) are planned.
+The worker configures WireGuard and AmneziaWG peers and can send a profile
+and QR code to the holder's email address. The VPN devices API lists and
+revokes devices and accepts orders for another profile by email. A signed-in
+holder can also order a profile with the tab's public keys and claim its
+sealed remainder once with `Cache-Control: no-store`. The worker queues a
+notice to the holder when it creates the device, deletes expired pickups, and
+revokes stale unclaimed devices. Use the worker and agent from this release.
+The agent requires `preservePublicKeys` in tunnel updates to retain any
+already installed peers for in-progress reservations.
+
+The panel for browser downloads and QR display (DL4), OpenVPN gateway
+support, `dopusk vpn-ca init`, and OpenVPN issuance remain planned.
 [VPN devices API](API.md#vpn-devices) ·
 [OpenVPN CA adoption](adr/0009-vpn-module.md#7-openvpn-pki-revocation-and-one-restart-migration)
-· [Profile delivery](adr/0009-vpn-module.md#5-profile-delivery-by-email-and-planned-browser-download)
+· [Profile delivery](adr/0009-vpn-module.md#5-profile-delivery-by-email-and-browser-download)
 
 ## Rotating connector secrets
 
