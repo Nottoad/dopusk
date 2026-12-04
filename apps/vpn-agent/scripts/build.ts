@@ -37,17 +37,18 @@ export function resolveReleaseVersion(explicitVersion: string | undefined, gitCw
     .map((tag) => RELEASE_VERSION_RE.exec(tag)?.[1])
     .filter((value): value is string => value !== undefined);
 
-  if (releaseVersions.length === 1 && releaseVersions[0]) {
-    return releaseVersions[0];
-  }
   if (releaseVersions.length > 1) {
     throw new Error(
       `Multiple release tags point to HEAD (${releaseVersions.join(", ")}). Pass --version <YYYY.M.MICRO> or DOPUSK_VERSION=<YYYY.M.MICRO>.`,
     );
   }
-  throw new Error(
-    "No release tag (vYYYY.M.MICRO) points to HEAD. Check out a release tag or pass --version <YYYY.M.MICRO> (or DOPUSK_VERSION=<YYYY.M.MICRO>).",
-  );
+  const [releaseVersion] = releaseVersions;
+  if (!releaseVersion) {
+    throw new Error(
+      "No release tag (vYYYY.M.MICRO) points to HEAD. Check out a release tag or pass --version <YYYY.M.MICRO> (or DOPUSK_VERSION=<YYYY.M.MICRO>).",
+    );
+  }
+  return releaseVersion;
 }
 
 export function buildAgent(
