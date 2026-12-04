@@ -1310,7 +1310,7 @@ export function PersonCardView({ personId, tab, onTabChange }: PersonCardViewPro
             !isAdmin ? (
               <NoAccessState requiredAccess="admin" />
             ) : (
-              <PersonAccountsPanel card={card} me={meQuery.data} />
+              <PersonAccountsPanel key={person.id} card={card} me={meQuery.data} />
             )
           ) : null}
 

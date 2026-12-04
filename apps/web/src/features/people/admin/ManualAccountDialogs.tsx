@@ -25,31 +25,32 @@ export function LinkAccountDialog({
   const queryClient = useQueryClient();
   const systems = useQuery(adminSystemsQueryOptions());
   const lookup = useMutation({ mutationFn: lookupExternalAccounts });
+  const match = lookup.data?.items[0];
   const link = useMutation({
-    mutationFn: (id: number) => linkManualExternalAccount(id, person.id),
+    mutationFn: (account: { id: number; login: string }) =>
+      linkManualExternalAccount(account.id, person.id),
+    onSuccess: async (_, account) => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: peopleKeys.detail(person.id) }),
+        queryClient.invalidateQueries({ queryKey: driftKeys.all }),
+      ]);
+      onClose();
+      toast.showSuccess(
+        t("people.accounts.linked", { login: account.login, person: person.fullName }),
+      );
+    },
   });
   const [system, setSystem] = useState("");
   const [login, setLogin] = useState("");
-  const match = lookup.data?.items[0];
   const busy = lookup.isPending || link.isPending;
   const error = link.error ?? lookup.error ?? systems.error;
 
-  async function submit() {
-    if (!match) {
+  function submit() {
+    if (match) {
+      link.mutate(match);
+    } else {
       lookup.mutate({ system, login: login.trim() });
-      return;
     }
-    try {
-      await link.mutateAsync(match.id);
-    } catch {
-      return;
-    }
-    await Promise.all([
-      queryClient.invalidateQueries({ queryKey: peopleKeys.detail(person.id) }),
-      queryClient.invalidateQueries({ queryKey: driftKeys.all }),
-    ]);
-    onClose();
-    toast.showSuccess(t("people.accounts.linked", { login: match.login, person: person.fullName }));
   }
 
   return (
@@ -65,7 +66,7 @@ export function LinkAccountDialog({
         className="col gap-ui-16"
         onSubmit={(event) => {
           event.preventDefault();
-          if (system && login.trim() && !busy) void submit();
+          if (system && login.trim() && !busy) submit();
         }}
       >
         <SelectField

@@ -112,8 +112,7 @@ export const people = {
   "people.accounts.linking": "Linking account…",
   "people.accounts.linked": "Linked {login} to {person}",
   "people.accounts.unlink": "Unlink account",
-  "people.accounts.unlinkDescription":
-    "Remove the link between {login} in {system} and {person}? Existing grants stay in place.",
+  "people.accounts.unlinkDescription": "Remove the link between {login} in {system} and {person}?",
   "people.accounts.unlinking": "Unlinking account…",
   "people.accounts.unlinked": "Account unlinked",
   "people.accountsEmptyTitle": "No accounts",

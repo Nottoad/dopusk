@@ -116,7 +116,7 @@ export const people = {
   "people.accounts.linked": "Учётная запись {login} привязана к\u00a0человеку «{person}»",
   "people.accounts.unlink": "Отвязать учётную запись",
   "people.accounts.unlinkDescription":
-    "Отвязать учётную запись {login} в\u00a0системе {system} от\u00a0человека «{person}»? Действующие доступы сохранятся.",
+    "Отвязать учётную запись {login} в\u00a0системе {system} от\u00a0человека «{person}»?",
   "people.accounts.unlinking": "Снятие привязки…",
   "people.accounts.unlinked": "Учётная запись отвязана",
   "people.accountsEmptyTitle": "Учётных записей нет",

@@ -1227,6 +1227,27 @@ export function createContractMocks(options: ContractMockOptions = {}): Contract
       },
     ),
 
+    "adminExternalAccounts.lookup": http.get(url("adminExternalAccounts.lookup"), () => {
+      const err = maybeScenarioError("adminExternalAccounts.lookup");
+      if (err) return err;
+      return HttpResponse.json({ items: [] });
+    }),
+
+    "adminExternalAccounts.link": http.post(url("adminExternalAccounts.link"), ({ params }) => {
+      const err = maybeScenarioError("adminExternalAccounts.link");
+      if (err) return err;
+      return HttpResponse.json({ id: parsePositiveParam(params.id, 301) });
+    }),
+
+    "adminExternalAccounts.unlink": http.delete(
+      url("adminExternalAccounts.unlink"),
+      ({ params }) => {
+        const err = maybeScenarioError("adminExternalAccounts.unlink");
+        if (err) return err;
+        return HttpResponse.json({ id: parsePositiveParam(params.id, 301) });
+      },
+    ),
+
     "settings.effective": http.get(url("settings.effective"), () => {
       const err = maybeScenarioError("settings.effective");
       if (err) return err;
