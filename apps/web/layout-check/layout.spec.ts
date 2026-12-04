@@ -47,7 +47,7 @@ async function measureLayout(page: Page) {
     const pixels = (value: string) => Number.parseFloat(value) || 0;
     const result: string[] = [];
     const root = document.documentElement;
-    if (root.scrollWidth > root.clientWidth + tolerance) {
+    if (root.scrollWidth > root.clientWidth) {
       result.push(`Page is ${root.scrollWidth}px wide in a ${root.clientWidth}px viewport`);
     }
 
@@ -83,7 +83,7 @@ async function measureLayout(page: Page) {
           const cell = row.cells[header.cellIndex];
           const action = cell?.querySelector("button, a");
           const actionBounds = action?.getBoundingClientRect();
-          if (!cell?.classList.contains("act") || !actionBounds?.width) continue;
+          if (!actionBounds?.width) continue;
           const difference = Math.abs(headerStart - actionBounds.left);
           if (difference > tolerance) {
             result.push(

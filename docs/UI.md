@@ -102,7 +102,7 @@ Define new fixed lengths in `tokens.css` when the existing scale has no suitable
 
 ## 4. Components (`@dopusk/ui`)
 
-The [demo layout check](../apps/web/layout-check/) opens each panel route in the MSW-backed demo at 360 and 1280 px, and also checks Settings at 768 px. It measures visible text against the card content box with 1 px tolerance and checks the document width. Run `bun run --cwd apps/web build --mode demo` followed by `bun run --cwd apps/web playwright test --config layout-check/playwright.config.ts`. CI runs the same check in the pinned Playwright container.
+The [demo layout check](../apps/web/layout-check/) opens each panel route in the MSW-backed demo at 360 and 1280 px, and also checks Settings at 768 px. It measures visible text against the card content box with 1 px tolerance, checks that action headers align with their buttons, and checks for horizontal document overflow. Add each new demo panel route to the route list with a mock record for detail pages. Run `bun run --cwd apps/web build --mode demo` followed by `bun run --cwd apps/web playwright test --config layout-check/playwright.config.ts`. CI runs the same check in the pinned Playwright container.
 
 Use the exported components from [`packages/ui/src/index.ts`](../packages/ui/src/index.ts) instead of hand-rolled markup; see `/__kit` for live examples of every state.
 

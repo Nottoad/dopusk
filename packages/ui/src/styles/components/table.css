@@ -8,7 +8,7 @@
 
   .tbl th {
     height: var(--size-36);
-    padding: 0 var(--size-12);
+    padding: 0 var(--table-cell-padding, var(--size-12));
     text-align: left;
     font-size: var(--size-12);
     line-height: var(--size-16);
@@ -20,7 +20,7 @@
 
   .tbl td {
     height: var(--size-44);
-    padding: 0 var(--size-12);
+    padding: 0 var(--table-cell-padding, var(--size-12));
     border-top: var(--line-thin) solid var(--line);
   }
 
@@ -78,8 +78,9 @@
     font-variant-numeric: tabular-nums;
   }
 
-  .tbl th.act {
-    text-align: right;
+  .tbl th.act,
+  .tbl td.act {
+    text-align: start;
   }
 
   .tbl td.act {
@@ -89,7 +90,7 @@
   .tbl td.act > span {
     display: flex;
     align-items: center;
-    justify-content: flex-end;
+    justify-content: flex-start;
     gap: var(--size-4);
   }
 
@@ -197,9 +198,8 @@
       display: block;
     }
 
-    .tbl:has(.tbl-meta) th,
-    .tbl:has(.tbl-meta) td {
-      padding-inline: var(--size-8);
+    .tbl:has(.tbl-meta) {
+      --table-cell-padding: var(--size-8);
     }
   }
 
@@ -228,9 +228,8 @@
       display: block;
     }
 
-    .tbl:not(:has(.tbl-meta)) th,
-    .tbl:not(:has(.tbl-meta)) td {
-      padding-inline: var(--size-8);
+    .tbl:not(:has(.tbl-meta)) {
+      --table-cell-padding: var(--size-8);
     }
   }
 
@@ -314,7 +313,6 @@
     }
 
     .tbl td.act > span {
-      justify-content: flex-start;
       gap: var(--size-8);
     }
 
