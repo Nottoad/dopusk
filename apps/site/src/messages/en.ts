@@ -12,6 +12,7 @@ export const en = {
       "Keycloak and GitLab access lifecycle: access requests and approvals, automatic grant, expiry revocation, drift reconciliation and append-only audit log.",
   },
   skip: "Skip to content",
+  theme: { label: "Theme", system: "System theme", light: "Light theme", dark: "Dark theme" },
   nav: {
     label: "Sections",
     screens: "Panel",

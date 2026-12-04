@@ -171,6 +171,10 @@ notify:
       security: {{ $smtp.security | quote }}
       {{- if $smtp.user }}
       user: {{ $smtp.user | quote }}
+      {{- else if $smtp.userEnv }}
+      userEnv: {{ $smtp.userEnv | quote }}
+      {{- end }}
+      {{- if or $smtp.user $smtp.userEnv }}
       passwordEnv: {{ .Values.secrets.worker.smtp.envName | quote }}
       {{- end }}
   {{- end }}

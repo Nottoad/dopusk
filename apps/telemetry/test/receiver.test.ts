@@ -96,7 +96,7 @@ test("rejects malformed or out-of-contract reports without writing rows", async 
 });
 
 test("checks path, method, content type, length, and the 4096-byte boundary", async () => {
-  assert.equal((await receiver.fetch("https://telemetry.dopusk.dev/")).status, 404);
+  assert.equal((await receiver.fetch("https://telemetry.dopusk.dev/missing")).status, 404);
   const wrongMethod = await receiver.fetch(reportUrl);
   assert.equal(wrongMethod.status, 405);
   assert.equal(wrongMethod.headers.get("allow"), "POST");
@@ -122,7 +122,26 @@ test("checks path, method, content type, length, and the 4096-byte boundary", as
   assert.equal(await env.DB.prepare("SELECT count(*) FROM report").first("count(*)"), 0);
 
   const payload = JSON.stringify(example);
+  assert.equal((await post(payload.padEnd(4097))).status, 413);
+  const understatedBoundary = new Request(reportUrl, {
+    method: "POST",
+    headers: { "content-type": "application/json", "content-length": "4096" },
+    body: payload.padEnd(4097),
+  });
+  assert.equal((await handler.fetch(understatedBoundary, env)).status, 413);
+  assert.equal(await env.DB.prepare("SELECT count(*) FROM report").first("count(*)"), 0);
   assert.equal((await post(payload.padEnd(4096))).status, 204);
+});
+
+test("rejects report writes when D1 fails", async () => {
+  await env.DB.prepare("ALTER TABLE report RENAME TO unavailable_report").run();
+  try {
+    const report = await post(JSON.stringify({ ...example, installationId: crypto.randomUUID() }));
+    assert.equal(report.status, 503);
+    assert.equal(await report.text(), "");
+  } finally {
+    await env.DB.prepare("ALTER TABLE unavailable_report RENAME TO report").run();
+  }
 });
 
 test("replaces a report on the UTC day and clears an unknown country", async () => {
@@ -198,7 +217,8 @@ test("cron rebuilds yesterday's metrics, counts repeat installations, and prunes
 
   const metrics = await env.DB.prepare(`
       SELECT day, metric, value, installations FROM daily_metric
-      WHERE metric IN ('connectors.google-workspace', 'country', 'installations.active30d', 'size.people')
+      WHERE day IN ('2026-09-03', '2026-12-02')
+        AND metric IN ('connectors.google-workspace', 'country', 'installations.active30d', 'size.people')
       ORDER BY day, metric, value
     `).all();
   assert.deepEqual(metrics.results, [
@@ -209,4 +229,60 @@ test("cron rebuilds yesterday's metrics, counts repeat installations, and prunes
     { day: "2026-12-02", metric: "installations.active30d", value: "all", installations: 1 },
     { day: "2026-12-02", metric: "size.people", value: "51-200", installations: 2 },
   ]);
+});
+
+test("cron recovers missed days from retained reports, with rolling counts only for complete windows", async () => {
+  const scheduledTime = new Date("2026-12-03T00:20:00.000Z");
+  const insert = env.DB.prepare("INSERT INTO report VALUES (?, ?, 1, ?, 'DE')");
+  const stored = JSON.stringify(body);
+  await env.DB.batch([
+    insert.bind(installationId, "2026-09-03", stored),
+    insert.bind(installationId, "2026-09-04", stored),
+    insert.bind(secondId, "2026-10-02", stored),
+    insert.bind(installationId, "2026-10-03", stored),
+    insert.bind(thirdId, "2026-11-29", stored),
+    insert.bind(thirdId, "2026-11-30", stored),
+  ]);
+
+  for (let run = 0; run < 2; run++) {
+    const event = await receiver.scheduled({ cron: "20 0 * * *", scheduledTime });
+    assert.equal(event.outcome, "ok");
+  }
+
+  const metrics = await env.DB.prepare(`
+    SELECT day, metric, installations FROM daily_metric
+    WHERE day IN ('2026-09-03', '2026-09-04', '2026-10-02', '2026-10-03', '2026-12-01')
+      AND metric IN ('country', 'installations.active30d')
+    ORDER BY day, metric
+  `).all();
+  assert.deepEqual(metrics.results, [
+    { day: "2026-09-04", metric: "country", installations: 1 },
+    { day: "2026-10-02", metric: "country", installations: 1 },
+    { day: "2026-10-03", metric: "country", installations: 1 },
+    { day: "2026-10-03", metric: "installations.active30d", installations: 1 },
+    { day: "2026-12-01", metric: "installations.active30d", installations: 1 },
+  ]);
+});
+
+test("an obsolete cron replay preserves rolling counts after a newer run prunes their input", async () => {
+  const insert = env.DB.prepare("INSERT INTO report VALUES (?, ?, 1, ?, 'DE')");
+  const stored = JSON.stringify(body);
+  await env.DB.batch([
+    insert.bind(installationId, "2026-11-04", stored),
+    insert.bind(installationId, "2026-11-08", stored),
+    insert.bind(secondId, "2026-11-04", stored),
+  ]);
+
+  for (const date of ["2026-12-03", "2027-02-05", "2026-12-03"]) {
+    const scheduledTime = new Date(`${date}T00:20:00.000Z`);
+    const event = await receiver.scheduled({ cron: "20 0 * * *", scheduledTime });
+    assert.equal(event.outcome, "ok");
+  }
+
+  const metrics = await env.DB.prepare(`
+    SELECT metric, installations FROM daily_metric
+    WHERE day = '2026-12-02' AND metric = 'installations.active30d'
+    ORDER BY metric
+  `).all();
+  assert.deepEqual(metrics.results, [{ metric: "installations.active30d", installations: 1 }]);
 });

@@ -1,5 +1,7 @@
 import { aggregateReports } from "./aggregate.ts";
 import { usageReportSchema } from "./schema.ts";
+import { hasStatisticsAccess, type StatisticsAccessSettings } from "./statistics-access.ts";
+import { statisticsPage } from "./statistics-page.ts";
 
 const maxBodyBytes = 4096;
 
@@ -35,8 +37,18 @@ async function readReport(request: Request) {
 }
 
 export default {
-  async fetch(request: Request, env) {
-    if (new URL(request.url).pathname !== "/v1/report") return new Response(null, { status: 404 });
+  async fetch(request: Request, env, ctx?: ExecutionContext) {
+    const { pathname } = new URL(request.url);
+    if (pathname === "/" || pathname === "/ru/") {
+      if (!(await hasStatisticsAccess(request, env, ctx))) {
+        return new Response(null, { status: 404 });
+      }
+      if (request.method !== "GET") {
+        return new Response(null, { status: 405, headers: { Allow: "GET" } });
+      }
+      return statisticsPage(env.DB, pathname === "/" ? "en" : "ru");
+    }
+    if (pathname !== "/v1/report") return new Response(null, { status: 404 });
     if (request.method !== "POST") {
       return new Response(null, { status: 405, headers: { Allow: "POST" } });
     }
@@ -79,4 +91,4 @@ export default {
   async scheduled(controller, env) {
     await aggregateReports(env.DB, controller.scheduledTime);
   },
-} satisfies ExportedHandler<Env>;
+} satisfies ExportedHandler<Env & StatisticsAccessSettings>;

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -5,6 +6,7 @@ import { connectorMark, featureMark, heroArt, stateArt } from "@dopusk/ui/art";
 import { renderArchDiagram } from "./arch-diagram.ts";
 import { icon } from "./icons.ts";
 import type { Messages, RepoLink } from "./messages/types.ts";
+import { themeScript } from "./theme.ts";
 
 export const SITE_URL = "https://dopusk.dev";
 export const REPO_URL = "https://github.com/nottoad/dopusk";
@@ -12,8 +14,8 @@ export const REPO_URL = "https://github.com/nottoad/dopusk";
 const PUBLIC_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../public");
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
-const CSP =
-  "default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'";
+const themeHash = createHash("sha256").update(themeScript).digest("base64");
+const CSP = `default-src 'none'; script-src 'sha256-${themeHash}'; style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'`;
 
 /** Turns a repository path into a URL relative to the page being rendered. */
 export type AssetUrl = (repoPath: string) => string;
@@ -91,18 +93,11 @@ function repoLink(link: RepoLink, extraClass = ""): string {
   return `<a${cls} href="${repoUrl(link.path)}">${esc(link.label)}</a>`;
 }
 
-function themed(asset: AssetUrl, light: string, dark: string, img: string): string {
-  return `<picture><source media="(prefers-color-scheme: dark)" srcset="${asset(dark)}"><img src="${asset(light)}" ${img}></picture>`;
-}
-
 function wordmark(asset: AssetUrl, home: string): string {
-  const logo = themed(
-    asset,
-    "docs/design/logo/wordmark.svg",
-    "docs/design/logo/wordmark-dark.svg",
-    'alt="dopusk" width="71" height="24"',
-  );
-  return `<a class="site-brand" href="${home}">${logo}</a>`;
+  return `<a class="site-brand" href="${home}">
+<img class="site-light-img" src="${asset("docs/design/logo/wordmark.svg")}" alt="dopusk" width="71" height="24">
+<img class="site-dark-img" src="${asset("docs/design/logo/wordmark-dark.svg")}" alt="dopusk" width="71" height="24">
+</a>`;
 }
 
 function head(
@@ -146,6 +141,7 @@ function head(
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
     `<meta http-equiv="Content-Security-Policy" content="${CSP}">`,
     '<meta name="color-scheme" content="light dark">',
+    `<script>${themeScript}</script>`,
     `<title>${esc(page.title)}</title>`,
     ...seo,
     `<link rel="icon" href="${asset("docs/design/logo/favicon.ico")}" sizes="48x48">`,
@@ -195,6 +191,10 @@ export function renderHome(m: Messages, all: readonly Messages[], asset: AssetUr
         `<a class="site-lang" href="${l.path}" hreflang="${l.locale}" lang="${l.locale}">${icon("globe", 16)}<span>${esc(l.languageName)}</span></a>`,
     )
     .join("");
+  const themes = ["system", "light", "dark"] as const;
+  const themeOptions = themes
+    .map((theme) => `<option value="${theme}">${esc(m.theme[theme])}</option>`)
+    .join("");
 
   const heroGraphic = heroArt({
     theme: "vars",
@@ -203,13 +203,17 @@ export function renderHome(m: Messages, all: readonly Messages[], asset: AssetUr
   });
   const dialStripHtml = m.hero.stations.map((s) => `<li>${esc(s)}</li>`).join("");
 
-  const screen = (file: string, alt: string, cls: string, lazy: boolean): string => {
-    const lightRel = `screens/${m.locale}/light/${file}`;
-    const darkRel = `screens/${m.locale}/dark/${file}`;
-    const lightSize = pngSize(lightRel);
-    const darkSize = pngSize(darkRel);
-    return `<picture><source media="(prefers-color-scheme: dark)" srcset="/${darkRel}" width="${darkSize.width}" height="${darkSize.height}"><img class="${cls}" src="/${lightRel}" width="${lightSize.width}" height="${lightSize.height}" alt="${esc(alt)}" decoding="async"${lazy ? ' loading="lazy"' : ""}></picture>`;
-  };
+  const screenFallback = asset("docs/design/logo/app-icon.svg");
+  const screen = (file: string, alt: string, cls: string): string =>
+    (["light", "dark"] as const)
+      .map((theme) => {
+        const path = `screens/${m.locale}/${theme}/${file}`;
+        const { width, height } = pngSize(path);
+        const opposite = theme === "dark" ? "light" : "dark";
+        // Browsers load lazy images eagerly with scripting disabled.
+        return `<picture><source media="(scripting: none) and (prefers-color-scheme: ${opposite})" srcset="${screenFallback}"><img class="${cls} site-${theme}-img" src="/${path}" width="${width}" height="${height}" alt="${esc(alt)}" decoding="async" loading="lazy"></picture>`;
+      })
+      .join("");
   const windowBar = (title: string): string =>
     `<div class="site-window-bar" aria-hidden="true"><span class="site-dot"></span><span class="site-dot"></span><span class="site-dot"></span><span class="site-window-title">${esc(title)}</span></div>`;
 
@@ -220,11 +224,11 @@ export function renderHome(m: Messages, all: readonly Messages[], asset: AssetUr
     )
     .join("");
   const groupPanels = m.panel.groups
-    .map((g, gi) => {
+    .map((g) => {
       const frames = g.screens
         .map(
-          (s, i) => `<figure class="site-gal-frame" data-screen="${s.id}">
-<div class="site-window">${windowBar(s.label)}${screen(s.file, s.alt, "site-shot-img", gi > 0 || i > 0)}</div>
+          (s) => `<figure class="site-gal-frame" data-screen="${s.id}">
+<div class="site-window">${windowBar(s.label)}${screen(s.file, s.alt, "site-shot-img")}</div>
 <figcaption class="site-shot-cap">${esc(s.caption)}</figcaption>
 </figure>`,
         )
@@ -232,7 +236,7 @@ export function renderHome(m: Messages, all: readonly Messages[], asset: AssetUr
       const thumbs = g.screens
         .map(
           (s, i) =>
-            `<label class="site-thumb"><input class="site-gal-radio" type="radio" name="panel-${g.id}"${i === 0 ? " checked" : ""}><span class="site-thumb-img" aria-hidden="true">${screen(s.file, s.label, "site-thumb-pic", true)}</span><span class="site-tx site-thumb-tx">${esc(s.label)}</span></label>`,
+            `<label class="site-thumb"><input class="site-gal-radio" type="radio" name="panel-${g.id}"${i === 0 ? " checked" : ""}><span class="site-thumb-img" aria-hidden="true">${screen(s.file, s.label, "site-thumb-pic")}</span><span class="site-tx site-thumb-tx">${esc(s.label)}</span></label>`,
         )
         .join("");
       return `<div class="site-gal" data-group="${g.id}">
@@ -317,7 +321,7 @@ ${head(m, all, asset, { title: m.meta.title, description: m.meta.description, in
 <header class="site-bar"><div class="site-wrap site-top">
 ${wordmark(asset, m.path)}
 <nav class="site-nav" aria-label="${esc(m.nav.label)}">${nav}</nav>
-<div class="site-acts">${languages}<a class="btn s" href="${REPO_URL}">${icon("star", 14)} ${esc(m.nav.star)}</a></div>
+<div class="site-acts">${languages}<select id="site-theme" class="site-theme" aria-label="${esc(m.theme.label)}" autocomplete="off" hidden>${themeOptions}</select><a class="btn s" href="${REPO_URL}">${icon("star", 14)} ${esc(m.nav.star)}</a></div>
 </div></header>
 
 <main id="main" class="site-main">
@@ -392,7 +396,7 @@ ${sectionHead("setup", m.setup.eyebrow, m.setup.title, m.setup.lead)}
 <p class="site-link-row">${repoLink(m.setup.link, "site-link")}</p>
 </div>
 <figure class="site-setup-shot">
-<div class="site-window">${windowBar(m.setup.screen.label)}${screen("setup.png", m.setup.screen.alt, "site-shot-img", true)}</div>
+<div class="site-window">${windowBar(m.setup.screen.label)}${screen("setup.png", m.setup.screen.alt, "site-shot-img")}</div>
 </figure>
 </div>
 <div class="site-steps">

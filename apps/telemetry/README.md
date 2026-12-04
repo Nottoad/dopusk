@@ -3,8 +3,9 @@
 The Cloudflare Worker accepts usage reports at `POST /v1/report` on
 `telemetry.dopusk.dev`. Send a UTF-8 JSON object with `Content-Type:
 application/json` and `Content-Length`. Both the declared size and the body are
-limited to 4096 bytes. The [receiver schema](src/schema.ts) copies the v1
-report schema from `packages/contract`. The [v1 example](test/fixtures/report.v1.json)
+limited to 4096 bytes. The [receiver schema](src/schema.ts) is a local copy of
+the [v1 report schema from the telemetry client branch for #183](https://github.com/nottoad/dopusk/blob/668e31f282a60c78d4ff2bd4e1e78bd19cb8365ec7980670513fa9fe6fe49f96/packages/contract/src/schemas/telemetry.ts).
+The [v1 example](test/fixtures/report.v1.json)
 copies the client settings preview fixture that the receiver verifies in its
 integration test. Update the schema and example together when the client
 report format changes.
@@ -27,25 +28,65 @@ forwarding headers, User-Agent, or exact arrival time. Workers observability
 is disabled. Keep invocation logs disabled and avoid live request tailing in
 production.
 
-At 00:20 UTC, the scheduled handler aggregates the previous day and deletes
-raw rows dated more than 90 days before the current UTC day. The rollup and
-deletion run in one D1 batch. Daily metrics have no installation IDs and are
-kept indefinitely. The rolling active count includes installations with
-reports on at least two distinct UTC days in the 30 days ending on the
-metric's day. Reports are unsigned, so treat the counts as usage estimates.
+At 00:20 UTC, the scheduled handler rebuilds yesterday's metrics and fills
+missed rollups from the retained reports. It recovers daily counts for the
+previous 90 UTC days. It can recover 30-day counts for the previous 61 UTC
+days, whose entire 30-day windows are still within the retention period.
+The rollup and deletion of raw rows older than 90 days run in one D1 batch.
+If the batch fails, the next successful run can recover the missed day from
+reports still within those limits.
 
-## Aggregate queries
+Daily metrics have no installation IDs and are kept indefinitely. The
+rolling active count includes installations with reports on at least two
+distinct UTC days in the 30 days ending on the metric's day. Reports are
+unsigned, so treat the counts as usage estimates.
 
-Run these queries in the D1 dashboard. Country and connector counts are daily
-counts of reporting installations. A row with `metric = 'installations.active30d'`
-holds the rolling total for its day.
+## Private statistics
+
+The English (`/`) and Russian (`/ru/`) pages show reporting installations for
+1, 7, and 30 complete UTC days, daily reporting counts, and daily version
+counts and shares. Weekly new installations are based on the first report
+still in retention. Deployment, connector, country, user range, and active
+grant range use each installation's latest report in the 30-day window.
+Counts are aggregated across installations.
+
+1. Create a self-hosted Cloudflare Access application for `<statistics-host>`.
+   Add an **Allow** policy that includes only the email addresses of maintainers
+   such as `<maintainer-email>`.
+2. Create a separate self-hosted application for `<statistics-host>/v1/report`
+   with a **Bypass** policy that includes **Everyone**. Access applies the more
+   specific path policy so clients can submit reports without signing in.
+3. Set the Worker's plain-text variables `ACCESS_TEAM_DOMAIN` to
+   `https://<team-name>.cloudflareaccess.com` and `ACCESS_AUD` to the
+   `<application-aud-tag>` of the statistics application. Wrangler preserves
+   dashboard variables on deploy.
+
+The Worker validates the [Access assertion](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/)
+for each statistics request and returns `404` when authentication fails or
+configuration is missing. Statistics responses use `private, no-store` and
+`noindex`.
+
+Maintainers can run ad hoc queries in the D1 dashboard or from this directory.
+
+```sh
+bunx wrangler d1 execute '<db>' --remote --command "<sql>"
+```
+
+Count distinct installations with a report in the last 30 complete UTC days.
+
+```sql
+SELECT count(DISTINCT installation_id) AS installations
+FROM report
+WHERE day >= date('now', '-30 days') AND day < date('now');
+```
+
+Inspect historical daily counts for user and active grant ranges.
 
 ```sql
 SELECT day, metric, value, installations
 FROM daily_metric
-WHERE day >= date('now', '-30 days')
-  AND (metric IN ('installations.active30d', 'country', 'version')
-       OR metric LIKE 'connectors.%')
+WHERE metric IN ('size.people', 'size.activeGrants')
+  AND day >= date('now', '-90 days')
 ORDER BY day DESC, metric, value;
 ```
 
@@ -59,31 +100,28 @@ connection once dependencies are installed.
 ## Deployment
 
 The [deployment workflow](../../.github/workflows/telemetry.yml) runs on
-pushes to `main` that touch this app and can also be started manually on
-`main`. It tests the receiver, applies pending remote D1 migrations, and
-deploys the Worker in that order.
-
-One-time maintainer setup:
+pushes to `main` that change the receiver, the workflow, or its pinned inputs.
+It also runs manually on `main`. It tests the receiver, finds the D1 database
+named `dopusk-telemetry`, applies pending migrations, and deploys the Worker.
+A routine deploy stops before migrations if the database is missing or the name
+is ambiguous.
 
 1. In the Cloudflare account that owns the active `dopusk.dev` zone, create a
-   D1 database named `dopusk-telemetry` without a jurisdiction restriction.
-   The custom domain `telemetry.dopusk.dev` needs to be available in that zone.
-2. Create a Cloudflare API token scoped to that account and zone. Grant
-   account-level Workers administration for the initial Worker creation,
-   account-level D1 Edit for migrations, and zone-level Workers Routes Write
-   for the custom domain. After the Worker exists, scope its deployment
-   access to Workers Editor. See the [Workers permissions reference](https://developers.cloudflare.com/workers/authorization/workers/)
-   and [Cloudflare token permissions](https://developers.cloudflare.com/fundamentals/api/reference/permissions/).
-3. In the repository's GitHub settings, create the `cloudflare` environment
-   restricted to `main`. Set `CLOUDFLARE_API_TOKEN` and
-   `CLOUDFLARE_ACCOUNT_ID` as environment secrets and
-   `TELEMETRY_D1_DATABASE_ID` as an environment variable. The checked-in
-   Wrangler config uses a placeholder D1 ID.
-4. Run the workflow from `main`. In Cloudflare, verify the custom domain,
-   the disabled Workers logs, and the 00:20 UTC cron trigger. Add a WAF
-   rate-limiting rule on `telemetry.dopusk.dev` that blocks more than ten
-   requests per IP in ten seconds. Cloudflare applies the WAF rule at the
-   edge, before requests reach the Worker.
+   Worker named `dopusk-telemetry` in **Workers & Pages** if it is missing.
+   Create a dedicated receiver API token scoped to that account with
+   **Account → D1 → Edit** and **Account → Workers Scripts → Edit**.
+2. In GitHub **Settings → Environments → cloudflare**, allow deployments from
+   `main` and add the environment secrets `CLOUDFLARE_TELEMETRY_API_TOKEN`
+   (the receiver token) and `CLOUDFLARE_ACCOUNT_ID` (the Cloudflare account ID).
+3. In GitHub **Actions → Deploy telemetry receiver → Run workflow**, select
+   `main`. Enable `create_database` if the database is missing. The workflow
+   reuses the database when it already exists and resolves the UUID on every run.
+4. In the `dopusk.dev` zone, configure a [WAF rate-limiting rule](https://developers.cloudflare.com/waf/rate-limiting-rules/create-zone-dashboard/)
+   matching the path `/v1/report` across the zone. Count by IP with a threshold
+   of ten requests in ten seconds and a ten-second **Block** action.
+5. In the Worker dashboard under **Settings → Domains & Routes**, verify or add
+   the Custom Domain `telemetry.dopusk.dev`. Verify that Workers logs are
+   disabled and that the 00:20 UTC cron trigger is active.
 
 The maintainer can smoke-test the deployment from this directory. Remove the
 fixture row in D1 after confirming the `204`.
