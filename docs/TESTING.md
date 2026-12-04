@@ -80,7 +80,7 @@ Goal — finish the MVP quickly rather than chase coverage. Test only what is ex
 The [CI workflow](../.github/workflows/ci.yml) runs three independent jobs:
 
 - **Static checks and database schema** runs lint, layer and neutrality checks, dashboard and alert rule consistency, TypeScript, and schema dump validation.
-- **Backend tests** runs the same Bun test directories as `bun run test`, including `apps/mcp`. Bun runs test files in parallel and the job summary includes totals by package and overall coverage.
+- **Backend tests** runs the same Bun test directories as `bun run test`, including `apps/mcp`. Bun runs test files in parallel. The CI preload runs files that start Keycloak one at a time and keeps a single coverage report. Start Keycloak fixtures in `beforeAll` and stop them in `afterAll` so the CI preload can hold the lock for the fixture's lifetime. Update the serial file list in [`scripts/ci-keycloak-serial.ts`](../scripts/ci-keycloak-serial.ts) when adding or removing a Keycloak fixture from a backend test file. CI checks the list against fixture references in the backend files before running the suite. The job summary includes totals by package and overall coverage.
 - **Web and telemetry tests** runs the Node.js telemetry suite and the Vitest suite in separate steps. These steps can run even if the backend job fails.
 
 The required **Check, typecheck, and test** check passes only when all three jobs succeed.

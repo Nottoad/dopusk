@@ -51,8 +51,9 @@ bun run test:web       # web unit/component tests
 The [CI workflow](.github/workflows/ci.yml) runs static checks and schema
 validation, backend tests, and web and telemetry tests in three independent jobs.
 The backend job runs the same Bun test directories as `bun run test`, including
-`apps/mcp`, with parallel test files, a 60-second timeout per test, and coverage
-reporting. The web and telemetry job runs both suites even if the backend job
+`apps/mcp`, with a 60-second timeout per test and one coverage report. Bun runs
+files in parallel, and files that start Keycloak run one at a time.
+The web and telemetry job runs both suites even if the backend job
 fails. A bare `bun test` collects both suites. Use
 `bun run test:telemetry` for the Node.js Worker and D1 harness, and
 `bun run test:web` for Vitest.
