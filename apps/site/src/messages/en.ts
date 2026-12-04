@@ -151,7 +151,7 @@ export const en = {
       {
         art: "expiry",
         title: "Expiry & revocation",
-        text: "Reminders to extend or give up access early and grant level changes. Expiry queues external revocation in effective `enforce` and closes the grant locally in `observe` or `off`; onboarding and offboarding run in one flow.",
+        text: "Extension reminders, early give-up and grant level changes. Expiry queues external revocation in effective `enforce` and closes the grant locally in `observe` or `off`; onboarding and offboarding run in one flow.",
       },
       {
         art: "drift",
@@ -166,7 +166,7 @@ export const en = {
       {
         art: "audit",
         title: "Hash-chained audit log",
-        text: "Every request, decision, grant and revocation commits in the same transaction; database roles and a trigger enforce append-only storage, and `dopusk audit verify` checks hash-chain integrity.",
+        text: "Each request, decision, grant or revocation writes its audit record in the same transaction as the state change; database roles and a trigger enforce append-only storage, and `dopusk audit verify` checks hash-chain integrity.",
       },
       {
         icon: "terminal",
