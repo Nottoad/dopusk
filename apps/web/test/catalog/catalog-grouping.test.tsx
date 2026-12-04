@@ -76,6 +76,45 @@ function getRowNames(container: HTMLElement): string[] {
   ).map((el) => el.textContent?.trim() ?? "");
 }
 
+describe("catalog row metadata", () => {
+  const describedItem = createCatalogItem({
+    code: "dashboards-editors",
+    name: "Dashboard Editor",
+    description: "Create and edit dashboards",
+    nameParts: { app: "dashboards", role: "editor", rank: 2 },
+  });
+
+  async function renderCatalogRow(item: typeof describedItem) {
+    mockServer.use(
+      http.get("*/api/catalog", () => HttpResponse.json({ items: [item], nextCursor: null })),
+    );
+    renderRoute("/catalog");
+    const row = (await screen.findByRole("link", { name: item.name })).closest("tr");
+    if (!row) throw new Error("Missing catalog row");
+    return within(row);
+  }
+
+  it("keeps the system name and hides the group path for a described item with a level tag", async () => {
+    const row = await renderCatalogRow(describedItem);
+
+    expect(row.queryByText(describedItem.code, { exact: false })).toBeNull();
+    expect(row.getByText(describedItem.system.name)).toBeDefined();
+    expect(row.getByText("editor")).toBeDefined();
+    expect(row.getByText("Create and edit dashboards")).toBeDefined();
+  });
+
+  it.each([
+    ["without a description", { description: undefined }],
+    ["with a blank description", { description: "  " }],
+    ["without a level tag", { nameParts: undefined, tags: ["monitoring"] }],
+    ["with the group code as its title", { name: describedItem.code }],
+  ])("keeps the group path for an item %s", async (_case, overrides) => {
+    const row = await renderCatalogRow({ ...describedItem, ...overrides });
+
+    expect(row.queryByText(`${describedItem.system.name} · ${describedItem.code}`)).not.toBeNull();
+  });
+});
+
 describe("@dopusk/web catalog application grouping (#80)", () => {
   it("groups /catalog by application with ordered roles, role badges, Other last, and persists switch", async () => {
     const kc = createSystemSummaryRef();

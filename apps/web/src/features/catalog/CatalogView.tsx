@@ -544,6 +544,8 @@ export function CatalogView({
         const item = row.original;
         const expiring = item.mine && isExpiringSoon(item.mine, Date.now());
         const role = item.nameParts?.role;
+        const name = item.name.trim();
+        const showGroupPath = !name || name === item.code || !item.description?.trim() || !role;
         return (
           <div className="cell-cut">
             <div className="col min-w-0 gap-ui-4">
@@ -600,7 +602,7 @@ export function CatalogView({
                 ) : null}
               </div>
               <span className="sm mu mono cut">
-                {item.system.name} · {item.code}
+                {showGroupPath ? `${item.system.name} · ${item.code}` : item.system.name}
               </span>
               {item.description ? (
                 <span className="sm mu cut" title={item.description}>

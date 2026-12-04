@@ -27,7 +27,7 @@ import {
 import { HttpResponse, http } from "msw";
 import { readTagFilter, tagCounts, tagValidationError } from "./catalogTags";
 import { getMockScenario } from "./controller";
-import { coverageViewerPosition } from "./coverageHandlers";
+import { coverageEditorNameParts, coverageViewerPosition } from "./coverageHandlers";
 import { getMockAccessLevels } from "./grantLevels";
 import { kubernetesMockEntitlement } from "./kubernetes";
 import { getMockPersonById } from "./people";
@@ -143,6 +143,7 @@ export const BASE_CATALOG_ITEMS: readonly CatalogItem[] = [
     code: "grafana-editors",
     name: "Grafana Editor",
     description: "Create and edit observability dashboards",
+    nameParts: coverageEditorNameParts,
     owners: [OWNER_OLEG, OWNER_MARIA],
     term: { perpetual: false, defaultDays: 90, maxDays: 180 },
     approvalClass: "standard",
