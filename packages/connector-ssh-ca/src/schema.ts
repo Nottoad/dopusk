@@ -48,7 +48,7 @@ export const sshCaConnectionSchema = z
       .string()
       .regex(/^(?:[1-9]|1[0-9]|2[0-4])h$/)
       .default("8h"),
-    extensions: z.array(certificateExtension).default([]),
+    extensions: z.array(certificateExtension).default(["permit-pty"]),
     sourceAddresses: z.array(z.union([z.ipv4(), z.ipv6(), z.cidrv4(), z.cidrv6()])).default([]),
     forbiddenLogins: z.array(localLogin).default(["root"]),
     hostGroups: z.record(hostGroup, z.array(localLogin).min(1)).default({}),

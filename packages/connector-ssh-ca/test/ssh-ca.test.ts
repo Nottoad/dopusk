@@ -197,10 +197,22 @@ test("OpenSSH verifies issuance and enforces the principal, validity and trusted
     expect(inspection.stdout).toContain("web-prod.deploy");
     expect(inspection.stdout).toContain(await fingerprintSshPublicKey(userPublicKey));
     expect(inspection.stdout).toContain("Critical Options: (none)");
-    expect(inspection.stdout).toContain("Extensions: (none)");
-    const signedIn = await signInWithSshCertificate(sshd);
-    expect(signedIn.exitCode).toBe(0);
-    expect(signedIn.stdout.trim()).toBe("deploy");
+    const interactive = await signInWithSshCertificate(sshd, { allocatePty: true, command: "tty" });
+    expect(interactive.exitCode, interactive.stderr).toBe(0);
+    expect(interactive.stdout.trim()).toMatch(/^\/dev\/pts\/\d+$/);
+    expect(inspection.stdout.split("Extensions:")[1]?.trim()).toBe("permit-pty");
+
+    for (const extensions of [[], ["permit-port-forwarding"]]) {
+      const configured = makeConnector(caPublicKey, caPrivateKey, now, { extensions });
+      const { certificate } = await configured.issueSshCertificate(input);
+      await installSshCertificate(sshd, certificate);
+      const info = await inspectSshCertificate(sshd);
+      expect(info.exitCode).toBe(0);
+      expect(info.stdout.split("Extensions:")[1]?.trim()).toBe(extensions[0] ?? "(none)");
+      const signedIn = await signInWithSshCertificate(sshd);
+      expect(signedIn.exitCode, signedIn.stderr).toBe(0);
+      expect(signedIn.stdout.trim()).toBe("deploy");
+    }
 
     const restrictedSource = makeConnector(caPublicKey, caPrivateKey, now, {
       extensions: ["permit-pty"],
