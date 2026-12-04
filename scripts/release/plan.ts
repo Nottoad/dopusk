@@ -177,6 +177,8 @@ function renderNotes(
     out.push(
       `Database migrations: ${names}. Rolling back to an earlier version needs a restore from a backup.`,
       "",
+      "Rollback without restore: no",
+      "",
     );
   }
   return out.join("\n");

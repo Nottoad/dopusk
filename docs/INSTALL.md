@@ -839,15 +839,48 @@ The keys of the image, the ServiceAccounts, the workloads (replicas, ports, prob
 
 ### Upgrade
 
+For 2026.12.3 → 2026.12.4, follow the [maintenance procedure](#upgrade-from-2026123-to-2026124). Check the target release notes for upgrade and rollback requirements on every version change.
+
 1. **Back up the database first.** Take a PostgreSQL backup before every upgrade; daily backups and a verified restore are required ([runbooks](runbooks/README.md#requirements)).
 2. **Validate the values.** Check the release notes for removed or renamed keys (step 8) and render locally with the target chart version (`helm template ... -f values.yaml`, step 5).
-3. **Upgrade the chart.** Raise the chart version (`helm upgrade dopusk oci://ghcr.io/nottoad/charts/dopusk --version <chart version> --namespace dopusk -f values.yaml`, or update `targetRevision` in Argo CD and sync). The `migrate` Job runs first as a `pre-upgrade` hook; new `api` and `worker` pods roll out only after `migrate` succeeds. Because new migrations remain compatible with the previous version of the code, running pods stay healthy during `migrate`. If `migrate` fails, the upgrade stops before replacing `api` and `worker`; if a `worker` pod ever starts against a schema older than its migrations, it refuses to start and exits before serving probes, while `api` `/readyz` returns `503`. On a running `worker`, `/healthz` returns `503` if the `pg-boss` queue stops.
+3. **Upgrade the chart.** Raise the chart version (`helm upgrade dopusk oci://ghcr.io/nottoad/charts/dopusk --version <chart version> --namespace dopusk -f values.yaml`, or update `targetRevision` in Argo CD and sync). The `migrate` Job runs first as a `pre-upgrade` hook; new `api` and `worker` pods roll out only after `migrate` succeeds. Check the release-specific instructions before leaving old pods running during that hook. A `worker` pod started against a schema older than its migrations exits before serving probes, and `api` `/readyz` returns `503`. On a running `worker`, `/healthz` returns `503` if the `pg-boss` queue stops.
 4. **Verify.** Confirm the `migrate` Job completed, `kubectl -n dopusk rollout status deploy/dopusk-api deploy/dopusk-worker` succeeds, and `GET /readyz` returns `200`.
 
 ### Rollback
 
 - **Restore the database before rolling back.** Follow [database-restore.md](runbooks/database-restore.md) with the pre-upgrade backup. Set `worker.replicas: 0` and `reconcileCeiling: observe`, restore PostgreSQL, and roll back the chart to the version matching the backup's schema with the worker still stopped. Inspect unfinished `outbox_task` rows and expired grants before starting `worker` in `observe` mode. Review drift before removing the override.
 - **Skip the restore only if the release notes explicitly say `Rollback without restore: yes` for the previous release.** This requires that the upgrade added no dopusk migrations and left the pg-boss schema unchanged. Run `helm rollback dopusk <revision> --namespace dopusk`, or revert `targetRevision` in Argo CD and sync. A Helm rollback does not revert database or queue migrations.
+
+### Upgrade from 2026.12.3 to 2026.12.4
+
+This upgrade applies migrations 007–019. Schedule downtime for installations with GitLab. Migration 010 renames the GitLab catalog and membership JSON field `accessLevel` to `level`. The old API and worker expect the old field name. For a single-host deployment, follow the [Compose procedure](../deploy/compose/README.md#upgrade-from-2026123-to-2026124-with-compose).
+
+Run the PostgreSQL checks in this procedure as the schema owner, using the database credentials configured for `migrate`.
+
+1. **Prepare the window.** Keep the 2026.12.3 chart, image (including its digest), values and Secret references available for recovery. Render the 2026.12.4 chart with your values and use the matching 2026.12.4 image. Set the global `reconcileCeiling: observe` for the window and lower any per-system `enforce` ceilings to `observe`. The ceiling limits automatic reconciliation. Pause API clients and operator changes during the window because explicit actions and queued jobs can still change access. Prepare GitLab API clients to send `externalRef.level` (and optional `maxLevel`) and read `level` on individual grants.
+2. **Rehearse on a copy.** Take a PostgreSQL backup that includes the application and `pgboss` schemas. Restore it to an isolated database with the required roles and verify that the 2026.12.3 migration history, audit records and queued tasks are present. Run the preflight query below before rehearsing the upgrade. Allow time for migration 007 to lock `audit_event` while it backfills the hash chain. If a development build has already recorded migration 016 in `kysely_migration`, compare its actual VPN constraints and indexes with the release [schema dump](../packages/db/schema.dump.sql) before proceeding. Resolve any differences before upgrading that database.
+3. **Stop the old processes and take the rollback backup.** For GitLab, scale both deployments to zero before starting the migration Job. Pause automated sync and any controllers that would restart the old pods. With the default namespace and release name:
+
+   ```sh
+   kubectl -n dopusk scale deploy/dopusk-api deploy/dopusk-worker --replicas=0
+   kubectl -n dopusk get pods -l 'app.kubernetes.io/instance=dopusk,app.kubernetes.io/component in (api,worker)'
+   ```
+
+   Wait until all old pods, including terminating pods, have gone. For other installations, stop writes while taking the rollback backup. Record queued tasks and, if applicable, observed GitLab membership levels. Take the final PostgreSQL backup before migration and verify that this backup restores.
+4. **Run migration 014 preflight.** Repeat this query on the quiesced database. It must return zero rows. Each result identifies a grant with more than one open request item. Resolve the affected requests and their queued work before proceeding.
+
+   ```sql
+   SELECT grant_id, count(*)
+   FROM request_item
+   WHERE grant_id IS NOT NULL AND status IN ('pending', 'approved')
+   GROUP BY grant_id
+   HAVING count(*) > 1;
+   ```
+
+5. **Upgrade.** Run `helm upgrade dopusk oci://ghcr.io/nottoad/charts/dopusk --version 2026.12.4 --namespace dopusk -f values.yaml`, or manually sync the 2026.12.4 Argo CD revision after stopping the old deployments. Confirm the pre-upgrade `migrate` Job completes before the new processes start. If it fails, keep the old GitLab processes stopped while you diagnose the Job and decide whether to retry or restore.
+6. **Verify before resuming changes.** Check the Deployment rollouts, `GET /readyz` on `api` and `GET /healthz` on `worker` (both `200`). Check existing sign-in. From an operator environment that can reach PostgreSQL, run `dopusk audit verify` using the 2026.12.4 CLI, the `migrate` configuration and the schema-owner database credentials referenced by `secrets.migrate`. Require exit status `0`. See [Verifying the audit log](ADMIN.md#verifying-the-audit-log). Compare `queued` and `failed` tasks with the saved state and confirm the queue is processing and returning to its usual level. See the [queue runbook](runbooks/connector-failure-queue-backlog.md#2-inspect-the-outbox-queue-and-unrevoked-expired-grants). Test the GitLab and Keycloak connections and refresh their snapshots in `observe`. Check GitLab direct and inherited levels, scope and protected roles before restoring the usual ceilings and resuming automated sync and writes.
+
+**Rollback without restore: no.** Stop both API and worker, then restore the final pre-upgrade PostgreSQL backup. Redeploy the matching 2026.12.3 chart and image with `worker.replicas: 0` and `reconcileCeiling: observe`. Review queued tasks, expired grants and changes made to connected systems since the backup before restarting the worker in `observe`. External grants, SSH certificates and VPN peers must be reviewed separately from the database restore. Check health and drift before restoring the usual ceilings. Follow the [database restore runbook](runbooks/database-restore.md).
 
 ### Routine maintenance
 

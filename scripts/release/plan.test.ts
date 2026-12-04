@@ -142,11 +142,19 @@ describe("planRelease", () => {
   commit("feat: first", "a.txt");
   git("tag", "v2026.11.1");
   const fix = commit("fix: second", "b.txt");
-  git("update-ref", "refs/remotes/origin/main", fix);
+  const migration = commit("feat: schema", "packages/db/src/migrations/002_x.ts");
+  git("update-ref", "refs/remotes/origin/main", migration);
 
   it("plans the next release of the commit on origin/main", () => {
-    const { release } = planRelease(repo, "refs/heads/main", fix, DEC);
+    const { release, notes } = planRelease(repo, "refs/heads/main", fix, DEC);
     expect(release).toMatchObject({ version: "2026.12.1", previous: "v2026.11.1" });
+    expect(notes).not.toContain("Rollback without restore:");
+  });
+
+  it("requires a restore for rollback when the release adds a migration", () => {
+    const { notes } = planRelease(repo, "refs/heads/main", migration, DEC);
+    expect(notes).toContain("Database migrations: `002_x.ts`.");
+    expect(notes).toContain("\nRollback without restore: no\n");
   });
 
   it("refuses a commit that is not an ancestor of origin/main", () => {
