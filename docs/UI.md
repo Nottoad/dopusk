@@ -170,6 +170,7 @@ Every screen starts with `PageHead`, followed `24px` below by `Panel` sections.
 
 ### Screen-Specific Behaviour
 
+- **Catalog (`/catalog`)** shows only the system name in the card's metadata line when the item has a title distinct from its group code, a nonblank description, and a level tag. Other cards show the system and group path.
 - **Request flow (Steps 1–3):**
   - *Step 1 (`/catalog` + Cart `SidePanel`):* **Add** selects an item in place and keeps focus on its row action. A sticky bar below the table shows the selection count and recipient, offers **Clear selection**, and opens the cart with **Continue to request**. Recipient selection (`"For me"` vs `"For someone else"`) lives in the cart header because catalog duplicate/pending markers depend on the recipient (`GET /api/catalog?for=<id>`). Cart state persists per user in `localStorage` for 30 days, including across sign-out. Unavailable or retired items remain visible as struck-through rows with a Remove button.
   - *Person picker:* Searches at `>= 2` characters (`250ms` debounce, up to 8 results via `GET /api/people?q=&status=active`). Disabled/offboarding people are excluded; selecting `"For someone else"` is hidden when `requestVisibility` restricts it for the user's role ([ARCHITECTURE.md](ARCHITECTURE.md) §1).
