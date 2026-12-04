@@ -29,7 +29,7 @@ The change log is the list of GitHub Releases: no `CHANGELOG.md`, no release com
 
 ## Cutting a release
 
-1. Actions → **Release** → **Run workflow** → "Use workflow from": `main` for a regular release, `release/YYYY.M` for a fix of a past series. There are no inputs.
+1. Merge the pull request that prepares the release, including its [written notes](#release-notes). Open Actions → **Release** → **Run workflow**. Choose `main` for a regular release or `release/YYYY.M` for a fix of a past series.
 2. The **Plan the release** job takes a minute or two. It refuses, with a reason in the log, when:
    - the commit has no successful push run of **CI** and of **Container Image**. Only a push run publishes and attests the image of the commit, and a pull request run checks a trial merge, not the commit that lands on the branch, so a green pull request is not enough;
    - the run is from a tag, not from a branch;
@@ -37,9 +37,10 @@ The change log is the list of GitHub Releases: no `CHANGELOG.md`, no release com
    - the commit is already released;
    - the commit is on `main` but does not contain the last release from `main`, for example on a re-run of an older run;
    - a branch rule from [Fixing a past series](#fixing-a-past-series) is broken;
+   - the commit lacks the notes file for the computed version or either of its required headings;
    - the image tagged with the full commit hash has no provenance attestation from `image.yml` for this commit.
 
-   Otherwise the run summary shows the tag, the commit, the image digest and the release notes. This is the dry run: nothing is published yet.
+   The run summary shows the tag, the commit and the release page as it will be published. The chart digest reads `pending` in the artifact list and provenance command until Helm pushes the chart after approval.
 3. The **Tag and publish** job waits for the `release` environment. Review deployments → **Approve** publishes, **Reject** stops: no tag exists yet and the version stays free.
 4. After the approval the job:
    - creates the annotated tag with the token of the release app;
@@ -52,18 +53,20 @@ Release runs are serialized; cancelling a run that waits for approval is safe.
 
 ## Release notes
 
-The notes are built from the Conventional Commits between the previous release reachable from the commit and the commit itself, merge commits left out:
+In the pull request that prepares the release, add `docs/releases/<version>.md` with `## Release notes` and `## Upgrade notes`. Use `###` for subsections. Cover what changed for users, any steps operators need to take, and how to roll back. For an example, see [the notes for 2026.12.4](releases/2026.12.4.md).
 
-- **Breaking changes**: `type!:` headers and commits with a `BREAKING CHANGE:` footer;
-- **Features** (`feat`), **Fixes** (`fix`), **Performance** (`perf`);
-- **Maintenance**, collapsed: every other type and headers that are not Conventional Commits;
-- the list of added migrations and `Rollback without restore: no` when the planner detects new migrations. For other upgrades, the maintainer may add `Rollback without restore: yes` after verifying that the release leaves the pg-boss schema unchanged and supports running the previous release against the upgraded database. Use `no` if either condition is unverified.
+The plan job reads the file at the release commit. If the file or a required heading is missing, it reports an error with the file path and stops before approval or publication.
 
-Commit headers become the lines of the notes, so write them for the people who install dopusk. Read the notes for published versions in [GitHub Releases](https://github.com/nottoad/dopusk/releases).
+The published page contains, in order:
 
-### Release and upgrade notes for 2026.12.4
+1. The written release and upgrade notes.
+2. **Artifacts** with the image, chart, digests and `gh attestation verify` commands.
+3. **All changes since vX**, a collapsed list of the non-merge commits since the previous release reachable from the release commit. It keeps the existing groups for breaking changes, features, fixes, performance and maintenance.
+4. **Full changelog**, a link to the comparison with the previous release. The first public release ends with “First public release.”
 
-Keep the reviewed **Release notes** and **Upgrade notes** in the pull request that brings the release into `main`. After the Release workflow publishes, the maintainer replaces the generated change summary on the [2026.12.4 GitHub Release](https://github.com/nottoad/dopusk/releases/tag/v2026.12.4) with those two sections and keeps the artifact digests and provenance commands. Operators open that release from **Releases** and follow **Upgrade notes** to the versioned installation procedure. The procedures are in [Installing dopusk](INSTALL.md#upgrade-from-2026123-to-2026124), [the Russian installation guide](ru/INSTALL.md#обновление-с-2026123-до-2026124) and [the Compose guide](../deploy/compose/README.md#upgrade-from-2026123-to-2026124-with-compose).
+When the planner detects new migrations, it adds their names and `Rollback without restore: no` under **All changes since vX**. For other upgrades, write `Rollback without restore: yes` only after verifying that the release leaves the pg-boss schema unchanged and supports running the previous release against the upgraded database. Use `no` if either condition is unverified.
+
+Read published notes in [GitHub Releases](https://github.com/nottoad/dopusk/releases).
 
 ## Fixing a past series
 
