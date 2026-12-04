@@ -107,30 +107,15 @@ function resolveAccessLevel(
   return initialAccessLevel(item, levels);
 }
 
-function initialMaxAccessLevel(
-  item: Pick<ImportGroupPreviewItem, "suggestedMaxLevel">,
-  levels: readonly string[],
-  defaultLevel: string,
-): string {
-  const suggested = item.suggestedMaxLevel;
-  if (!suggested || !levels.includes(suggested)) return "";
-  const defaultIndex = levels.indexOf(defaultLevel);
-  const maxIndex = levels.indexOf(suggested);
-  if (defaultIndex < 0 || maxIndex <= defaultIndex) return "";
-  return suggested;
-}
-
 function resolveMaxAccessLevel(
-  item: Pick<ImportGroupPreviewItem, "path" | "suggestedMaxLevel">,
+  path: string,
   levels: readonly string[],
   defaultLevel: string,
   selectedMaxLevels: Readonly<Record<string, string>>,
 ): string {
-  const minIndex = defaultLevel ? levels.indexOf(defaultLevel) : 0;
-  const raw = Object.hasOwn(selectedMaxLevels, item.path)
-    ? selectedMaxLevels[item.path]
-    : initialMaxAccessLevel(item, levels, defaultLevel);
+  const raw = selectedMaxLevels[path];
   if (!raw) return "";
+  const minIndex = defaultLevel ? levels.indexOf(defaultLevel) : 0;
   const maxIndex = levels.indexOf(raw);
   return maxIndex >= Math.max(0, minIndex) ? raw : "";
 }
@@ -218,7 +203,7 @@ export function CatalogImportGroupsStep({
         }
         accessLevels[group.path] = level;
         if (levels.length > 1) {
-          const maxLevel = resolveMaxAccessLevel(group, levels, level, value.maxAccessLevels);
+          const maxLevel = resolveMaxAccessLevel(group.path, levels, level, value.maxAccessLevels);
           if (maxLevel) {
             maxAccessLevels[group.path] = maxLevel;
           }
@@ -548,8 +533,9 @@ function GroupsStepInner({
     }
     const currentLevel = resolveAccessLevel(item, levels, accessLevels);
     return (
-      <div className="fld c">
+      <div className="fld c min-w-0 flex-1">
         <select
+          className="w-full"
           aria-label={t("catalogImport.step1.accessLevelAria", { name: item.name })}
           value={currentLevel}
           disabled={isSubmitting}
@@ -578,10 +564,11 @@ function GroupsStepInner({
     const currentLevel = resolveAccessLevel(item, levels, accessLevels);
     const defaultIndex = currentLevel ? levels.indexOf(currentLevel) : 0;
     const maxOptions = levels.slice(Math.max(0, defaultIndex));
-    const currentMax = resolveMaxAccessLevel(item, levels, currentLevel, maxAccessLevels);
+    const currentMax = resolveMaxAccessLevel(item.path, levels, currentLevel, maxAccessLevels);
     return (
-      <div className="fld c">
+      <div className="fld c min-w-0 flex-1">
         <select
+          className="w-full"
           aria-label={t("catalogImport.step1.maxAccessLevelAria", { name: item.name })}
           value={currentMax}
           disabled={isSubmitting}

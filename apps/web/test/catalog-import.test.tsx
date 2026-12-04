@@ -163,6 +163,73 @@ describe("@dopusk/web catalog-import groups step", () => {
     );
   });
 
+  it("keeps GitLab default-only submission when suggestedMaxLevel is present and untouched", async () => {
+    const group = "group:team";
+    const submissions: ImportGroupsApplyBody[] = [];
+    mockServer.use(
+      http.get("*/api/me", () => HttpResponse.json(createMeResponse({ role: "admin" }))),
+      http.get("*/api/admin/systems", () =>
+        HttpResponse.json({
+          items: [createAdminSystemSummary({ code: "gitlab", name: "GitLab", type: "gitlab" })],
+        }),
+      ),
+      http.get("*/api/admin/catalog/import/preview", () =>
+        HttpResponse.json(
+          createImportGroupsPreviewResponse({
+            system: "gitlab",
+            groups: [
+              createImportGroupPreviewItem({
+                path: group,
+                name: "Team",
+                roles: [],
+                members: 3,
+                recommended: true,
+                accessLevels: ["guest", "reporter", "developer", "maintainer", "owner"],
+                suggestedAccessLevel: "developer",
+                suggestedMaxLevel: "maintainer",
+              }),
+            ],
+          }),
+        ),
+      ),
+      http.post("*/api/admin/catalog/import/apply", async ({ request }) => {
+        submissions.push(importGroupsApplyBodySchema.parse(await request.json()));
+        return HttpResponse.json({ created: 1, skipped: 0, disappeared: [] });
+      }),
+      ...createCatalogAdminDevHandlers(),
+    );
+
+    const history = createMemoryHistory({ initialEntries: ["/admin/import?system=gitlab"] });
+    const router = createRouter({ routeTree, history, context: { productName: "dopusk" } });
+    render(
+      <QueryClientProvider client={createQueryClient({ retry: false })}>
+        <I18nProvider initialLocale="en">
+          <RouterProvider router={router} />
+        </I18nProvider>
+      </QueryClientProvider>,
+    );
+
+    const groupLevel = await screen.findByRole<HTMLSelectElement>("combobox", {
+      name: "Access level for Team",
+    });
+    const groupMaxLevel = screen.getByRole<HTMLSelectElement>("combobox", {
+      name: "Maximum access level for Team",
+    });
+    expect(groupLevel.value).toBe("developer");
+    expect(groupMaxLevel.value).toBe("");
+
+    fireEvent.click(screen.getByRole("button", { name: "Import" }));
+    await waitFor(() =>
+      expect(submissions).toEqual([
+        {
+          system: "gitlab",
+          paths: [group],
+          accessLevels: { [group]: "developer" },
+        },
+      ]),
+    );
+  });
+
   it("blocks GitHub apply until a missing level is chosen and submits accessLevels and maxAccessLevels by path", async () => {
     const org = "org:engineering";
     const team = "team:engineering/docs";
