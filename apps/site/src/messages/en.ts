@@ -136,37 +136,37 @@ export const en = {
       {
         icon: "grid",
         title: "Home",
-        text: "Open work tools from active grants in one launcher, pin frequent links and jump to waiting approvals or expiring access from Now.",
+        text: "Open work tools from active grants with links in one launcher, pin frequent tiles in the browser and jump to waiting approvals or expiring access from Now.",
       },
       {
         art: "catalog",
         title: "Access catalog & requests",
-        text: "Systems, owners, tags, approval classes, coverage links and expiry rules in one place. Add multiple items to a request, for yourself or a teammate.",
+        text: "Systems, owners, tags, approval classes, coverage links and expiry rules in one place. Add multiple items to a request, for yourself or someone else.",
       },
       {
         art: "approvals",
         title: "Approvals & auto-approval",
-        text: "One or two steps with separation of duties and email or messenger alerts. Optionally auto-approve step one when an owner requests their standard item for someone else.",
+        text: "One or two steps with separation of duties and email or messenger notifications. Optionally auto-approve step one when an owner requests their standard item for someone else.",
       },
       {
         art: "expiry",
-        title: "Expiry, revocation & offboarding",
-        text: "Strict automatic revocation on expiry, reminders to extend or give up access early, level changes and single-action offboarding.",
+        title: "Expiry & revocation",
+        text: "Reminders to extend or give up access early and grant level changes. Expiry queues external revocation in effective `enforce` and closes the grant locally in `observe` or `off`; onboarding and offboarding run in one flow.",
       },
       {
         art: "drift",
         title: "Drift reconciliation",
-        text: "Scheduled checks compare target systems with dopusk for extra, missing and group-setting drift. Record findings in `observe` or fix them in `enforce`.",
+        text: "Scheduled checks compare target systems with dopusk for extra and missing access, plus Keycloak group settings. Record drift in `observe` or fix it in `enforce`.",
       },
       {
         icon: "inbox",
         title: "Catalog & member import",
-        text: "Adopt existing groups, teams, roles and memberships from snapshots into drafts without disrupting live access, then move from `observe` to `enforce`.",
+        text: "Import existing groups, teams and roles from snapshots as catalog drafts, and record current members as active grants without disrupting live access, then move from `observe` to `enforce`.",
       },
       {
         art: "audit",
         title: "Hash-chained audit log",
-        text: "Every request, decision, grant and revocation commits in the same transaction, protected by database roles, a trigger and `dopusk audit verify`.",
+        text: "Every request, decision, grant and revocation commits in the same transaction; database roles and a trigger enforce append-only storage, and `dopusk audit verify` checks hash-chain integrity.",
       },
       {
         icon: "terminal",
@@ -195,14 +195,14 @@ export const en = {
         kind: "gitlab",
         title: "GitLab",
         badge: "Available",
-        text: "Scoped group and project memberships with per-grant access levels and expiry, group-tree import and user provisioning.",
+        text: "Scoped group and project memberships with per-grant access levels and expiry, group-tree import and optional account provisioning.",
       },
       {
         id: "github",
         icon: "gitCompare",
         title: "GitHub",
         badge: "Available",
-        text: "Scoped organization and team memberships via a GitHub App, with team levels and catalog import.",
+        text: "Scoped team and optional direct organization memberships via a GitHub App, with team levels and catalog import.",
       },
       {
         id: "google-workspace",
@@ -216,7 +216,7 @@ export const en = {
         icon: "database",
         title: "PostgreSQL",
         badge: "Available",
-        text: "SQL membership in configured group roles with passwordless personal or JIT accounts and session termination on revoke.",
+        text: "SQL membership in configured group roles with passwordless personal or JIT accounts; JIT disables sign-in and ends sessions after the last managed grant is revoked.",
       },
       {
         id: "kubernetes",
@@ -251,7 +251,7 @@ export const en = {
         icon: "plug",
         title: "WireGuard / AmneziaWG",
         badge: "Available",
-        text: "Peer management through a standalone gateway agent, with `.conf` and QR profile delivery by email or one-time browser download.",
+        text: "Peer management through a standalone gateway agent; sends a `.conf` file and QR code by email, or lets holders claim once in the browser to download `.conf` or display the QR code.",
       },
       {
         kind: "kit",
