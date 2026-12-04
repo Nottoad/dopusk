@@ -37,7 +37,7 @@ The change log is the list of GitHub Releases: no `CHANGELOG.md`, no release com
    - the commit is already released;
    - the commit is on `main` but does not contain the last release from `main`, for example on a re-run of an older run;
    - a branch rule from [Fixing a past series](#fixing-a-past-series) is broken;
-   - the commit lacks the notes file for the computed version or either of its required headings;
+   - the notes file for the computed version is missing, lacks a required section, or has open markup that would interfere with the release page;
    - the image tagged with the full commit hash has no provenance attestation from `image.yml` for this commit.
 
    The run summary shows the tag, the commit and the release page as it will be published. The chart digest reads `pending` in the artifact list and provenance command until Helm pushes the chart after approval.
@@ -55,7 +55,7 @@ Release runs are serialized; cancelling a run that waits for approval is safe.
 
 In the pull request that prepares the release, add `docs/releases/<version>.md` with `## Release notes` and `## Upgrade notes`. Use `###` for subsections. Cover what changed for users, any steps operators need to take, and how to roll back. For an example, see [the notes for 2026.12.4](releases/2026.12.4.md).
 
-The plan job reads the file at the release commit. If the file or a required heading is missing, it reports an error with the file path and stops before approval or publication.
+The plan job reads the file at the release commit. It reports the file path and stops before approval or publication if the file or a required top-level heading is missing, a Markdown or HTML block remains open at the end, or `<details>` tags are unbalanced.
 
 The published page contains, in order:
 

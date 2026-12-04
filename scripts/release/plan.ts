@@ -197,6 +197,18 @@ function gitLines(cwd: string, ...args: string[]): string[] {
   return res.out.split("\n").filter(Boolean);
 }
 
+function hasBalancedDetails(notes: string): boolean {
+  const html = Bun.markdown.html(notes);
+  const tokens = /<!--[\s\S]*?-->|<(\/?)([a-z][\w:-]*)(?=[\s/>])(?:[^<>"']|"[^"]*"|'[^']*')*>/gi;
+  let depth = 0;
+  for (const [, closing, tag] of html.matchAll(tokens)) {
+    if (tag?.toLowerCase() !== "details") continue;
+    depth += closing ? -1 : 1;
+    if (depth < 0) return false;
+  }
+  return depth === 0;
+}
+
 function readWrittenNotes(cwd: string, sha: string, version: string): string {
   const path = `docs/releases/${version}.md`;
   const result = git(cwd, "show", `${sha}:${path}`);
@@ -205,14 +217,32 @@ function readWrittenNotes(cwd: string, sha: string, version: string): string {
       `Missing ${path} at the release commit. Add it in the release pull request.`,
     );
   }
-  const headings = new Set<string>();
-  Bun.markdown.render(result.out, {
-    heading(text, { level }) {
-      if (level === 2) headings.add(text);
-      return "";
-    },
-  });
-  for (const heading of ["Release notes", "Upgrade notes"]) {
+  const required = ["Release notes", "Upgrade notes"];
+  const boundary = `Release artifacts ${crypto.randomUUID()}`;
+  const recognized = [...required, boundary];
+  const omit = () => "";
+  const headings = new Set(
+    Bun.markdown
+      .render(`${result.out.trimEnd()}\n\n## ${boundary}\n`, {
+        heading(text, { level }) {
+          return level === 2 && recognized.includes(text) ? `${text}\n` : "";
+        },
+        paragraph: omit,
+        blockquote: omit,
+        list: omit,
+        code: omit,
+        html: omit,
+        table: omit,
+      })
+      .split("\n"),
+  );
+  if (!headings.has(boundary)) {
+    throw new ReleaseRefused(`${path} leaves a Markdown or HTML block open before Artifacts.`);
+  }
+  if (!hasBalancedDetails(result.out)) {
+    throw new ReleaseRefused(`${path} has unbalanced <details> tags.`);
+  }
+  for (const heading of required) {
     if (!headings.has(heading)) {
       throw new ReleaseRefused(`${path} is missing the ## ${heading} heading.`);
     }

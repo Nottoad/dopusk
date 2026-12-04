@@ -149,10 +149,42 @@ describe("planRelease", () => {
     notesPath,
     "## Release notes\n\n```md\n## Upgrade notes\n```\n",
   );
+  const quotedReleaseNotes = commit(
+    "docs: quote the release notes",
+    notesPath,
+    "> ## Release notes\n\n## Upgrade notes\n",
+  );
+  const listedUpgradeNotes = commit(
+    "docs: list the upgrade notes",
+    notesPath,
+    "## Release notes\n\n- ## Upgrade notes\n",
+  );
+  const notes =
+    "## Release notes\n\nThe catalog has a new filter.\n\n## Upgrade notes\n\nNo extra steps.\n";
+  const openBlock = "leaves a Markdown or HTML block open";
+  const unbalancedDetails = "has unbalanced <details> tags";
+  const malformedNotes = (
+    [
+      ["a backtick fence is open", "```sh\ncommand", openBlock],
+      ["a tilde fence is open", "~~~sh\ncommand", openBlock],
+      ["an HTML comment is open", "<!-- draft", openBlock],
+      ["a pre block is open", "<pre>\nexample", openBlock],
+      ["a details block is open", "<details><summary>More</summary>", unbalancedDetails],
+      ["a details closing tag has no opener", "</details>", unbalancedDetails],
+    ] as const
+  ).map(
+    ([reason, suffix, message]) =>
+      [
+        reason,
+        commit(`docs: draft notes where ${reason}`, notesPath, `${notes}\n${suffix}\n`),
+        message,
+      ] as const,
+  );
   commit(
     "docs: write both sections",
     notesPath,
-    "## Release notes\n\nThe catalog has a new filter.\n\n## Upgrade notes\n\nNo extra steps.\n",
+    `${notes}\nThe name \`<details>\` is literal.\n\n\`\`\`md\n<details>\n\`\`\`\n\n` +
+      '<!-- Example: <details> -->\n\n<details class="example">\n\nMore information.\n\n</details>\n',
   );
   const fix = commit("fix: second", "b.txt");
   const migration = commit("feat: schema", "packages/db/src/migrations/002_x.ts");
@@ -162,8 +194,17 @@ describe("planRelease", () => {
     ["the file is missing", missingNotes, "Missing docs/releases/2026.12.1.md"],
     ["Release notes is missing", missingReleaseNotes, "missing the ## Release notes heading"],
     ["Upgrade notes is missing", missingUpgradeNotes, "missing the ## Upgrade notes heading"],
-  ])("refuses a release when %s", (_reason, sha, message) => {
-    expect(() => planRelease(repo, "refs/heads/main", sha, DEC)).toThrow(message);
+    [
+      "Release notes is only in a quote",
+      quotedReleaseNotes,
+      "missing the ## Release notes heading",
+    ],
+    ["Upgrade notes is only in a list", listedUpgradeNotes, "missing the ## Upgrade notes heading"],
+    ...malformedNotes,
+  ] as const)("refuses a release when %s", (_reason, sha, message) => {
+    const plan = () => planRelease(repo, "refs/heads/main", sha, DEC);
+    expect(plan).toThrow(message);
+    expect(plan).toThrow(ReleaseRefused);
   });
 
   it("plans the next release of the commit on origin/main", () => {
