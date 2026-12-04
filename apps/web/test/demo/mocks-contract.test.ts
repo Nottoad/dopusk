@@ -270,7 +270,8 @@ describe("browser mocks shipped in the demo", () => {
       const task = taskResponseSchema.parse(done.body);
       expect(task).toMatchObject({ operation: "issue_vpn_profile", status: "done" });
 
-      const deviceId = String(task.result?.deviceId);
+      const deviceId = task.result?.deviceId;
+      if (typeof deviceId !== "string") throw new Error("Expected a string VPN device ID");
       const path = `/api/vpn/devices/${deviceId}/pickup`;
       const pickup = await getResponse(
         demoMockHandlers,

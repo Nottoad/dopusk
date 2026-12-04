@@ -5,7 +5,7 @@ import { createMeResponse, createMyGrant } from "@dopusk/contract/testing";
 import { ThemeProvider, ToastProvider } from "@dopusk/ui";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
 import decodeQR from "qr/decode.js";
 import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
@@ -31,6 +31,9 @@ beforeAll(() => {
 afterEach(() => {
   cleanup();
   mockServer.resetHandlers();
+  mockServer.events.removeAllListeners("request:start");
+  window.localStorage.clear();
+  window.sessionStorage.clear();
   vi.restoreAllMocks();
 });
 
@@ -118,6 +121,40 @@ it("keeps email available when the browser cannot generate an ML-KEM-768 key", a
   }
 });
 
+it("offers VPN actions only on VPN grants and keeps email available for OpenVPN", async () => {
+  const devices: VpnGrantDevicesResponse = {
+    items: [
+      {
+        id: 445,
+        grantId: vpnGrant.id,
+        systemCode: vpnGrant.system.code,
+        endpoint: "lab-tunnel",
+        protocol: "openvpn",
+        name: "Existing phone",
+        origin: "imported",
+        createdAt: "2026-11-27T12:40:00Z",
+      },
+    ],
+  };
+  mockServer.use(http.get("*/api/grants/1002/devices", () => HttpResponse.json(devices)));
+  renderMyAccess();
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: `More actions: ${ordinaryGrant.entitlement.name}`,
+    }),
+  );
+  const giveUp = await screen.findByRole("menuitem", { name: "Give up access" });
+  expect(screen.queryByRole("menuitem", { name: "VPN profile" })).toBe(null);
+  fireEvent.keyDown(giveUp, { key: "Escape" });
+
+  await openVpnProfile();
+  await waitFor(() => {
+    expect(screen.queryByText("Checking download availability…")).toBe(null);
+  });
+  expect(screen.getByRole("button", { name: "Send by email" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Download to this device or phone" })).toBe(null);
+});
+
 const marker = VPN_PRIVATE_KEY_PLACEHOLDER;
 
 it("inserts the key at the single marker and rejects missing or repeated markers", () => {
@@ -145,21 +182,12 @@ function readQr(source: string): string {
 }
 
 function installDownloadHandlers(protocol: "wireguard" | "amneziawg", template: string) {
-  const requests: { method: string; path: string; body: string }[] = [];
   let sealed: string | undefined;
   let polls = 0;
-  async function record(request: Request) {
-    const body = await request.text();
-    requests.push({ method: request.method, path: new URL(request.url).pathname, body });
-    return body;
-  }
   mockServer.use(
-    http.get("*/api/grants/1002/devices", async ({ request }) => {
-      await record(request);
-      return HttpResponse.json(endpoint(protocol));
-    }),
+    http.get("*/api/grants/1002/devices", () => HttpResponse.json(endpoint(protocol))),
     http.post("*/api/grants/1002/vpn-profile", async ({ request }) => {
-      const body = issueVpnProfilePayloadSchema.parse(JSON.parse(await record(request)));
+      const body = issueVpnProfilePayloadSchema.parse(await request.json());
       if (body.delivery !== "download") throw new Error("Expected browser delivery");
       const publicKey = Buffer.from(body.devicePublicKey, "base64");
       expect(publicKey.length).toBe(32);
@@ -177,8 +205,7 @@ function installDownloadHandlers(protocol: "wireguard" | "amneziawg", template: 
       ).toString("base64url");
       return HttpResponse.json({ taskId: 423 }, { status: 202 });
     }),
-    http.get("*/api/tasks/423", async ({ request }) => {
-      await record(request);
+    http.get("*/api/tasks/423", () => {
       const done = polls++ > 0;
       return HttpResponse.json({
         id: 423,
@@ -189,12 +216,8 @@ function installDownloadHandlers(protocol: "wireguard" | "amneziawg", template: 
         createdAt: "2026-11-27T12:40:00Z",
       });
     }),
-    http.post("*/api/vpn/devices/445/pickup", async ({ request }) => {
-      await record(request);
-      return HttpResponse.json({ sealed });
-    }),
+    http.post("*/api/vpn/devices/445/pickup", () => HttpResponse.json({ sealed })),
   );
-  return requests;
 }
 
 async function orderFromDialog() {
@@ -218,11 +241,24 @@ it.each(["wireguard", "amneziawg"] as const)(
       "AllowedIPs = 192.0.2.0/24",
       "",
     ].join("\n");
-    const requests = installDownloadHandlers(protocol, template);
-    const writeStorage = vi.spyOn(Storage.prototype, "setItem");
+    installDownloadHandlers(protocol, template);
+    const requests: Request[] = [];
+    mockServer.events.on("request:start", ({ request }) => {
+      requests.push(request.clone());
+    });
+    const vpnTrace = [
+      "GET /api/grants/1002/devices",
+      "POST /api/grants/1002/vpn-profile",
+      "GET /api/tasks/423",
+      "GET /api/tasks/423",
+      "POST /api/vpn/devices/445/pickup",
+    ];
+    const route = ({ method, url }: Request) => `${method} ${new URL(url).pathname}`;
+    const isVpnRequest = (request: Request) => vpnTrace.includes(route(request));
+
     renderMyAccess();
     await screen.findByRole("button", { name: "More actions: Tunnel access" });
-    expect(requests).toEqual([]);
+    expect(requests.some(isVpnRequest)).toBe(false);
     await openVpnProfile();
     await orderFromDialog();
 
@@ -247,14 +283,12 @@ it.each(["wireguard", "amneziawg"] as const)(
     const qr = screen.getByRole("img", { name: "VPN profile QR code" }).getAttribute("src");
     if (!qr) throw new Error("The VPN QR image has no source");
     expect(readQr(qr) === profile).toBe(true);
-    expect(requests.map(({ method, path }) => `${method} ${path}`)).toEqual([
-      "GET /api/grants/1002/devices",
-      "POST /api/grants/1002/vpn-profile",
-      "GET /api/tasks/423",
-      "GET /api/tasks/423",
-      "POST /api/vpn/devices/445/pickup",
-    ]);
-    const order = issueVpnProfilePayloadSchema.parse(JSON.parse(requests[1]?.body ?? ""));
+    const captured = await Promise.all(
+      requests.map(async (request) => ({ request, body: await request.text() })),
+    );
+    const vpnRequests = captured.filter(({ request }) => isVpnRequest(request));
+    expect(vpnRequests.map(({ request }) => route(request))).toEqual(vpnTrace);
+    const order = issueVpnProfilePayloadSchema.parse(JSON.parse(vpnRequests[1]?.body ?? ""));
     if (order.delivery !== "download") throw new Error("Expected browser delivery");
     const pkcs8 = Buffer.concat([
       Buffer.from("302e020100300506032b656e04220420", "hex"),
@@ -265,15 +299,40 @@ it.each(["wireguard", "amneziawg"] as const)(
     expect(
       Buffer.from(derivedPublicKey, "base64url").toString("base64") === order.devicePublicKey,
     ).toBe(true);
-    expect(
-      requests.every(({ body }) => !body.includes(devicePrivateKey) && !body.includes(profile)),
-    ).toBe(true);
-    expect(requests.filter(({ body }) => body !== "")).toHaveLength(1);
-    expect(
-      writeStorage.mock.calls.every(
-        ([, value]) => !value.includes(devicePrivateKey) && !value.includes(profile),
-      ),
-    ).toBe(true);
+    const privateValues = [
+      devicePrivateKey,
+      Buffer.from(devicePrivateKey, "base64").toString("base64url"),
+      profile,
+      JSON.stringify(profile).slice(1, -1),
+    ];
+    const containsPrivateValue = (value: string) =>
+      privateValues.some(
+        (secret) => value.includes(secret) || value.includes(encodeURIComponent(secret)),
+      );
+
+    for (const {
+      request: { url, headers },
+      body,
+    } of captured) {
+      const fields = [
+        url,
+        ...Array.from(new URL(url).searchParams).flat(),
+        ...Array.from(headers).flat(),
+        body,
+      ];
+      expect(fields.some(containsPrivateValue), "The panel sent private material").toBe(false);
+    }
+    expect(vpnRequests.filter(({ body }) => body !== "")).toHaveLength(1);
+    for (const storage of [window.localStorage, window.sessionStorage]) {
+      const entries = Array.from({ length: storage.length }, (_, index) => {
+        const key = storage.key(index) ?? "";
+        return [key, storage.getItem(key) ?? ""];
+      });
+      expect(
+        entries.flat().some(containsPrivateValue),
+        "Browser storage contains private material",
+      ).toBe(false);
+    }
 
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     expect(screen.queryByRole("img", { name: "VPN profile QR code" })).toBe(null);
@@ -332,4 +391,41 @@ it("stops pickup if the holder closes the dialog while the task is pending", asy
   });
   expect(pickup).not.toHaveBeenCalled();
   expect(screen.queryByRole("button", { name: "Download .conf" })).toBe(null);
+});
+
+it("aborts an in-flight pickup when the holder closes the dialog", async () => {
+  const pickup = Promise.withResolvers<AbortSignal>();
+  const complete = Promise.withResolvers<void>();
+  mockServer.use(
+    http.get("*/api/grants/1002/devices", () => HttpResponse.json(endpoint("wireguard"))),
+    http.post("*/api/grants/1002/vpn-profile", () =>
+      HttpResponse.json({ taskId: 423 }, { status: 202 }),
+    ),
+    http.get("*/api/tasks/423", () =>
+      HttpResponse.json({
+        id: 423,
+        operation: "issue_vpn_profile",
+        status: "done",
+        attempts: 1,
+        result: { deviceId: "445" },
+        createdAt: "2026-11-27T12:40:00Z",
+      }),
+    ),
+    http.post("*/api/vpn/devices/445/pickup", async ({ request }) => {
+      pickup.resolve(request.signal);
+      await complete.promise;
+      return HttpResponse.json({ sealed: "unused" });
+    }),
+  );
+  renderMyAccess();
+  await openVpnProfile();
+  await orderFromDialog();
+  const signal = await pickup.promise;
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  try {
+    expect(signal.aborted).toBe(true);
+    expect(screen.queryByRole("button", { name: "Download .conf" })).toBe(null);
+  } finally {
+    complete.resolve();
+  }
 });

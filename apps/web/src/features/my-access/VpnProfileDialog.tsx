@@ -201,7 +201,7 @@ export function VpnProfileDialog({ grantId, personId, onClose }: VpnProfileDialo
         <div className="vpn-delivery">
           <p role="status">{t("myAccess.vpn.once")}</p>
           {qrSource ? (
-            <img className="vpn-delivery-qr" alt={t("myAccess.vpn.qrAlt")} src={qrSource} />
+            <img className="dk vpn-delivery-qr" alt={t("myAccess.vpn.qrAlt")} src={qrSource} />
           ) : null}
           {error ? (
             <p className="hint err-tx" role="alert">

@@ -19,7 +19,7 @@
 
   .vpn-delivery-qr {
     inline-size: min(100%, var(--size-240));
-    color-scheme: light;
-    background: Canvas;
+    /* The QR image uses the light palette in both themes. */
+    background: var(--raise);
   }
 }
