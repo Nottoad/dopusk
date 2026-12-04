@@ -53,7 +53,7 @@ export interface VpnProfileDelivery {
 }
 
 interface BrowserProfileOptions {
-  generateKeys: (devicePublicKey: string) => Promise<ProfileKeys>;
+  generateKeys: (devicePublicKey: string, recipientKey: string) => Promise<ProfileKeys>;
   seal: (profile: string, recipientKey: string, context: VpnProfileSealContext) => Promise<Buffer>;
   notifyDeviceCreated: (
     trx: Transaction<DB>,
@@ -390,7 +390,11 @@ async function reserveBrowserDevice(
   payload: DownloadPayload,
 ) {
   const delivery = options.browser;
-  if (!delivery) throw new TaskError("permanent", "VPN browser delivery is unavailable");
+  if (!delivery) {
+    throw new TaskError("permanent", "VPN browser delivery is unavailable", {
+      code: "vpn_endpoint_unknown",
+    });
+  }
   const { result } = task;
   if (
     result &&
@@ -400,7 +404,7 @@ async function reserveBrowserDevice(
   ) {
     return {
       id: result.deviceId,
-      keys: await delivery.generateKeys(payload.devicePublicKey),
+      keys: await delivery.generateKeys(payload.devicePublicKey, payload.recipientKey),
       delivery,
       payload,
     };
@@ -413,7 +417,7 @@ async function reserveBrowserDevice(
     if (person.status === "disabled" || !vpnGrantIsActive(grant, clock.now())) return;
     const target = await loadTarget(trx, grant.entitlement_id);
     const settings = readProfileSettings(target, options);
-    const keys = await delivery.generateKeys(payload.devicePublicKey);
+    const keys = await delivery.generateKeys(payload.devicePublicKey, payload.recipientKey);
     const device = await createDevice(
       trx,
       task,
@@ -453,7 +457,9 @@ async function loadReservedBrowserDevice(
     (device.delivered_at === null &&
       now.getTime() - device.created_at.getTime() >= VPN_PICKUP_TTL_MS)
   ) {
-    throw new TaskError("permanent", "VPN device reservation has expired");
+    throw new TaskError("permanent", "VPN device reservation has expired", {
+      code: "system_denied",
+    });
   }
   return { ...device, address: device.address };
 }
@@ -465,7 +471,11 @@ export async function issueVpnProfile(
 ): Promise<{ deviceId: string } | undefined> {
   const { db, clock, signal, attempt } = ctx;
   const payload = task.payload;
-  if (!payload) throw new TaskError("permanent", "Invalid VPN profile delivery payload");
+  if (!payload) {
+    throw new TaskError("permanent", "Invalid VPN profile delivery payload", {
+      code: "system_denied",
+    });
+  }
   const browser =
     payload.delivery === "download"
       ? await reserveBrowserDevice(task, ctx, options, payload)

@@ -20,6 +20,17 @@ import type { PgBoss } from "pg-boss";
 import { type SystemConnectorDeps, toTaskError } from "./common";
 
 type ProfileSender = (message: VpnProfileEmail, signal: AbortSignal) => Promise<void>;
+type RecipientSubtleCrypto = SubtleCrypto & {
+  importKey(
+    format: "raw-public",
+    keyData: BufferSource,
+    algorithm: "ML-KEM-768",
+    extractable: false,
+    keyUsages: ["encapsulateBits"],
+  ): Promise<CryptoKey>;
+};
+
+const ML_KEM_768_PUBLIC_KEY_BYTES = 1184;
 
 interface VpnProfileHandlerDeps extends SystemConnectorDeps {
   config: AppConfig;
@@ -44,24 +55,46 @@ function generateKeys() {
   };
 }
 
-async function generateBrowserKeys(publicKey: string) {
+async function validateX25519Key(bytes: Uint8Array<ArrayBuffer>) {
+  const key = await crypto.subtle.importKey("raw", bytes, "X25519", false, []);
+  const probe = await crypto.subtle.generateKey("X25519", false, ["deriveBits"]);
+  const shared = await crypto.subtle.deriveBits(
+    { name: "X25519", public: key },
+    probe.privateKey,
+    256,
+  );
+  new Uint8Array(shared).fill(0);
+}
+
+function invalidRecipientKey() {
+  return new TaskError("permanent", "Invalid VPN profile recipient key", { code: "system_denied" });
+}
+
+async function generateBrowserKeys(publicKey: string, recipientKey: string) {
   const invalidKey = () =>
     new TaskError("permanent", "Invalid VPN device public key", {
       code: "system_denied",
     });
   if (!tunnelPublicKeySchema.safeParse(publicKey).success) throw invalidKey();
   const bytes = Buffer.from(publicKey, "base64");
-  const probe = await crypto.subtle.generateKey("X25519", false, ["deriveBits"]);
   try {
-    const key = await crypto.subtle.importKey("raw", bytes, "X25519", false, []);
-    const shared = await crypto.subtle.deriveBits(
-      { name: "X25519", public: key },
-      probe.privateKey,
-      256,
-    );
-    new Uint8Array(shared).fill(0);
+    await validateX25519Key(bytes);
   } catch {
     throw invalidKey();
+  }
+  const recipient = Buffer.from(recipientKey, "base64url");
+  const subtle = crypto.subtle as RecipientSubtleCrypto;
+  try {
+    await subtle.importKey(
+      "raw-public",
+      recipient.subarray(0, ML_KEM_768_PUBLIC_KEY_BYTES),
+      "ML-KEM-768",
+      false,
+      ["encapsulateBits"],
+    );
+    await validateX25519Key(recipient.subarray(ML_KEM_768_PUBLIC_KEY_BYTES));
+  } catch {
+    throw invalidRecipientKey();
   }
   return {
     publicKey,
@@ -91,9 +124,7 @@ export function registerVpnProfileHandler(
             await sealProfile(profile, Buffer.from(recipientKey, "base64url"), context),
           );
         } catch {
-          throw new TaskError("permanent", "Invalid VPN profile recipient key", {
-            code: "system_denied",
-          });
+          throw invalidRecipientKey();
         }
       },
       async notifyDeviceCreated(trx, device) {

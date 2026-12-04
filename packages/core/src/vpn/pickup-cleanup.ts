@@ -17,28 +17,41 @@ export async function cleanUpVpnPickups(
       .where("delivered_at", "is", null)
       .where("revoked_at", "is", null)
       .where("created_at", "<=", cutoff);
+    const expired = trx
+      .selectFrom("vpn_profile_pickup")
+      .innerJoin("vpn_device", "vpn_device.id", "vpn_profile_pickup.device_id")
+      .where("vpn_profile_pickup.expires_at", "<=", now);
 
     const grants = await trx
       .selectFrom("access_grant")
       .select("id")
-      .where("id", "in", stale.select("grant_id"))
+      .where(({ eb, or }) =>
+        or([
+          eb("id", "in", stale.select("grant_id")),
+          eb("id", "in", expired.select("vpn_device.grant_id")),
+        ]),
+      )
       .orderBy("id")
       .forNoKeyUpdate()
       .skipLocked()
       .execute();
 
-    await trx.deleteFrom("vpn_profile_pickup").where("expires_at", "<=", now).execute();
     if (grants.length === 0) return;
+    const grantIds = grants.map(({ id }) => id);
+    await trx
+      .deleteFrom("vpn_profile_pickup")
+      .where(
+        "device_id",
+        "in",
+        expired.where("vpn_device.grant_id", "in", grantIds).select("vpn_profile_pickup.device_id"),
+      )
+      .execute();
 
     const devices = await trx
       .updateTable("vpn_device")
       .set({ revoked_at: now })
       .where("id", "in", stale.select("id"))
-      .where(
-        "grant_id",
-        "in",
-        grants.map(({ id }) => id),
-      )
+      .where("grant_id", "in", grantIds)
       .where("delivered_at", "is", null)
       .where("revoked_at", "is", null)
       .returning(["id", "grant_id"])

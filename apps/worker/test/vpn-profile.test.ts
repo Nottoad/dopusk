@@ -517,7 +517,11 @@ describe("VPN profile worker", () => {
   it("fails a stored profile payload without a delivery mode", async () => {
     const login = "profile-missing-delivery";
     const { taskId } = await issue(login, "pending", "active", 1, undefined, null);
-    expect(await awaitTask(taskId)).toMatchObject({ status: "failed", attempts: 1 });
+    expect(await awaitTask(taskId)).toMatchObject({
+      status: "failed",
+      attempts: 1,
+      result: { kind: "permanent", code: "system_denied" },
+    });
     expect(deliveries.has(recipient(login))).toBe(false);
   });
 
@@ -598,7 +602,12 @@ describe("VPN profile worker", () => {
         .selectFrom("notification")
         .select(["id", "channel", "recipient_id", "event", "payload"])
         .where("event", "=", "vpn.device_created")
-        .where("dedupe_key", "like", `vpn.device_created:${device.id}:%`)
+        .where(({ eb, or }) =>
+          or([
+            eb("dedupe_key", "=", `vpn.device_created:${device.id}`),
+            eb("dedupe_key", "like", `vpn.device_created:${device.id}:%`),
+          ]),
+        )
         .execute();
       expect(notices).toHaveLength(1);
       const [notice] = notices;
@@ -674,6 +683,36 @@ describe("VPN profile worker", () => {
         deviceName: "Invalid device",
         devicePublicKey: publicKey.toString("base64"),
         recipientKey: Buffer.from(receiver.publicKey).toString("base64url"),
+      });
+      expect(await awaitTask(taskId)).toMatchObject({
+        status: "failed",
+        attempts: 1,
+        result: { kind: "permanent", code: "system_denied" },
+      });
+      expect(await devices(grantId)).toEqual([]);
+      expect(gateway.applied.has(login)).toBe(false);
+    },
+  );
+
+  it.each(["ML-KEM", "X25519"] as const)(
+    "rejects an invalid %s recipient key before reserving a device",
+    async (part) => {
+      const login = `recipient-invalid-${part.toLowerCase()}`;
+      const receiver = await pickupRecipient();
+      const recipientKey = Buffer.from(receiver.publicKey);
+      if (part === "ML-KEM") {
+        recipientKey.fill(255, 0, 1184);
+      } else {
+        recipientKey.fill(0, 1184);
+        recipientKey[1184] = 1;
+      }
+      const pair = generateKeyPairSync("x25519");
+      const publicKey = Buffer.from(pair.publicKey.export({ format: "jwk" }).x ?? "", "base64url");
+      const { grantId, taskId } = await issue(login, "active", "active", 1, undefined, {
+        delivery: "download",
+        deviceName: "Invalid recipient",
+        devicePublicKey: publicKey.toString("base64"),
+        recipientKey: recipientKey.toString("base64url"),
       });
       expect(await awaitTask(taskId)).toMatchObject({
         status: "failed",

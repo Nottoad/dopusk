@@ -224,10 +224,24 @@ describe("worker stale schedule cleanup", () => {
         .where("grant_id", "=", grantId)
         .execute();
 
-    await worker.start();
     try {
-      const schedules = await worker.boss.getSchedules();
-      expect(schedules.find(({ name }) => name === schedule)?.cron).toBe("* * * * *");
+      await db.transaction().execute(async (trx) => {
+        await trx
+          .selectFrom("access_grant")
+          .select("id")
+          .where("id", "=", grantId)
+          .forUpdate()
+          .executeTakeFirstOrThrow();
+        await worker.start();
+        const schedules = await worker.boss.getSchedules();
+        expect(schedules.find(({ name }) => name === schedule)?.cron).toBe("* * * * *");
+        await worker.boss.unschedule(schedule);
+        await runCleanup();
+        expect(await db.selectFrom("vpn_profile_pickup").select("device_id").execute()).toEqual([
+          { device_id: expired.id },
+        ]);
+        expect(await readSyncTasks()).toEqual([]);
+      });
       await runCleanup();
       expect(await db.selectFrom("vpn_profile_pickup").select("device_id").execute()).toEqual([]);
       expect(await readDevices()).toEqual([
