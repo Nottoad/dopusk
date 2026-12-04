@@ -19,6 +19,7 @@ import { setupDevHandlers } from "./setup";
 import { sshCaAccess, sshHistoryFilterAccess } from "./sshHandlers";
 import { usersStatefulHandlers } from "./users";
 import { vpnDevHandlers } from "./vpn";
+import { createVpnDownloadMockHandlers } from "./vpnDownload";
 
 const catalogAdminMock = createCatalogAdminMock();
 const myAccessMock = createMyAccessMock(catalogAdminMock.getEntitlement);
@@ -52,6 +53,7 @@ export const browserMockHandlers = [
   sshCaAccess,
   ...usersStatefulHandlers,
   ...vpnDevHandlers,
+  ...createVpnDownloadMockHandlers(),
   ...Object.values(fallbackMocks), // last: answers what the sections above left unanswered
 ];
 

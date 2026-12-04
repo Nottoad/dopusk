@@ -1,5 +1,6 @@
 import { GITHUB_CONNECTOR_TYPE } from "@dopusk/connector-github/schema";
 import { SSH_CA_CONNECTOR_TYPE } from "@dopusk/connector-ssh-ca/schema";
+import { VPN_CONNECTOR_TYPE } from "@dopusk/connector-vpn/schema";
 import type { MyGrant, RevokeReason } from "@dopusk/contract";
 import {
   formatRelativeTime,
@@ -55,6 +56,7 @@ import {
   parseServerTimeMs,
 } from "./grantDates";
 import { SshCertificateDialog } from "./SshCertificateDialog";
+import { VpnProfileDialog } from "./VpnProfileDialog";
 
 export type MyAccessTab = "active" | "history";
 export type MyAccessFilter = "all" | "expiring" | "privileged";
@@ -131,7 +133,8 @@ export function MyAccessView({
   onExtendGrantIdChange,
 }: MyAccessViewProps) {
   const { t, locale } = useI18n();
-  const canRetryRevoke = useQuery(meQueryOptions()).data?.role === "admin";
+  const me = useQuery(meQueryOptions()).data;
+  const canRetryRevoke = me?.role === "admin";
   const [sshSystem, setSshSystem] = useState<MyGrant["system"] | null>(null);
 
   const getGrantKey = useCallback((grant: MyGrant) => grant.id, []);
@@ -165,6 +168,8 @@ export function MyAccessView({
   const [extendDialogOpen, setExtendDialogOpen] = useState(false);
   const [levelTarget, setLevelTarget] = useState<MyGrant | null>(null);
   const [giveUpGrant, setGiveUpGrant] = useState<MyGrant | null>(null);
+  const [vpnGrantId, setVpnGrantId] = useState<number | null>(null);
+  const closeVpnProfile = useCallback(() => setVpnGrantId(null), []);
 
   const serverTimeMs = parseServerTimeMs(
     activeQuery.data?.pages[0]?.serverTime ?? historyQuery.data?.pages[0]?.serverTime,
@@ -484,6 +489,13 @@ export function MyAccessView({
             id: "ssh-certificate",
             label: t("ssh.getCertificate"),
             onSelect: () => setSshSystem(grant.system),
+          });
+        }
+        if (me && grant.system.connectorType === VPN_CONNECTOR_TYPE) {
+          menuItems.push({
+            id: "vpn-profile",
+            label: t("myAccess.vpn.title"),
+            onSelect: () => setVpnGrantId(grant.id),
           });
         }
         if (isGrantEligibleForEarlyExtend(grant, serverTimeMs)) {
@@ -1125,6 +1137,15 @@ export function MyAccessView({
           grantsError={activeQuery.isFetchNextPageError ? activeQuery.error : undefined}
           onRetryGrants={() => void activeQuery.fetchNextPage()}
           onClose={() => setSshSystem(null)}
+        />
+      ) : null}
+
+      {vpnGrantId !== null && me ? (
+        <VpnProfileDialog
+          key={`${me.person.id}:${vpnGrantId}`}
+          grantId={vpnGrantId}
+          personId={me.person.id}
+          onClose={closeVpnProfile}
         />
       ) : null}
 
