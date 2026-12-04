@@ -189,11 +189,15 @@ const onboardingAccountStepSchema = z.object({
 });
 export type OnboardingAccountStep = z.infer<typeof onboardingAccountStepSchema>;
 
+const requestPartySchema = personSummarySchema.extend({
+  canOpenCard: z.boolean().optional(),
+});
+
 export const requestDetailSchema = z.object({
   id: positiveIdSchema,
   kind: requestKindSchema,
-  author: personSummarySchema,
-  beneficiary: personSummarySchema,
+  author: requestPartySchema,
+  beneficiary: requestPartySchema,
   justification: z.string(),
   status: requestStatusSchema,
   createdAt: isoDatetimeSchema,
@@ -215,8 +219,8 @@ const approvalQueueItemSchema = z.object({
   requestKind: requestKindSchema,
   requestCreatedAt: isoDatetimeSchema,
   justification: z.string(),
-  author: personSummarySchema,
-  beneficiary: personSummarySchema,
+  author: requestPartySchema,
+  beneficiary: requestPartySchema,
   entitlement: z.object({
     id: positiveIdSchema,
     code: z.string().min(1),

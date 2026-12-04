@@ -1,4 +1,4 @@
-import type { DecidedApprovalItem } from "@dopusk/contract";
+import type { ApprovalQueueItem, DecidedApprovalItem } from "@dopusk/contract";
 import { formatDateTime } from "@dopusk/i18n";
 import { StatusBadge, SystemMark, Tag } from "@dopusk/ui";
 import { useQuery } from "@tanstack/react-query";
@@ -23,6 +23,19 @@ export function DecidedTable({ items }: DecidedTableProps) {
   const { data: me } = useQuery(meQueryOptions());
   const { data: settings } = useEffectiveSettings();
   const viewer = { me, settings };
+
+  function renderPeople({ author, beneficiary }: ApprovalQueueItem, avatarSize?: 24) {
+    const recipient = <PersonLink person={beneficiary} viewer={viewer} avatarSize={avatarSize} />;
+    if (!author.canOpenCard || author.id === beneficiary.id) return recipient;
+
+    return (
+      <span className="row flex-wrap gap-x-ui-8 gap-y-ui-4 min-w-0">
+        <PersonLink person={author} viewer={viewer} avatarSize={avatarSize} />
+        <span>{t("approvals.requestedForConnector")}</span>
+        {recipient}
+      </span>
+    );
+  }
 
   const columns = [
     columnHelper.display({
@@ -77,19 +90,7 @@ export function DecidedTable({ items }: DecidedTableProps) {
     columnHelper.display({
       id: "recipient",
       header: () => t("approvals.colRecipient"),
-      cell: ({ row }) => {
-        const { beneficiary } = row.original.item;
-        return (
-          <div className="cell-cut">
-            <PersonLink
-              person={beneficiary}
-              viewer={viewer}
-              avatarSize={24}
-              className="justify-self-start"
-            />
-          </div>
-        );
-      },
+      cell: ({ row }) => <div className="cell-cut">{renderPeople(row.original.item, 24)}</div>,
     }),
     columnHelper.display({
       id: "decision",
@@ -168,7 +169,11 @@ export function DecidedTable({ items }: DecidedTableProps) {
                     {cell.column.id === "access" ? (
                       <TableMeta
                         low={[formatDateTime(row.original.decidedAt, locale)]}
-                        med={[row.original.item.beneficiary.fullName]}
+                        med={[
+                          row.original.item.beneficiary.canOpenCard
+                            ? renderPeople(row.original.item)
+                            : row.original.item.beneficiary.fullName,
+                        ]}
                       />
                     ) : null}
                   </td>

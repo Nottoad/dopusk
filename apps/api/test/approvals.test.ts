@@ -6,6 +6,7 @@ import {
   approvalsListResponseSchema,
   errorEnvelopeSchema,
   itemDecisionResponseSchema,
+  personCardSchema,
   requestDetailSchema,
   updateAdminSettingsResponseSchema,
 } from "@dopusk/contract";
@@ -141,6 +142,8 @@ describe("Approvals HTTP API (/api/approvals, /api/request-items/:id/decision)",
     await seedActor("user1", "api.appr.user1", "Anna User", "user");
     await seedActor("user2", "api.appr.user2", "Roman User", "user");
     await seedActor("user3", "api.appr.user3", "Ivan User", "user");
+    await seedActor("requester", "api.appr.requester", "Nadia Requester", "user");
+    await seedActor("recipient", "api.appr.recipient", "Max Recipient", "user");
 
     const seedEnt = async (
       code: string,
@@ -265,6 +268,10 @@ describe("Approvals HTTP API (/api/approvals, /api/request-items/:id/decision)",
     expect(ownerList.status).toBe(200);
     const ownerParsed = approvalsListResponseSchema.parse(ownerList.body);
     expect(ownerParsed.items.map((i) => i.itemId)).toEqual([stdItemId]);
+    expect(ownerParsed.items[0]).toMatchObject({
+      author: { canOpenCard: false },
+      beneficiary: { canOpenCard: false },
+    });
 
     // Owner cannot decide privileged item
     const ownerPriv = await call("POST", `/api/request-items/${privItemId}/decision`, "owner1", {
@@ -677,5 +684,181 @@ describe("Approvals HTTP API (/api/approvals, /api/request-items/:id/decision)",
         item: { status: "approved" },
       });
     }
+  });
+
+  describe("request participant card links", () => {
+    let standardRequest: Awaited<ReturnType<typeof submitRequest>>;
+    let privilegedRequest: Awaited<ReturnType<typeof submitRequest>>;
+    let initial: Awaited<ReturnType<typeof getSettingsState>>;
+
+    async function submitRequest(entitlementId: number) {
+      const created = await call("POST", "/api/requests", "requester", {
+        beneficiaryId: actors.recipient?.personId,
+        justification: "Access for the next rotation",
+        items: [{ entitlementId }],
+      });
+      expect(created.status).toBe(201);
+      return requestDetailSchema.parse(created.body);
+    }
+
+    beforeAll(async () => {
+      standardRequest = await submitRequest(stdEntId);
+      privilegedRequest = await submitRequest(privEnt2Id);
+      initial = await getSettingsState(db);
+      await updateAdminSettings(
+        db,
+        actors.admin1 ?? null,
+        {
+          settings: { accessVisibility: "admins", approvals: { autoApproveOwnerRequests: true } },
+          revision: initial.revision,
+        },
+        { clock },
+      );
+    });
+
+    afterAll(async () => {
+      if (!initial) return;
+      const { revision } = await getSettingsState(db);
+      await updateAdminSettings(
+        db,
+        actors.admin1 ?? null,
+        {
+          settings: {
+            accessVisibility: initial.settings.accessVisibility,
+            approvals: {
+              autoApproveOwnerRequests: initial.settings.approvals.autoApproveOwnerRequests,
+            },
+          },
+          revision,
+        },
+        { clock },
+      );
+    });
+
+    const noLinkException = {
+      author: { canOpenCard: false },
+      beneficiary: { canOpenCard: false },
+    };
+
+    it("links both people for the current and past manual approver", async () => {
+      const requestPath = `/api/requests/${standardRequest.id}`;
+      const owner = "owner1";
+      const expectedLinks = {
+        author: { id: standardRequest.author.id, canOpenCard: true },
+        beneficiary: { id: standardRequest.beneficiary.id, canOpenCard: true },
+      };
+      const [item] = standardRequest.items;
+      if (!item) throw new Error("Missing request item");
+      const queue = await call("GET", "/api/approvals", owner);
+      expect(queue.status).toBe(200);
+      expect(
+        approvalsListResponseSchema
+          .parse(queue.body)
+          .items.find(({ itemId }) => itemId === item.id),
+      ).toMatchObject(expectedLinks);
+
+      const pending = await call("GET", requestPath, owner);
+      expect(pending.status).toBe(200);
+      expect(pending.body).toMatchObject(expectedLinks);
+      expect(pending.body).not.toHaveProperty("items.0.timeline.0.actor.canOpenCard");
+
+      const decision = await call("POST", `/api/request-items/${item.id}/decision`, owner, {
+        decision: "rejected",
+        comment: "The requester should use a narrower access.",
+      });
+      expect(decision.status).toBe(200);
+
+      const closed = await call("GET", requestPath, owner);
+      expect(closed.status).toBe(200);
+      expect(closed.body).toMatchObject(expectedLinks);
+
+      const decided = await call("GET", "/api/approvals/decided", owner);
+      expect(decided.status).toBe(200);
+      expect(
+        approvalsDecidedResponseSchema
+          .parse(decided.body)
+          .items.find((entry) => entry.item.itemId === item.id)?.item,
+      ).toMatchObject(expectedLinks);
+    });
+
+    it("keeps cards readable and omits the link exception for outsiders and unrelated owners", async () => {
+      for (const { id } of [standardRequest.author, standardRequest.beneficiary]) {
+        const response = await call("GET", `/api/people/${id}`, "user3");
+        expect(response.status).toBe(200);
+        expect(personCardSchema.parse(response.body)).toMatchObject({
+          person: { id },
+          accessVisible: false,
+          grants: [],
+        });
+      }
+
+      for (const [requestId, viewer] of [
+        [standardRequest.id, "user3"],
+        [privilegedRequest.id, "owner1"],
+      ] as const) {
+        const response = await call("GET", `/api/requests/${requestId}`, viewer);
+        expect(response.status).toBe(200);
+        expect(requestDetailSchema.parse(response.body)).toMatchObject(noLinkException);
+      }
+    });
+
+    it("does not grant the link exception for an automatic owner approval", async () => {
+      const created = await call("POST", "/api/requests", "owner1", {
+        beneficiaryId: actors.requester?.personId,
+        justification: "Cover the next rotation",
+        items: [{ entitlementId: stdEntId }],
+      });
+      expect(created.status).toBe(201);
+      const request = requestDetailSchema.parse(created.body);
+      const [item] = request.items;
+      if (!item) throw new Error("Missing request item");
+      expect(item.decisions).toMatchObject([
+        { decision: "approved", approver: { id: request.author.id } },
+      ]);
+
+      const detail = await call("GET", `/api/requests/${request.id}`, "owner1");
+      expect(detail.status).toBe(200);
+      expect(detail.body).toMatchObject(noLinkException);
+
+      const decided = await call("GET", "/api/approvals/decided", "owner1");
+      expect(decided.status).toBe(200);
+      expect(
+        approvalsDecidedResponseSchema
+          .parse(decided.body)
+          .items.find((entry) => entry.item.itemId === item.id)?.item,
+      ).toMatchObject(noLinkException);
+    });
+
+    it("does not need the link exception for admins in any approval view", async () => {
+      const [item] = privilegedRequest.items;
+      if (!item) throw new Error("Missing request item");
+      const admin = "admin1";
+
+      const queue = await call("GET", "/api/approvals", admin);
+      expect(queue.status).toBe(200);
+      expect(
+        approvalsListResponseSchema
+          .parse(queue.body)
+          .items.find(({ itemId }) => itemId === item.id),
+      ).toMatchObject(noLinkException);
+
+      const detail = await call("GET", `/api/requests/${privilegedRequest.id}`, admin);
+      expect(detail.status).toBe(200);
+      expect(detail.body).toMatchObject(noLinkException);
+
+      const decision = await call("POST", `/api/request-items/${item.id}/decision`, admin, {
+        decision: "rejected",
+        comment: "The privileged role requires security clearance.",
+      });
+      expect(decision.status).toBe(200);
+
+      const decided = await call("GET", "/api/approvals/decided", admin);
+      expect(decided.status).toBe(200);
+      expect(
+        approvalsDecidedResponseSchema
+          .parse(decided.body)
+          .items.find((entry) => entry.item.itemId === item.id)?.item,
+      ).toMatchObject(noLinkException);
+    });
   });
 });
