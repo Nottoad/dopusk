@@ -53,7 +53,9 @@ jobs:
     name: Backend tests
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    steps:
+    env:
+      BACKEND_TEST_GROUP: parallel
+    steps: &backend_test_steps
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -78,14 +80,63 @@ jobs:
           set -euo pipefail
           LOG_FILE="${RUNNER_TEMP}/bun-test.log"
           BACKEND_PATHS=(apps/api apps/worker apps/cli apps/mcp apps/site apps/vpn-agent packages scripts)
-          export KEYCLOAK_TEST_LOCK="${RUNNER_TEMP}/keycloak-test.lock"
-          bun run scripts/ci-keycloak-serial.ts "${BACKEND_PATHS[@]}"
+          bun -e '
+            const keycloakFiles = new Set([
+              "apps/api/test/audit.test.ts",
+              "apps/api/test/auth.test.ts",
+              "apps/api/test/roles.test.ts",
+              "apps/cli/test/keycloak-account-protection.test.ts",
+              "packages/connector-keycloak/test/keycloak-connector.test.ts",
+              "scripts/keycloak-setup/fixture.test.ts",
+              "scripts/keycloak-setup/keycloak-setup.test.ts",
+            ]);
+            const git = Bun.spawnSync(["git", "ls-files", "-z", "--", ...Bun.argv.slice(1)], {
+              stderr: "inherit",
+            });
+            if (git.exitCode !== 0) throw new Error("Could not list backend test files");
+            const testFiles = new Set(git.stdout.toString().split("\0").filter(
+              (file) => /[._](?:test|spec)\.(?:[jt]sx?|[cm][jt]s)$/.test(file),
+            ));
+            const group = Bun.env.BACKEND_TEST_GROUP;
+            if (group !== "parallel" && group !== "keycloak") throw new Error("Unknown backend test group");
+            const errors = [];
+            for (const file of keycloakFiles) {
+              if (!testFiles.has(file)) errors.push(file + ": Keycloak test is outside the backend test list");
+            }
+            const selected = [];
+            for (const file of testFiles) {
+              const isKeycloak = keycloakFiles.has(file);
+              const usesKeycloak = /\b(?:startKeycloakFixture|KEYCLOAK_IMAGE)\b|quay\.io\/keycloak\//.test(
+                await Bun.file(file).text(),
+              );
+              if (usesKeycloak && !isKeycloak) errors.push(file + ": Keycloak fixture requires the Keycloak job");
+              if (!usesKeycloak && isKeycloak) errors.push(file + ": listed in the Keycloak job without a fixture");
+              if (isKeycloak === (group === "keycloak")) selected.push("./" + file);
+            }
+            if (errors.length > 0) throw new Error(errors.join("\n"));
+            if (selected.length === 0) throw new Error("No files in backend test group " + group);
+            process.stdout.write(selected.join("\0") + "\0");
+          ' -- "${BACKEND_PATHS[@]}" > "${RUNNER_TEMP}/backend-test-files"
+          mapfile -d '' -t TEST_FILES < "${RUNNER_TEMP}/backend-test-files"
+          printf 'Backend test group %s: %s files\n' "$BACKEND_TEST_GROUP" "${#TEST_FILES[@]}"
+          TEST_FLAGS=(--coverage --timeout 60000)
+          if [[ "$BACKEND_TEST_GROUP" == parallel ]]; then
+            TEST_FLAGS+=(--parallel)
+          fi
           set +e
-          bun test --parallel --coverage --timeout 60000 --preload ./scripts/ci-keycloak-serial.ts "${BACKEND_PATHS[@]}" 2>&1 | tee "$LOG_FILE"
+          bun test "${TEST_FLAGS[@]}" "${TEST_FILES[@]}" 2>&1 | tee "$LOG_FILE"
           TEST_EXIT=${PIPESTATUS[0]}
           set -e
           bun run scripts/ci-test-summary.ts "$LOG_FILE"
           exit "$TEST_EXIT"
+
+  backend-keycloak:
+    name: Backend tests (Keycloak)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      BACKEND_TEST_GROUP: keycloak
+    steps: *backend_test_steps
 
   web:
     name: Web and telemetry tests
@@ -119,7 +170,7 @@ jobs:
   ci:
     name: Check, typecheck, and test
     if: always()
-    needs: [checks, backend, web]
+    needs: [checks, backend, backend-keycloak, web]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -129,10 +180,11 @@ jobs:
         env:
           CHECKS_RESULT: ${{ needs.checks.result }}
           BACKEND_RESULT: ${{ needs.backend.result }}
+          KEYCLOAK_RESULT: ${{ needs.backend-keycloak.result }}
           WEB_RESULT: ${{ needs.web.result }}
         run: |
-          printf 'checks=%s backend=%s web=%s\n' "$CHECKS_RESULT" "$BACKEND_RESULT" "$WEB_RESULT"
-          [[ "$CHECKS_RESULT" == success && "$BACKEND_RESULT" == success && "$WEB_RESULT" == success ]]
+          printf 'checks=%s backend=%s backend-keycloak=%s web=%s\n' "$CHECKS_RESULT" "$BACKEND_RESULT" "$KEYCLOAK_RESULT" "$WEB_RESULT"
+          [[ "$CHECKS_RESULT" == success && "$BACKEND_RESULT" == success && "$KEYCLOAK_RESULT" == success && "$WEB_RESULT" == success ]]
 
   dco:
     name: Verify DCO sign-off

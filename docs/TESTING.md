@@ -77,13 +77,14 @@ Goal — finish the MVP quickly rather than chase coverage. Test only what is ex
 - A new test counts only if it fails on its own defect; an import error or a timeout is not a failure.
 - Tests never hit the network. PostgreSQL and Keycloak run in testcontainers. GitLab, GitHub, Kubernetes, Tailscale, and Headscale use stubs.
 
-The [CI workflow](../.github/workflows/ci.yml) runs three independent jobs:
+The [CI workflow](../.github/workflows/ci.yml) runs four independent jobs:
 
 - **Static checks and database schema** runs lint, layer and neutrality checks, dashboard and alert rule consistency, TypeScript, and schema dump validation.
-- **Backend tests** runs the same Bun test directories as `bun run test`, including `apps/mcp`. Bun runs test files in parallel. The CI preload runs files that start Keycloak one at a time and keeps a single coverage report. Start Keycloak fixtures in `beforeAll` and stop them in `afterAll` so the CI preload can hold the lock for the fixture's lifetime. Update the serial file list in [`scripts/ci-keycloak-serial.ts`](../scripts/ci-keycloak-serial.ts) when adding or removing a Keycloak fixture from a backend test file. CI checks the list against fixture references in the backend files before running the suite. The job summary includes totals by package and overall coverage.
+- **Backend tests** runs Bun test files in parallel across the same directories as `bun run test`, including `apps/mcp`. Files assigned to the Keycloak job are excluded.
+- **Backend tests (Keycloak)** runs files that start Keycloak sequentially on its own runner. Update the Keycloak file list in the CI workflow when adding or removing a Keycloak fixture from a backend test file. CI checks the list against fixture references before starting either suite. Each backend job reports its own totals by package and coverage.
 - **Web and telemetry tests** runs the Node.js telemetry suite and the Vitest suite in separate steps. These steps can run even if the backend job fails.
 
-The required **Check, typecheck, and test** check passes only when all three jobs succeed.
+The required **Check, typecheck, and test** check passes only when all four jobs succeed.
 
 ```sh
 bun run check          # Biome, layer boundaries, i18n checks, and web token lint

@@ -49,12 +49,13 @@ bun run test:web       # web unit/component tests
 ```
 
 The [CI workflow](.github/workflows/ci.yml) runs static checks and schema
-validation, backend tests, and web and telemetry tests in three independent jobs.
-The backend job runs the same Bun test directories as `bun run test`, including
-`apps/mcp`, with a 60-second timeout per test and one coverage report. Bun runs
-files in parallel, and files that start Keycloak run one at a time.
-The web and telemetry job runs both suites even if the backend job
-fails. A bare `bun test` collects both suites. Use
+validation, two backend test groups, and web and telemetry tests in independent
+jobs. The backend jobs cover the same Bun test directories as `bun run test`,
+including `apps/mcp`, with a 60-second timeout per test and a coverage report for
+each group. The Keycloak job runs its files sequentially on a separate runner.
+The other backend job runs files in parallel. The web and telemetry job runs
+both suites even if either backend job fails. A bare `bun test` collects both
+suites. Use
 `bun run test:telemetry` for the Node.js Worker and D1 harness, and
 `bun run test:web` for Vitest.
 
@@ -91,7 +92,7 @@ A pull request merges only after these four checks pass for its latest revision:
 
 | Check | What it runs |
 |---|---|
-| **Check, typecheck, and test** | Requires success from **Static checks and database schema**, **Backend tests**, and **Web and telemetry tests**. A failed, cancelled, or skipped job blocks this check. |
+| **Check, typecheck, and test** | Requires success from **Static checks and database schema**, **Backend tests**, **Backend tests (Keycloak)**, and **Web and telemetry tests**. A failed, cancelled, or skipped job blocks this check. |
 | **Verify DCO sign-off** | A correctly formatted `Signed-off-by` trailer on every non-merge commit, with an exception for Dependabot’s own pull requests |
 | **Lint and validate Helm chart** | Helm lint and render tests, Kubernetes schema validation, Prometheus alert rule tests, and validation of the minimal and full Compose deployments |
 | **Build, scan, and verify image** | The image built from the pull request: a vulnerability scan that fails on high or critical findings with a fix, no test code or development packages inside, and `migrate`, `api` and `worker` running as non-root on a read-only filesystem |

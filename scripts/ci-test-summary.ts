@@ -60,7 +60,7 @@ if (import.meta.main) {
     .map(([pkg, counts]) => `| \`${pkg}\` | ${counts.pass} | ${counts.fail} |`);
 
   const md = [
-    "## Backend tests (`bun test --parallel --coverage`)",
+    "## Backend test results",
     "",
     "| Package | Pass | Fail |",
     "|---|---:|---:|",
