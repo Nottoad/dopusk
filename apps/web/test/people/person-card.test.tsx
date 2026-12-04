@@ -206,6 +206,31 @@ describe("@dopusk/web Person card (#63)", () => {
     expect(screen.queryByText(/dopusk admin reactivate/)).toBeNull();
   });
 
+  it("shows only Edit and Request access on an active admin's own card without offboarding note", async () => {
+    mockMe(
+      createMeResponse({
+        role: "admin",
+        adminCount: 2,
+        person: createPersonSummary({ id: 1 }),
+      }),
+    );
+    mockServer.use(...devPeopleHandlers);
+
+    const { container } = renderPeopleApp("/people/1");
+
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { level: 1, name: /Elena Sokolova/ })).toBeDefined();
+    });
+    expect(screen.getByRole("button", { name: "Edit" })).toBeDefined();
+    expect(screen.getByRole("link", { name: "Request access" })).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Offboard person" })).toBeNull();
+
+    const headerActions = container.querySelector(".ph-acts");
+    expect(headerActions).not.toBeNull();
+    expect(headerActions?.querySelector("span")).toBeNull();
+    expect(headerActions?.children).toHaveLength(2);
+  });
+
   it("reactivates disabled person via confirmation dialog without CLI text, refreshes card, and surfaces reason codes on error", async () => {
     let reactivateCalls = 0;
 
