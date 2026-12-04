@@ -21,6 +21,7 @@ import {
   audit,
   flushTransactionAuditLogs,
 } from "../audit";
+import { catalogAccessLevels } from "../catalog/levels";
 import { recalculateRequestStatuses } from "../catalog/request-status";
 import type { Clock } from "../clock";
 import { getConnectorSchema } from "../connector-schemas";
@@ -613,6 +614,27 @@ export async function executeSyncGrant(
     }
 
     // Granting path for pending and active (verification / extension / drift re-grant).
+    const targetLevel = levelItem?.level ?? grant.level;
+    const connection = deps.reconcileConfig.systems.find(
+      ({ code }) => code === entitlement.system_code,
+    )?.connection;
+    if (
+      targetLevel !== null &&
+      !catalogAccessLevels(
+        entitlement.connector_type,
+        entitlement.external_ref,
+        connection,
+      )?.levels.includes(targetLevel)
+    ) {
+      throw new TaskError(
+        "permanent",
+        `Level is outside the range for entitlement ${entitlement.id}`,
+        {
+          code: "level_not_allowed",
+        },
+      );
+    }
+
     if (!connectorAccount) {
       const canCreate = deps.supportsAccountCreation
         ? deps.supportsAccountCreation(entitlement.system_code, connector)
@@ -638,7 +660,6 @@ export async function executeSyncGrant(
       );
     }
 
-    const targetLevel = levelItem?.level ?? grant.level;
     const devices = connectorSchema.capabilities.includes("devices")
       ? await readActiveGrantDevices(trx, grant.id)
       : undefined;
@@ -765,11 +786,7 @@ export async function executeSyncGrant(
       const autoSend =
         isVpn &&
         devices?.length === 0 &&
-        findVpnProfileEndpoint(
-          deps.reconcileConfig.systems.find(({ code }) => code === entitlement.system_code)
-            ?.connection,
-          externalRef.object,
-        ) !== undefined;
+        findVpnProfileEndpoint(connection, externalRef.object) !== undefined;
       if (autoSend) {
         await deps.outbox.enqueue(trx, { operation: "issue_vpn_profile", grantId: grant.id });
       }

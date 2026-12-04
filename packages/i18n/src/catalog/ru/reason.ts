@@ -51,6 +51,9 @@ export const reason = {
   "reason.connector.group_missing.action": "Исправьте ресурс в\u00a0каталоге, затем повторите",
   "reason.connector.role_missing": "в\u00a0системе нет роли или клиента",
   "reason.connector.role_missing.action": "Исправьте роли ресурса в\u00a0каталоге, затем повторите",
+  "reason.connector.level_not_allowed": "уровень вне допустимого диапазона",
+  "reason.connector.level_not_allowed.action":
+    "Проверьте диапазон уровней позиции каталога, затем повторите",
   "reason.connector.system_denied": "система отклонила операцию",
   "reason.connector.system_denied.action":
     "Проверьте права служебной учётной записи, затем повторите",

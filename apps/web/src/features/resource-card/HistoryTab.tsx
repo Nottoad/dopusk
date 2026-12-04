@@ -51,6 +51,7 @@ function resolveDetailReason(reason: string, locale: Locale): string {
     reason === "account_missing" ||
     reason === "group_missing" ||
     reason === "role_missing" ||
+    reason === "level_not_allowed" ||
     reason === "system_denied" ||
     reason === "protected_account" ||
     reason === "email_missing" ||

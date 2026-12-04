@@ -214,6 +214,7 @@ Prefixed by operation outcome: `Not granted`, `Not revoked`, `Not applied`, `Acc
 | `account_missing` | no account in the system | Create an account or link an existing one, then retry |
 | `group_missing` | group not found in the system | Fix the resource in the catalog, then retry |
 | `role_missing` | role or client not found in the system | Fix the resource roles in the catalog, then retry |
+| `level_not_allowed` | level outside the allowed range | Review the catalog item's level range, then retry |
 | `system_denied` | the system denied the operation | Check the service account permissions, then retry |
 | `protected_account` | account is protected | — |
 | `unmanaged_access` | access is also granted outside dopusk | Remove the binding in the system, then retry |

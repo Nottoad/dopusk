@@ -445,13 +445,22 @@ describe("core grants sync, retry, and close", () => {
   }
 
   it("uses the stored grant level instead of the catalog default when syncing membership", async () => {
+    const system = await tdb.appDb
+      .insertInto("target_system")
+      .values({ code: "leveled-system", name: "Leveled System", connector_type: "gitlab", mark: 0 })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    await tdb.appDb
+      .insertInto("external_account")
+      .values({ system_id: system.id, external_id: "u-1", person_id: holderPersonId })
+      .execute();
     const access = await tdb.appDb
       .insertInto("entitlement")
       .values({
-        system_id: systemId,
+        system_id: system.id,
         code: "leveled-access",
         name: "Leveled Access",
-        external_ref: { object: "/leveled", level: "developer" },
+        external_ref: { object: "group:leveled", level: "developer", maxLevel: "developer" },
       })
       .returning("id")
       .executeTakeFirstOrThrow();
@@ -465,7 +474,7 @@ describe("core grants sync, retry, and close", () => {
     }
     const connector = new LevelRecordingConnector({
       accounts: [{ externalId: "u-1", login: "grant.holder" }],
-      groups: { "/leveled": "Leveled" },
+      groups: { "group:leveled": "Leveled" },
     });
 
     await executeSyncGrant(
