@@ -1,8 +1,5 @@
 @import "@dopusk/ui/styles.css";
 
-/* Keep the stylesheet emitted by the previous landing build. */
-@source inline("relative");
-
 @layer base {
   .dk {
     color-scheme: light dark;

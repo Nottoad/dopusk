@@ -33,8 +33,8 @@ const { locale, setup } = Astro.props;
       <ol class="site-step-list">
         {setup.steps.map((step, index) => (
           <li class="site-step">
-            <span class="site-kicker site-step-n" aria-hidden="true">{String(index + 1).padStart(2, "0")}</span>{" "}
-            <h3 class="site-h3">{step.title}</h3>{" "}
+            <span class="site-kicker site-step-n" aria-hidden="true">{String(index + 1).padStart(2, "0")}</span>
+            <h3 class="site-h3">{step.title}</h3>
             <p class="site-tx"><InlineCode text={step.text} /></p>
           </li>
         ))}
