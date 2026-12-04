@@ -133,136 +133,14 @@ test("checks path, method, content type, length, and the 4096-byte boundary", as
   assert.equal((await post(payload.padEnd(4096))).status, 204);
 });
 
-test("the public snapshot counts distinct installations and hides small cohorts and identifiers", async () => {
-  const scheduledTime = new Date();
-  const utcDay = (offset: number) => {
-    const date = new Date(scheduledTime);
-    date.setUTCDate(date.getUTCDate() + offset);
-    return date.toISOString().slice(0, 10);
-  };
-  const insert = env.DB.prepare(
-    "INSERT INTO report (installation_id, day, schema, body, country) VALUES (?, ?, 1, ?, ?)",
-  );
-  const ids = Array.from({ length: 10 }, () => crypto.randomUUID());
-  const rareIds = [installationId, crypto.randomUUID(), crypto.randomUUID()];
-  const common = {
-    ...body,
-    version: "2026.12.3",
-    deployment: "compose",
-    connectors: { keycloak: "1-10" },
-  };
-  const alternate = {
-    ...body,
-    version: "2026.12.4",
-    deployment: "helm",
-    connectors: { github: "1-10" },
-  };
-  const rare = {
-    ...body,
-    version: "2026.1.99",
-    deployment: "other",
-    connectors: { gitlab: "1-10", postgres: "1-10", kubernetes: "0" },
-  };
-  await env.DB.batch([
-    ...ids.slice(0, 5).map((id) => insert.bind(id, utcDay(-1), JSON.stringify(common), "DE")),
-    ...ids.slice(5).map((id) => insert.bind(id, utcDay(-30), JSON.stringify(alternate), "FR")),
-    ...rareIds.map((id) => insert.bind(id, utcDay(-1), JSON.stringify(rare), "NL")),
-    ...[-2, -3, -4, -5].map((offset) =>
-      insert.bind(installationId, utcDay(offset), JSON.stringify(rare), "NL"),
-    ),
-    insert.bind(installationId, utcDay(-6), JSON.stringify(common), "DE"),
-    insert.bind(secondId, utcDay(-31), JSON.stringify(common), "DE"),
-    insert.bind(thirdId, utcDay(0), JSON.stringify(common), "DE"),
-  ]);
-  const event = await receiver.scheduled({ cron: "20 0 * * *", scheduledTime });
-  assert.equal(event.outcome, "ok");
-
-  const page = await receiver.fetch("https://telemetry.dopusk.dev/");
-  assert.equal(page.status, 200);
-  const html = await page.text();
-  for (const hidden of [
-    "2026.1.99",
-    "Netherlands",
-    "GitLab",
-    "PostgreSQL",
-    "Kubernetes",
-    ...ids,
-    ...rareIds,
-    secondId,
-    thirdId,
-  ]) {
-    assert.ok(!html.includes(hidden), `Unexpected public value: ${hidden}`);
-  }
-  assert.match(html, /<dd>13<\/dd>/u);
-  for (const label of ["2026.12.4", "Helm", "France", "Keycloak", "GitHub"]) {
-    assert.ok(html.includes(`<th scope="row">${label}</th><td>5</td>`), `Missing group: ${label}`);
-  }
-  assert.match(html, /<th scope="row">Other<\/th><td>8<\/td>/u);
-  assert.match(html, /<th scope="row">Other<\/th><td>Withheld<\/td>/u);
-  assert.equal(page.headers.get("cache-control"), "public, max-age=3600");
-  assert.match(page.headers.get("content-security-policy") ?? "", /default-src 'none'/u);
-  assert.doesNotMatch(html, /<script\b/iu);
-
-  const translated = await receiver.fetch("https://telemetry.dopusk.dev/ru/");
-  assert.equal(translated.status, 200);
-  assert.equal(translated.headers.get("content-language"), "ru");
-  assert.match(await translated.text(), /<html lang="ru">/u);
-});
-
-test("escapes aggregate labels and reads the public page with one D1 query", async () => {
-  const yesterday = new Date();
-  yesterday.setUTCDate(yesterday.getUTCDate() - 1);
-  const day = yesterday.toISOString().slice(0, 10);
-  const insert = env.DB.prepare("INSERT INTO daily_metric VALUES (?, ?, ?, 5)");
-  await env.DB.batch([
-    insert.bind(day, "public30d.installations", "all"),
-    insert.bind(day, "public30d.version", "<preview> & stable"),
-  ]);
-
-  let prepares = 0;
-  const DB = new Proxy(env.DB, {
-    get(target, key, proxy) {
-      if (key !== "prepare") return Reflect.get(target, key, proxy);
-      return (query: string) => {
-        prepares++;
-        return target.prepare(query);
-      };
-    },
-  });
-  const response = await handler.fetch(new Request("https://telemetry.dopusk.dev/"), {
-    ...env,
-    DB,
-  });
-  assert.equal(response.status, 200);
-  const html = await response.text();
-  assert.match(html, /<th scope="row">&lt;preview&gt; &amp; stable<\/th>/u);
-  assert.doesNotMatch(html, /<preview>/u);
-  assert.equal(prepares, 1);
-});
-
-test("returns an uncached public fallback and rejects report writes when D1 fails", async () => {
-  await env.DB.batch([
-    env.DB.prepare("ALTER TABLE report RENAME TO unavailable_report"),
-    env.DB.prepare("ALTER TABLE daily_metric RENAME TO unavailable_daily_metric"),
-  ]);
+test("rejects report writes when D1 fails", async () => {
+  await env.DB.prepare("ALTER TABLE report RENAME TO unavailable_report").run();
   try {
-    for (const [locale, path] of [
-      ["en", "/"],
-      ["ru", "/ru/"],
-    ]) {
-      const response = await receiver.fetch(`https://telemetry.dopusk.dev${path}`);
-      assert.equal(response.status, 503);
-      assert.equal(response.headers.get("cache-control"), "no-store");
-      assert.equal(response.headers.get("content-language"), locale);
-    }
     const report = await post(JSON.stringify({ ...example, installationId: crypto.randomUUID() }));
     assert.equal(report.status, 503);
     assert.equal(await report.text(), "");
   } finally {
-    await env.DB.batch([
-      env.DB.prepare("ALTER TABLE unavailable_report RENAME TO report"),
-      env.DB.prepare("ALTER TABLE unavailable_daily_metric RENAME TO daily_metric"),
-    ]);
+    await env.DB.prepare("ALTER TABLE unavailable_report RENAME TO report").run();
   }
 });
 
@@ -374,7 +252,7 @@ test("cron recovers missed days from retained reports, with rolling counts only 
   const metrics = await env.DB.prepare(`
     SELECT day, metric, installations FROM daily_metric
     WHERE day IN ('2026-09-03', '2026-09-04', '2026-10-02', '2026-10-03', '2026-12-01')
-      AND metric IN ('country', 'installations.active30d', 'public30d.installations')
+      AND metric IN ('country', 'installations.active30d')
     ORDER BY day, metric
   `).all();
   assert.deepEqual(metrics.results, [
@@ -382,9 +260,7 @@ test("cron recovers missed days from retained reports, with rolling counts only 
     { day: "2026-10-02", metric: "country", installations: 1 },
     { day: "2026-10-03", metric: "country", installations: 1 },
     { day: "2026-10-03", metric: "installations.active30d", installations: 1 },
-    { day: "2026-10-03", metric: "public30d.installations", installations: 2 },
     { day: "2026-12-01", metric: "installations.active30d", installations: 1 },
-    { day: "2026-12-01", metric: "public30d.installations", installations: 1 },
   ]);
 });
 
@@ -405,11 +281,8 @@ test("an obsolete cron replay preserves rolling counts after a newer run prunes 
 
   const metrics = await env.DB.prepare(`
     SELECT metric, installations FROM daily_metric
-    WHERE day = '2026-12-02' AND metric IN ('installations.active30d', 'public30d.installations')
+    WHERE day = '2026-12-02' AND metric = 'installations.active30d'
     ORDER BY metric
   `).all();
-  assert.deepEqual(metrics.results, [
-    { metric: "installations.active30d", installations: 1 },
-    { metric: "public30d.installations", installations: 2 },
-  ]);
+  assert.deepEqual(metrics.results, [{ metric: "installations.active30d", installations: 1 }]);
 });

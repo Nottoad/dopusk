@@ -1,9 +1,12 @@
-import {
-  preparePublicRollup,
-  reportRetentionDays,
-  retainedRollingWindow,
-  rollingWindowDays,
-} from "./public-aggregate.ts";
+const reportRetentionDays = 90;
+const rollingWindowDays = 30;
+
+// A newer batch may have pruned the start of this window after the gap check.
+const retainedRollingWindow = `NOT EXISTS (
+  SELECT 1 FROM daily_metric
+  WHERE day >= date(?1, '+${reportRetentionDays - rollingWindowDays} days')
+    AND metric = 'installations.active30d' AND value = 'all'
+)`;
 
 const retentionStart = `-${reportRetentionDays} days`;
 const firstCompleteWindowEnd = `-${reportRetentionDays - rollingWindowDays + 1} days`;
@@ -31,7 +34,7 @@ export async function aggregateReports(db: D1Database, scheduledTime: number): P
         AND NOT EXISTS (
           SELECT 1 FROM daily_metric
           WHERE day = windows.day
-            AND metric = CASE WHEN complete_window THEN 'public30d.installations' ELSE 'country' END
+            AND metric = CASE WHEN complete_window THEN 'installations.active30d' ELSE 'country' END
         )
       )
     `)
@@ -78,9 +81,7 @@ export async function aggregateReports(db: D1Database, scheduledTime: number): P
       .bind(today),
     ...days.flatMap(({ window_end, complete_window }) => [
       dailyMetrics.bind(window_end),
-      ...(complete_window
-        ? [activeInstallations.bind(window_end), preparePublicRollup(db, window_end)]
-        : []),
+      ...(complete_window ? [activeInstallations.bind(window_end)] : []),
     ]),
     db.prepare("DELETE FROM report WHERE day < date(?, ?)").bind(today, retentionStart),
   ]);

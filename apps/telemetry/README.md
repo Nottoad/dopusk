@@ -41,41 +41,52 @@ rolling active count includes installations with reports on at least two
 distinct UTC days in the 30 days ending on the metric's day. Reports are
 unsigned, so treat the counts as usage estimates.
 
-## Public usage statistics
+## Private statistics
 
-The [public usage statistics](https://telemetry.dopusk.dev/) page also has a
-[Russian version](https://telemetry.dopusk.dev/ru/). The Worker renders both
-as HTML without JavaScript and sets a one-hour cache lifetime. Use `GET /`
-for English and `GET /ru/` for Russian. `HEAD` on either path returns `405`
-with `Allow: GET`. `/ru` without the trailing slash returns `404`.
+The English (`/`) and Russian (`/ru/`) pages show reporting installations for
+1, 7, and 30 complete UTC days, daily reporting counts, and daily version
+counts and shares. Weekly new installations are based on the first report
+still in retention. Deployment, connector, country, user range, and active
+grant range use each installation's latest report in the 30-day window.
+Counts are aggregated across installations.
 
-If D1 is unavailable, either page returns a localized `503` with
-`Cache-Control: no-store`.
+1. Create a self-hosted Cloudflare Access application for `<statistics-host>`.
+   Add an **Allow** policy that includes only the email addresses of maintainers
+   such as `<maintainer-email>`.
+2. Create a separate self-hosted application for `<statistics-host>/v1/report`
+   with a **Bypass** policy that includes **Everyone**. Access applies the more
+   specific path policy so clients can submit reports without signing in.
+3. Set the Worker's plain-text variables `ACCESS_TEAM_DOMAIN` to
+   `https://<team-name>.cloudflareaccess.com` and `ACCESS_AUD` to the
+   `<application-aud-tag>` of the statistics application. Wrangler preserves
+   dashboard variables on deploy.
 
-The 00:20 UTC cron writes a daily snapshot for the previous 30 complete UTC
-days. It counts each reporting installation once and uses its latest report
-in the window for version, deployment, country, and connector types in use.
-An installation can contribute to multiple connector types. The page reads
-only the latest snapshot in a single D1 query.
+The Worker validates the [Access assertion](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/)
+for each statistics request and returns `404` when authentication fails or
+configuration is missing. Statistics responses use `private, no-store` and
+`noindex`.
 
-Groups with fewer than five installations are combined under **Other**.
-For versions, deployment, and countries, one additional group is combined
-when the total could reveal an **Other** count below five. The page withholds
-positive totals and combined counts below five. Connector **Other** counts
-each installation once across the combined types.
+Maintainers can run ad hoc queries in the D1 dashboard or from this directory.
 
-## Aggregate queries
+```sh
+bunx wrangler d1 execute '<db>' --remote --command "<sql>"
+```
 
-Run these queries in the D1 dashboard. Country and connector counts are daily
-counts of reporting installations. A row with `metric = 'installations.active30d'`
-holds the rolling total for its day.
+Count distinct installations with a report in the last 30 complete UTC days.
+
+```sql
+SELECT count(DISTINCT installation_id) AS installations
+FROM report
+WHERE day >= date('now', '-30 days') AND day < date('now');
+```
+
+Inspect historical daily counts for user and active grant ranges.
 
 ```sql
 SELECT day, metric, value, installations
 FROM daily_metric
-WHERE day >= date('now', '-30 days')
-  AND (metric IN ('installations.active30d', 'country', 'version')
-       OR metric LIKE 'connectors.%')
+WHERE metric IN ('size.people', 'size.activeGrants')
+  AND day >= date('now', '-90 days')
 ORDER BY day DESC, metric, value;
 ```
 
