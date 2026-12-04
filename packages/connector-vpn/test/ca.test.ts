@@ -109,6 +109,12 @@ test.each(["RSA", "P-384"] as const)(
     expect(client.publicKey.export({ format: "der", type: "spki" })).toEqual(spki);
     expect(client.keyUsage).toEqual(["1.3.6.1.5.5.7.3.2"]);
     expect(client.ca).toBe(false);
+    const constraints = spawnSync("openssl", ["x509", "-noout", "-ext", "basicConstraints"], {
+      input: signed.certificate,
+      stdio: ["pipe", "pipe", "ignore"],
+    });
+    expect(constraints.status).toBe(0);
+    expect(constraints.stdout.toString()).toMatch(/Basic Constraints: critical\s+CA:FALSE/);
     expect(client.serialNumber.toLowerCase()).toBe(signed.serial);
     expect(signed.serial).toMatch(/^[89a-f][0-9a-f]{31}$/);
     expect(tbsFields(client)[1]?.subarray(0, 3)).toEqual(Buffer.of(0x02, 17, 0));
