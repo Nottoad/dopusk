@@ -12,9 +12,9 @@ bun install --frozen-lockfile
 bun run vpn-agent:build
 ```
 
-The build script reads the exact release tag (`vYYYY.M.MICRO`) on `HEAD`, strips the leading `v`, and compiles it into `DOPUSK_VERSION` with `--minify --no-compile-autoload-dotenv --no-compile-autoload-bunfig`.
+The build script reads the exact release tag (`vYYYY.M.MICRO`) on `HEAD`, strips the leading `v`, and compiles it into `DOPUSK_VERSION` with `--minify --no-compile-autoload-dotenv --no-compile-autoload-bunfig`. The binary is written to `./apps/vpn-agent/dist/dopusk-vpn-agent`.
 
-To cross-compile for a Linux gateway or pass an explicit release version (for example from a source tarball):
+To cross-compile for a Linux gateway or pass an explicit release version (for example from a source tarball), pass `--version`, `--target`, and `--outfile`. Because `vpn-agent:build` runs inside `apps/vpn-agent`, a relative `--outfile` such as `./dist/...` writes under `./apps/vpn-agent/dist/`:
 
 ```sh
 bun run vpn-agent:build -- --version 2026.12.4 --target bun-linux-x64 --outfile ./dist/dopusk-vpn-agent-2026.12.4-linux-x64
@@ -22,11 +22,16 @@ bun run vpn-agent:build -- --version 2026.12.4 --target bun-linux-x64 --outfile 
 
 You can also pass `DOPUSK_VERSION=2026.12.4 bun run --cwd apps/vpn-agent build`. The script fails closed when neither an explicit CalVer version nor an exact release tag on `HEAD` is present.
 
-Verify the compiled version:
+Verify the compiled version on the target architecture (or after copying the cross-compiled binary to the gateway):
 
 ```sh
 ./apps/vpn-agent/dist/dopusk-vpn-agent --version
 ```
+
+When installing on the gateway host:
+
+- Built directly on the gateway: `install -m 0755 ./apps/vpn-agent/dist/dopusk-vpn-agent /usr/local/bin/dopusk-vpn-agent`.
+- Cross-compiled on another host: copy `./apps/vpn-agent/dist/dopusk-vpn-agent-2026.12.4-linux-x64` to the gateway (for example to `/tmp/dopusk-vpn-agent`), then run `install -m 0755 /tmp/dopusk-vpn-agent /usr/local/bin/dopusk-vpn-agent && rm -f /tmp/dopusk-vpn-agent`.
 
 ## Gateway configuration
 
@@ -48,13 +53,13 @@ Place the secret-free configuration at `/etc/dopusk-vpn-agent/config.json`:
 }
 ```
 
-Requirements enforced by the agent at startup:
+Recommended modes and runtime checks:
 
-- `tls.keyFile` is owned by the service user (`root`) with mode `0600`.
-- The parent directory of `stateFile` (`/var/lib/dopusk-vpn-agent`) is owned by `root` with mode `0700`.
+- Install `tls.keyFile` owned by `root` with mode `0600`. On startup, the agent verifies that `tls.keyFile` is owned by the service user and has no group or other permissions (`mode & 0o077 === 0`).
+- Create the parent directory of `stateFile` (`/var/lib/dopusk-vpn-agent`) owned by `root` with mode `0700`. When accessing state, the agent verifies that the directory is owned by the service user and is not writable by group or others (`mode & 0o022 === 0`), and that `state.json` and its lock file have no group or other permissions.
 - `trustedClientsFile` contains one or more self-signed leaf certificates (`CA:FALSE`) with distinct subjects.
 
-Switch an endpoint's `mode` from `readOnly` to `enforce` when ready to let `dopusk` manage peers on that interface.
+Switch an endpoint's `mode` from `readOnly` to `enforce`, then restart the service (`systemctl restart dopusk-vpn-agent`) when ready to let `dopusk` manage peers on that interface.
 
 ## Commands
 

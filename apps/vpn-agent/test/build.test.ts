@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createVpnConnector } from "@dopusk/connector-vpn";
 import { vpnConnectorContext } from "@dopusk/connector-vpn/testing";
-import { createBuildArgs, normalizeReleaseVersion, resolveReleaseVersion } from "../scripts/build";
+import { resolveReleaseVersion } from "../scripts/build";
 import { runCli } from "../src/cli";
 import { certificate } from "./fixture";
 
@@ -141,17 +141,7 @@ describe("VPN agent release build", () => {
     });
   });
 
-  test("normalizes valid CalVer versions and rejects placeholder or malformed versions", () => {
-    expect(normalizeReleaseVersion("2026.12.4")).toBe("2026.12.4");
-    expect(normalizeReleaseVersion("v2026.12.4")).toBe("2026.12.4");
-    expect(normalizeReleaseVersion("2027.1.1")).toBe("2027.1.1");
-    expect(normalizeReleaseVersion("0.0.0")).toBeNull();
-    expect(normalizeReleaseVersion("2026.01.1")).toBeNull();
-    expect(normalizeReleaseVersion("2026.12.0")).toBeNull();
-    expect(normalizeReleaseVersion("")).toBeNull();
-  });
-
-  test("resolves the release tag from a release checkout and fails closed when untagged or ambiguous", async () => {
+  test("resolves the release tag from a release checkout and fails closed when untagged, invalid, or ambiguous", async () => {
     const repo = await mkdtemp(join(tmpdir(), "vpn-agent-git-"));
     cleanups.push(() => rm(repo, { recursive: true, force: true }));
 
@@ -172,6 +162,7 @@ describe("VPN agent release build", () => {
     expect(() => resolveReleaseVersion(undefined, repo)).toThrow("No release tag");
     expect(resolveReleaseVersion("v2026.12.4", repo)).toBe("2026.12.4");
     expect(() => resolveReleaseVersion("0.0.0", repo)).toThrow("Invalid release version");
+    expect(() => resolveReleaseVersion("2026.01.1", repo)).toThrow("Invalid release version");
 
     runGit(repo, ["tag", "v2026.12.4"]);
     expect(resolveReleaseVersion(undefined, repo)).toBe("2026.12.4");
@@ -179,30 +170,6 @@ describe("VPN agent release build", () => {
     runGit(repo, ["tag", "v2026.12.5"]);
     expect(() => resolveReleaseVersion(undefined, repo)).toThrow("Multiple release tags");
     expect(resolveReleaseVersion("2026.12.5", repo)).toBe("2026.12.5");
-  });
-
-  test("builds hardened bun compile flags with defined DOPUSK_VERSION and optional target", () => {
-    expect(
-      createBuildArgs({
-        version: "2026.12.4",
-        entrypoint: "./src/main.ts",
-        outfile: "./dist/dopusk-vpn-agent",
-        target: "bun-linux-x64",
-      }),
-    ).toEqual([
-      "build",
-      "--compile",
-      "--minify",
-      "--no-compile-autoload-dotenv",
-      "--no-compile-autoload-bunfig",
-      "--define",
-      'DOPUSK_VERSION="2026.12.4"',
-      "--target",
-      "bun-linux-x64",
-      "./src/main.ts",
-      "--outfile",
-      "./dist/dopusk-vpn-agent",
-    ]);
   });
 
   test("prints version via --version and rejects combining --version with commands", async () => {

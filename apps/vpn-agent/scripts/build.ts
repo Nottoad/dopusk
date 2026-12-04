@@ -2,26 +2,20 @@ import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
 const RELEASE_VERSION_RE = /^v?(\d{4}\.(?:1[0-2]|[1-9])\.[1-9]\d{0,2})$/;
-const RELEASE_TAG_RE = /^v(\d{4}\.(?:1[0-2]|[1-9])\.[1-9]\d{0,2})$/;
 
 const agentDir = resolve(import.meta.dir, "..");
 const defaultEntrypoint = join(agentDir, "src", "main.ts");
 const defaultOutfile = join(agentDir, "dist", "dopusk-vpn-agent");
 
-export function normalizeReleaseVersion(raw: string): string | null {
-  const match = RELEASE_VERSION_RE.exec(raw.trim());
-  return match?.[1] ?? null;
-}
-
 export function resolveReleaseVersion(explicitVersion: string | undefined, gitCwd: string): string {
   if (explicitVersion !== undefined && explicitVersion.trim() !== "") {
-    const normalized = normalizeReleaseVersion(explicitVersion);
-    if (!normalized) {
+    const match = RELEASE_VERSION_RE.exec(explicitVersion.trim());
+    if (!match?.[1]) {
       throw new Error(
         `Invalid release version "${explicitVersion}". Expected CalVer YYYY.M.MICRO (for example 2026.12.4).`,
       );
     }
-    return normalized;
+    return match[1];
   }
 
   const tags = Bun.spawnSync(["git", "tag", "--points-at", "HEAD"], {
@@ -35,15 +29,13 @@ export function resolveReleaseVersion(explicitVersion: string | undefined, gitCw
     );
   }
 
-  const releaseVersions = [
-    ...new Set(
-      tags.stdout
-        .toString("utf8")
-        .split(/\r?\n/)
-        .map((line) => RELEASE_TAG_RE.exec(line.trim())?.[1])
-        .filter((value): value is string => value !== undefined),
-    ),
-  ];
+  const releaseVersions = tags.stdout
+    .toString("utf8")
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((tag) => tag.startsWith("v"))
+    .map((tag) => RELEASE_VERSION_RE.exec(tag)?.[1])
+    .filter((value): value is string => value !== undefined);
 
   if (releaseVersions.length === 1 && releaseVersions[0]) {
     return releaseVersions[0];
@@ -58,33 +50,11 @@ export function resolveReleaseVersion(explicitVersion: string | undefined, gitCw
   );
 }
 
-export function createBuildArgs(options: {
-  version: string;
-  entrypoint: string;
-  outfile: string;
-  target?: string;
-}): string[] {
-  const args = [
-    "build",
-    "--compile",
-    "--minify",
-    "--no-compile-autoload-dotenv",
-    "--no-compile-autoload-bunfig",
-    "--define",
-    `DOPUSK_VERSION=${JSON.stringify(options.version)}`,
-  ];
-  if (options.target) {
-    args.push("--target", options.target);
-  }
-  args.push(options.entrypoint, "--outfile", options.outfile);
-  return args;
-}
-
 export function buildAgent(
   argv: string[],
   cwd: string = process.cwd(),
 ): { version: string; outfile: string } {
-  const { positionals, values } = parseArgs({
+  const { values } = parseArgs({
     args: argv,
     allowPositionals: false,
     options: {
@@ -93,20 +63,22 @@ export function buildAgent(
       target: { type: "string" },
     },
   });
-  if (positionals.length > 0) {
-    throw new Error(
-      "Usage: build.ts [--version <YYYY.M.MICRO>] [--target <bun-target>] [--outfile <path>]",
-    );
-  }
 
   const version = resolveReleaseVersion(values.version, cwd);
   const outfile = values.outfile ? resolve(cwd, values.outfile) : defaultOutfile;
-  const args = createBuildArgs({
-    version,
-    entrypoint: defaultEntrypoint,
+  const args = [
+    "build",
+    "--compile",
+    "--minify",
+    "--no-compile-autoload-dotenv",
+    "--no-compile-autoload-bunfig",
+    "--define",
+    `DOPUSK_VERSION=${JSON.stringify(version)}`,
+    ...(values.target ? ["--target", values.target] : []),
+    defaultEntrypoint,
+    "--outfile",
     outfile,
-    target: values.target,
-  });
+  ];
 
   const result = Bun.spawnSync([process.execPath, ...args], {
     cwd: agentDir,
