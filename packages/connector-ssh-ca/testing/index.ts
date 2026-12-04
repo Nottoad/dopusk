@@ -68,9 +68,13 @@ export function inspectSshCertificate(container: StartedTestContainer) {
   return container.exec(["ssh-keygen", "-L", "-f", `${fixtureDir}/test-cert.pub`]);
 }
 
-export function signInWithSshCertificate(container: StartedTestContainer) {
+export function signInWithSshCertificate(
+  container: StartedTestContainer,
+  { allocatePty = false, command = "id -un" } = {},
+) {
   return container.exec([
     "ssh",
+    ...(allocatePty ? ["-tt"] : []),
     "-F",
     "/dev/null",
     "-p",
@@ -90,6 +94,6 @@ export function signInWithSshCertificate(container: StartedTestContainer) {
     "-i",
     `${fixtureDir}/user`,
     "deploy@127.0.0.1",
-    "id -un",
+    command,
   ]);
 }
