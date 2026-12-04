@@ -91,6 +91,7 @@
         "tailwindcss": "catalog:",
         "typescript": "catalog:",
         "vite": "catalog:",
+        "wrangler": "catalog:",
       },
     },
     "apps/telemetry": {
