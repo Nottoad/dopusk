@@ -6,6 +6,7 @@ import {
   approvalsListResponseSchema,
   errorEnvelopeSchema,
   itemDecisionResponseSchema,
+  personCardSchema,
   requestDetailSchema,
   updateAdminSettingsResponseSchema,
 } from "@dopusk/contract";
@@ -141,6 +142,8 @@ describe("Approvals HTTP API (/api/approvals, /api/request-items/:id/decision)",
     await seedActor("user1", "api.appr.user1", "Anna User", "user");
     await seedActor("user2", "api.appr.user2", "Roman User", "user");
     await seedActor("user3", "api.appr.user3", "Ivan User", "user");
+    await seedActor("requester", "api.appr.requester", "Nadia Requester", "user");
+    await seedActor("recipient", "api.appr.recipient", "Max Recipient", "user");
 
     const seedEnt = async (
       code: string,
@@ -677,5 +680,116 @@ describe("Approvals HTTP API (/api/approvals, /api/request-items/:id/decision)",
         item: { status: "approved" },
       });
     }
+  });
+
+  describe("private person cards", () => {
+    let standardRequest: Awaited<ReturnType<typeof submitRequest>>;
+    let privilegedRequest: Awaited<ReturnType<typeof submitRequest>>;
+    let initial: Awaited<ReturnType<typeof getSettingsState>>;
+
+    async function submitRequest(entitlementId: number) {
+      const created = await call("POST", "/api/requests", "requester", {
+        beneficiaryId: actors.recipient?.personId,
+        justification: "Access for the next rotation",
+        items: [{ entitlementId }],
+      });
+      expect(created.status).toBe(201);
+      return requestDetailSchema.parse(created.body);
+    }
+
+    beforeAll(async () => {
+      standardRequest = await submitRequest(stdEntId);
+      privilegedRequest = await submitRequest(privEnt2Id);
+      initial = await getSettingsState(db);
+      await updateAdminSettings(
+        db,
+        actors.admin1 ?? null,
+        { settings: { accessVisibility: "admins" }, revision: initial.revision },
+        { clock },
+      );
+    });
+
+    afterAll(async () => {
+      if (!initial) return;
+      const { revision } = await getSettingsState(db);
+      await updateAdminSettings(
+        db,
+        actors.admin1 ?? null,
+        { settings: { accessVisibility: initial.settings.accessVisibility }, revision },
+        { clock },
+      );
+    });
+
+    it("links both people and opens their cards for the current and past approver", async () => {
+      const requestPath = `/api/requests/${standardRequest.id}`;
+      const owner = "owner1";
+      const people = [standardRequest.author, standardRequest.beneficiary];
+      const expectedLinks = {
+        author: { id: standardRequest.author.id, canOpenCard: true },
+        beneficiary: { id: standardRequest.beneficiary.id, canOpenCard: true },
+      };
+      const [item] = standardRequest.items;
+      if (!item) throw new Error("Missing request item");
+      const queue = await call("GET", "/api/approvals", owner);
+      expect(queue.status).toBe(200);
+      expect(
+        approvalsListResponseSchema
+          .parse(queue.body)
+          .items.find(({ itemId }) => itemId === item.id),
+      ).toMatchObject(expectedLinks);
+
+      for (const phase of ["pending", "decided"]) {
+        const detail = await call("GET", requestPath, owner);
+        expect(detail.status).toBe(200);
+        expect(detail.body).toMatchObject(expectedLinks);
+        for (const { id } of people) {
+          const response = await call("GET", `/api/people/${id}`, owner);
+          expect(response.status).toBe(200);
+          expect(personCardSchema.parse(response.body)).toMatchObject({
+            person: { id },
+            accessVisible: false,
+            grants: [],
+          });
+        }
+        if (phase === "pending") {
+          const decision = await call("POST", `/api/request-items/${item.id}/decision`, owner, {
+            decision: "rejected",
+            comment: "The requester should use a narrower access.",
+          });
+          expect(decision.status).toBe(200);
+        }
+      }
+
+      const decided = await call("GET", "/api/approvals/decided", owner);
+      expect(decided.status).toBe(200);
+      expect(
+        approvalsDecidedResponseSchema
+          .parse(decided.body)
+          .items.find((entry) => entry.item.itemId === item.id)?.item,
+      ).toMatchObject(expectedLinks);
+    });
+
+    it("denies private cards to outsiders and leaves unrelated request names unlinked", async () => {
+      for (const { id } of [standardRequest.author, standardRequest.beneficiary]) {
+        const response = await call("GET", `/api/people/${id}`, "user3");
+        expect(response.status).toBe(403);
+        expect(errorEnvelopeSchema.parse(response.body).details).toMatchObject({
+          reason: "visibility",
+        });
+      }
+      const unrelated = await call("GET", `/api/people/${actors.admin2?.personId}`, "owner1");
+      expect(unrelated.status).toBe(403);
+
+      for (const [requestId, viewer] of [
+        [standardRequest.id, "user3"],
+        [privilegedRequest.id, "owner1"],
+      ] as const) {
+        const response = await call("GET", `/api/requests/${requestId}`, viewer);
+        expect(response.status).toBe(200);
+        const detail = requestDetailSchema.parse(response.body);
+        expect(detail.author).not.toHaveProperty("canOpenCard");
+        expect(detail.beneficiary).not.toHaveProperty("canOpenCard");
+      }
+    });
   });
 });

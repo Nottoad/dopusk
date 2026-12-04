@@ -24,6 +24,7 @@ import { asApprovalClass, asApprovals } from "../catalog/service";
 import type { Clock } from "../clock";
 import { AppError } from "../errors";
 import { resolveOnboardingAccountStep } from "../onboarding/status";
+import { hasRequestApprovalStep, personCardsArePublic } from "../people/card-visibility";
 import { getSettings } from "../settings";
 import {
   type Caller,
@@ -214,6 +215,13 @@ export async function buildRequestDetail(
       ? undefined
       : await resolveOnboardingAccountStep(db, request, identitySystemCode);
   const isAuthor = author.id === String(caller.personId);
+  const canOpenCard =
+    !isAuthor &&
+    beneficiary.id !== String(caller.personId) &&
+    !caller.isAdmin &&
+    !personCardsArePublic(settings) &&
+    (await hasRequestApprovalStep(db, caller.personId, { requestId: request.id }));
+  const cardLink = canOpenCard ? { canOpenCard: true as const } : {};
   const isOpen = request.closed_at === null;
   const approvalsByItem = new Map<string, ApprovalRow[]>();
   for (const approval of approvals) {
@@ -256,8 +264,8 @@ export async function buildRequestDetail(
   return {
     id: Number(request.id),
     kind: request.kind as RequestKind,
-    author: toPersonSummary(author),
-    beneficiary: toPersonSummary(beneficiary),
+    author: { ...toPersonSummary(author), ...cardLink },
+    beneficiary: { ...toPersonSummary(beneficiary), ...cardLink },
     justification: request.justification,
     status: request.status as RequestStatus,
     createdAt: request.created_at.toISOString(),
@@ -331,7 +339,11 @@ export async function canReadRequest(
   if ((await getSettings(db)).requestVisibility === "all") {
     return true;
   }
-  return isItemApprover(db, request.id, caller.personId);
+  return (
+    (await isItemApprover(db, request.id, caller.personId)) ||
+    (request.closed_at === null &&
+      (await hasRequestApprovalStep(db, caller.personId, { requestId: request.id })))
+  );
 }
 
 export async function assertCanReadRequest(

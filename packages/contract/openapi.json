@@ -9648,6 +9648,10 @@
                         },
                         "team": {
                           "type": "string"
+                        },
+                        "canOpenCard": {
+                          "type": "boolean",
+                          "const": true
                         }
                       },
                       "required": [
@@ -9697,6 +9701,10 @@
                         },
                         "team": {
                           "type": "string"
+                        },
+                        "canOpenCard": {
+                          "type": "boolean",
+                          "const": true
                         }
                       },
                       "required": [
@@ -11291,6 +11299,10 @@
                         },
                         "team": {
                           "type": "string"
+                        },
+                        "canOpenCard": {
+                          "type": "boolean",
+                          "const": true
                         }
                       },
                       "required": [
@@ -11340,6 +11352,10 @@
                         },
                         "team": {
                           "type": "string"
+                        },
+                        "canOpenCard": {
+                          "type": "boolean",
+                          "const": true
                         }
                       },
                       "required": [
@@ -12582,6 +12598,10 @@
                         },
                         "team": {
                           "type": "string"
+                        },
+                        "canOpenCard": {
+                          "type": "boolean",
+                          "const": true
                         }
                       },
                       "required": [
@@ -12631,6 +12651,10 @@
                         },
                         "team": {
                           "type": "string"
+                        },
+                        "canOpenCard": {
+                          "type": "boolean",
+                          "const": true
                         }
                       },
                       "required": [
@@ -14941,6 +14965,10 @@
                               },
                               "team": {
                                 "type": "string"
+                              },
+                              "canOpenCard": {
+                                "type": "boolean",
+                                "const": true
                               }
                             },
                             "required": [
@@ -14990,6 +15018,10 @@
                               },
                               "team": {
                                 "type": "string"
+                              },
+                              "canOpenCard": {
+                                "type": "boolean",
+                                "const": true
                               }
                             },
                             "required": [
@@ -15209,6 +15241,10 @@
                               },
                               "team": {
                                 "type": "string"
+                              },
+                              "canOpenCard": {
+                                "type": "boolean",
+                                "const": true
                               }
                             },
                             "required": [
@@ -15258,6 +15294,10 @@
                               },
                               "team": {
                                 "type": "string"
+                              },
+                              "canOpenCard": {
+                                "type": "boolean",
+                                "const": true
                               }
                             },
                             "required": [
@@ -15590,6 +15630,10 @@
                                   },
                                   "team": {
                                     "type": "string"
+                                  },
+                                  "canOpenCard": {
+                                    "type": "boolean",
+                                    "const": true
                                   }
                                 },
                                 "required": [
@@ -15639,6 +15683,10 @@
                                   },
                                   "team": {
                                     "type": "string"
+                                  },
+                                  "canOpenCard": {
+                                    "type": "boolean",
+                                    "const": true
                                   }
                                 },
                                 "required": [
@@ -17824,6 +17872,10 @@
                         },
                         "team": {
                           "type": "string"
+                        },
+                        "canOpenCard": {
+                          "type": "boolean",
+                          "const": true
                         }
                       },
                       "required": [
@@ -17873,6 +17925,10 @@
                         },
                         "team": {
                           "type": "string"
+                        },
+                        "canOpenCard": {
+                          "type": "boolean",
+                          "const": true
                         }
                       },
                       "required": [
@@ -19139,6 +19195,10 @@
                         },
                         "team": {
                           "type": "string"
+                        },
+                        "canOpenCard": {
+                          "type": "boolean",
+                          "const": true
                         }
                       },
                       "required": [
@@ -19188,6 +19248,10 @@
                         },
                         "team": {
                           "type": "string"
+                        },
+                        "canOpenCard": {
+                          "type": "boolean",
+                          "const": true
                         }
                       },
                       "required": [
@@ -23101,6 +23165,10 @@
                         },
                         "team": {
                           "type": "string"
+                        },
+                        "canOpenCard": {
+                          "type": "boolean",
+                          "const": true
                         }
                       },
                       "required": [
@@ -23150,6 +23218,10 @@
                         },
                         "team": {
                           "type": "string"
+                        },
+                        "canOpenCard": {
+                          "type": "boolean",
+                          "const": true
                         }
                       },
                       "required": [
@@ -24889,6 +24961,10 @@
                         },
                         "team": {
                           "type": "string"
+                        },
+                        "canOpenCard": {
+                          "type": "boolean",
+                          "const": true
                         }
                       },
                       "required": [
@@ -24938,6 +25014,10 @@
                         },
                         "team": {
                           "type": "string"
+                        },
+                        "canOpenCard": {
+                          "type": "boolean",
+                          "const": true
                         }
                       },
                       "required": [

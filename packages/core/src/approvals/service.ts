@@ -258,14 +258,16 @@ function toQueueItem(
   stepsTotal: 1 | 2,
   callerPersonId: number,
 ): ApprovalQueueItem {
+  const isOwn = author.id === String(callerPersonId) || beneficiary.id === String(callerPersonId);
+  const cardLink = isOwn ? {} : { canOpenCard: true as const };
   return {
     itemId: Number(row.item_id),
     requestId: Number(row.request_id),
     requestKind: row.request_kind as RequestKind,
     requestCreatedAt: row.request_created_at.toISOString(),
     justification: row.justification,
-    author: toPersonSummary(author),
-    beneficiary: toPersonSummary(beneficiary),
+    author: { ...toPersonSummary(author), ...cardLink },
+    beneficiary: { ...toPersonSummary(beneficiary), ...cardLink },
     entitlement: {
       id: Number(row.entitlement_id),
       code: row.entitlement_code,
@@ -287,7 +289,7 @@ function toQueueItem(
     ...(row.level !== null ? { level: row.level } : {}),
     step,
     stepsTotal,
-    isOwn: author.id === String(callerPersonId) || beneficiary.id === String(callerPersonId),
+    isOwn,
   };
 }
 

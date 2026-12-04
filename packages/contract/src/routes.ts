@@ -348,7 +348,8 @@ export const ROUTES = {
     method: "GET",
     path: "/api/people/:id",
     access: "authenticated",
-    caller: "all (grants/history per visibility settings; self and admin always)",
+    caller:
+      "Self and admin always. Everyone when both visibility settings are all. Otherwise the caller must be eligible for a current step or have decided a step of a request from or for that person.",
   },
   "onboarding.create": {
     method: "POST",

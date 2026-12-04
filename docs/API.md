@@ -156,7 +156,7 @@ For browser delivery, `deviceName` is 1–64 characters after trimming. `deviceP
 |---|---|---|---|
 | GET | `/api/people` | all | `?q=&status=&kind=&email=` → `{ id, login, fullName, kind, status, title?, team? }`; admin also receives `email` |
 | PATCH | `/api/admin/people/:id` | admin | `{ title?, team?, fullName? }` → person |
-| GET | `/api/people/:id` | all (grants/history per visibility settings; self and admin always) | person card: profile, owned resources; active and revoking grants with `level?`, expiry and `lastRevokeError?`; history (requests, grants, revocations — who, when, approved by; under `participants`, a caller sees only requests where they are a participant plus related grants and revocations, or `historyVisible: false` if none); admin also sees auth user, target system accounts, and offboarding progress, whose grant rows include an optional `entitlementId` for the catalog resource |
+| GET | `/api/people/:id` | Self and admin always. Everyone when both visibility settings are `all`. Otherwise the caller must be eligible for a current step or have decided a step of a request from or for that person. | person card: profile, owned resources; active and revoking grants with `level?`, expiry and `lastRevokeError?`; history (requests, grants, revocations — who, when, approved by; under `participants`, a caller sees only requests where they are a participant plus related grants and revocations, or `historyVisible: false` if none); admin also sees auth user, target system accounts, and offboarding progress, whose grant rows include an optional `entitlementId` for the catalog resource |
 | POST | `/api/onboarding` | admin | `{ login, fullName, email, kind: employee|guest, justification, items[] (≥ 1) }` → request |
 | GET | `/api/onboarding/check` | admin | `?login=&email=` → `{ takenInDopusk, takenInSnapshot, snapshotAt, snapshotMissing }` |
 | POST | `/api/onboarding/:requestId/retry-account` | admin | retry `ensure_account` → `202 { taskId }` |
@@ -164,6 +164,8 @@ For browser delivery, `deviceName` is 1–64 characters after trimming. `deviceP
 | POST | `/api/people/:id/reactivate` | admin (not self) | Reactivate a disabled person, unblock sign-in and restore disabled accounts → `{ personId, login, previousStatus, userUnblocked, accountsReenabled }`; other statuses → `conflict` |
 | POST | `/api/people/:id/offboard` | admin (not self, not last admin) | `{ justification }` → `offboarding` request |
 | POST | `/api/people/:id/offboard/retry` | admin | retry failed `disable_account` and revocations → `202 { tasks: taskId[] }` |
+
+Request detail and approval rows can include `canOpenCard: true` on their `author` and `beneficiary` for the current caller. A private card denied by the visibility settings returns `403 forbidden` with `details.reason: visibility`. Grants and history on an accessible card still follow their respective visibility settings.
 
 ## Users and roles
 

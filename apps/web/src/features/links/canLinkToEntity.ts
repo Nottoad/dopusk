@@ -1,7 +1,7 @@
 import type { EffectiveSettingsResponse, MeResponse } from "@dopusk/contract";
 
 export type EntityTarget =
-  | { kind: "person"; id?: number }
+  | { kind: "person"; id?: number; canOpenCard?: true }
   | { kind: "resource"; id?: number; admin?: boolean }
   | { kind: "system"; code?: string }
   | { kind: "request"; id?: number; isParticipant?: boolean };
@@ -34,7 +34,7 @@ export function canLinkToEntity(
       case "person": {
         const isPublic =
           settings?.accessVisibility === "all" && settings.requestVisibility === "all";
-        if (!isAdmin && id !== me.person.id && !isPublic) return null;
+        if (!isAdmin && id !== me.person.id && !isPublic && !target.canOpenCard) return null;
         href = `/people/${id}`;
         break;
       }

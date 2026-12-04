@@ -67,7 +67,7 @@ export function EntityLink({
 }
 
 interface PersonLinkProps extends EntityLinkPresentation {
-  person: { id?: number; fullName: string; login?: string; kind?: PersonKind };
+  person: { id?: number; fullName: string; login?: string; kind?: PersonKind; canOpenCard?: true };
   avatarSize?: AvatarSize;
   showLogin?: boolean;
   subtitle?: string;
@@ -89,7 +89,7 @@ export function PersonLink({
   return (
     <EntityLink
       {...presentation}
-      target={{ kind: "person", id: person.id }}
+      target={{ kind: "person", id: person.id, canOpenCard: person.canOpenCard }}
       label={person.fullName}
       subtitle={subtitle ?? (showLogin ? person.login : undefined)}
       icon={
