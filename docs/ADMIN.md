@@ -402,12 +402,18 @@ with TLS or STARTTLS. Route `vpn.profile_failed` to the administrators\' channel
 in `notify.routes` to receive alerts after a terminal issuance failure.
 
 Use **Test connection** in **Systems** to verify the agent version and
-configured endpoints. The check reports missing or read-only endpoints,
-unavailable OpenVPN revocation components, and a mismatch between the
-agent and worker releases. The release includes the peer management and
-local restore commands. OpenVPN and end-to-end profile issuance are planned.
+configured endpoints. The check reports missing or read-only endpoints and
+a mismatch between the agent and worker releases. The agent provides peer
+management and local restore commands.
+
+This release issues WireGuard and AmneziaWG profiles by email. The worker
+configures the peer and sends the profile and QR code to the holder's email
+address. The VPN devices API supports listing and revoking devices and
+requesting another profile by email. OpenVPN gateway support, `dopusk vpn-ca init`,
+OpenVPN profile issuance, and browser download (DL2–DL4) are planned.
+[VPN devices API](API.md#vpn-devices) ·
 [OpenVPN CA adoption](adr/0009-vpn-module.md#7-openvpn-pki-revocation-and-one-restart-migration)
-· [Planned profile delivery](adr/0009-vpn-module.md#5-profile-delivery-by-email-and-planned-browser-download)
+· [Profile delivery](adr/0009-vpn-module.md#5-profile-delivery-by-email-and-planned-browser-download)
 
 ## Rotating connector secrets
 
