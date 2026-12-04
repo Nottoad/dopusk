@@ -15,6 +15,7 @@ export const SETTING_KEYS = [
   "justification",
   "terms",
   "requestForOthers",
+  "leadsManagementEnabled",
   "autoCancelDays",
   "registration",
   "extensionWindowDays",
@@ -46,6 +47,7 @@ export const DEFAULT_ADMIN_SETTINGS: AdminSettings = {
     },
   },
   requestForOthers: "all",
+  leadsManagementEnabled: false,
   autoCancelDays: 14,
   registration: {
     mode: "closed",
@@ -114,6 +116,7 @@ export function collectPatchedSettingKeys(
     keys.push("terms");
   }
   if (patch.requestForOthers !== undefined) keys.push("requestForOthers");
+  if (patch.leadsManagementEnabled !== undefined) keys.push("leadsManagementEnabled");
   if (patch.autoCancelDays !== undefined) keys.push("autoCancelDays");
   if (
     patch.registration !== undefined &&
@@ -147,6 +150,7 @@ export function mergeAdminSettings(
       privileged: mergeClassTerm(current.terms.privileged, patch.terms?.privileged),
     },
     requestForOthers: patch.requestForOthers ?? current.requestForOthers,
+    leadsManagementEnabled: patch.leadsManagementEnabled ?? current.leadsManagementEnabled,
     autoCancelDays: patch.autoCancelDays ?? current.autoCancelDays,
     registration: {
       mode: patch.registration?.mode ?? current.registration.mode,

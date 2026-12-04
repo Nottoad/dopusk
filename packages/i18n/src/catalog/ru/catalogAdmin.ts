@@ -170,6 +170,7 @@ export const catalogAdmin = {
     "Группа или проект в\u00a0системе уже должны существовать.",
   "catalogAdmin.form.gitlabAccessLevel": "Уровень доступа",
   "catalogAdmin.form.reconcileMode": "Режим сверки",
+  "catalogAdmin.form.switchManagementToDopusk": "Передать управление dopusk",
   "catalogAdmin.form.systemCeiling": "Потолок системы для {system}: {mode}",
   "catalogAdmin.form.enforceHint":
     "Лишние права снимаются, отсутствующие выдаются заново\u00a0— автоматически, при следующем прогоне.",

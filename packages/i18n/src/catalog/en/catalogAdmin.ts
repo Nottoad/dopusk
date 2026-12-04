@@ -169,6 +169,7 @@ export const catalogAdmin = {
   "catalogAdmin.form.externalObjectHint": "The group or project must already exist in the system.",
   "catalogAdmin.form.gitlabAccessLevel": "Access level",
   "catalogAdmin.form.reconcileMode": "Reconciliation mode",
+  "catalogAdmin.form.switchManagementToDopusk": "Switch management to dopusk",
   "catalogAdmin.form.systemCeiling": "System ceiling for {system}: {mode}",
   "catalogAdmin.form.enforceHint":
     "Extra access is removed and missing access is granted again — automatically, on the next run.",

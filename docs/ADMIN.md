@@ -96,6 +96,7 @@ Open **Settings** (`/admin/settings`) to manage working rules stored in PostgreS
 | **Durations by class** | Extension window | `14` days | From `1` to `365`. How long before its expiry an access can be extended: **Extend** appears, and an extension request is accepted, only inside the window. Applies to the next request, no restart |
 | **Requests and auto-cancel** | Who can request for someone else | `All employees` | `All employees`, `Owners and admins`, or `Admins only` |
 | **Requests and auto-cancel** | Auto-cancel undecided requests | `14` days | Number of days without a decision before pending items cancel automatically (`0` disables) |
+| **Catalog** | Access managed by leads | `Off` | Lets administrators select **Leads manage** for catalog items. Keep it off to manage all access through dopusk. |
 | **Sign-in** | Who can sign in for the first time | `Invite only` | `Invite only`, `Invited people and email domains` or `Everyone the sign-in service lets in` (see [Registration modes](#registration-modes)) |
 | **Sign-in** | Email domains | none | Up to 50 domains; used by the mode `Invited people and email domains` |
 | **Language** | Default language | `Russian` | `Russian` or `English` (see [Default language](#default-language)) |
@@ -310,7 +311,9 @@ The catalog item's `managedBy` field identifies who manages access:
 - **dopusk manages (`dopusk`, default).** Reconciliation reports any difference between known membership and grant levels and includes new extra access in drift notifications. The item supports Off, Observe and Enforce.
 - **Leads manage (`leads`).** Use this mode for groups or projects where team leads grant access directly. The item supports Off and Observe. A lower level in the connector's rank order is drift. Higher levels and levels outside that order are ignored when comparing membership levels. Extra access remains visible in drift without sending a notification. Member import creates grants with no expiry.
 
-Set `managedBy` through the catalog API. When changing an item from Enforce to leads-managed access, send `managedBy: "leads"` and `reconcileMode: "observe"` or `"off"` in the same update. To list drift by mode, use `GET /api/drift?managedBy=leads` or `managedBy=dopusk`.
+New and upgraded installations start with **Allow leads to manage access** turned off. To make **Leads manage** available when creating or editing catalog items, turn it on under **Settings → Catalog** and save. To turn it off again, switch every item managed by leads to **dopusk manages**, including retired items. Settings reports how many items still need to switch.
+
+When changing an item from Enforce to leads-managed access through the catalog API, send `managedBy: "leads"` and `reconcileMode: "observe"` or `"off"` in the same update. To list drift by mode, use `GET /api/drift?managedBy=leads` or `managedBy=dopusk`.
 
 Effective reconciliation mode for an access item is the lowest of three levels (`off < observe < enforce`):
 

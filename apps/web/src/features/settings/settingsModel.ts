@@ -35,6 +35,7 @@ export interface SettingsFormValues {
   standardTerm: ClassTermFormValues;
   privilegedTerm: ClassTermFormValues;
   requestForOthers: RequestForOthersPolicy;
+  leadsManagementEnabled: boolean;
   autoCancelDays: string;
   registrationMode: RegistrationMode;
   allowedDomains: string[];
@@ -65,6 +66,7 @@ export const DEFAULT_ADMIN_SETTINGS: AdminSettings = {
     },
   },
   requestForOthers: "all",
+  leadsManagementEnabled: false,
   autoCancelDays: 14,
   registration: {
     mode: "closed",
@@ -202,6 +204,7 @@ export function adminSettingsToFormValues(settings: AdminSettings): SettingsForm
     standardTerm: classTermToFormValues(settings.terms.standard),
     privilegedTerm: classTermToFormValues(settings.terms.privileged),
     requestForOthers: settings.requestForOthers,
+    leadsManagementEnabled: settings.leadsManagementEnabled,
     autoCancelDays: String(settings.autoCancelDays),
     registrationMode: settings.registration.mode,
     allowedDomains: [...settings.registration.allowedDomains],
@@ -227,6 +230,7 @@ export type SettingsFieldId =
   | "privilegedTerm.maxDays"
   | "privilegedTerm.reminderDays"
   | "requestForOthers"
+  | "leadsManagementEnabled"
   | "autoCancelDays"
   | "registrationMode"
   | "allowedDomains"
@@ -332,6 +336,9 @@ export function getModifiedFieldSet(
 
   if (values.requestForOthers !== baseline.requestForOthers) {
     modified.add("requestForOthers");
+  }
+  if (values.leadsManagementEnabled !== baseline.leadsManagementEnabled) {
+    modified.add("leadsManagementEnabled");
   }
 
   const nextAutoCancel = parseNonNegativeInt(values.autoCancelDays);
@@ -476,6 +483,9 @@ export function buildUpdateSettingsBody(
 
   if (modified.has("requestForOthers")) {
     settings.requestForOthers = values.requestForOthers;
+  }
+  if (modified.has("leadsManagementEnabled")) {
+    settings.leadsManagementEnabled = values.leadsManagementEnabled;
   }
   if (modified.has("autoCancelDays")) {
     const val = parseNonNegativeInt(values.autoCancelDays);
