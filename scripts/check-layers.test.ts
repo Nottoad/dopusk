@@ -223,15 +223,18 @@ describe("check-layers", () => {
   const deepImport = 'import "@dopusk/config/src/index";';
   const deepImportError =
     ': deep import "@dopusk/config/src/index" past package exports is forbidden';
+  const envReadError =
+    ": process.env and Bun.env are allowed only in packages/config and apps/*/src/main.ts";
 
   it.each([
     ["a regex containing the fence", `const pattern = /---/;\n${deepImport}`, deepImportError],
     ["a regex with flags", `const pattern = /^---$/gm;\n${deepImport}`, deepImportError],
     [
-      "an environment read",
-      "const pattern = /---/;\nconst flag = process.env.FLAG;",
-      ": process.env and Bun.env are allowed only in packages/config and apps/*/src/main.ts",
+      "a slash in a regex character class",
+      `const pattern = /[/]---/;\n${deepImport}`,
+      deepImportError,
     ],
+    ["an environment read", "const pattern = /---/;\nconst flag = process.env.FLAG;", envReadError],
     [
       "a Biome diagnostic",
       "const pattern = /---/;\n// biome-ignore lint/suspicious/noExplicitAny",
@@ -268,6 +271,43 @@ describe("check-layers", () => {
     files["apps/cli/src/Page.astro"] = 'Leading text\n---\nimport "@dopusk/config/src/index";\n---';
     expect(checkLayers(makeTempTree(files))).toEqual([
       'apps/cli/src/Page.astro: deep import "@dopusk/config/src/index" past package exports is forbidden',
+    ]);
+  });
+
+  it.each([
+    ["a non-null assertion before an import", `const a = x! / 2; ${deepImport}`, deepImportError],
+    ["a non-null assertion", "const a = props.count! / Number(process.env.PORT);", envReadError],
+    [
+      "a non-null assertion and two divisions",
+      "const a = props.count! / Number(process.env.PORT) / 2;",
+      envReadError,
+    ],
+    ["a postfix increment", `let x = 1; const y = x++ / 2; ${deepImport}`, deepImportError],
+    ["a postfix decrement", "let x = 1; const y = x-- / Number(process.env.PORT);", envReadError],
+    [
+      "a line break before an import",
+      `const y = total\n  / divisor; ${deepImport}`,
+      deepImportError,
+    ],
+    ["a line break", "const y = total\n  / Number(process.env.PORT);", envReadError],
+    [
+      "a line break and two divisions",
+      "const y = total\n  / Number(process.env.PORT) / 2;",
+      envReadError,
+    ],
+    ["a decimal point", "const y = 1. / Number(process.env.PORT);", envReadError],
+    [
+      "a Unicode identifier",
+      "const café = 10;\nconst y = café / Number(process.env.PORT);",
+      envReadError,
+    ],
+  ])("checks division after %s in Astro and TypeScript", (_label, code, diagnostic) => {
+    const files = baseCleanFiles();
+    files["apps/cli/src/Page.astro"] = `---\n${code}\n---\n<h1>Page</h1>`;
+    files["apps/cli/src/Page.ts"] = code;
+    expect(checkLayers(makeTempTree(files))).toEqual([
+      `apps/cli/src/Page.astro${diagnostic}`,
+      `apps/cli/src/Page.ts${diagnostic}`,
     ]);
   });
 
