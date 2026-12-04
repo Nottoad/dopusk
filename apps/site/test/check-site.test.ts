@@ -110,11 +110,122 @@ describe("site:check required pages and CSP scripts", () => {
     ]);
   });
 
+  it("accepts multiple inline scripts and a local module with a matching page CSP", async () => {
+    buildSite();
+    write("assets/page café.js", "export {};");
+    write(
+      "ru/index.html",
+      pageHtml("dopusk RU", [themeScript, "console.log(1);", "console.log(2);"])
+        .replace("script-src ", "script-src 'self' ")
+        .replace(
+          "</body>",
+          '<script type="module" src="../assets/page%20caf%C3%A9.js?v=1"></script></body>',
+        ),
+    );
+    expect(await siteErrors(dist)).toEqual([]);
+  });
+
+  it("rejects an inline script without a CSP hash", async () => {
+    buildSite();
+    write(
+      "index.html",
+      pageHtml("dopusk", [themeScript]).replace(
+        "</script>",
+        "</script><script>console.log(1);</script>",
+      ),
+    );
+    expect(await siteErrors(dist)).toEqual([
+      "dist/index.html: CSP hashes do not match the inline head scripts",
+    ]);
+  });
+
+  it("rejects a CSP hash without an inline script", async () => {
+    buildSite();
+    write(
+      "index.html",
+      pageHtml("dopusk", [themeScript, "console.log(1);"]).replace(
+        "<script>console.log(1);</script>",
+        "",
+      ),
+    );
+    expect(await siteErrors(dist)).toEqual([
+      "dist/index.html: CSP hashes do not match the inline head scripts",
+    ]);
+  });
+
+  it("rejects a script src on another origin, even with 'self' in the CSP", async () => {
+    buildSite();
+    write(
+      "index.html",
+      pageHtml("dopusk", [themeScript])
+        .replace("script-src ", "script-src 'self' ")
+        .replace("</body>", '<script src="https://example.invalid/page.js"></script></body>'),
+    );
+    expect(await siteErrors(dist)).toContain(
+      "dist/index.html: https://example.invalid/page.js loads a script from another site",
+    );
+  });
+
+  it("requires 'self' on the page loading a local script", async () => {
+    buildSite();
+    write("page.js", "console.log(1);");
+    write("index.html", pageHtml("dopusk", [themeScript], '<script src="/page.js"></script>'));
+    expect(await siteErrors(dist)).toEqual([
+      "dist/index.html: the CSP must include 'self' when the page loads local scripts",
+    ]);
+  });
+
+  const scriptUrl = "https://dopusk.dev/assets/page.js";
+  const withUsername = new URL(scriptUrl);
+  withUsername.username = "reader";
+  const withPassword = new URL(scriptUrl);
+  withPassword.password = "fixture";
+
+  for (const [label, src, reason] of [
+    ["a username", withUsername.href, "username or password"],
+    ["a password", withPassword.href, "username or password"],
+    ["an encoded slash", "/assets%2fpage.js", "encoded path separators"],
+    ["an encoded backslash", "/assets%5Cpage.js", "encoded path separators"],
+  ]) {
+    it(`rejects a local script URL with ${label}`, async () => {
+      buildSite();
+      write("assets/page.js", "export {};");
+      write(
+        "index.html",
+        pageHtml("dopusk", [themeScript], `<script src="${src}"></script>`).replace(
+          "script-src ",
+          "script-src 'self' ",
+        ),
+      );
+      expect(await siteErrors(dist)).toContain(`dist/index.html: script src contains ${reason}`);
+    });
+  }
+
+  it("rejects unused 'self' even when another page loads a local script", async () => {
+    buildSite();
+    write("page.js", "console.log(1);");
+    write(
+      "index.html",
+      pageHtml("dopusk", [themeScript], '<script src="/page.js"></script>').replace(
+        "script-src ",
+        "script-src 'self' ",
+      ),
+    );
+    write(
+      "ru/index.html",
+      pageHtml("dopusk RU", [themeScript]).replace("script-src ", "script-src 'self' "),
+    );
+    expect(await siteErrors(dist)).toEqual([
+      "dist/ru/index.html: the CSP must omit 'self' when the page has no local scripts",
+    ]);
+  });
+
   it("rejects stray external JavaScript files outside /demo/", async () => {
     buildSite();
     write("stray.js", "console.log(1);");
+    write("index.html", pageHtml("dopusk", [themeScript], "", '<a href="/stray.js">JS</a>'));
     expect(await siteErrors(dist)).toEqual([
-      "dist/stray.js: external JavaScript files are not permitted outside /demo/; use CSP-hashed inline <head> scripts",
+      "dist/stray.js: JavaScript file is not loaded by any site page",
     ]);
   });
 });

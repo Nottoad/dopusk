@@ -79,15 +79,26 @@ function distFile(path: string): string {
   return clean === "" || clean.endsWith("/") ? `${clean}index.html` : clean;
 }
 
+function scriptPath(url: URL): string {
+  try {
+    return decodeURIComponent(url.pathname.slice(1));
+  } catch {
+    return "";
+  }
+}
+
 async function scanPage(
   page: string,
   html: string,
-): Promise<{ ids: Set<string>; refs: Ref[]; errors: string[] }> {
+  scriptFiles: ReadonlySet<string>,
+): Promise<{ ids: Set<string>; refs: Ref[]; loadedScripts: Set<string>; errors: string[] }> {
   const ids = new Set<string>();
   const refs: Ref[] = [];
   const errors: string[] = [];
   const policies: string[] = [];
   const inlineScripts: string[] = [];
+  const loadedScripts = new Set<string>();
+  const pageUrl = new URL(`/${page}`, SITE_URL);
   let h1Count = 0;
   let inHead = false;
   let stylesheetSeen = false;
@@ -113,10 +124,35 @@ async function scanPage(
         const tag = el.tagName.toLowerCase();
         if (tag === "h1") h1Count += 1;
         if (tag === "script") {
-          const type = el.getAttribute("type");
+          const type = el.getAttribute("type")?.trim().toLowerCase();
           const src = el.getAttribute("src");
-          const jsonLd = type?.trim().toLowerCase() === "application/ld+json";
-          if (src !== null || (!jsonLd && (type !== null || el.hasAttribute("nomodule")))) {
+          if (src !== null) {
+            const url = src.trim() ? URL.parse(src, pageUrl) : null;
+            if (url?.username || url?.password) {
+              errors.push(`dist/${page}: script src contains username or password`);
+            } else if (!url || url.origin !== pageUrl.origin || url.protocol !== pageUrl.protocol) {
+              errors.push(`dist/${page}: ${src} loads a script from another site`);
+            } else if (/%(?:2f|5c)/i.test(url.pathname)) {
+              errors.push(`dist/${page}: script src contains encoded path separators`);
+            } else if ((type !== undefined && type !== "module") || el.hasAttribute("nomodule")) {
+              errors.push(`dist/${page}: local scripts must be classic scripts or modules`);
+            } else {
+              const target = scriptPath(url);
+              if (!scriptFiles.has(target)) {
+                errors.push(
+                  `dist/${page}: ${src} must load a built .js file outside /${DEMO_DIR}/`,
+                );
+              } else {
+                loadedScripts.add(target);
+              }
+              if (policies.length !== 1) {
+                errors.push(`dist/${page}: local scripts must load after the CSP`);
+              }
+            }
+            return;
+          }
+          const jsonLd = type === "application/ld+json";
+          if (!jsonLd && (type !== undefined || el.hasAttribute("nomodule"))) {
             errors.push(`dist/${page}: expected an inline head script or JSON-LD`);
           } else {
             if (!jsonLd && (!inHead || policies.length !== 1 || stylesheetSeen)) {
@@ -199,24 +235,31 @@ async function scanPage(
     .map((directive) => directive.trim())
     .filter((directive) => /^script-src(?:-elem|-attr)?(?:\s|$)/i.test(directive));
   const [scriptDirective = ""] = scriptDirectives ?? [];
-  const validScriptSrc = /^script-src(?:\s+'sha256-[A-Za-z0-9+/]{43}=')+$/.test(scriptDirective);
-  const allowedHashes = [...scriptDirective.matchAll(/'sha256-([A-Za-z0-9+/]{43}=)'/g)].map(
-    ([, hash = ""]) => hash,
-  );
+  const [name, ...sources] = scriptDirective.split(/\s+/);
+  const hashSources = sources.filter((source) => source !== "'self'");
+  const selfCount = sources.length - hashSources.length;
+  const validScriptSrc =
+    name === "script-src" &&
+    selfCount <= 1 &&
+    hashSources.every((source) => /^'sha256-[A-Za-z0-9+/]{43}='$/.test(source));
   if (policies.length !== 1 || scriptDirectives?.length !== 1 || !validScriptSrc) {
-    errors.push(`dist/${page}: the CSP must allow only SHA-256 script hashes`);
+    errors.push(`dist/${page}: the CSP must allow only SHA-256 script hashes and optional 'self'`);
+  } else if (loadedScripts.size > 0 && selfCount === 0) {
+    errors.push(`dist/${page}: the CSP must include 'self' when the page loads local scripts`);
+  } else if (loadedScripts.size === 0 && selfCount > 0) {
+    errors.push(`dist/${page}: the CSP must omit 'self' when the page has no local scripts`);
   }
   if (inlineScripts.length === 0 || inlineScripts.some((script) => !script.trim())) {
     errors.push(`dist/${page}: expected non-empty inline head scripts`);
   } else if (validScriptSrc) {
     const scriptHashes = inlineScripts.map((script) => sha256Base64(script));
-    const allowedSet = new Set(allowedHashes);
+    const allowedSet = new Set(hashSources);
     const scriptSet = new Set(scriptHashes);
     if (
-      allowedSet.size !== allowedHashes.length ||
+      allowedSet.size !== hashSources.length ||
       scriptSet.size !== scriptHashes.length ||
       scriptSet.size !== allowedSet.size ||
-      [...scriptSet].some((hash) => !allowedSet.has(hash))
+      [...scriptSet].some((hash) => !allowedSet.has(`'sha256-${hash}'`))
     ) {
       errors.push(`dist/${page}: CSP hashes do not match the inline head scripts`);
     }
@@ -226,7 +269,7 @@ async function scanPage(
       }
     }
   }
-  return { ids, refs, errors };
+  return { ids, refs, loadedScripts, errors };
 }
 
 function isFile(path: string): boolean {
@@ -306,17 +349,21 @@ async function siteCheck(
   const files = listFiles(dist)
     .map((f) => relative(dist, f).replaceAll("\\", "/"))
     .filter((f) => !f.startsWith(`${DEMO_DIR}/`));
-  for (const file of files.filter((f) => f.endsWith(".js") || f.endsWith(".mjs"))) {
-    errors.push(
-      `dist/${file}: external JavaScript files are not permitted outside /${DEMO_DIR}/; use CSP-hashed inline <head> scripts`,
-    );
+  const scriptFiles = new Set(files.filter((file) => file.endsWith(".js")));
+  for (const file of files.filter((file) => file.endsWith(".mjs"))) {
+    errors.push(`dist/${file}: .mjs files are not permitted outside /${DEMO_DIR}/`);
   }
 
   const pages = new Map<string, Awaited<ReturnType<typeof scanPage>>>();
+  const unloadedScripts = new Set(scriptFiles);
   for (const page of files.filter((f) => f.endsWith(".html"))) {
-    const scanned = await scanPage(page, readFileSync(join(dist, page), "utf8"));
+    const scanned = await scanPage(page, readFileSync(join(dist, page), "utf8"), scriptFiles);
     pages.set(page, scanned);
     errors.push(...scanned.errors);
+    for (const file of scanned.loadedScripts) unloadedScripts.delete(file);
+  }
+  for (const file of unloadedScripts) {
+    errors.push(`dist/${file}: JavaScript file is not loaded by any site page`);
   }
 
   const sitemapPath = join(dist, "sitemap.xml");
