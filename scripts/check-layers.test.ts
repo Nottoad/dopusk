@@ -149,6 +149,39 @@ describe("check-layers", () => {
     ).toBe(true);
   });
 
+  it("fails on a deep import in Astro frontmatter", () => {
+    const files = baseCleanFiles();
+    files["apps/cli/src/Page.astro"] = [
+      "---",
+      'import "@dopusk/config/src/index";',
+      "---",
+      "<h1>Page</h1>",
+    ].join("\r\n");
+
+    expect(checkLayers(makeTempTree(files))).toEqual([
+      'apps/cli/src/Page.astro: deep import "@dopusk/config/src/index" past package exports is forbidden',
+    ]);
+  });
+
+  it("only scans the Astro frontmatter for imports", () => {
+    const files = baseCleanFiles();
+    files["apps/cli/src/Page.astro"] = [
+      "---",
+      'import "@dopusk/config";',
+      "---",
+      '<pre>import "@dopusk/config/src/index";</pre>',
+    ].join("\n");
+    files["apps/cli/src/Example.astro"] = [
+      "<pre>",
+      "---",
+      'import "@dopusk/config/src/index";',
+      "---",
+      "</pre>",
+    ].join("\n");
+
+    expect(checkLayers(makeTempTree(files))).toEqual([]);
+  });
+
   it("fails on cross-package relative imports", () => {
     const files = baseCleanFiles();
     files["packages/core/src/index.ts"] = 'import "../../db/src/index";\n';

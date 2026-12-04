@@ -103,19 +103,28 @@ function discoverWorkspaces(rootDir: string): WorkspacePkg[] {
   return result;
 }
 
-function collectTsFiles(dir: string): string[] {
+function collectSourceFiles(dir: string): string[] {
   const files: string[] = [];
   for (const entry of readdirSync(dir).sort()) {
     if (entry === "node_modules" || entry === "dist" || entry === "coverage") continue;
     const full = join(dir, entry);
     const st = statSync(full);
     if (st.isDirectory()) {
-      files.push(...collectTsFiles(full));
-    } else if (entry.endsWith(".ts") || entry.endsWith(".tsx")) {
+      files.push(...collectSourceFiles(full));
+    } else if (/\.(?:tsx?|astro)$/.test(entry)) {
       files.push(full);
     }
   }
   return files;
+}
+
+function readSource(file: string): string {
+  const source = readFileSync(file, "utf8");
+  if (!file.endsWith(".astro")) return source;
+  const [, opening = "", code = ""] =
+    source.match(/^(\s*---[ \t]*\r?\n)([\s\S]*?)(?<=\n)---[ \t]*(?=\r?\n|$)/) ?? [];
+  // Keep the frontmatter line numbers in diagnostics.
+  return opening.replace(/[^\r\n]/g, "") + code;
 }
 
 function isIdentChar(ch: string | undefined): boolean {
@@ -540,7 +549,7 @@ export function checkLayers(rootDir: string = process.cwd()): string[] {
   const transpiler = new Bun.Transpiler({ loader: "tsx" });
 
   for (const ws of workspaces) {
-    for (const file of collectTsFiles(ws.dir)) {
+    for (const file of collectSourceFiles(ws.dir)) {
       const relRoot = toPosix(relative(rootDir, file));
       const relPkg = toPosix(relative(ws.dir, file));
       const inSrc = relPkg === "src" || relPkg.startsWith("src/");
@@ -550,7 +559,7 @@ export function checkLayers(rootDir: string = process.cwd()): string[] {
         errors.push(`${relRoot}: test files must live outside src/`);
       }
 
-      const source = readFileSync(file, "utf8");
+      const source = readSource(file);
       const { specifiers, strippedCode } = parseSource(source);
 
       // Check biome-ignore comments carry a reason
