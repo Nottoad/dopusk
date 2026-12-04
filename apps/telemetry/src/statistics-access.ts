@@ -7,6 +7,8 @@ export type StatisticsAccessSettings = {
 
 const clockSkewSeconds = 30;
 const keyCacheMs = 60_000;
+const failedKeyCacheMs = 5_000;
+const keyRequestTimeoutMs = 3_000;
 const algorithm = { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" };
 const teamOrigin = /^https:\/\/[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.cloudflareaccess\.com$/;
 const compactJwt = /^([\w-]+)\.([\w-]+)\.([\w-]+)$/;
@@ -36,9 +38,13 @@ const jwks = z.object({
     .nonempty(),
 });
 
-let cached:
-  | { issuer: string; expiresAt: number; keys: Map<string, CryptoKey> | undefined }
-  | undefined;
+type CachedKeys = {
+  issuer: string;
+  expiresAt: number;
+  keys: Promise<Map<string, CryptoKey> | undefined>;
+};
+
+let cached: CachedKeys | undefined;
 
 function fromBase64Url(value: string) {
   return Uint8Array.from(atob(value.replaceAll("-", "+").replaceAll("_", "/")), (byte) =>
@@ -49,8 +55,8 @@ function fromBase64Url(value: string) {
 async function fetchKeys(issuer: string) {
   const response = await fetch(`${issuer}/cdn-cgi/access/certs`, {
     cache: "no-store",
-    redirect: "error",
-    signal: AbortSignal.timeout(3_000),
+    redirect: "manual",
+    signal: AbortSignal.timeout(keyRequestTimeoutMs),
   });
   if (!response.ok) throw new Error("Access signing keys unavailable");
   const { keys } = jwks.parse(await response.json());
@@ -62,18 +68,30 @@ async function fetchKeys(issuer: string) {
   return imported;
 }
 
-async function signingKeys(issuer: string) {
+function signingKeys(issuer: string, ctx?: ExecutionContext) {
   const now = Date.now();
   if (cached?.issuer === issuer && now < cached.expiresAt) return cached.keys;
 
-  const keys = await fetchKeys(issuer).catch(() => undefined);
-  cached = { issuer, expiresAt: now + (keys ? keyCacheMs : 5_000), keys };
-  return keys;
+  const entry: CachedKeys = {
+    issuer,
+    expiresAt: now + keyRequestTimeoutMs,
+    keys: fetchKeys(issuer)
+      .catch(() => undefined)
+      .then((keys) => {
+        entry.expiresAt = Date.now() + (keys ? keyCacheMs : failedKeyCacheMs);
+        return keys;
+      }),
+  };
+  cached = entry;
+  // Keep the initiating request alive if its client disconnects while others await the keys.
+  ctx?.waitUntil(entry.keys);
+  return entry.keys;
 }
 
 export async function hasStatisticsAccess(
   request: Request,
   { ACCESS_TEAM_DOMAIN: issuer, ACCESS_AUD: audience }: StatisticsAccessSettings,
+  ctx?: ExecutionContext,
 ): Promise<boolean> {
   const token = request.headers.get("Cf-Access-Jwt-Assertion");
   if (!issuer || !teamOrigin.test(issuer) || !audience?.trim() || !token || token.length > 16_384) {
@@ -100,7 +118,7 @@ export async function hasStatisticsAccess(
       return false;
     }
 
-    const key = (await signingKeys(issuer))?.get(kid);
+    const key = (await signingKeys(issuer, ctx))?.get(kid);
     return (
       key !== undefined &&
       (await crypto.subtle.verify(

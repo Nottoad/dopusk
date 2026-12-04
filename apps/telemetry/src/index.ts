@@ -37,10 +37,10 @@ async function readReport(request: Request) {
 }
 
 export default {
-  async fetch(request: Request, env) {
+  async fetch(request: Request, env, ctx?: ExecutionContext) {
     const { pathname } = new URL(request.url);
     if (pathname === "/" || pathname === "/ru/") {
-      if (!(await hasStatisticsAccess(request, env))) {
+      if (!(await hasStatisticsAccess(request, env, ctx))) {
         return new Response(null, { status: 404 });
       }
       if (request.method !== "GET") {

@@ -4,21 +4,24 @@ import { createTestHarness } from "wrangler";
 import handler from "../src/index.ts";
 import example from "./fixtures/report.v1.json" with { type: "json" };
 
-const server = createTestHarness({
-  workers: [{ configPath: new URL("../wrangler.toml", import.meta.url) }],
-});
-const receiver = server.getWorker<Env>();
 const settings = {
   ACCESS_TEAM_DOMAIN: "https://example.cloudflareaccess.com",
   ACCESS_AUD: "fixture-statistics",
 };
+const server = createTestHarness({
+  workers: [{ configPath: new URL("../wrangler.toml", import.meta.url), vars: settings }],
+});
+const receiver = server.getWorker<Env>();
 const certsUrl = `${settings.ACCESS_TEAM_DOMAIN}/cdn-cgi/access/certs`;
+const recoveryIssuer = "https://unavailable.cloudflareaccess.com";
 const keyId = "fixture-key";
 const algorithm = { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" };
 let env: Env;
 let trusted: CryptoKeyPair;
 let untrusted: CryptoKeyPair;
 let keyRequests = 0;
+let recoveryRequests = 0;
+let recoveryKeysAvailable = false;
 
 before(async () => {
   await server.listen();
@@ -40,10 +43,14 @@ before(async () => {
     const url = new URL(input instanceof Request ? input.url : input);
     if (url.href === certsUrl) {
       keyRequests++;
+      await new Promise((resolve) => setTimeout(resolve, 100));
       return Response.json({ keys: [{ ...publicKey, kid: keyId }] });
     }
-    if (url.href === "https://unavailable.cloudflareaccess.com/cdn-cgi/access/certs") {
-      return new Response(null, { status: 503 });
+    if (url.href === `${recoveryIssuer}/cdn-cgi/access/certs`) {
+      recoveryRequests++;
+      return recoveryKeysAvailable
+        ? Response.json({ keys: [{ ...publicKey, kid: keyId }] })
+        : new Response(null, { status: 503 });
     }
     assert.ok(["127.0.0.1", "localhost", "[::1]"].includes(url.hostname));
     return localFetch(input, init);
@@ -57,10 +64,14 @@ after(async () => {
 
 async function signedToken(
   claims: Partial<{ iss: string; aud: string[]; exp: number; nbf: number }> = {},
-  key = trusted.privateKey,
+  {
+    key = trusted.privateKey,
+    alg = "RS256",
+    kid = keyId,
+  }: { key?: CryptoKey; alg?: string; kid?: string } = {},
 ) {
   const now = Math.floor(Date.now() / 1000);
-  const header = Buffer.from(JSON.stringify({ alg: "RS256", kid: keyId })).toString("base64url");
+  const header = Buffer.from(JSON.stringify({ alg, kid })).toString("base64url");
   const payload = Buffer.from(
     JSON.stringify({
       iss: settings.ACCESS_TEAM_DOMAIN,
@@ -75,43 +86,77 @@ async function signedToken(
   return `${data}.${Buffer.from(signature).toString("base64url")}`;
 }
 
-function page(token?: string, path = "/", bindings: Partial<typeof settings> = settings) {
-  const headers = token ? { "Cf-Access-Jwt-Assertion": token } : undefined;
+function page(token: string, path: string, bindings: Partial<typeof settings>) {
+  const headers = { "Cf-Access-Jwt-Assertion": token };
   return handler.fetch(
     new Request(new URL(path, "https://telemetry.example.com").href, { headers }),
     {
-      ...env,
+      DB: env.DB,
+      PER_INSTALLATION: env.PER_INSTALLATION,
       ...bindings,
     },
   );
 }
 
-async function assertHidden(response: Response) {
+function runtimePage(token?: string, path = "/") {
+  return receiver.fetch(path, {
+    headers: token ? { "Cf-Access-Jwt-Assertion": token } : undefined,
+  });
+}
+
+async function assertHidden(
+  response: Pick<Response, "status" | "text"> & { headers: Pick<Headers, "get"> },
+) {
   assert.equal(response.status, 404);
   assert.equal(await response.text(), "");
   assert.equal(response.headers.get("location"), null);
 }
 
 test("statistics return 404 on both paths without an Access assertion", async () => {
-  await assertHidden(await page());
-  await assertHidden(await page(undefined, "/ru/"));
+  await assertHidden(await runtimePage());
+  await assertHidden(await runtimePage(undefined, "/ru/"));
+});
+
+test("concurrent statistics requests share one cold signing-key load", async () => {
+  const token = await signedToken();
+  const before = keyRequests;
+  const pages = await Promise.all(Array.from({ length: 8 }, () => runtimePage(token)));
+  for (const response of pages) {
+    assert.equal(response.status, 200);
+    await response.body?.cancel();
+  }
+  assert.equal(keyRequests - before, 1);
 });
 
 test("statistics reject an untrusted signature", async () => {
-  await assertHidden(await page(await signedToken({}, untrusted.privateKey)));
+  await assertHidden(await runtimePage(await signedToken({}, { key: untrusted.privateKey })));
+});
+
+test("statistics reject an unsupported signing algorithm", async () => {
+  await assertHidden(await runtimePage(await signedToken({}, { alg: "RS512" })));
+});
+
+test("statistics reject an unknown signing key ID", async () => {
+  await assertHidden(await runtimePage(await signedToken({}, { kid: "unknown-fixture-key" })));
 });
 
 test("statistics reject a different audience signed by the trusted key", async () => {
-  await assertHidden(await page(await signedToken({ aud: ["fixture-other-app"] })));
+  await assertHidden(await runtimePage(await signedToken({ aud: ["fixture-other-app"] })));
 });
 
 test("statistics reject an expired token even with clock skew", async () => {
-  await assertHidden(await page(await signedToken({ exp: Math.floor(Date.now() / 1000) - 60 })));
+  await assertHidden(
+    await runtimePage(await signedToken({ exp: Math.floor(Date.now() / 1000) - 60 })),
+  );
 });
 
 test("statistics enforce the issuer and when the token becomes valid", async () => {
-  await assertHidden(await page(await signedToken({ iss: "https://other.cloudflareaccess.com" })));
-  await assertHidden(await page(await signedToken({ nbf: Math.floor(Date.now() / 1000) + 60 })));
+  await assertHidden(
+    await runtimePage(await signedToken({ iss: "https://other.cloudflareaccess.com" })),
+  );
+  await assertHidden(
+    await runtimePage(await signedToken({ nbf: Math.floor(Date.now() / 1000) + 60 })),
+  );
 });
 
 test("statistics stay hidden if either Access setting is missing", async () => {
@@ -139,7 +184,7 @@ test("a valid assertion sees private aggregate counts in both languages", async 
   ]);
 
   const token = await signedToken({ nbf: Math.floor(Date.now() / 1000) + 20 });
-  const response = await page(token);
+  const response = await runtimePage(token);
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("cache-control"), "private, no-store");
   assert.equal(response.headers.get("x-robots-tag"), "noindex");
@@ -170,23 +215,34 @@ test("a valid assertion sees private aggregate counts in both languages", async 
   for (const id of ids) assert.ok(!html.includes(id));
 
   const keyRequestsAfterFirstPage = keyRequests;
-  const translated = await page(token, "/ru/");
+  const translated = await runtimePage(token, "/ru/");
   assert.equal(translated.status, 200);
   assert.equal(translated.headers.get("content-language"), "ru");
   assert.match(await translated.text(), /<html lang="ru">[\s\S]*Версии по дням/u);
   assert.equal(keyRequests, keyRequestsAfterFirstPage);
 });
 
-test("statistics stay hidden when the signing keys cannot be fetched", async () => {
-  const issuer = "https://unavailable.cloudflareaccess.com";
-  const token = await signedToken({ iss: issuer });
-  await assertHidden(await page(token, "/", { ...settings, ACCESS_TEAM_DOMAIN: issuer }));
+test("statistics stay hidden while signing keys are unavailable and retry after five seconds", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const token = await signedToken({ iss: recoveryIssuer });
+  const bindings = { ...settings, ACCESS_TEAM_DOMAIN: recoveryIssuer };
+  await assertHidden(await page(token, "/", bindings));
+  recoveryKeysAvailable = true;
+  t.mock.timers.tick(4_999);
+  await assertHidden(await page(token, "/", bindings));
+  assert.equal(recoveryRequests, 1);
+
+  t.mock.timers.tick(1);
+  const recovered = await page(token, "/", bindings);
+  assert.equal(recovered.status, 200);
+  assert.equal(recoveryRequests, 2);
+  await recovered.body?.cancel();
 });
 
 test("an authorized statistics request gets a private fallback when D1 fails", async () => {
   await env.DB.prepare("ALTER TABLE report RENAME TO unavailable_report").run();
   try {
-    const response = await page(await signedToken(), "/ru/");
+    const response = await runtimePage(await signedToken(), "/ru/");
     assert.equal(response.status, 503);
     assert.equal(response.headers.get("cache-control"), "private, no-store");
     assert.equal(response.headers.get("x-robots-tag"), "noindex");
