@@ -45,20 +45,30 @@ dopusk is never in the sign-in path of your tools: if it is down, granted access
 
 ## Features
 
-- **Access catalog** — systems and entitlements with owners, classes and expiry rules.
-- **Multi-item requests** — one or two approval steps; you can never approve your own request.
-- **Automatic grant and revoke** through connectors; expiry, when set, is strict.
-- **Onboarding and offboarding** in a single operation.
-- **Reconciliation** — dopusk is the source of truth; drift is reported (`observe`) or fixed (`enforce`).
-- **Append-only audit log** enforced by database roles and a trigger.
+- **Home** — resource launcher built from active grants, with browser pins and a **Now** section for waiting approvals and expiring access.
+- **Access catalog & multi-item requests** — systems and access items with owners, tags, approval classes, coverage links and expiry rules; add multiple items to one request, for yourself or someone else.
+- **Approvals & auto-approval** — one or two steps with separation of duties and email or messenger notifications; optional first-step auto-approval when an owner requests their own standard item for someone else.
+- **Expiry, revocation & offboarding** — automatic grant and revocation through connectors, strict expiry with reminders and extensions, grant level changes, early give-up, and single-operation onboarding and offboarding.
+- **Drift reconciliation** — dopusk is the source of truth; extra, missing and group-setting drift is reported (`observe`) or fixed (`enforce`).
+- **Catalog & member import** — adopt existing groups, teams, roles and memberships from snapshots into drafts without disrupting live access, then roll out from `observe` to `enforce`.
+- **Hash-chained audit log** — append-only, enforced by database roles and a trigger, with integrity checks via `dopusk audit verify`.
+- **MCP adapter** — optional stdio and HTTP server with scoped credentials for agents to read grants, submit requests, decide standard items and resolve drift under the same rules and audit ([MCP server](docs/MCP.md)).
 - **Web panel** in English and Russian, light and dark themes.
 
 ## Connectors
 
-Connectors are idempotent and isolated inside `worker`, so new target systems can be added through the connector kit without changing request, approval or audit logic.
+Connectors are idempotent and isolated inside `worker`, so new target systems can be added through the connector kit without changing request, approval or audit logic. OIDC sign-in supports Keycloak and Google Workspace ([Installation](docs/INSTALL.md)).
 
-- **Keycloak** — groups, group roles, membership and accounts. OIDC sign-in uses Keycloak ([Installation](docs/INSTALL.md)).
-- **GitLab** — project and group members with expiry, users.
+- **Keycloak** — groups, realm and client role mappings, membership, accounts, group-setting drift and OIDC sign-in.
+- **GitLab** — scoped group and project memberships with per-grant access levels and expiry, group-tree import and user provisioning.
+- **GitHub** — scoped organization and team memberships via a GitHub App, with team levels and catalog import.
+- **Google Workspace** — Google OIDC sign-in and direct membership in scoped Google Groups via the Directory API.
+- **PostgreSQL** — SQL membership in configured group roles with passwordless personal or JIT accounts and session termination on revoke.
+- **Kubernetes** — scoped namespace `RoleBinding` grants along a configured `ClusterRole` ladder for OIDC users, fenced by RBAC and a `ValidatingAdmissionPolicy`.
+- **Tailscale** — scoped membership in existing tailnet policy groups via OAuth, with ETag-safe updates and linked-user import.
+- **Headscale** — scoped membership in self-hosted Headscale policy groups via API key, with version checks and linked-user import.
+- **SSH certificates** — short-lived OpenSSH user certificates signed by a worker-only Ed25519 CA for active host-group grants.
+- **WireGuard / AmneziaWG** — peer management through a standalone gateway agent, with `.conf` and QR profile delivery by email or one-time browser download.
 - **Connector kit** — extensible interface (`packages/connector-kit`) for adding more systems.
 
 ## Architecture
@@ -159,6 +169,7 @@ Full documentation index by audience: [docs/README.md](docs/README.md).
 | [ARCHITECTURE.md](docs/ARCHITECTURE.md) | system architecture, data model, state machines, reliability, connectors, risks |
 | [adr/](docs/adr/) | architecture decision records |
 | [API.md](docs/API.md) | canonical HTTP routes and error envelope |
+| [MCP.md](docs/MCP.md) | optional stdio and HTTP MCP adapter, scoped credentials and tools |
 | [STACK.md](docs/STACK.md) | stack and pinned versions |
 | [TESTING.md](docs/TESTING.md) | test policy and minimum automated test scope |
 | [UI.md](docs/UI.md) | web panel tokens, surfaces, components, page templates, screen behavior, graphics |

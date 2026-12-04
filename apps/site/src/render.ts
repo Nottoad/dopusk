@@ -257,26 +257,35 @@ export function renderHome(m: Messages, all: readonly Messages[], asset: AssetUr
     .join("");
 
   const featureCards = m.features.cards
-    .map(
-      (c) => `<article class="site-card">
-<span class="site-art-mark" data-icon-slot="feature-${c.art}" aria-hidden="true">${featureMark(c.art, { size: 40, theme: "vars" })}</span>
+    .map((c) => {
+      const mark =
+        "art" in c
+          ? `<span class="site-art-mark" data-icon-slot="feature-${c.art}" aria-hidden="true">${featureMark(c.art, { size: 40, theme: "vars" })}</span>`
+          : `<span class="site-ic md" aria-hidden="true">${icon(c.icon, 20)}</span>`;
+      return `<article class="site-card">
+${mark}
 <h3 class="site-h3">${esc(c.title)}</h3>
 <p class="site-tx">${inline(c.text)}</p>
-</article>`,
-    )
+</article>`;
+    })
     .join("");
 
   const connectorCards = m.connectors.items
-    .map(
-      (c) => `<article class="site-conn">
+    .map((c) => {
+      const mark =
+        "kind" in c
+          ? `<span class="site-art-mark" data-icon-slot="connector-${c.kind}" aria-hidden="true">${connectorMark(c.kind, { size: 48, theme: "vars" })}</span>`
+          : `<span class="site-ic lg" data-icon-slot="connector-${esc(c.id)}" aria-hidden="true">${icon(c.icon, 24)}</span>`;
+      const isKit = "kind" in c && c.kind === "kit";
+      return `<article class="site-conn">
 <div class="site-conn-top">
-<span class="site-art-mark" data-icon-slot="connector-${c.kind}" aria-hidden="true">${connectorMark(c.kind, { size: 48, theme: "vars" })}</span>
-<span class="tag${c.kind === "kit" ? " now" : ""}">${esc(c.badge)}</span>
+${mark}
+<span class="tag${isKit ? " now" : ""}">${esc(c.badge)}</span>
 </div>
 <h3 class="site-h3">${esc(c.title)}</h3>
 <p class="site-tx">${inline(c.text)}</p>
-</article>`,
-    )
+</article>`;
+    })
     .join("");
 
   const archHtml = renderArchDiagram(m.runs.arch);
