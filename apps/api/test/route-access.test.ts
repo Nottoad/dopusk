@@ -35,7 +35,7 @@ const CALLER_ACCESS: Record<string, RouteAccess> = {
   public: "public",
   all: "authenticated",
   "all; for others per setting": "authenticated",
-  "all (grants/history per visibility settings; self and admin always)": "authenticated",
+  "person card visibility (self and admin always)": "person_visibility",
   visibility: "visibility",
   "all (mine); others per request visibility": "request_visibility",
   "request visibility (participant and admin always)": "request_visibility",
@@ -84,6 +84,7 @@ function expectedOutcome(access: RouteAccess, role: Role, kind: TargetKind): "al
     case "requester":
     case "holder":
       return kind === "mine" ? "allow" : "deny";
+    case "person_visibility":
     case "request_visibility":
     case "approver":
     case "holder_or_owner_or_admin":
@@ -1215,7 +1216,17 @@ describe("Route access matrix over the contract", () => {
 
       "people.list": any("/api/people"),
       "adminPeople.update": any(`/api/admin/people/${id("other")}`, { team: "Platform" }),
-      "people.get": any(`/api/people/${id("other")}`),
+      "people.get": {
+        employee: [
+          { kind: "mine", path: `/api/people/${id("employee")}` },
+          { kind: "foreign", path: `/api/people/${id("other")}` },
+        ],
+        owner: [
+          { kind: "mine", path: `/api/people/${id("owner")}` },
+          { kind: "foreign", path: `/api/people/${id("target")}` },
+        ],
+        admin: [{ kind: "foreign", path: `/api/people/${id("other")}` }],
+      },
       "people.reactivate": any(`/api/people/${id("other")}/reactivate`),
       "onboarding.create": any("/api/onboarding", {
         login: "routes.hire",
