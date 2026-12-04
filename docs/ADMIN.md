@@ -408,16 +408,17 @@ management and local restore commands.
 
 The worker configures WireGuard and AmneziaWG peers and can send a profile
 and QR code to the holder's email address. The VPN devices API lists and
-revokes devices and accepts orders for another profile by email. A signed-in
-holder can also order a profile with the tab's public keys and claim its
-sealed remainder once with `Cache-Control: no-store`. The worker queues a
+revokes devices and accepts orders for another profile by email. In **My access**,
+a signed-in holder can use **VPN profile** to download a `.conf` file or show its
+QR code. The panel generates keys in the tab, claims the sealed remainder once
+with `Cache-Control: no-store`, and assembles the profile in the tab. Email
+delivery is available when the browser lacks ML-KEM-768. The worker queues a
 notice to the holder when it creates the device, deletes expired pickups, and
 revokes stale unclaimed devices. Use the worker and agent from this release.
 The agent requires `preservePublicKeys` in tunnel updates to retain any
 already installed peers for in-progress reservations.
 
-The panel for browser downloads and QR display (DL4), OpenVPN gateway
-support, `dopusk vpn-ca init`, and OpenVPN issuance remain planned.
+OpenVPN gateway support, `dopusk vpn-ca init`, and OpenVPN issuance remain planned.
 [VPN devices API](API.md#vpn-devices) ·
 [OpenVPN CA adoption](adr/0009-vpn-module.md#7-openvpn-pki-revocation-and-one-restart-migration)
 · [Profile delivery](adr/0009-vpn-module.md#5-profile-delivery-by-email-and-browser-download)

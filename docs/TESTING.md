@@ -50,6 +50,11 @@ Goal — finish the MVP quickly rather than chase coverage. Test only what is ex
   - VPN profile seal — test WireGuard and OpenVPN profile round trips and rejection of changed ML-KEM ciphertext, a changed AES-GCM tag, a different recipient, mismatched recipient keys, a different task context, and an unknown envelope version.
   - VPN tunnel QR — decode the PNG QR code back to the original WireGuard and AmneziaWG profiles ([qr-png.test.ts](../packages/connector-vpn/qr-png.test.ts)).
 - **Frontend.** Vitest — only for non-trivial logic (role-based navigation in the app shell) and for the browser mocks shipped in the static demo: every GET route answers each demo persona with data that passes the contract's zod schema. No visual snapshots, no axe, no per-page test suites.
+  - — test: WireGuard and AmneziaWG browser orders send only the device and recipient public keys. Captured panel requests through profile presentation contain neither the device private key nor the assembled profile in URLs, headers, or bodies.
+  - — test: The panel replaces exactly one private-key marker and rejects sealed profiles with zero or multiple markers.
+  - — test: The displayed VPN QR SVG decodes with `qr/decode.js` to the exact text of the `.conf` download.
+  - — test: When ML-KEM-768 is unavailable, the panel hides browser download and keeps email delivery available.
+  - — test: The demo VPN order, task polling, and one-time pickup responses match the API schemas.
 - **Telemetry receiver.** Wrangler's local Workers and D1 harness covers report validation, byte limits, rate limiting, daily upserts, persisted fields, and scheduled aggregation and retention. The suite requires Node.js and uses its built-in test runner. It runs without Internet access or a Cloudflare account.
 - **E2E.** Three Playwright scenarios in [`apps/web/e2e/`](../apps/web/e2e/):
   1. request → approval → grant;

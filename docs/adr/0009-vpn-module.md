@@ -21,8 +21,9 @@ Access recertification (#19) is deferred to Later and stays outside this module.
 
 The release includes the WireGuard and AmneziaWG agent and connector,
 profile issuance by email with QR codes, and holder-only browser profile ordering
-and one-time pickup through the VPN devices API. The browser download panel (DL4),
-OpenVPN gateway handling, `dopusk vpn-ca init`, and OpenVPN issuance remain planned.
+and one-time pickup through the VPN devices API. The browser panel supports `.conf`
+downloads and QR display. OpenVPN gateway handling, `dopusk vpn-ca init`, and
+OpenVPN issuance remain planned.
 [VPN devices API](../API.md#vpn-devices) · [Agent commands and state recovery](0011-vpn-agent-on-gateway.md)
 
 ### 1. Single Native VPN Module and `gateway × protocol` Catalog Model
@@ -69,7 +70,7 @@ Deliver `dopusk-vpn-agent` as a standalone Linux executable (`dopusk-vpn-agent-<
 - **Browser profile order.** The signed-in grant holder submits a device name, an X25519 device public key for WireGuard or AmneziaWG, and a separate one-time ML-KEM-768 + X25519 recipient public key. The worker validates the keys, reserves a device and generates a PSK. It builds the profile with a private-key placeholder, seals the remainder to the recipient key and applies the peer through the agent. In the task completion transaction it stores the sealed remainder with a five-minute expiry and queues the holder's `vpn.device_created` email notice with the device name and a link to My access.
 - **Pickup storage.** DL1 creates `vpn_profile_pickup` as an `UNLOGGED` table and sets `autovacuum_vacuum_threshold`, `autovacuum_vacuum_scale_factor`, `toast.autovacuum_vacuum_threshold`, and `toast.autovacuum_vacuum_scale_factor` to `0`. This makes the table and its TOAST storage eligible for vacuuming as soon as they have dead tuples. Autovacuum can reclaim deleted rows on its next pass and truncate trailing empty pages when it can acquire the required lock. [PostgreSQL table storage parameters](https://www.postgresql.org/docs/18/sql-createtable.html#SQL-CREATETABLE-STORAGE-PARAMETERS) · [Routine vacuuming](https://www.postgresql.org/docs/18/routine-vacuuming.html)
 - **One-time pickup.** The holder polls the task and uses `result.deviceId` to claim the profile. The API deletes the unexpired pickup row, sets `delivered_at` and records an audit event in one transaction. It returns `{ sealed }` with `Cache-Control: no-store`. [VPN devices API](../API.md#vpn-devices)
-- **QR codes via `qr` 0.7.2:** WireGuard and AmneziaWG emails include an inline PNG QR code of the same profile, including its PSK. The image is attached via `cid:` (never an external image URL) and rendered with `node:zlib` from `qr` **0.7.2** (MIT OR Apache-2.0, zero dependencies, npm provenance attestation, with `qr/decode.js` used in round-trip tests; pinned in [`docs/STACK.md`](../STACK.md)). The planned panel will render the same profiles as SVG QR codes. The planned OpenVPN issuance will send `.ovpn` files, which exceed QR capacity at 3–4 KiB.
+- **QR codes via `qr` 0.7.2.** WireGuard and AmneziaWG emails include an inline PNG QR code of the same profile, including its PSK. The worker renders the PNG with `node:zlib` and attaches it via `cid:`. On request the panel renders an SVG QR code from the same profile text as the `.conf` download. Round-trip tests use `qr/decode.js`. The version is pinned in [`docs/STACK.md`](../STACK.md). The planned OpenVPN issuance will send `.ovpn` files, which exceed QR capacity at 3–4 KiB.
 - **Onboarding coordination:** the worker can derive the VPN account identity locally from `person.login` (`accountDirectory: "derived"`), so issuance can proceed before Keycloak account creation. After profile delivery, the worker queues a fresh password-setup email when the holder has an enabled account on the configured Keycloak identity system and no `auth_user`.
 - **Device lifetime:** a delivered profile stays active until the device is deleted, the grant expires or is revoked (`manual`, `given_up`, `expired`), or the person is offboarded. Issuing another profile creates an additional device (subject to `maxDevicesPerPerson`) and preserves existing devices. The worker runs cleanup every minute. It deletes expired pickups and revokes stale unclaimed browser devices, enqueuing a `sync_grant` job for each revocation in the same transaction. The scan of `vpn_device` also finds stale reservations after a crash empties the pickup table.
 
@@ -77,7 +78,7 @@ The email issuance job rechecks the holder's status under lock and stops if
 offboarding has set it to `disabled`. The grant holder or an administrator can
 [request another profile by email](../API.md#vpn-devices).
 
-DL0 records this decision. DL1 provides WebCrypto sealing and the pickup model. DL2 implements browser profile issuance and cleanup in the worker and adds the agent's preservation list. DL3 exposes the holder-only order and pickup API and queues the device-creation notice. DL4 will generate keys in the tab, open the sealed profile, replace the placeholder with the device private key, and offer a `.conf` download and an SVG QR code. The planned panel keeps recipient private keys non-exportable and holds the keys and profile in tab memory.
+DL0 records this decision. DL1 provides WebCrypto sealing and the pickup model. DL2 implements browser profile issuance, the device-creation notice and cleanup in the worker, and adds the agent's preservation list. DL3 exposes the holder-only order and pickup API. DL4 generates keys in the tab, opens the sealed profile, replaces the placeholder with the device private key, and offers a `.conf` download and an SVG QR code. The panel keeps recipient private keys non-exportable and holds the keys and profile in tab memory.
 
 ### 6. WireGuard and AmneziaWG Adoption: Full Import, Single Writer Thereafter
 
@@ -158,12 +159,12 @@ Integrating with third-party VPN panels or control planes (such as Headscale, Ne
 - VPN traffic continues during `dopusk` outages and agent restarts. On a gateway reboot, peer restoration uses local state.
 - Gateway hosts need no container runtime and keep using their native `wg`/`awg` packages. Peer PSKs stay in root-only state so peers can be restored locally.
 - Existing OpenVPN profiles and WireGuard and AmneziaWG profiles with unique PSKs survive adoption unchanged. Peers with missing or shared PSKs need a profile update before adoption. OpenVPN stops restarting on every revocation after the single migration restart.
-- Device private keys and plaintext PSKs stay outside PostgreSQL, `api`, `notification`, and `audit_event`. The planned download uses ciphertext for the profile remainder and keeps the device private key in the tab until the holder exports the profile.
+- Device private keys and plaintext PSKs stay outside PostgreSQL, `api`, `notification`, and `audit_event`. The download uses ciphertext for the profile remainder and keeps the device private key in the tab until the holder exports the profile.
 
 ### Costs and Explicit Exceptions
 
 - **Second release artifact and `STACK.md` exception:** The agent build uses `bun build --compile` (exception documented in [`docs/STACK.md`](../STACK.md) §1). Release publication and attestation of `dopusk-vpn-agent-<version>-linux-{x64,arm64}` are planned. Linux builds link against glibc; musl or baseline-CPU targets require additional build targets if needed later.
-- **New dependency:** the workspace catalog pins `qr` **0.7.2** for profile email QR codes. [Stack](../STACK.md)
+- **QR dependency.** The workspace catalog pins `qr` **0.7.2** for profile QR codes in email and in the panel. [Stack](../STACK.md)
 - **Schema and outbox extension:** [Architecture §5](../ARCHITECTURE.md#5-connectors-and-the-connector-kit) records the VPN device model and the `issue_vpn_profile` outbox operation.
 - **CLI and email exceptions:** [Architecture §1](../ARCHITECTURE.md#1-processes-layers-and-trust-boundaries) reserves `dopusk vpn-ca init` for the planned OpenVPN setup. [Architecture §4](../ARCHITECTURE.md#4-reliability-guarantees) describes direct SMTP delivery to a `pending` holder without a `notification` row.
 - **Database secret boundary.** The `UNLOGGED` `vpn_profile_pickup` table stores sealed profile remainders temporarily for the five-minute pickup window. [Architecture trust and isolation boundaries](../ARCHITECTURE.md#trust-and-isolation-boundaries)
