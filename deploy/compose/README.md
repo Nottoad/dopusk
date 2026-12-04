@@ -118,6 +118,8 @@ The offset takes effect within 1 second without restarting `api`.
 
 Use the installation's existing Compose project and PostgreSQL volume. The upgrade applies migrations 007–019. In installations with GitLab, both old processes must be stopped before migration 010 renames `accessLevel` to `level` in stored GitLab catalog entries and memberships.
 
+Run the PostgreSQL checks in this procedure as the schema owner, using the database credentials configured for `migrate`.
+
 1. **Prepare and rehearse.** Save the 2026.12.3 Compose files, configuration, `.env` and image reference for recovery. Set `reconcileCeiling: observe` in `config.yaml` for the window and lower any per-system `enforce` ceilings to `observe`. Pause clients and operator changes. Follow the [backup instructions](minimal/README.md#backup), verify a restore to an isolated database and run the [migration 014 query](../../docs/INSTALL.md#upgrade-from-2026123-to-2026124) on that copy before rehearsing the upgrade. The query must return zero rows.
 2. **Stop `api` and `worker`.** Run `docker compose stop api worker`, then `docker compose ps api worker` to confirm that neither is running. Leave PostgreSQL running. Record the queued tasks and observed GitLab membership levels, take the final pre-upgrade backup and verify that it restores. Repeat the migration 014 query against the stopped installation's database before migrating, and resolve any duplicate open items and their queued work before proceeding.
 3. **Migrate with the new image.** Use the 2026.12.4 Compose configuration with `DOPUSK_VERSION=2026.12.4`, preserving the installation's project and volume. Run these commands from the installation directory:
@@ -129,11 +131,11 @@ Use the installation's existing Compose project and PostgreSQL volume. The upgra
    ```
 
    Check for exit status `0` before starting the new processes. If migration fails, inspect `docker compose logs migrate` with `api` and `worker` stopped.
-4. **Start and verify.** Run the following to wait for the API `/readyz` and worker `/healthz` probes and verify the upgraded audit chain:
+4. **Start and verify.** Wait for the API `/readyz` and worker `/healthz` probes, then verify the audit chain in a one-off container with the `migrate` service's schema-owner credentials. Require exit status `0` from both commands.
 
    ```sh
    docker compose up -d --no-deps --wait api worker
-   docker compose exec -T api dopusk audit verify
+   docker compose run --rm --no-deps migrate audit verify
    ```
 
    Test existing sign-in, and compare `queued` and `failed` tasks with the saved state. Confirm the [queue returns to its usual level](../../docs/runbooks/connector-failure-queue-backlog.md#5-verify-queue-and-metrics-clear). In **Systems**, test connections and refresh snapshots in `observe` before restoring the usual ceilings and resuming writes. Update GitLab clients to send `externalRef.level` and read each grant's `level`.
