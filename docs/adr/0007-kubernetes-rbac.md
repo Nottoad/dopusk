@@ -17,8 +17,11 @@ with active grants.
    namespaces and an ordered ladder of one to six ClusterRoles. The default
    ladder is `view`, `edit`, `admin`. A catalog item identifies the namespace as
    `ns:<name>` and sets a default and optional maximum level from that ladder.
-   The administrator orders custom roles by privilege. The connector excludes
+   The administrator orders custom roles by privilege. The connector enforces
+   the configured namespace scope, role ladder and protected subjects. It excludes
    every namespace with a `kube-` prefix and grants access only within namespaces.
+   Core enforces each catalog item's current level range at submission and before
+   applying a grant through `sync_grant`.
 2. **One RoleBinding per namespace and OIDC user.** Match the cluster's OIDC
    username mapping to the same identity provider used for dopusk sign-in.
    Configure a nonempty prefix outside `system:` and use the user's `sub`

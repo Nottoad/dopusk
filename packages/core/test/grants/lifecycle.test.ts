@@ -87,7 +87,7 @@ describe("grant withdrawn before it is granted", () => {
     systemId = (
       await tdb.ownerDb
         .insertInto("target_system")
-        .values({ code: "life-sys", name: "Life System", connector_type: "keycloak", mark: 0 })
+        .values({ code: "life-sys", name: "Life System", connector_type: "gitlab", mark: 0 })
         .returning("id")
         .executeTakeFirstOrThrow()
     ).id;
@@ -99,7 +99,11 @@ describe("grant withdrawn before it is granted", () => {
           code: "life-ent",
           reconcile_mode: "enforce",
           name: "Life Access",
-          external_ref: JSON.stringify({ object: "/life" }),
+          external_ref: JSON.stringify({
+            object: "group:life",
+            level: "developer",
+            maxLevel: "developer",
+          }),
           term_policy: "fixed",
           default_term_days: 30,
           max_term_days: 90,
@@ -140,7 +144,7 @@ describe("grant withdrawn before it is granted", () => {
     };
     const connector = new SpyConnector({
       accounts: [{ externalId, login }],
-      groups: { "/life": "Life", "/life-active": "Life Active" },
+      groups: { "group:life": "Life", "group:life-active": "Life Active" },
     });
     return { personId, externalId, actor, connector };
   }
@@ -671,7 +675,9 @@ describe("grant withdrawn before it is granted", () => {
     const final = await readState(seeded);
     expect(final.grant).toEqual({ status: "revoked", revoke_reason: "expired" });
     expect(holder.connector.grantCalls).toBe(0);
-    expect(holder.connector.memberships.get("/life")?.has(holder.externalId) ?? false).toBe(false);
+    expect(holder.connector.memberships.get("group:life")?.has(holder.externalId) ?? false).toBe(
+      false,
+    );
     expect(notifications.map((event) => event.event)).toEqual(["grant.revoked"]);
   }, 20_000);
 
@@ -721,7 +727,7 @@ describe("grant withdrawn before it is granted", () => {
           system_id: systemId,
           code: "life-ent-active",
           name: "Life Active Access",
-          external_ref: JSON.stringify({ object: "/life-active" }),
+          external_ref: JSON.stringify({ object: "group:life-active", level: "developer" }),
         })
         .returning("id")
         .executeTakeFirstOrThrow()

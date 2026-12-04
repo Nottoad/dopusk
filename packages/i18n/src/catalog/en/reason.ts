@@ -50,6 +50,8 @@ export const reason = {
   "reason.connector.group_missing.action": "Fix the resource in the catalog, then retry",
   "reason.connector.role_missing": "role or client not found in the system",
   "reason.connector.role_missing.action": "Fix the resource roles in the catalog, then retry",
+  "reason.connector.level_not_allowed": "level outside the allowed range",
+  "reason.connector.level_not_allowed.action": "Review the catalog item's level range, then retry",
   "reason.connector.system_denied": "the system denied the operation",
   "reason.connector.system_denied.action": "Check the service account permissions, then retry",
   "reason.connector.protected_account": "account is protected",
