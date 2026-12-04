@@ -29,8 +29,21 @@ export async function runCli(
   const { positionals, values } = parseArgs({
     args,
     allowPositionals: true,
-    options: { config: { type: "string" }, json: { type: "boolean" } },
+    options: {
+      config: { type: "string" },
+      json: { type: "boolean" },
+      version: { type: "boolean" },
+    },
   });
+  if (values.version) {
+    if (positionals.length !== 0 || values.config !== undefined || values.json) {
+      throw new Error(
+        "Usage: dopusk-vpn-agent {serve|restore <interface>|status [--json]|--version} [--config <file>]",
+      );
+    }
+    io.write(version);
+    return;
+  }
   const [command, name, extra] = positionals;
   if (
     extra !== undefined ||
@@ -39,7 +52,7 @@ export async function runCli(
     (command === "restore" ? !interfaceNameSchema.safeParse(name).success : name !== undefined)
   ) {
     throw new Error(
-      "Usage: dopusk-vpn-agent {serve|restore <interface>|status [--json]} [--config <file>]",
+      "Usage: dopusk-vpn-agent {serve|restore <interface>|status [--json]|--version} [--config <file>]",
     );
   }
   const config = configSchema.parse(
