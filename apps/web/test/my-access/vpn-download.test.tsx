@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom-native-fetch
 import { createHash, createPrivateKey, createPublicKey, webcrypto } from "node:crypto";
 import { sealProfile, VPN_PRIVATE_KEY_PLACEHOLDER } from "@dopusk/connector-vpn/schema";
 import { issueVpnProfilePayloadSchema, type VpnGrantDevicesResponse } from "@dopusk/contract";

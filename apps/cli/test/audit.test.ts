@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 import { join } from "node:path";
 import { createTestDatabase, type TestDatabase } from "@dopusk/testing";
 import { sql } from "kysely";
@@ -47,11 +47,22 @@ async function insertAuditEvents(db: TestDatabase) {
 describe("dopusk audit verify", () => {
   let db: TestDatabase;
 
-  beforeEach(async () => {
+  beforeAll(async () => {
     db = await createTestDatabase();
   }, 60_000);
 
-  afterEach(async () => {
+  beforeEach(async () => {
+    await db.ownerDb.transaction().execute(async (trx) => {
+      await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+      await sql`TRUNCATE TABLE audit_event RESTART IDENTITY`.execute(trx);
+      await sql`
+        UPDATE dopusk_audit.chain_head
+        SET chain_position = 0, event_id = NULL, event_hash = NULL
+      `.execute(trx);
+    });
+  });
+
+  afterAll(async () => {
     await db?.stop();
   }, 60_000);
 

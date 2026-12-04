@@ -464,11 +464,12 @@ function buildItemTimeline(
     failedAudit?: FailedAuditInfo;
   },
 ): TimelineStep[] {
+  const { canOpenCard: _canOpenCard, ...author } = detail.author;
   const steps: TimelineStep[] = [
     {
       stage: "submitted",
       at: detail.createdAt,
-      actor: detail.author,
+      actor: author,
     },
   ];
 

@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import type { Server } from "node:https";
 import { tmpdir } from "node:os";
@@ -103,37 +104,40 @@ export async function fixture(mode: TunnelEndpoint["mode"] = "enforce") {
 }
 
 export function certificate(commonName: string) {
-  const { stdout, exitCode } = Bun.spawnSync(
-    [
-      "openssl",
-      "req",
-      "-x509",
-      "-newkey",
-      "ec",
-      "-pkeyopt",
-      "ec_paramgen_curve:secp384r1",
-      "-nodes",
-      "-days",
-      "1",
-      "-subj",
-      `/CN=${commonName}`,
-      "-addext",
-      "basicConstraints=critical,CA:FALSE",
-      "-addext",
-      "keyUsage=digitalSignature",
-      "-addext",
-      "subjectAltName=IP:127.0.0.1",
-      "-keyout",
-      "/dev/stdout",
-      "-out",
-      "/dev/stdout",
-    ],
-    { stderr: "ignore" },
-  );
-  if (exitCode !== 0) throw new Error("Unable to create TLS fixture");
-  const pem = stdout.toString();
-  const cert = pem.match(/-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/)?.[0];
-  const key = pem.match(/-----BEGIN PRIVATE KEY-----[\s\S]*?-----END PRIVATE KEY-----/)?.[0];
-  if (!cert || !key) throw new Error("Invalid TLS fixture");
-  return { cert, key };
+  const directory = mkdtempSync(join(tmpdir(), "vpn-agent-cert-"));
+  const keyFile = join(directory, "key.pem");
+  const certFile = join(directory, "cert.pem");
+  try {
+    const { exitCode } = Bun.spawnSync(
+      [
+        "openssl",
+        "req",
+        "-x509",
+        "-newkey",
+        "ec",
+        "-pkeyopt",
+        "ec_paramgen_curve:secp384r1",
+        "-nodes",
+        "-days",
+        "1",
+        "-subj",
+        `/CN=${commonName}`,
+        "-addext",
+        "basicConstraints=critical,CA:FALSE",
+        "-addext",
+        "keyUsage=digitalSignature",
+        "-addext",
+        "subjectAltName=IP:127.0.0.1",
+        "-keyout",
+        keyFile,
+        "-out",
+        certFile,
+      ],
+      { stderr: "ignore" },
+    );
+    if (exitCode !== 0) throw new Error("Unable to create TLS fixture");
+    return { cert: readFileSync(certFile, "utf8"), key: readFileSync(keyFile, "utf8") };
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 }

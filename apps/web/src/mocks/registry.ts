@@ -1,4 +1,4 @@
-import { adminDevHandlers } from "./adminHandlers";
+import { adminDevHandlers, createAdminSettingsDevHandlers } from "./adminHandlers";
 import { approvalsDevHandlers } from "./approvals";
 import { createAuditMockHandlers } from "./auditHandlers";
 import { createCatalogAdminMock } from "./catalogAdmin";
@@ -35,6 +35,7 @@ export const browserMockHandlers = [
   ...catalogAdminMock.handlers,
   ...catalogAdminMock.coverageHandlers,
   ...adminDevHandlers,
+  ...createAdminSettingsDevHandlers(catalogAdminMock.getLeadsItemCount),
   ...devPeopleHandlers,
   ...createCatalogMockHandlers(
     catalogAdminMock.getEntitlement,

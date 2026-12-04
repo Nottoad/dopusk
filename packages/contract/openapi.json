@@ -9657,6 +9657,9 @@
                         },
                         "team": {
                           "type": "string"
+                        },
+                        "canOpenCard": {
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -9706,6 +9709,9 @@
                         },
                         "team": {
                           "type": "string"
+                        },
+                        "canOpenCard": {
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -11303,6 +11309,9 @@
                         },
                         "team": {
                           "type": "string"
+                        },
+                        "canOpenCard": {
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -11352,6 +11361,9 @@
                         },
                         "team": {
                           "type": "string"
+                        },
+                        "canOpenCard": {
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -12597,6 +12609,9 @@
                         },
                         "team": {
                           "type": "string"
+                        },
+                        "canOpenCard": {
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -12646,6 +12661,9 @@
                         },
                         "team": {
                           "type": "string"
+                        },
+                        "canOpenCard": {
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -14961,6 +14979,9 @@
                               },
                               "team": {
                                 "type": "string"
+                              },
+                              "canOpenCard": {
+                                "type": "boolean"
                               }
                             },
                             "required": [
@@ -15010,6 +15031,9 @@
                               },
                               "team": {
                                 "type": "string"
+                              },
+                              "canOpenCard": {
+                                "type": "boolean"
                               }
                             },
                             "required": [
@@ -15229,6 +15253,9 @@
                               },
                               "team": {
                                 "type": "string"
+                              },
+                              "canOpenCard": {
+                                "type": "boolean"
                               }
                             },
                             "required": [
@@ -15278,6 +15305,9 @@
                               },
                               "team": {
                                 "type": "string"
+                              },
+                              "canOpenCard": {
+                                "type": "boolean"
                               }
                             },
                             "required": [
@@ -15610,6 +15640,9 @@
                                   },
                                   "team": {
                                     "type": "string"
+                                  },
+                                  "canOpenCard": {
+                                    "type": "boolean"
                                   }
                                 },
                                 "required": [
@@ -15659,6 +15692,9 @@
                                   },
                                   "team": {
                                     "type": "string"
+                                  },
+                                  "canOpenCard": {
+                                    "type": "boolean"
                                   }
                                 },
                                 "required": [
@@ -17847,6 +17883,9 @@
                         },
                         "team": {
                           "type": "string"
+                        },
+                        "canOpenCard": {
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -17896,6 +17935,9 @@
                         },
                         "team": {
                           "type": "string"
+                        },
+                        "canOpenCard": {
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -19165,6 +19207,9 @@
                         },
                         "team": {
                           "type": "string"
+                        },
+                        "canOpenCard": {
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -19214,6 +19259,9 @@
                         },
                         "team": {
                           "type": "string"
+                        },
+                        "canOpenCard": {
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -23137,6 +23185,9 @@
                         },
                         "team": {
                           "type": "string"
+                        },
+                        "canOpenCard": {
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -23186,6 +23237,9 @@
                         },
                         "team": {
                           "type": "string"
+                        },
+                        "canOpenCard": {
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -24928,6 +24982,9 @@
                         },
                         "team": {
                           "type": "string"
+                        },
+                        "canOpenCard": {
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -24977,6 +25034,9 @@
                         },
                         "team": {
                           "type": "string"
+                        },
+                        "canOpenCard": {
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -31821,6 +31881,9 @@
                             "admins"
                           ]
                         },
+                        "leadsManagementEnabled": {
+                          "type": "boolean"
+                        },
                         "autoCancelDays": {
                           "type": "integer",
                           "minimum": 0,
@@ -31884,6 +31947,7 @@
                         "justification",
                         "terms",
                         "requestForOthers",
+                        "leadsManagementEnabled",
                         "autoCancelDays",
                         "registration",
                         "extensionWindowDays",
@@ -32471,6 +32535,9 @@
                           "admins"
                         ]
                       },
+                      "leadsManagementEnabled": {
+                        "type": "boolean"
+                      },
                       "autoCancelDays": {
                         "type": "integer",
                         "minimum": 0,
@@ -32671,6 +32738,9 @@
                           "admins"
                         ]
                       },
+                      "leadsManagementEnabled": {
+                        "type": "boolean"
+                      },
                       "autoCancelDays": {
                         "type": "integer",
                         "minimum": 0,
@@ -32870,6 +32940,9 @@
                           "owners_admins",
                           "admins"
                         ]
+                      },
+                      "leadsManagementEnabled": {
+                        "type": "boolean"
                       },
                       "autoCancelDays": {
                         "type": "integer",
@@ -33089,6 +33162,9 @@
                             "admins"
                           ]
                         },
+                        "leadsManagementEnabled": {
+                          "type": "boolean"
+                        },
                         "autoCancelDays": {
                           "type": "integer",
                           "minimum": 0,
@@ -33152,6 +33228,7 @@
                         "justification",
                         "terms",
                         "requestForOthers",
+                        "leadsManagementEnabled",
                         "autoCancelDays",
                         "registration",
                         "extensionWindowDays",
@@ -35409,6 +35486,8 @@
                   "snapshot_missing",
                   "group_membership_unverified",
                   "managed_by_leads",
+                  "leads_management_disabled",
+                  "leads_management_in_use",
                   "nested_groups",
                   "external_object_taken",
                   "external_object_locked",

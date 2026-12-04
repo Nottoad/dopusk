@@ -185,6 +185,9 @@ export function SettingsView() {
       ? t("settings.approvals.ownerAutoApproval.on")
       : t("settings.approvals.ownerAutoApproval.off");
 
+  const leadsManagementLabel = (enabled: boolean): string =>
+    t(enabled ? "settings.leadsManagement.on" : "settings.leadsManagement.off");
+
   const requestForOthersLabel = (value: RequestForOthersPolicy): string => {
     switch (value) {
       case "all":
@@ -335,6 +338,13 @@ export function SettingsView() {
         willBe: requestForOthersLabel(values.requestForOthers),
       });
     }
+    if (modifiedFields.has("leadsManagementEnabled")) {
+      entries.push({
+        field: "leadsManagementEnabled",
+        was: leadsManagementLabel(serverSettings.leadsManagementEnabled),
+        willBe: leadsManagementLabel(values.leadsManagementEnabled),
+      });
+    }
     if (modifiedFields.has("autoCancelDays")) {
       const parsed = parseNonNegativeInt(values.autoCancelDays);
       entries.push({
@@ -425,6 +435,8 @@ export function SettingsView() {
         return `${t("common.privileged")} · ${t("settings.terms.colReminders")}`;
       case "requestForOthers":
         return t("settings.requestForOthers.label");
+      case "leadsManagementEnabled":
+        return t("settings.leadsManagement.label");
       case "autoCancelDays":
         return t("settings.autoCancel.label");
       case "registrationMode":
@@ -538,7 +550,7 @@ export function SettingsView() {
             return;
           }
         }
-        if (err instanceof ApiError && err.is("conflict")) {
+        if (err instanceof ApiError && err.reason === "stale_revision") {
           setConfirmOpen(false);
           const person =
             typeof err.details?.person === "string" && err.details.person.length > 0
@@ -1244,6 +1256,34 @@ export function SettingsView() {
                     </SettingRow>
                   );
                 }}
+              </form.Field>
+            </PanelBody>
+          </Panel>
+
+          <Panel>
+            <PanelHeader title={t("settings.section.catalog")} />
+            <PanelBody>
+              <form.Field name="leadsManagementEnabled">
+                {(field) => (
+                  <SettingRow
+                    label={t("settings.leadsManagement.label")}
+                    description={t("settings.leadsManagement.desc")}
+                    modified={modifiedFields.has("leadsManagementEnabled")}
+                    meta={renderFieldMeta(
+                      "leadsManagementEnabled",
+                      leadsManagementLabel(serverSettings.leadsManagementEnabled),
+                      previousServerSettings
+                        ? leadsManagementLabel(previousServerSettings.leadsManagementEnabled)
+                        : undefined,
+                    )}
+                  >
+                    <Checkbox
+                      label={t("settings.leadsManagement.enable")}
+                      checked={field.state.value}
+                      onCheckedChange={(checked) => field.handleChange(checked)}
+                    />
+                  </SettingRow>
+                )}
               </form.Field>
             </PanelBody>
           </Panel>

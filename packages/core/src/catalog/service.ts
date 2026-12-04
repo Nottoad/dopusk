@@ -32,6 +32,7 @@ import { AppError, type ValidationIssue } from "../errors";
 import type { OutboxService } from "../outbox";
 import { snapshotGroupEnforceBlock } from "../reconcile/group-membership";
 import { getSettings } from "../settings";
+import { lockSettings, readLeadsManagementEnabled } from "../settings/read-key";
 import { applyStateOf } from "./apply-state";
 import { coverDetails, loadCoverageGraph } from "./coverage";
 import {
@@ -442,6 +443,15 @@ function assertManagementMode(managedBy: ManagedBy, reconcileMode: ReconcileMode
   }
 }
 
+async function assertLeadsManagementEnabled(trx: Transaction<DB>): Promise<void> {
+  await lockSettings(trx);
+  if (!(await readLeadsManagementEnabled(trx))) {
+    throw new AppError("conflict", "Leads management is disabled", {
+      reason: "leads_management_disabled",
+    });
+  }
+}
+
 async function assertEnforceAllowed(
   trx: Transaction<DB>,
   system: SystemRow,
@@ -465,6 +475,7 @@ export async function createEntitlement(
   return auditedTransaction(db, auditOptions(admin, options), async ({ trx, audit: record }) => {
     const system = await loadSystemByCode(trx, input.system);
     const managedBy = input.managedBy ?? "dopusk";
+    if (managedBy === "leads") await assertLeadsManagementEnabled(trx);
     assertManagementMode(managedBy, input.reconcileMode);
     const externalRef = validateExternalRef(options.schemas, system.code, input.externalRef);
     await assertSnapshotRolesAllowed(trx, system.id, externalRef);
@@ -537,6 +548,7 @@ export async function updateEntitlement(
     if (input.revision !== current.revision) {
       throw staleRevision(current.revision);
     }
+    if (input.managedBy === "leads") await assertLeadsManagementEnabled(trx);
     const managedBy = input.managedBy ?? managedBySchema.parse(current.managed_by);
     const reconcileMode = input.reconcileMode ?? asReconcileMode(current.reconcile_mode);
     assertManagementMode(managedBy, reconcileMode);

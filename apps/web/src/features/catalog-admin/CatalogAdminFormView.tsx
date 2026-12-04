@@ -558,7 +558,7 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
           maxTermDays: values.termPolicy === "fixed" ? maxTermDays : null,
           approvalsRequired: approvalsRequired ?? null,
           isRequestable: values.isRequestable,
-          managedBy: values.managedBy,
+          managedBy: values.managedBy === detail.managedBy ? undefined : values.managedBy,
           reconcileMode,
           revision: detail.revision,
           ...(flags.removeRoles ? { confirm: true } : {}),
@@ -1556,6 +1556,10 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
                     {(mode) => (
                       <ReconciliationFields
                         managedBy={managedBy.state.value}
+                        initialManagedBy={detail?.managedBy ?? "dopusk"}
+                        leadsManagementEnabled={
+                          settingsQuery.data?.settings.leadsManagementEnabled === true
+                        }
                         mode={mode.state.value}
                         reconcileOffOnly={isSshCa}
                         systemName={selectedSystem?.name ?? effectiveSystemCode}

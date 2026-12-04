@@ -1,7 +1,9 @@
 import type { MeResponse, SnapshotObject } from "@dopusk/contract";
 import {
   createAdminEntitlementDetail,
+  createAdminSettingsResponse,
   createAdminSystemSummary,
+  createCatalogDetail,
   createMeResponse,
   createSystemSummaryRef,
 } from "@dopusk/contract/testing";
@@ -16,6 +18,7 @@ import { createCatalogAdminDevHandlers } from "../src/mocks/catalogAdmin";
 import { resetMockState } from "../src/mocks/controller";
 import { mockServer } from "../src/mocks/server";
 import { routeTree } from "../src/routeTree.gen";
+import { settingsKeys } from "../src/services/settings";
 
 beforeAll(() => {
   mockServer.listen({ onUnhandledFrame: "error" });
@@ -119,6 +122,62 @@ function mockKeycloakSystem() {
 }
 
 describe("@dopusk/web catalog-admin review fixes", () => {
+  it.each(["/admin/catalog/new", "/admin/catalog/10", "/catalog/10?tab=edit"])(
+    "offers the leads mode at %s only after the setting is enabled",
+    async (path) => {
+      mockMe(createMeResponse({ role: "admin" }));
+      mockServer.use(
+        http.get("*/api/admin/settings", () => HttpResponse.json(createAdminSettingsResponse())),
+        http.get("*/api/admin/entitlements/10", () =>
+          HttpResponse.json(createAdminEntitlementDetail({ id: 10 })),
+        ),
+        http.get("*/api/catalog/10", () => HttpResponse.json(createCatalogDetail({ id: 10 }))),
+      );
+      const { queryClient } = renderCatalogApp(path);
+      await screen.findByRole("group", { name: "Reconciliation mode" });
+      expect(screen.queryByRole("button", { name: "Leads manage" })).toBeNull();
+
+      const settings = createAdminSettingsResponse();
+      queryClient.setQueryData(settingsKeys.admin, {
+        ...settings,
+        settings: { ...settings.settings, leadsManagementEnabled: true },
+      });
+      expect(await screen.findByRole("button", { name: "Leads manage" })).toBeDefined();
+    },
+  );
+
+  it.each(["/admin/catalog/10", "/catalog/10?tab=edit"])(
+    "lets an admin undo a draft change from leads to dopusk at %s",
+    async (path) => {
+      mockMe(createMeResponse({ role: "admin" }));
+      mockServer.use(
+        http.get("*/api/admin/settings", () => HttpResponse.json(createAdminSettingsResponse())),
+        http.get("*/api/admin/entitlements/10", () =>
+          HttpResponse.json(
+            createAdminEntitlementDetail({ id: 10, managedBy: "leads", reconcileMode: "observe" }),
+          ),
+        ),
+        http.get("*/api/catalog/10", () =>
+          HttpResponse.json(createCatalogDetail({ id: 10, managedBy: "leads" })),
+        ),
+      );
+      renderCatalogApp(path);
+      const name = "Switch management to dopusk";
+      const mode = await screen.findByRole("group", { name: "Reconciliation mode" });
+      expect(within(mode).queryByRole("button", { name: "Enforce" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Leads manage" })).toBeNull();
+
+      fireEvent.click(nativeCheckbox(screen.getByRole("checkbox", { name })));
+      const pendingSwitch = screen.getByRole("checkbox", { name });
+      expect(pendingSwitch.getAttribute("aria-checked")).toBe("true");
+      expect(within(mode).queryByRole("button", { name: "Enforce" })).not.toBeNull();
+
+      fireEvent.click(nativeCheckbox(pendingSwitch));
+      expect(screen.getByRole("checkbox", { name }).getAttribute("aria-checked")).toBe("false");
+      expect(within(mode).queryByRole("button", { name: "Enforce" })).toBeNull();
+    },
+  );
+
   it("renders NoAccessState without hook errors when GET /api/admin/catalog returns 403 forbidden (F-01)", async () => {
     mockMe(createMeResponse({ role: "user", owns: [10], adminCount: undefined }));
     mockServer.use(

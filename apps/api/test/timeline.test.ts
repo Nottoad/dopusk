@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { type AppConfig, loadConfig } from "@dopusk/config";
-import { errorEnvelopeSchema, requestDetailSchema } from "@dopusk/contract";
+import { errorEnvelopeSchema, personSummarySchema, requestDetailSchema } from "@dopusk/contract";
 import {
   type Actor,
   AUDIT_ACTION,
@@ -418,7 +418,11 @@ describe("Timeline HTTP API (GET /api/requests/:id)", () => {
       expect(visible.status).toBe(200);
       const parsed = requestDetailSchema.parse(visible.body);
       expect(parsed.items[0]?.timeline).toEqual([
-        { stage: "submitted", at: parsed.createdAt, actor: parsed.author },
+        {
+          stage: "submitted",
+          at: parsed.createdAt,
+          actor: personSummarySchema.parse(parsed.author),
+        },
         {
           stage: "cancelled",
           at: expect.any(String),

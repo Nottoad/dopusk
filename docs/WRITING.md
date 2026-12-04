@@ -362,6 +362,8 @@ Source: `details.reason` on `forbidden`, `conflict`, and `unauthenticated` respo
 | `nested_groups` | This group has indirect members. Choose Observe. | Catalog edit |
 | `group_membership_unverified` | Refresh the snapshot to verify group membership before enabling Enforce. | Catalog edit |
 | `managed_by_leads` | Leads manage this access. Choose Observe or Off. | Catalog edit |
+| `leads_management_disabled` | Allow leads to manage access in Settings first. | Catalog create and edit |
+| `leads_management_in_use` | Switch the remaining catalog items ({count}) to dopusk before turning this off. | Settings save |
 | `invalid_catalog_tag` | Use 1–32 characters per tag. Start with a letter or digit and use only letters, digits, hyphens, and underscores. | Catalog tag field (`validation` issue) |
 | `too_many_catalog_tags` | Use up to 10 tags. | Catalog tag field (`validation` issue) |
 | `invalid_link` | Enter an HTTP or HTTPS link without credentials, up to 2048 characters. | Resource link field (`validation` issue) |

@@ -105,6 +105,7 @@ export const adminSettingsSchema = z.object({
     privileged: classTermSettingSchema,
   }),
   requestForOthers: requestForOthersPolicySchema,
+  leadsManagementEnabled: z.boolean(),
   autoCancelDays: z.number().int().nonnegative(),
   registration: registrationSettingSchema,
   extensionWindowDays: extensionWindowDaysSchema,
@@ -178,6 +179,7 @@ export const updateAdminSettingsBodySchema = z.object({
       })
       .optional(),
     requestForOthers: requestForOthersPolicySchema.optional(),
+    leadsManagementEnabled: z.boolean().optional(),
     autoCancelDays: z.number().int().nonnegative().optional(),
     registration: z
       .object({

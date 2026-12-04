@@ -6,6 +6,7 @@ import { connectorMark, featureMark, heroArt, stateArt } from "@dopusk/ui/art";
 import { renderArchDiagram } from "./arch-diagram.ts";
 import { icon } from "./icons.ts";
 import type { Messages, RepoLink } from "./messages/types.ts";
+import { notFoundLangScript } from "./not-found.ts";
 import { themeScript } from "./theme.ts";
 
 export const SITE_URL = "https://dopusk.dev";
@@ -14,8 +15,12 @@ export const REPO_URL = "https://github.com/nottoad/dopusk";
 const PUBLIC_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../public");
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
-const themeHash = createHash("sha256").update(themeScript).digest("base64");
-const CSP = `default-src 'none'; script-src 'sha256-${themeHash}'; style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'`;
+function buildCsp(scripts: readonly string[]): string {
+  const hashes = scripts
+    .map((script) => `'sha256-${createHash("sha256").update(script).digest("base64")}'`)
+    .join(" ");
+  return `default-src 'none'; script-src ${hashes}; style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'`;
+}
 
 /** Turns a repository path into a URL relative to the page being rendered. */
 export type AssetUrl = (repoPath: string) => string;
@@ -104,10 +109,12 @@ function head(
   m: Messages,
   all: readonly Messages[],
   asset: AssetUrl,
-  page: { title: string; description?: string; indexed: boolean },
+  page: { title: string; description?: string; indexed: boolean; scripts?: readonly string[] },
 ): string {
   const url = `${SITE_URL}${m.path}`;
   const ogSize = pngSize(m.ogImage);
+  const inlineScripts = [themeScript, ...(page.scripts ?? [])];
+  const csp = buildCsp(inlineScripts);
   const seo = page.indexed
     ? [
         `<meta name="description" content="${esc(page.description ?? "")}">`,
@@ -139,9 +146,9 @@ function head(
     "<head>",
     '<meta charset="utf-8">',
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
-    `<meta http-equiv="Content-Security-Policy" content="${CSP}">`,
+    `<meta http-equiv="Content-Security-Policy" content="${csp}">`,
     '<meta name="color-scheme" content="light dark">',
-    `<script>${themeScript}</script>`,
+    ...inlineScripts.map((script) => `<script>${script}</script>`),
     `<title>${esc(page.title)}</title>`,
     ...seo,
     `<link rel="icon" href="${asset("docs/design/logo/favicon.ico")}" sizes="48x48">`,
@@ -447,28 +454,29 @@ ${repoLink({ label: m.footer.security, path: "SECURITY.md" })}
 `;
 }
 
-export function renderNotFound(all: readonly Messages[], asset: AssetUrl): string {
-  const [first] = all;
-  if (!first) throw new Error("no locale to render the 404 page");
+export function renderNotFound(
+  m: Messages,
+  all: readonly Messages[],
+  asset: AssetUrl,
+  fallback?: Messages,
+): string {
   const art = stripInlineStyle(stateArt("notfound", { dir: "B", theme: "vars", size: "l" }));
-  const blocks = all
-    .map((m, i) => {
-      const tag = i === 0 ? "h1" : "h2";
-      return `<section class="site-404-block" lang="${m.locale}">
-<${tag} class="site-h2">${esc(m.notFound.title)}</${tag}>
-<p class="site-tx">${esc(m.notFound.text)}</p>
-<div class="site-btns"><a class="btn s m" href="${m.path}">${esc(m.notFound.home)}</a></div>
-</section>`;
-    })
-    .join("\n");
+  const scripts = fallback ? [notFoundLangScript(fallback)] : [];
+  const fallbackHtml = fallback
+    ? `<div class="site-acts site-404-fallback"><a class="site-lang" href="${fallback.path}404.html" hreflang="${fallback.locale}" lang="${fallback.locale}">${icon("globe", 16)}<span>${esc(fallback.languageName)}</span></a></div>`
+    : "";
   return `<!doctype html>
-<html lang="${first.locale}" class="dk">
-${head(first, all, asset, { title: `${first.notFound.title} — dopusk`, indexed: false })}
+<html lang="${m.locale}" class="dk">
+${head(m, all, asset, { title: `${m.notFound.title} — dopusk`, indexed: false, scripts })}
 <body>
-<header class="site-bar"><div class="site-wrap site-top">${wordmark(asset, first.path)}</div></header>
+<header class="site-bar"><div class="site-wrap site-top">${wordmark(asset, m.path)}${fallbackHtml}</div></header>
 <main class="site-wrap site-404-main">
 <div class="site-404-art">${art}</div>
-<div class="site-404-grid">${blocks}</div>
+<section class="site-404-block">
+<h1 id="site-404-title" class="site-h2">${esc(m.notFound.title)}</h1>
+<p id="site-404-text" class="site-tx">${esc(m.notFound.text)}</p>
+<div class="site-btns"><a id="site-404-home" class="btn s m" href="${m.path}">${esc(m.notFound.home)}</a></div>
+</section>
 </main>
 </body>
 </html>

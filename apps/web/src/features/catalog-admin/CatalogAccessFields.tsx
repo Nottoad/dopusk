@@ -5,7 +5,7 @@ import {
   type ReconcileMode,
   reconcileModeSchema,
 } from "@dopusk/contract";
-import { PillGroup, SelectField } from "@dopusk/ui";
+import { Checkbox, PillGroup, SelectField } from "@dopusk/ui";
 import { useI18n } from "../../lib/i18n";
 import { getModeLabel } from "./CatalogAdminShared";
 
@@ -63,6 +63,8 @@ export function GitLabLevelFields({
 
 interface ReconciliationFieldsProps {
   managedBy: ManagedBy;
+  initialManagedBy: ManagedBy;
+  leadsManagementEnabled: boolean;
   mode: ReconcileMode;
   reconcileOffOnly: boolean;
   systemName: string;
@@ -73,6 +75,8 @@ interface ReconciliationFieldsProps {
 
 export function ReconciliationFields({
   managedBy,
+  initialManagedBy,
+  leadsManagementEnabled,
   mode,
   reconcileOffOnly,
   systemName,
@@ -86,21 +90,34 @@ export function ReconciliationFields({
   );
 
   const effectiveMode = reconcileOffOnly ? "off" : mode;
+  const canSwitchToDopusk = initialManagedBy === "leads" || managedBy === "leads";
 
   return (
     <div className="col gap-ui-16">
-      <div className="col gap-ui-8">
-        <span className="lab">{t("common.managedBy")}</span>
-        <PillGroup
-          label={t("common.managedBy")}
-          value={managedBy}
-          options={managedBySchema.options.map((value) => ({
-            value,
-            label: t(`common.managedBy.${value}`),
-          }))}
-          onValueChange={onManagedByChange}
-        />
-      </div>
+      {leadsManagementEnabled || canSwitchToDopusk ? (
+        <div className="col gap-ui-8">
+          <span className="lab">{t("common.managedBy")}</span>
+          {leadsManagementEnabled ? (
+            <PillGroup
+              label={t("common.managedBy")}
+              value={managedBy}
+              options={managedBySchema.options.map((value) => ({
+                value,
+                label: t(`common.managedBy.${value}`),
+              }))}
+              onValueChange={onManagedByChange}
+            />
+          ) : (
+            <Checkbox
+              label={t("catalogAdmin.form.switchManagementToDopusk")}
+              checked={managedBy === "dopusk"}
+              onCheckedChange={(checked) =>
+                onManagedByChange(checked ? "dopusk" : initialManagedBy)
+              }
+            />
+          )}
+        </div>
+      ) : null}
       <div className="col gap-ui-8">
         <span className="lab">{t("catalogAdmin.form.reconcileMode")}</span>
         <PillGroup

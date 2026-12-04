@@ -489,6 +489,14 @@ systems:
 
 The certificate lifetime defaults to `8h` and accepts whole hours up to `24h`. Trusted public keys, including rotation keys in `additionalTrustedKeys`, are unique to each SSH system. `forbiddenLogins` defaults to `[root]`.
 
+`connection.extensions` defaults to `[permit-pty]` so SSH sessions can allocate a terminal. An explicit list replaces the default. Use `extensions: []` for automation that needs no certificate extensions. Allowed values are `permit-pty`, `permit-agent-forwarding`, `permit-port-forwarding`, `permit-X11-forwarding`, `permit-user-rc`, and `no-touch-required`.
+
+Agent, port, and X11 forwarding are disabled by default. Agent forwarding lets processes with access to the agent socket on the remote host authenticate with identities loaded in your local agent. Port forwarding can expose services reachable from the client or server to other networks. For SSH jump hosts, prefer `ssh -J` over agent forwarding. [OpenSSH client manual](https://man.openbsd.org/ssh.1)
+
+For a tunnel-only zone, use a separate `ssh-ca` system with its own CA and set `extensions: [permit-port-forwarding]`. To allow only local forwarding to specific destinations, set `AllowTcpForwarding local` on the zone's hosts and add `permitopen` before each principal in `AuthorizedPrincipalsFile`, for example `permitopen="192.0.2.10:5432" web-prod.deploy`. [OpenSSH server configuration](https://man.openbsd.org/sshd_config.5) and [key options](https://man.openbsd.org/sshd.8#AUTHORIZED_KEYS_FILE_FORMAT)
+
+`connection.sourceAddresses` is an optional list of IPv4 or IPv6 addresses and CIDR ranges. It becomes a `source-address` critical option, which requires the client address seen by `sshd` to match a list entry. The default empty list adds no source-address restriction.
+
 Run the normal migration step to register the system. In **Systems**, open it, run **Test connection**, and refresh the snapshot. The connection check verifies that the worker's Ed25519 private key matches `caPublicKey`. Import the snapshot into the catalog to create one draft for each group and local login in `hostGroups`. In this example the drafts have principals `web-prod.deploy` and `web-prod.audit`. Manage which hosts belong to each group in your infrastructure configuration.
 
 Use the **Server setup** section on the system page when configuring OpenSSH. The [example files](../deploy/examples/ssh/) show the drop-in and principals file. Install them through your infrastructure tooling on hosts in the trust zone where `sshd` includes `/etc/ssh/sshd_config.d/*.conf`.
