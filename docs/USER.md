@@ -56,6 +56,13 @@ When GitHub sends an invitation for granted organization or team access, sign in
 
 Request a fresh certificate when the current one expires. Its lifetime is limited by the system's certificate lifetime and the earliest expiry of the grants it uses. Giving up access stops new issuance immediately. A certificate already issued can still start a session until its displayed expiry.
 
+To add a device to an active WireGuard or AmneziaWG grant, open its `⋯` menu and choose **VPN profile**.
+
+- **Download to this device or phone** is available in browsers that support ML-KEM-768. Enter a device name and choose **Prepare profile**. Keep the dialog open until the profile is ready. Choose **Download .conf** and import the file into your VPN app, or choose **Show QR** and scan it in the app on your phone.
+- **Send by email** sends the profile to the email address on your person card.
+
+The downloaded profile is shown once. Save the file or scan the code before closing the dialog. Keep the file and QR code private and use each profile on one device.
+
 ## Requesting access
 
 Open **Catalog** (`/catalog`) to browse requestable access items across connected systems. Click an item's name to open its access card (properties, owners, and holders if visibility allows).
