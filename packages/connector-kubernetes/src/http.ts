@@ -109,7 +109,10 @@ export class KubernetesHttp {
     token: string,
     options: KubernetesConnectorOptions,
   ) {
-    this.base = new URL(`${connection.server.replace(/\/+$/, "")}/`);
+    const { server } = connection;
+    let end = server.length;
+    while (server[end - 1] === "/") end -= 1;
+    this.base = new URL(`${server.slice(0, end)}/`);
     this.token = token;
     this.ca = connection.caCert;
     this.fetcher = options.fetch ?? globalThis.fetch;

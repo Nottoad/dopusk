@@ -11,6 +11,7 @@ import {
   type GrantOptions,
 } from "@dopusk/connector-kit";
 import type { z } from "zod";
+import { parseCertificateBundle } from "./certificate-bundle";
 import {
   type AgentInfo,
   agentErrorSchema,
@@ -30,7 +31,6 @@ type Endpoint = AgentInfo["endpoints"][number];
 type Devices = NonNullable<GrantOptions["devices"]>;
 type Method = "GET" | "PUT" | "DELETE";
 
-const certificatePattern = /-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/g;
 const unmanagedPrefix = "unmanaged ";
 const tlsDenial = /(?:CERT_|_CERT(?:IFICATE)?(?:_|$)|_UNKNOWN_CA$|UNABLE_TO_VERIFY_LEAF_SIGNATURE)/;
 
@@ -49,7 +49,9 @@ function pinnedCertificates(bundle: string): Set<string> {
   const subjects = new Set<string>();
   const fingerprints = new Set<string>();
   try {
-    for (const [pem] of bundle.matchAll(certificatePattern)) {
+    const certificates = parseCertificateBundle(bundle);
+    if (!certificates) throw new Error("Invalid pin");
+    for (const pem of certificates) {
       const certificate = new X509Certificate(pem);
       const subject = certificate.subject.trim().toLowerCase();
       if (
