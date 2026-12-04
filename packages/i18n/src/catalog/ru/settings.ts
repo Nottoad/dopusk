@@ -121,6 +121,13 @@ export const settings = {
   "settings.extensionWindow.hint": "Продлить можно за\u00a0{days} до\u00a0конца срока",
   "settings.error.windowRange": "Укажите целое число от\u00a01\u00a0до\u00a0365",
 
+  "settings.section.catalog": "Каталог",
+  "settings.leadsManagement.label": "Доступы под управлением руководителей",
+  "settings.leadsManagement.desc":
+    "Администраторы смогут выбрать этот режим для позиций каталога. Оставьте настройку выключенной, чтобы вести все доступы через dopusk.",
+  "settings.leadsManagement.enable": "Разрешить руководителям вести доступы",
+  "settings.leadsManagement.on": "Включено",
+  "settings.leadsManagement.off": "Выключено",
   "settings.section.language": "Язык",
   "settings.language.label": "Язык по\u00a0умолчанию",
   "settings.language.desc":

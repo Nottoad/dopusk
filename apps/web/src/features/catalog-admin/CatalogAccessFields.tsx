@@ -63,6 +63,7 @@ export function GitLabLevelFields({
 
 interface ReconciliationFieldsProps {
   managedBy: ManagedBy;
+  leadsManagementEnabled: boolean;
   mode: ReconcileMode;
   reconcileOffOnly: boolean;
   systemName: string;
@@ -73,6 +74,7 @@ interface ReconciliationFieldsProps {
 
 export function ReconciliationFields({
   managedBy,
+  leadsManagementEnabled,
   mode,
   reconcileOffOnly,
   systemName,
@@ -89,18 +91,19 @@ export function ReconciliationFields({
 
   return (
     <div className="col gap-ui-16">
-      <div className="col gap-ui-8">
-        <span className="lab">{t("common.managedBy")}</span>
-        <PillGroup
-          label={t("common.managedBy")}
-          value={managedBy}
-          options={managedBySchema.options.map((value) => ({
-            value,
-            label: t(`common.managedBy.${value}`),
-          }))}
-          onValueChange={onManagedByChange}
-        />
-      </div>
+      {leadsManagementEnabled || managedBy === "leads" ? (
+        <div className="col gap-ui-8">
+          <span className="lab">{t("common.managedBy")}</span>
+          <PillGroup
+            label={t("common.managedBy")}
+            value={managedBy}
+            options={managedBySchema.options
+              .filter((value) => leadsManagementEnabled || value === "dopusk")
+              .map((value) => ({ value, label: t(`common.managedBy.${value}`) }))}
+            onValueChange={onManagedByChange}
+          />
+        </div>
+      ) : null}
       <div className="col gap-ui-8">
         <span className="lab">{t("catalogAdmin.form.reconcileMode")}</span>
         <PillGroup

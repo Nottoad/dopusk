@@ -2,6 +2,8 @@
 
 This guide covers moving existing identity-provider groups and access memberships into `dopusk` without disrupting live access. For installation and secret wiring, see [INSTALL.md](INSTALL.md); for day-to-day catalog, import, and drift operations, see [ADMIN.md](ADMIN.md).
 
+Keep **Allow leads to manage access** off in **Settings → Catalog** so that all catalog access goes through dopusk. Enable it only for groups or projects where leads continue to grant access directly. The setting starts off on new and upgraded installations. See [Admin settings](ADMIN.md#admin-settings).
+
 ---
 
 ## 1. Boundary with Infrastructure-as-Code

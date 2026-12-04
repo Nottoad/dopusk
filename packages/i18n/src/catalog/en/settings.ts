@@ -120,6 +120,13 @@ export const settings = {
   "settings.extensionWindow.hint": "Can be extended {days} before it expires",
   "settings.error.windowRange": "Enter a whole number from 1 to 365",
 
+  "settings.section.catalog": "Catalog",
+  "settings.leadsManagement.label": "Access managed by leads",
+  "settings.leadsManagement.desc":
+    "Lets administrators choose this mode for catalog items. Keep it off to manage all access through dopusk.",
+  "settings.leadsManagement.enable": "Allow leads to manage access",
+  "settings.leadsManagement.on": "On",
+  "settings.leadsManagement.off": "Off",
   "settings.section.language": "Language",
   "settings.language.label": "Default language",
   "settings.language.desc":

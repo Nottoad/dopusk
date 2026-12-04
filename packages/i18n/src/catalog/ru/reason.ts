@@ -212,6 +212,10 @@ export const reason = {
   "reason.auth.group_membership_unverified":
     "Обновите снимок, чтобы проверить состав группы перед включением приведения.",
   "reason.auth.external_object_locked": "Объект нельзя менять, когда доступ уже выдан",
+  "reason.auth.leads_management_disabled":
+    "Сначала разрешите руководителям вести доступ в\u00a0настройках.",
+  "reason.auth.leads_management_in_use":
+    "Перед отключением переведите оставшиеся позиции каталога ({count}) на\u00a0управление через dopusk.",
   "reason.auth.invalid_catalog_tag":
     "От 1 до 32 символов на тег. Начните с буквы или цифры. Используйте буквы, цифры, дефис и подчёркивание.",
   "reason.auth.too_many_catalog_tags": "Добавьте не больше 10 тегов.",

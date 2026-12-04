@@ -15,8 +15,8 @@ import {
 } from "@dopusk/contract";
 import {
   createAdminEntitlementDetail,
-  createAdminSettingsResponse,
   createAdminSystemSummary,
+  createErrorEnvelope,
   createGitLabSystemRef,
   createMeResponse,
   createOwnerPerson,
@@ -28,6 +28,7 @@ import {
 } from "@dopusk/contract/testing";
 import { type HttpHandler, HttpResponse, http } from "msw";
 import { canonicalCatalogTags } from "../features/catalog/catalogTags";
+import { getDevAdminSettings } from "./adminHandlers";
 import { gitLabImportSnapshotGroups, type SnapshotImportGroupDef } from "./catalogImportHandlers";
 import { readTagFilter, tagCounts, tagValidationError } from "./catalogTags";
 import { getMockScenario } from "./controller";
@@ -653,6 +654,7 @@ export interface CatalogAdminMockController {
   handlers: HttpHandler[];
   coverageHandlers: HttpHandler[];
   getEntitlement: (id: number) => AdminEntitlementDetail | undefined;
+  getLeadsItemCount: () => number;
 }
 
 export function createCatalogAdminMock(): CatalogAdminMockController {
@@ -806,11 +808,6 @@ export function createCatalogAdminMock(): CatalogAdminMockController {
       return HttpResponse.json({ items: slice, nextCursor });
     }),
 
-    http.get("*/api/admin/settings", () => {
-      if (getMockScenario() !== "default") return undefined;
-      return HttpResponse.json(createAdminSettingsResponse());
-    }),
-
     http.get("*/api/admin/catalog/tags", ({ request }) => {
       if (getMockScenario() !== "default") return undefined;
       if (getMockActor().role !== "admin") {
@@ -904,6 +901,11 @@ export function createCatalogAdminMock(): CatalogAdminMockController {
         return HttpResponse.json({ code: "forbidden", message: "Admin required" }, { status: 403 });
       }
       const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+      if (body.managedBy === "leads" && !getDevAdminSettings().settings.leadsManagementEnabled) {
+        return HttpResponse.json(createErrorEnvelope("conflict", {}, "leads_management_disabled"), {
+          status: 409,
+        });
+      }
       const tags = catalogTagsInputSchema.optional().safeParse(body.tags);
       if (!tags.success) return tagValidationError(tags.error, "tags");
       const linkUpdate = readLinkUpdate(body);
@@ -1054,6 +1056,11 @@ export function createCatalogAdminMock(): CatalogAdminMockController {
         );
       }
 
+      if (body.managedBy === "leads" && !getDevAdminSettings().settings.leadsManagementEnabled) {
+        return HttpResponse.json(createErrorEnvelope("conflict", {}, "leads_management_disabled"), {
+          status: 409,
+        });
+      }
       const linkUpdate = readLinkUpdate(body, current);
       if (linkUpdate instanceof HttpResponse) return linkUpdate;
 
@@ -1322,6 +1329,7 @@ export function createCatalogAdminMock(): CatalogAdminMockController {
   return {
     handlers,
     coverageHandlers: coverage.handlers,
+    getLeadsItemCount: () => entitlements.filter((item) => item.managedBy === "leads").length,
     getEntitlement(id: number) {
       advancePendingApply(id);
       const found = entitlements.find((e) => e.id === id);
