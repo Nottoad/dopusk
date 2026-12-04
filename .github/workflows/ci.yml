@@ -19,6 +19,8 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # The schema upgrade test needs the previous reachable release tag.
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Set up Bun
@@ -58,7 +60,7 @@ jobs:
           set -euo pipefail
           LOG_FILE="${RUNNER_TEMP}/bun-test.log"
           set +e
-          bun test --coverage --timeout 60000 apps/api apps/worker apps/cli apps/site packages scripts 2>&1 | tee "$LOG_FILE"
+          bun test --coverage --timeout 60000 apps/api apps/worker apps/cli apps/site apps/vpn-agent packages scripts 2>&1 | tee "$LOG_FILE"
           TEST_EXIT=${PIPESTATUS[0]}
           set -e
           bun run scripts/ci-test-summary.ts "$LOG_FILE"
@@ -241,8 +243,8 @@ jobs:
             const expected = {
               postgres: ["DOPUSK_DB_APP_PASSWORD", "POSTGRES_DB", "POSTGRES_PASSWORD", "POSTGRES_USER"],
               migrate: ["DOPUSK_BOOTSTRAP_ADMIN", "DOPUSK_CONFIG", "DOPUSK_DATABASE_URL"],
-              api: ["DOPUSK_AUTH_SECRET", "DOPUSK_BOOTSTRAP_ADMIN", "DOPUSK_CONFIG", "DOPUSK_DATABASE_URL", "DOPUSK_OIDC_CLIENT_SECRET"],
-              worker: ["DOPUSK_CONFIG", "DOPUSK_DATABASE_URL", "DOPUSK_KEYCLOAK_CLIENT_SECRET", "DOPUSK_WORKER_PORT", "GITLAB_ADMIN_TOKEN"],
+              api: ["DOPUSK_AUTH_SECRET", "DOPUSK_BOOTSTRAP_ADMIN", "DOPUSK_CONFIG", "DOPUSK_DATABASE_URL", "DOPUSK_DEPLOYMENT", "DOPUSK_OIDC_CLIENT_SECRET", "DOPUSK_TELEMETRY", "DOPUSK_VERSION"],
+              worker: ["DOPUSK_CONFIG", "DOPUSK_DATABASE_URL", "DOPUSK_DEPLOYMENT", "DOPUSK_KEYCLOAK_CLIENT_SECRET", "DOPUSK_TELEMETRY", "DOPUSK_VERSION", "DOPUSK_WORKER_PORT", "GITLAB_ADMIN_TOKEN"],
             };
             const services = JSON.parse(await Bun.file(process.env.CONFIG_JSON).text()).services;
             const names = Object.keys(services).sort();
@@ -314,8 +316,8 @@ jobs:
               keycloak: ["KC_BOOTSTRAP_ADMIN_PASSWORD", "KC_BOOTSTRAP_ADMIN_USERNAME", "KC_HEALTH_ENABLED", "KC_HOSTNAME", "KC_HOSTNAME_BACKCHANNEL_DYNAMIC", "KC_HTTP_ENABLED"],
               migrate: ["DOPUSK_BOOTSTRAP_ADMIN", "DOPUSK_CONFIG", "DOPUSK_DATABASE_URL"],
               "keycloak-setup": ["DOPUSK_KC_SETUP_ADMIN_PASSWORD", "DOPUSK_KC_SETUP_ADMIN_USER", "DOPUSK_KC_SETUP_BASE_URL", "DOPUSK_KC_SETUP_CONFIG"],
-              api: ["DOPUSK_AUTH_SECRET", "DOPUSK_BOOTSTRAP_ADMIN", "DOPUSK_CONFIG", "DOPUSK_DATABASE_URL", "DOPUSK_OIDC_CLIENT_SECRET"],
-              worker: ["DOPUSK_CONFIG", "DOPUSK_DATABASE_URL", "DOPUSK_KEYCLOAK_CLIENT_SECRET", "DOPUSK_WORKER_PORT"],
+              api: ["DOPUSK_AUTH_SECRET", "DOPUSK_BOOTSTRAP_ADMIN", "DOPUSK_CONFIG", "DOPUSK_DATABASE_URL", "DOPUSK_DEPLOYMENT", "DOPUSK_OIDC_CLIENT_SECRET", "DOPUSK_TELEMETRY", "DOPUSK_VERSION"],
+              worker: ["DOPUSK_CONFIG", "DOPUSK_DATABASE_URL", "DOPUSK_DEPLOYMENT", "DOPUSK_KEYCLOAK_CLIENT_SECRET", "DOPUSK_TELEMETRY", "DOPUSK_VERSION", "DOPUSK_WORKER_PORT"],
               prometheus: [],
               grafana: ["GF_SECURITY_ADMIN_PASSWORD", "GF_SECURITY_ADMIN_USER", "GF_USERS_ALLOW_SIGN_UP"],
             };

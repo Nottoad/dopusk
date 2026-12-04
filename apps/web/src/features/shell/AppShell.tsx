@@ -47,10 +47,13 @@ import {
   setupStateQueryOptions,
   signOutMutationOptions,
   updateLocaleMutationOptions,
+  useEffectiveSettings,
 } from "../../services";
 import { useRequestDraftCount } from "../catalog/draftStore";
 import { DemoBanner } from "../demo/DemoBanner";
+import { canLinkToEntity } from "../links";
 import { MySessionsPanel } from "../sessions/MySessionsPanel";
+import { UsageStatisticsNotice } from "../settings/UsageStatisticsNotice";
 import {
   canAccessRoute,
   getNavGroups,
@@ -64,6 +67,8 @@ import { AdminCountBanner, BlockErrorState, NoAccessState } from "./StateScreens
 
 function renderNavIcon(name: NavIconName) {
   switch (name) {
+    case "home":
+      return <SignMark size={16} />;
     case "key":
       return <KeyIcon />;
     case "catalog":
@@ -113,11 +118,14 @@ function BrandWordmark({ productName }: { productName: string }) {
 
 interface SearchResultsProps {
   query: string;
+  me?: MeResponse;
+  currentPathname: string;
   onSelect: () => void;
 }
 
-function SearchResults({ query, onSelect }: SearchResultsProps) {
+function SearchResults({ query, me, currentPathname, onSelect }: SearchResultsProps) {
   const { t } = useI18n();
+  const { data: settings } = useEffectiveSettings();
   const trimmed = query.trim();
   const enabled = trimmed.length >= 2;
 
@@ -151,22 +159,38 @@ function SearchResults({ query, onSelect }: SearchResultsProps) {
       {people.length > 0 ? (
         <>
           <div className="tb-search-grp">{t("shell.searchPeople")}</div>
-          {people.map((person) => (
-            <Link
-              key={`p-${person.id}`}
-              to={"/people" as "/"}
-              className="menu-item"
-              onClick={onSelect}
-            >
-              <Avatar seed={person.login} size={24} />
-              <span className="cut" title={person.fullName}>
-                {person.fullName}
+          {people.map((person) => {
+            const href = canLinkToEntity(
+              { kind: "person", id: person.id },
+              { me, settings, currentPathname },
+            );
+            const content = (
+              <>
+                <Avatar seed={person.login} size={24} />
+                <span className="cut" title={person.fullName}>
+                  {person.fullName}
+                </span>
+                <span className="sm mu mono cut" title={person.login}>
+                  {person.login}
+                </span>
+              </>
+            );
+            return href ? (
+              <Link
+                key={person.id}
+                to="/people/$id"
+                params={{ id: String(person.id) }}
+                className="menu-item"
+                onClick={onSelect}
+              >
+                {content}
+              </Link>
+            ) : (
+              <span key={person.id} className="menu-item off">
+                {content}
               </span>
-              <span className="sm mu mono cut" title={person.login}>
-                {person.login}
-              </span>
-            </Link>
-          ))}
+            );
+          })}
         </>
       ) : null}
       {catalog.length > 0 ? (
@@ -175,7 +199,8 @@ function SearchResults({ query, onSelect }: SearchResultsProps) {
           {catalog.map((item) => (
             <Link
               key={`c-${item.id}`}
-              to={"/catalog" as "/"}
+              to="/catalog/$id"
+              params={{ id: String(item.id) }}
               className="menu-item"
               onClick={onSelect}
             >
@@ -420,6 +445,7 @@ export function AppShell({ productName, children }: AppShellProps) {
             <Link
               key={item.id}
               to={item.to as "/"}
+              activeOptions={{ exact: item.to === "/" }}
               className={active ? "mi on" : "mi"}
               aria-current={active ? "page" : undefined}
               onClick={onNavigate}
@@ -445,8 +471,19 @@ export function AppShell({ productName, children }: AppShellProps) {
     me.adminCount < 2 &&
     pathname !== "/admin/setup";
   const routeAllowed = me ? canAccessRoute(me, pathname) : true;
+  const profileHref = canLinkToEntity(
+    { kind: "person", id: me?.person.id },
+    { me, currentPathname: pathname },
+  );
+  const openProfile = () => {
+    if (profileHref) {
+      setDrawerOpen(false);
+      void router.navigate({ to: profileHref });
+    }
+  };
 
   const userMenuItems = [
+    ...(profileHref ? [{ id: "profile", label: t("shell.myProfile"), onSelect: openProfile }] : []),
     { id: "sessions", label: t("shell.sessions.title"), onSelect: () => setSessionsOpen(true) },
     {
       id: "sign-out",
@@ -586,6 +623,8 @@ export function AppShell({ productName, children }: AppShellProps) {
               <div className="tb-search-pop">
                 <SearchResults
                   query={searchValue}
+                  me={me}
+                  currentPathname={pathname}
                   onSelect={() => {
                     setSearchValue("");
                     setSearchFocused(false);
@@ -647,6 +686,9 @@ export function AppShell({ productName, children }: AppShellProps) {
 
         <main className="page">
           {showSingleAdminBanner ? <AdminCountBanner /> : null}
+          {me?.role === "admin" && pathname !== "/admin/setup" && pathname !== "/admin/settings" ? (
+            <UsageStatisticsNotice />
+          ) : null}
           {meQuery.isPending ? (
             <div className="panel">
               <SkeletonRows rows={4} />
@@ -683,6 +725,11 @@ export function AppShell({ productName, children }: AppShellProps) {
                 </div>
               </div>
               {renderSideFoot()}
+              {profileHref ? (
+                <Button variant="secondary" size="md" onClick={openProfile}>
+                  {t("shell.myProfile")}
+                </Button>
+              ) : null}
               <Button variant="secondary" size="md" onClick={() => setSessionsOpen(true)}>
                 {t("shell.sessions.title")}
               </Button>
@@ -731,6 +778,8 @@ export function AppShell({ productName, children }: AppShellProps) {
         </div>
         <SearchResults
           query={searchValue}
+          me={me}
+          currentPathname={pathname}
           onSelect={() => {
             setSearchValue("");
             setMobileSearchOpen(false);

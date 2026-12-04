@@ -6,6 +6,7 @@ export const drift = {
   "drift.summary.aria": "Сводка открытых расхождений",
   "drift.summary.extra": "лишних",
   "drift.summary.missing": "отсутствующих",
+  "drift.summary.object": "настройки группы",
   "drift.tabs.aria": "Разделы сверки",
   "drift.tabs.drift": "Расхождения",
   "drift.tabs.closed": "Закрытые",
@@ -41,9 +42,11 @@ export const drift = {
   "drift.filterSystemAria": "Фильтр по\u00a0системе",
   "drift.filterAllSystems": "Все системы",
   "drift.filterKindAria": "Фильтр по\u00a0виду расхождения",
+  "drift.filterAllManagement": "Любой режим ведения",
   "drift.filterAllKinds": "Все",
   "drift.filterExtra": "Лишние",
   "drift.filterMissing": "Отсутствующие",
+  "drift.filterObject": "Настройки группы",
 
   "drift.col.access": "Доступ",
   "drift.col.mode": "Режим",
@@ -55,6 +58,7 @@ export const drift = {
 
   "drift.kind.extra": "лишнее",
   "drift.kind.missing": "отсутствующее",
+  "drift.kind.object": "настройки группы",
   "drift.kind.differentLevel": "другой уровень",
   "drift.note.noSuchAccess": "в\u00a0dopusk такого доступа нет",
   "drift.unlinkedAccount": "Учётка без человека",
@@ -92,6 +96,10 @@ export const drift = {
     "{levelText}. Возврат уровня может понизить текущие права в\u00a0{system}.",
   "drift.enforceMissing.confirm": "Выдать снова",
   "drift.enforceMissing.toast": "Выдано заново: {resource}",
+  "drift.enforceObject.title": "Привести настройки группы для {access}?",
+  "drift.enforceObject.description":
+    "dopusk применит роли из\u00a0каталога в\u00a0{system} и\u00a0удалит лишние. Если группы нет, dopusk её создаст.",
+  "drift.enforceObject.toast": "Настройки группы применены для {resource}",
 
   "drift.link.title": "Привязать учётку {account} к\u00a0сотруднику",
   "drift.link.description":
@@ -115,6 +123,7 @@ export const drift = {
   "drift.runs.colChecked": "Проверено",
   "drift.runs.colExtra": "Лишних",
   "drift.runs.colMissing": "Отсутствующих",
+  "drift.runs.colObject": "Объекты",
   "drift.runs.colEnforced": "Приведено",
   "drift.runs.colStatus": "Статус",
   "drift.runs.statusDone": "Завершён",

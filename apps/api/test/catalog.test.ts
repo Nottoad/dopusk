@@ -254,6 +254,71 @@ describe("Admin catalog HTTP API (/api/admin/entitlements)", () => {
     return testDb.appDb.transaction().execute(fn);
   }
 
+  it("canonicalizes catalog tags, audits updates and restricts editing to admins", async () => {
+    const created = await createEntitlement("tagged", {
+      tags: ["  PROD  ", " ТЕСТОВЫИ\u0306 ", "prod", "db_ro"],
+    });
+    expect(created).toHaveProperty("tags", ["db_ro", "prod", "тестовый"]);
+    expect((await auditEvents(created.id))[0]?.details).toMatchObject({
+      before: null,
+      after: { tags: ["db_ro", "prod", "тестовый"] },
+    });
+
+    const path = `/api/admin/entitlements/${created.id}`;
+    const tags = ["READ-ONLY"];
+    const forbidden = await call("PATCH", path, "owner", { revision: created.revision, tags });
+    expect(forbidden.status).toBe(403);
+    const changed = await call("PATCH", path, "admin", { revision: created.revision, tags });
+    expect(changed.status).toBe(200);
+    expect(detail(changed.body)).toMatchObject({
+      tags: ["read-only"],
+      revision: created.revision + 1,
+    });
+    expect((await auditEvents(created.id))[1]?.details).toMatchObject({
+      before: { tags: ["db_ro", "prod", "тестовый"] },
+      after: { tags: ["read-only"] },
+    });
+
+    const kept = await call("PATCH", path, "admin", { revision: created.revision + 1 });
+    expect(kept.status).toBe(200);
+    expect(detail(kept.body)).toHaveProperty("tags", ["read-only"]);
+    const cleared = await call("PATCH", path, "admin", {
+      revision: created.revision + 2,
+      tags: [],
+    });
+    expect(cleared.status).toBe(200);
+    expect(detail(cleared.body)).toHaveProperty("tags", []);
+    expect(await applyTasks(created.id)).toHaveLength(1);
+  });
+
+  it.each([
+    { label: "blank", tags: ["   "], path: "tags.0", code: "invalid_catalog_tag" },
+    { label: "long", tags: ["a".repeat(33)], path: "tags.0", code: "invalid_catalog_tag" },
+    { label: "slash", tags: ["prod/db"], path: "tags.0", code: "invalid_catalog_tag" },
+    { label: "number", tags: [42], path: "tags.0", code: "invalid_catalog_tag" },
+    {
+      label: "limit",
+      tags: Array.from({ length: 11 }, (_, i) => `tag-${i}`),
+      path: "tags",
+      code: "too_many_catalog_tags",
+    },
+  ])(
+    "returns a validation code for invalid entitlement tags ($label)",
+    async ({ label, tags, path, code }) => {
+      const res = await call("POST", "/api/admin/entitlements", "admin", {
+        ...validBody,
+        code: `invalid-tags-${label}`,
+        externalRef: { object: `/invalid-tags-${label}` },
+        tags,
+      });
+      expect(res.status).toBe(422);
+      expect(res.body).toMatchObject({
+        code: "validation",
+        details: { issues: [{ path, message: code }] },
+      });
+    },
+  );
+
   it("creates entitlements as admin only, validates with the connector schema, stores its canonical form and audits in one transaction", async () => {
     const unauthenticated = await call("POST", "/api/admin/entitlements", undefined, validBody);
     expect(unauthenticated.status).toBe(401);
@@ -289,10 +354,7 @@ describe("Admin catalog HTTP API (/api/admin/entitlements)", () => {
       ],
       [{ termPolicy: "fixed" }, ["defaultTermDays", "maxTermDays"]],
       [{ termPolicy: "fixed", defaultTermDays: 30, maxTermDays: 20 }, ["maxTermDays"]],
-      [
-        { externalRef: { object: "group:team/core", accessLevel: "maintainer" } },
-        ["externalRef.object"],
-      ],
+      [{ externalRef: { object: "group:team/core", level: "maintainer" } }, ["externalRef.object"]],
     ];
     for (const [overrides, paths] of invalid) {
       const res = await call("POST", "/api/admin/entitlements", "admin", {
@@ -358,7 +420,7 @@ describe("Admin catalog HTTP API (/api/admin/entitlements)", () => {
 
     const gitlab = await createEntitlement("core", {
       system: "gitlab",
-      externalRef: { object: "group:team/core", accessLevel: "maintainer" },
+      externalRef: { object: "group:team/core", level: "maintainer" },
       approvalClass: "privileged",
       termPolicy: "fixed",
       defaultTermDays: 10,
@@ -366,7 +428,7 @@ describe("Admin catalog HTTP API (/api/admin/entitlements)", () => {
       approvalsRequired: 2,
       reconcileMode: "enforce",
     });
-    expect(gitlab.externalRef).toEqual({ object: "group:team/core", accessLevel: "maintainer" });
+    expect(gitlab.externalRef).toEqual({ object: "group:team/core", level: "maintainer" });
     expect(gitlab.term).toEqual({ perpetual: false, defaultDays: 10, maxDays: 30 });
     expect(gitlab.termPolicy).toBe("fixed");
     expect(gitlab.approvalsRequired).toBe(2);
@@ -903,7 +965,7 @@ describe("Admin catalog HTTP API (/api/admin/entitlements)", () => {
     });
     const other = await createEntitlement("retire-other", {
       system: "gitlab",
-      externalRef: { object: "group:team/other", accessLevel: "developer" },
+      externalRef: { object: "group:team/other", level: "developer" },
     });
     const expiresAt = new Date("2027-09-01T00:00:00.000Z");
     const seed = await inTx(async (trx) => {

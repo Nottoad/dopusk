@@ -231,7 +231,9 @@ export async function audit(
     normalizeUuid(input.correlationId, "correlationId") ??
     normalizeUuid(options?.correlationId, "correlationId") ??
     crypto.randomUUID();
-  const sanitizedDetails = validateAuditDetails(input.details, options?.secretValues);
+  const details =
+    actor.kind === "agent" ? { ...input.details, credentialId: actor.agentId } : input.details;
+  const sanitizedDetails = validateAuditDetails(details, options?.secretValues);
   const occurredAt = (options?.clock ?? systemClock).now();
 
   const row = await trx

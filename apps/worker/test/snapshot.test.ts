@@ -2,7 +2,11 @@ import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { loadConfig } from "@dopusk/config";
 import { createGitLabConnector } from "@dopusk/connector-gitlab";
 import { createKeycloakConnector } from "@dopusk/connector-keycloak";
-import { type ConnectionCheck, ConnectorError } from "@dopusk/connector-kit";
+import {
+  type ConnectionCheck,
+  ConnectorError,
+  ConnectorSecretRejectedError,
+} from "@dopusk/connector-kit";
 import { FakeConnector } from "@dopusk/connector-kit/testing";
 import {
   createOutboxRegistry,
@@ -14,6 +18,7 @@ import {
   requestSystemRefresh,
 } from "@dopusk/core";
 import { createApiBoss, createWorkerBoss, grantAppRolePrivileges, migratePgBoss } from "@dopusk/db";
+import { initObservability } from "@dopusk/observability";
 import { createTestDatabase, ManualClock, type TestDatabase } from "@dopusk/testing";
 import { reportSecretRejected } from "../src/handlers/secrets";
 import { registerSnapshotHandlers } from "../src/handlers/snapshot";
@@ -259,7 +264,7 @@ describe("worker snapshot, check_connection, and favicon handlers", () => {
     await tdb?.stop();
   }, 60_000);
 
-  function buildConfig(interval = "15m") {
+  function buildConfig(interval = "15m", notifications: string[] = []) {
     return loadConfig(
       {
         DOPUSK_ENV: "test",
@@ -289,11 +294,94 @@ describe("worker snapshot, check_connection, and favicon handlers", () => {
           `      baseUrl: http://127.0.0.1:${fakeServer.port}`,
           "    secrets:",
           "      tokenEnv: FAKE_SECRET",
+          ...notifications,
           "",
         ].join("\n"),
       },
     );
   }
+
+  it("reports credential rejection from a connector of any type", async () => {
+    const config = buildConfig("15m", [
+      "notify:",
+      "  channels:",
+      "    - name: ops",
+      "      adapter: log",
+      "  routes:",
+      '    "*": ops',
+    ]);
+    const obs = await initObservability({
+      component: "worker",
+      config,
+      metricsHost: "127.0.0.1",
+      metricsPort: 0,
+      writeLogLine: () => {},
+    });
+    let throwRejection = true;
+    const connector = new (class extends FakeConnector {
+      override async check(): Promise<ConnectionCheck> {
+        if (throwRejection) {
+          throw new ConnectorSecretRejectedError("Credentials rejected");
+        }
+        return {
+          reachable: true,
+          error: { code: "system_denied" },
+          missingPermissions: ["authentication"],
+          warnings: [],
+        };
+      }
+    })();
+    const worker = createWorker({
+      config,
+      db: tdb.appDb,
+      clock,
+      resolveConnector: () => connector,
+      logger: obs.logger,
+      port: 0,
+      hostname: "127.0.0.1",
+      pollingIntervalSeconds: 0.5,
+    });
+    const actor = {
+      kind: "user" as const,
+      userId: "u-admin",
+      personId: adminPersonId,
+      login: "snap-admin",
+      role: "admin" as const,
+      locale: "en" as const,
+    };
+
+    try {
+      await worker.start();
+      const thrown = await requestSystemCheck(tdb.appDb, apiBoss, actor, "fake-sys");
+      expect(await waitForTask(tdb, thrown.taskId)).toMatchObject({
+        status: "failed",
+        attempts: 1,
+      });
+      const alerts = () =>
+        tdb.appDb
+          .selectFrom("notification")
+          .select("payload")
+          .where("event", "=", "secret.rejected")
+          .execute();
+      expect(await alerts()).toMatchObject([
+        { payload: { systemName: "Fake System", credentialName: "fake" } },
+      ]);
+
+      throwRejection = false;
+      const denied = await requestSystemCheck(tdb.appDb, apiBoss, actor, "fake-sys");
+      expect(await waitForTask(tdb, denied.taskId)).toMatchObject({
+        status: "done",
+        result: { ok: false, missingPermissions: ["authentication"] },
+      });
+      expect(await alerts()).toHaveLength(1);
+      expect(await obs.collectMetricsText()).toContain(
+        'dopusk_connector_secret_rejected_total{system="fake-sys",credential="credential"} 2',
+      );
+    } finally {
+      await worker.stop();
+      await obs.shutdown();
+    }
+  }, 30_000);
 
   it.each(["timeout", "secret-alert-error", "mixed-probes"] as const)(
     "stores a readable reason for a check with %s",

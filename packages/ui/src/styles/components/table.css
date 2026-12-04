@@ -34,12 +34,12 @@
 
   .tbl th:first-child,
   .tbl td:first-child {
-    padding-left: var(--size-16);
+    padding-left: var(--tbl-edge);
   }
 
   .tbl th:last-child,
   .tbl td:last-child {
-    padding-right: var(--size-16);
+    padding-right: var(--tbl-edge);
   }
 
   .tbl.r2 td {
@@ -83,7 +83,6 @@
   }
 
   .tbl td.act {
-    padding-right: var(--size-4);
     white-space: nowrap;
   }
 

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  accessLevelSchema,
   connectorErrorReasonSchema,
   createListQuerySchema,
   createListResponseSchema,
@@ -17,12 +18,14 @@ import {
   reconcileRunStatusSchema,
   systemSummaryRefSchema,
 } from "../common";
+import { managedBySchema } from "./catalog";
 
 export const driftListQuerySchema = createListQuerySchema({
   filters: {
     system: optionalQueryString,
     entitlement: optionalQueryPositiveId,
     kind: driftKindSchema.optional(),
+    managedBy: managedBySchema.optional(),
     open: optionalQueryBoolean,
   },
 });
@@ -38,6 +41,7 @@ const driftItemSchema = z.object({
     system: systemSummaryRefSchema,
   }),
   effectiveMode: reconcileModeSchema,
+  managedBy: managedBySchema,
   account: z
     .object({
       id: positiveIdSchema,
@@ -49,10 +53,18 @@ const driftItemSchema = z.object({
     .optional(),
   person: personSummarySchema.optional(),
   grantId: positiveIdSchema.optional(),
+  actualLevel: accessLevelSchema.optional(),
   level: z
     .object({
       actual: z.string(),
       expected: z.string(),
+    })
+    .optional(),
+  object: z
+    .object({
+      groupMissing: z.literal(true).optional(),
+      missingRoles: z.array(z.string()).optional(),
+      extraRoles: z.array(z.string()).optional(),
     })
     .optional(),
   lastError: connectorErrorReasonSchema.optional(),
@@ -84,6 +96,7 @@ const reconcileRunSchema = z.object({
   entitlementsChecked: z.number().int().nonnegative(),
   extraFound: z.number().int().nonnegative(),
   missingFound: z.number().int().nonnegative(),
+  objectFound: z.number().int().nonnegative(),
   enforced: z.number().int().nonnegative(),
   error: z.string().optional(),
 });

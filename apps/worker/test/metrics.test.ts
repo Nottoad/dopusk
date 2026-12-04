@@ -498,6 +498,7 @@ describe("dashboard, alert rules, and worker operational metrics", () => {
         operation: "apply_entitlement",
         entitlementId,
         idempotencyKey: "metrics-test-apply-entitlement-retryable",
+        requestedBy: personId,
       }),
     );
 
@@ -509,6 +510,12 @@ describe("dashboard, alert rules, and worker operational metrics", () => {
         .executeTakeFirst();
       return row?.status === "done";
     });
+    const applied = await tdb.appDb
+      .selectFrom("outbox_task")
+      .select("result")
+      .where("id", "=", applyTask.id)
+      .executeTakeFirstOrThrow();
+    expect(applied.result).toMatchObject({ result: "already" });
 
     let body = "";
     await waitUntil(async () => {

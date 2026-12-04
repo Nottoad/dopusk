@@ -64,22 +64,97 @@ function getGroupHeaders(container: HTMLElement): Array<{ title: string; count: 
   }));
 }
 
+function getGroupHeaderNotes(container: HTMLElement): string[] {
+  return Array.from(container.querySelectorAll("tbody tr.grp-row .grp .gn")).map(
+    (el) => el.textContent?.trim() ?? "",
+  );
+}
+
 function getRowNames(container: HTMLElement): string[] {
   return Array.from(
     container.querySelectorAll("tbody tr:not(.grp-row) td.col-main a.row-link"),
   ).map((el) => el.textContent?.trim() ?? "");
 }
 
+describe("catalog row metadata", () => {
+  const describedItem = createCatalogItem({
+    code: "dashboards-editors",
+    name: "Dashboard Editor",
+    description: "Create and edit dashboards",
+    nameParts: { app: "dashboards", role: "editor", rank: 2 },
+  });
+
+  async function renderCatalogRow(item: typeof describedItem) {
+    mockServer.use(
+      http.get("*/api/catalog", () => HttpResponse.json({ items: [item], nextCursor: null })),
+    );
+    renderRoute("/catalog");
+    const row = (await screen.findByRole("link", { name: item.name })).closest("tr");
+    if (!row) throw new Error("Missing catalog row");
+    return within(row);
+  }
+
+  it("keeps the system name and hides the group path for a described item with a level tag", async () => {
+    const row = await renderCatalogRow(describedItem);
+
+    expect(row.queryByText(describedItem.code, { exact: false })).toBeNull();
+    expect(row.getByText(describedItem.system.name)).toBeDefined();
+    expect(row.getByText("editor")).toBeDefined();
+    expect(row.getByText("Create and edit dashboards")).toBeDefined();
+  });
+
+  it.each([
+    ["without a description", { description: undefined }],
+    ["with a blank description", { description: "  " }],
+    ["without a level tag", { nameParts: undefined, tags: ["monitoring"] }],
+    ["with the group code as its title", { name: describedItem.code }],
+  ])("keeps the group path for an item %s", async (_case, overrides) => {
+    const row = await renderCatalogRow({ ...describedItem, ...overrides });
+
+    expect(row.queryByText(`${describedItem.system.name} · ${describedItem.code}`)).not.toBeNull();
+  });
+});
+
 describe("@dopusk/web catalog application grouping (#80)", () => {
   it("groups /catalog by application with ordered roles, role badges, Other last, and persists switch", async () => {
     const kc = createSystemSummaryRef();
     const gl = createGitLabSystemRef();
     const items = [
-      createCatalogItem({ id: 1, system: kc, code: "airflow-admin", name: "airflow-admin" }),
-      createCatalogItem({ id: 2, system: kc, code: "airflow-user", name: "airflow-user" }),
-      createCatalogItem({ id: 3, system: kc, code: "airflow-viewer", name: "airflow-viewer" }),
-      createCatalogItem({ id: 4, system: kc, code: "grafana-admin", name: "grafana-admin" }),
-      createCatalogItem({ id: 5, system: kc, code: "grafana-viewer", name: "grafana-viewer" }),
+      createCatalogItem({
+        id: 1,
+        system: kc,
+        code: "airflow-admin",
+        nameParts: { app: "airflow", role: "admin", rank: 3 },
+        name: "airflow-admin",
+      }),
+      createCatalogItem({
+        id: 2,
+        system: kc,
+        code: "airflow-user",
+        nameParts: { app: "airflow", role: "user", rank: 2 },
+        name: "airflow-user",
+      }),
+      createCatalogItem({
+        id: 3,
+        system: kc,
+        code: "airflow-viewer",
+        nameParts: { app: "airflow", role: "viewer", rank: 1 },
+        name: "airflow-viewer",
+      }),
+      createCatalogItem({
+        id: 4,
+        system: kc,
+        code: "grafana-admin",
+        nameParts: { app: "grafana", role: "admin", rank: 3 },
+        name: "grafana-admin",
+      }),
+      createCatalogItem({
+        id: 5,
+        system: kc,
+        code: "grafana-viewer",
+        nameParts: { app: "grafana", role: "viewer", rank: 1 },
+        name: "grafana-viewer",
+      }),
       createCatalogItem({ id: 6, system: gl, code: "gitlab-core", name: "Core Repository" }),
       createCatalogItem({ id: 7, system: kc, code: "vpn", name: "Corporate VPN" }),
     ];
@@ -100,6 +175,7 @@ describe("@dopusk/web catalog application grouping (#80)", () => {
       { title: "grafana", count: "2" },
       { title: "Other", count: "2" },
     ]);
+    expect(getGroupHeaderNotes(container)).toEqual([]);
 
     expect(getRowNames(container)).toEqual([
       "airflow-viewer",
@@ -114,6 +190,7 @@ describe("@dopusk/web catalog application grouping (#80)", () => {
     const adminRow = screen.getByRole("link", { name: "airflow-admin" }).closest("tr");
     expect(adminRow).not.toBeNull();
     expect(within(adminRow as HTMLElement).getByText("admin")).toBeDefined();
+    expect(within(adminRow as HTMLElement).getByText(`${kc.name} · airflow-admin`)).toBeDefined();
 
     const vpnRow = screen.getByRole("link", { name: "Corporate VPN" }).closest("tr");
     expect(vpnRow).not.toBeNull();
@@ -128,6 +205,7 @@ describe("@dopusk/web catalog application grouping (#80)", () => {
         { title: gl.name, count: "1" },
       ]);
     });
+    expect(getGroupHeaderNotes(container)).toEqual([]);
 
     unmount();
 
@@ -143,21 +221,41 @@ describe("@dopusk/web catalog application grouping (#80)", () => {
     const kc = createSystemSummaryRef();
     const gl = createGitLabSystemRef();
     const page1 = [
-      createAdminCatalogItem({ id: 101, system: kc, code: "airflow-admin", name: "Airflow Admin" }),
-      createAdminCatalogItem({ id: 102, system: kc, code: "airflow-user", name: "Airflow User" }),
+      createAdminCatalogItem({
+        id: 101,
+        system: kc,
+        code: "airflow-admin",
+        nameParts: { app: "airflow", role: "admin", rank: 3 },
+        name: "Airflow Admin",
+      }),
+      createAdminCatalogItem({
+        id: 102,
+        system: kc,
+        code: "airflow-user",
+        nameParts: { app: "airflow", role: "user", rank: 2 },
+        name: "Airflow User",
+      }),
       createAdminCatalogItem({ id: 106, system: gl, code: "gitlab-core", name: "Core Repository" }),
       createAdminCatalogItem({ id: 107, system: kc, code: "vpn", name: "Corporate VPN" }),
-      createAdminCatalogItem({ id: 103, system: kc, code: "grafana-admin", name: "Grafana Admin" }),
+      createAdminCatalogItem({
+        id: 103,
+        system: kc,
+        code: "grafana-admin",
+        nameParts: { app: "grafana", role: "admin", rank: 3 },
+        name: "Grafana Admin",
+      }),
       createAdminCatalogItem({
         id: 104,
         system: kc,
         code: "grafana-editor",
+        nameParts: { app: "grafana", role: "editor", rank: 2 },
         name: "Grafana Editor",
       }),
       createAdminCatalogItem({
         id: 105,
         system: kc,
         code: "grafana-viewer",
+        nameParts: { app: "grafana", role: "viewer", rank: 1 },
         name: "Grafana Viewer",
       }),
     ];
@@ -166,6 +264,7 @@ describe("@dopusk/web catalog application grouping (#80)", () => {
         id: 108,
         system: kc,
         code: "airflow-viewer",
+        nameParts: { app: "airflow", role: "viewer", rank: 1 },
         name: "Read-only Airflow",
       }),
     ];
@@ -238,6 +337,7 @@ describe("@dopusk/web catalog application grouping (#80)", () => {
                     id: 3,
                     system: kc,
                     code: "airflow-viewer",
+                    nameParts: { app: "airflow", role: "viewer", rank: 1 },
                     name: "airflow-viewer",
                   }),
                 ],
@@ -249,24 +349,28 @@ describe("@dopusk/web catalog application grouping (#80)", () => {
                     id: 1,
                     system: kc,
                     code: "airflow-admin",
+                    nameParts: { app: "airflow", role: "admin", rank: 3 },
                     name: "airflow-admin",
                   }),
                   createCatalogItem({
                     id: 2,
                     system: kc,
                     code: "airflow-user",
+                    nameParts: { app: "airflow", role: "user", rank: 2 },
                     name: "airflow-user",
                   }),
                   createCatalogItem({
                     id: 4,
                     system: kc,
                     code: "grafana-admin",
+                    nameParts: { app: "grafana", role: "admin", rank: 3 },
                     name: "grafana-admin",
                   }),
                   createCatalogItem({
                     id: 5,
                     system: kc,
                     code: "grafana-viewer",
+                    nameParts: { app: "grafana", role: "viewer", rank: 1 },
                     name: "grafana-viewer",
                   }),
                   createCatalogItem({

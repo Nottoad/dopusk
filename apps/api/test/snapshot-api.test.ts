@@ -1,4 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import * as fs from "node:fs/promises";
+import * as path from "node:path";
 import { type AppConfig, loadConfig } from "@dopusk/config";
 import {
   adminSystemsListResponseSchema,
@@ -21,11 +23,11 @@ import {
   type DopuskDatabase,
   grantAppRolePrivileges,
   migratePgBoss,
-  migrateToLatest,
   syncTargetSystems,
 } from "@dopusk/db";
 import { createTestDatabase, ManualClock, type TestDatabase } from "@dopusk/testing";
 import { sql } from "kysely";
+import { FileMigrationProvider } from "kysely/migration";
 import type { PgBoss } from "pg-boss";
 import type { ApiApp } from "../src/index";
 import { createTestApp } from "./app";
@@ -693,11 +695,17 @@ describe("Snapshot and task HTTP API (/api/tasks/:id, /api/admin/systems*)", () 
         .executeTakeFirstOrThrow();
 
       try {
-        // Migration 006 only changes data. Reapply it to the historical row.
-        await sql`DELETE FROM kysely_migration WHERE name = '006_check_connection_error_code'`.execute(
-          testDb.ownerDb,
-        );
-        await migrateToLatest(testDb.ownerDb);
+        const provider = new FileMigrationProvider({
+          fs,
+          path,
+          migrationFolder: path.join(
+            path.dirname(Bun.resolveSync("@dopusk/db", import.meta.dir)),
+            "migrations",
+          ),
+        });
+        const migration = (await provider.getMigrations())["006_check_connection_error_code"];
+        if (!migration) throw new Error("Missing check connection result migration");
+        await migration.up(testDb.ownerDb);
 
         const response = await call("GET", "/api/admin/systems", "admin");
         expect(response.status).toBe(200);

@@ -153,7 +153,7 @@ describe("Offboarding HTTP API (/api/people/:id/offboard, /retry, GET /api/peopl
           system_id: glSystemId,
           code: "gl-app",
           name: "GitLab App",
-          external_ref: { object: "group:app", accessLevel: "developer" },
+          external_ref: { object: "group:app", level: "developer" },
           approval_class: "standard",
           term_policy: "perpetual",
           reconcile_mode: "observe",

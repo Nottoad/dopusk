@@ -7,6 +7,31 @@ export const settings = {
   "settings.changedBy": "Изменено: {person}, {date}",
   "settings.historyLink": "История изменений",
 
+  "settings.telemetry.title": "Статистика использования",
+  "settings.telemetry.description":
+    "Раз в\u00a0сутки worker отправляет анонимный отчёт с\u00a0версией и\u00a0диапазонами размеров.",
+  "settings.telemetry.checkbox": "Отправлять отчёты",
+  "settings.telemetry.on": "Включена",
+  "settings.telemetry.off": "Выключена",
+  "settings.telemetry.summaryOn": "статистика включена",
+  "settings.telemetry.summaryOff": "статистика выключена",
+  "settings.telemetry.config": "Отправка отчётов выключена в\u00a0конфигурации установки",
+  "settings.telemetry.stand": "Тестовые и\u00a0демоустановки не\u00a0отправляют отчёты",
+  "settings.telemetry.receiver": "Получатель · {url}",
+  "settings.telemetry.first": "Первый отчёт · {date}",
+  "settings.telemetry.lastAttempt": "Последняя попытка · {date} · {outcome}",
+  "settings.telemetry.outcome.sent": "отправлен",
+  "settings.telemetry.outcome.unreachable": "получатель недоступен",
+  "settings.telemetry.outcome.rejected": "получатель отклонил отчёт",
+  "settings.telemetry.preview": "Показать отчёт",
+  "settings.telemetry.lastReport": "Показать последний отправленный отчёт",
+  "settings.telemetry.sampleId": "В\u00a0примере показан условный идентификатор установки.",
+  "settings.telemetry.notice": "Ежедневные анонимные отчёты начнут отправляться {date}.",
+  "settings.telemetry.dismiss": "Скрыть сообщение о\u00a0статистике",
+  "settings.telemetry.turnOff": "Выключить статистику",
+  "settings.telemetry.turnOffDescription":
+    "Worker прекратит отправку отчётов и\u00a0удалит локальный идентификатор установки.",
+
   "settings.section.signIn": "Вход",
   "settings.registration.mode.label": "Кто может войти впервые",
   "settings.registration.mode.desc":
@@ -62,6 +87,12 @@ export const settings = {
   "settings.approvals.mode.ownerOrAdmin": "Владелец или администратор",
   "settings.approvals.mode.ownerOnly": "Только владелец",
   "settings.approvals.mode.ownerThenAdmin": "Владелец, затем администратор",
+  "settings.approvals.ownerAutoApproval.label": "Автоматическое согласование заявок владельцев",
+  "settings.approvals.ownerAutoApproval.desc":
+    "Первый шаг согласуется автоматически, когда владелец системы или позиции запрашивает обычный доступ в\u00a0своей зоне ответственности для другого человека. Второй шаг согласует другой человек.",
+  "settings.approvals.ownerAutoApproval.enable": "Включить автоматическое согласование",
+  "settings.approvals.ownerAutoApproval.on": "Включено",
+  "settings.approvals.ownerAutoApproval.off": "Выключено",
   "settings.justification.label": "Обязательное обоснование",
   "settings.justification.desc":
     "Поле «Обоснование» в\u00a0заявке. По\u00a0умолчанию\u00a0— всегда.",

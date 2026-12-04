@@ -19,6 +19,9 @@ app:
 bootstrapAdmin: ""
 reconcileCeiling: ""
 
+telemetry:
+  enabled: true
+
 db:
   urlEnv: "DOPUSK_DATABASE_URL"
   maxConnections: 10
@@ -128,6 +131,14 @@ worker:
   replicas: 1
   port: 3001
   probePath: "/healthz"
+  serviceAccount:
+    annotations: {}
+    projectedToken:
+      enabled: false
+      # Required when enabled. Use the audience of the cloud identity provider.
+      audience: ""
+      # Absolute token file path in a dedicated directory mounted read-only.
+      path: "/var/run/secrets/dopusk-workload-identity/token"
   resources:
     requests:
       cpu: 100m

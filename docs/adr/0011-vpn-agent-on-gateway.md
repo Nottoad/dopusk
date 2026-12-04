@@ -1,0 +1,65 @@
+# ADR-0011: VPN Agent on the Gateway Host
+
+- **Status:** Accepted
+- **Date:** 2026-12-04
+- **Tracking issue:** #17
+
+## Context
+
+[ADR-0009](0009-vpn-module.md) puts access management on the VPN gateway and
+keeps tunnel traffic independent of dopusk. WireGuard and AmneziaWG keep
+their live peer lists in the kernel. A reboot or interface reload requires
+the gateway to reconstruct the peer list without reaching the worker.
+
+## Decision
+
+- **Host executable.** Build `apps/vpn-agent` as one Bun executable for systemd.
+  The build disables working-directory dotenv and Bun configuration loading.
+  `serve` uses a local JSON configuration and the gateway's installed `wg` and
+  `awg` tools. `restore <interface>` reads the same configuration and state
+  without loading TLS files or contacting the worker. When configured as
+  `PostUp`, it runs with the interface manager's privileges, typically root
+  outside the `serve` service sandbox. It validates `state.json` before using
+  it and applies peer-scoped changes with argument arrays.
+- **Pinned mTLS.** The server accepts TLS 1.3 with `X25519MLKEM768`. The client
+  trust bundle contains self-signed leaf certificates with distinct subjects
+  and `CA:FALSE`. This prevents a pinned certificate from authorizing a
+  certificate it signs. Generate dopusk-owned TLS credentials with ECDSA
+  P-384. Use a distinct subject for each certificate during rotation.
+- **Local desired state.** The state file contains active peer keys,
+  IPv4 addresses and PSKs, revoked public keys, and the last successful
+  kernel update time. It is owner-only and is replaced atomically. An
+  advisory lock serializes service updates, reconciliation and PostUp
+  restoration on the same state file. Persist revocations before writing
+  to the kernel so a failed update can be retried after a restart.
+- **Peer-scoped updates.** Apply deltas only with `wg set` or `awg set`.
+  Pass PSKs through descriptors backed by unlinked owner-only files in the
+  state directory. Public snapshots and `status --json` expose the `hasPsk`
+  flag. The text view lists the endpoint, account, public key, address and last
+  seen time.
+  A new managed peer requires a PSK. Updates that omit it reuse the recorded
+  PSK. Following state loss, a worker can re-adopt an existing peer when its
+  address and PSK match.
+- **Browser reservations.** Each tunnel member `PUT` carries `credentials`
+  and `preservePublicKeys`. The second list holds public keys of devices with
+  issuance in progress. Under the state lock, the agent keeps a listed peer
+  and its recorded PSK if the peer already belongs to that account. A key
+  absent from that account's state does not create a peer.
+- **Recovery and adoption.** Reconcile managed peers at startup and every
+  60 seconds. Restore missing managed peers and remove revived revoked
+  peers. A peer with no recorded owner is visible as an unmanaged member.
+  Its address is reserved while it remains present on the interface.
+  Endpoints in `readOnly` serve snapshots, reject writes and skip restoration.
+
+## Consequences
+
+The gateway can recover a live peer list while the worker is down. Loss of
+both the state file and the live interface loses the PSKs needed for automatic
+recovery. Operators protect the agent state and the gateway TLS key as
+secrets. Infrastructure automation retains control of the interface, server
+private key and listen port.
+
+The current agent supports WireGuard and AmneziaWG with `serve`,
+`restore <interface>` and `status [--json]`. Build it from the checkout with
+`bun run --cwd apps/vpn-agent build`. OpenVPN, peer import and packaging the
+service unit remain planned. [OpenVPN adoption design](0009-vpn-module.md#7-openvpn-pki-revocation-and-one-restart-migration)

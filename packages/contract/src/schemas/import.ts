@@ -18,13 +18,23 @@ export const gitlabImportAccessLevelSchema = z.enum([
 ]);
 export type GitLabImportAccessLevel = z.infer<typeof gitlabImportAccessLevelSchema>;
 
+const importAccessLevelSchema = z.string().min(1);
+
 const importGroupPreviewItemSchema = z.object({
   path: z.string().min(1),
   name: z.string().min(1),
   state: z.enum(["new", "exists", "excluded"]),
   roles: z.array(z.string()),
   members: z.number().int().nonnegative(),
-  suggestedAccessLevel: z.literal([...gitlabImportAccessLevelSchema.options, null]).optional(),
+  warnings: z.array(z.enum(["nested_groups", "external_members"])).optional(),
+  suggestedAccessLevel: importAccessLevelSchema.nullable().optional(),
+  accessLevels: z.array(importAccessLevelSchema).optional(),
+  suggestedMaxLevel: z.literal([...gitlabImportAccessLevelSchema.options, null]).optional(),
+  parentPath: z.string().nullable().optional(),
+  covered: z.number().int().nonnegative().optional(),
+  elevated: z.number().int().nonnegative().optional(),
+  onlyHere: z.number().int().nonnegative().optional(),
+  recommended: z.boolean().optional(),
   // Set when apply skips the group although its state is new.
   skipReason: importGroupSkipReasonSchema.optional(),
 });
@@ -41,7 +51,8 @@ export type ImportGroupsPreviewResponse = z.infer<typeof importGroupsPreviewResp
 export const importGroupsApplyBodySchema = z.object({
   system: z.string().min(1),
   paths: z.array(z.string().min(1)).min(1),
-  accessLevels: z.record(z.string().min(1), gitlabImportAccessLevelSchema).optional(),
+  accessLevels: z.record(z.string().min(1), importAccessLevelSchema).optional(),
+  maxAccessLevels: z.record(z.string().min(1), importAccessLevelSchema).optional(),
 });
 export type ImportGroupsApplyBody = z.infer<typeof importGroupsApplyBodySchema>;
 
@@ -64,7 +75,13 @@ const importMemberOrphanSchema = z.object({
   entitlementId: positiveIdSchema,
   externalId: z.string().min(1),
   login: z.string().optional(),
-  reason: z.enum(["disabled", "no_email", "different_level"]),
+  reason: z.enum([
+    "disabled",
+    "no_email",
+    "unlinked_account",
+    "level_not_allowed",
+    "external_member",
+  ]),
 });
 export type ImportMemberOrphan = z.infer<typeof importMemberOrphanSchema>;
 
@@ -76,6 +93,7 @@ export const importMembersPreviewResponseSchema = z.object({
       entitlementId: positiveIdSchema,
       entitlementName: z.string(),
       count: z.number().int().nonnegative(),
+      covered: z.number().int().positive().optional(),
       perpetual: z.boolean(),
       defaultDays: z.number().int().positive().optional(),
     }),
@@ -106,6 +124,7 @@ export const importMembersApplyResponseSchema = z.object({
       entitlementId: positiveIdSchema,
       created: z.number().int().nonnegative(),
       skipped: z.number().int().nonnegative(),
+      covered: z.number().int().positive().optional(),
     }),
   ),
   orphans: z.array(importMemberOrphanSchema),

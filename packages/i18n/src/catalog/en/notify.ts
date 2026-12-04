@@ -27,6 +27,10 @@ export const notify = {
   "notify.grant.active.title": "Access granted: {resource}",
   "notify.grant.active.body": "Recipient: {person}, duration: {term}. Check it in My access.",
 
+  "notify.grant.level_change_failed.title": "Access level change failed: {resource}",
+  "notify.grant.level_change_failed.body": "The access level stays the same. {reason}.",
+  "notify.item.cancelled_grant_revoked.title": "Access change cancelled: {resource}",
+  "notify.item.cancelled_grant_revoked.body": "{reason}.",
   "notify.grant.failed.title": "Access not granted: {resource}",
   "notify.grant.failed.body": "Recipient: {person}, {date}: {reason}. {action}.",
 
@@ -54,7 +58,7 @@ export const notify = {
 
   "notify.drift.detected.title": "Drift detected: {system}",
   "notify.drift.detected.body":
-    "Run on {date}: extra access: {extraCount}, missing access: {missingCount}. Review items in Reconciliation.",
+    "Run on {date}: extra access: {extraCount}, missing access: {missingCount}, group settings: {objectCount}. Review items in Reconciliation.",
 
   "notify.drift.extra_removed.title": "Extra access removed: {resource}",
   "notify.drift.extra_removed.body":
@@ -71,6 +75,13 @@ export const notify = {
   "notify.secret.rejected.title": "Secret not accepted: {system}",
   "notify.secret.rejected.body":
     "System {system} rejected {credentialName} on {date}. Rotate the credential and retry.",
+
+  "notify.vpn.device_created.title": "VPN device created: {resource}",
+  "notify.vpn.device_created.body":
+    "Device “{deviceName}” was added on {date}. If you don’t recognize it, revoke it in My access.",
+
+  "notify.vpn.profile_failed.title": "VPN profile not sent: {resource}",
+  "notify.vpn.profile_failed.body": "Delivery failed on {date}: {reason}. {action}.",
 
   "notify.role.granted.title": "Admin role granted: {person}",
   "notify.role.granted.body":

@@ -13,6 +13,9 @@ import {
   standardApproverModeSchema,
   systemMarkSchema,
 } from "../common";
+import { telemetryStatusSchema } from "./telemetry";
+
+export const telemetrySettingSchema = z.strictObject({ enabled: z.boolean() });
 
 const effectiveTermConfigSchema = z.object({
   perpetualDefault: z.boolean(),
@@ -94,6 +97,7 @@ export const adminSettingsSchema = z.object({
   approvals: z.object({
     standardMode: standardApproverModeSchema,
     privilegedRequired: z.union([z.literal(1), z.literal(2)]),
+    autoApproveOwnerRequests: z.boolean().default(false),
   }),
   justification: justificationPolicySchema,
   terms: z.object({
@@ -105,6 +109,7 @@ export const adminSettingsSchema = z.object({
   registration: registrationSettingSchema,
   extensionWindowDays: extensionWindowDaysSchema,
   defaultLanguage: localeSchema,
+  telemetry: telemetrySettingSchema,
 });
 export type AdminSettings = z.infer<typeof adminSettingsSchema>;
 
@@ -140,6 +145,7 @@ export const adminSettingsResponseSchema = z.object({
   settings: adminSettingsSchema,
   revision: z.number().int().positive(),
   config: readonlyConfigSummarySchema,
+  telemetry: telemetryStatusSchema,
   updatedAt: isoDatetimeSchema.optional(),
   updatedBy: settingsUpdatedBySchema.optional(),
 });
@@ -161,6 +167,7 @@ export const updateAdminSettingsBodySchema = z.object({
       .object({
         standardMode: standardApproverModeSchema.optional(),
         privilegedRequired: z.union([z.literal(1), z.literal(2)]).optional(),
+        autoApproveOwnerRequests: z.boolean().optional(),
       })
       .optional(),
     justification: justificationPolicySchema.optional(),
@@ -180,6 +187,7 @@ export const updateAdminSettingsBodySchema = z.object({
       .optional(),
     extensionWindowDays: extensionWindowDaysSchema.optional(),
     defaultLanguage: localeSchema.optional(),
+    telemetry: telemetrySettingSchema.optional(),
   }),
   revision: z.number().int().positive(),
 });

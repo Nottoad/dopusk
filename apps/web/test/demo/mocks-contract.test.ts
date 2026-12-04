@@ -1,3 +1,5 @@
+import { webcrypto } from "node:crypto";
+import { VPN_PRIVATE_KEY_PLACEHOLDER } from "@dopusk/connector-vpn/schema";
 import {
   adminCatalogListResponseSchema,
   adminEntitlementDetailSchema,
@@ -7,12 +9,17 @@ import {
   approvalsDecidedResponseSchema,
   approvalsListResponseSchema,
   auditListResponseSchema,
+  authProviderResponseSchema,
   catalogDetailSchema,
   catalogListResponseSchema,
+  catalogTagsResponseSchema,
   driftListResponseSchema,
   effectiveSettingsResponseSchema,
   entitlementHoldersResponseSchema,
+  errorEnvelopeSchema,
+  externalAccountLookupResponseSchema,
   grantsMineResponseSchema,
+  hierarchyResponseSchema,
   importGroupsPreviewResponseSchema,
   importMembersPreviewResponseSchema,
   type Locale,
@@ -30,15 +37,22 @@ import {
   requestDetailSchema,
   requestsListResponseSchema,
   setupStateResponseSchema,
+  sshCaResponseSchema,
+  sshCertificateListResponseSchema,
   systemObjectsResponseSchema,
   systemsListResponseSchema,
+  taskAcceptedSchema,
   taskResponseSchema,
   userSessionsResponseSchema,
+  vpnDevicesResponseSchema,
+  vpnGrantDevicesResponseSchema,
+  vpnProfilePickupResponseSchema,
 } from "@dopusk/contract";
 import { getResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { z } from "zod";
 import { chooseDemoPersona, DEMO_PERSONAS, type DemoPersona } from "../../src/features/demo/demo";
+import { createVpnDownloadKeys, openVpnDownload } from "../../src/lib/vpn/keys";
 import { demoMockHandlers } from "../../src/mocks/registry";
 
 type GetRouteKey = {
@@ -47,23 +61,31 @@ type GetRouteKey = {
 
 // null: probes and the system icon answer with no JSON DTO.
 const GET_SCHEMAS: Record<GetRouteKey, z.ZodType | null> = {
+  "adminExternalAccounts.lookup": externalAccountLookupResponseSchema,
   "probes.healthz": null,
   "probes.readyz": null,
+  "auth.provider": authProviderResponseSchema,
   "me.get": meResponseSchema,
   "me.sessions": mySessionsResponseSchema,
   "tasks.get": taskResponseSchema,
+  "ssh.list": sshCertificateListResponseSchema,
   "catalog.list": catalogListResponseSchema,
+  "catalog.tags": catalogTagsResponseSchema,
   "catalog.get": catalogDetailSchema,
   "entitlements.holders": entitlementHoldersResponseSchema,
   "adminCatalog.list": adminCatalogListResponseSchema,
+  "adminCatalog.tags": catalogTagsResponseSchema,
   "adminEntitlements.get": adminEntitlementDetailSchema,
   "systems.list": systemsListResponseSchema,
   "systems.icon": null,
+  "systems.sshCa": sshCaResponseSchema,
   "requests.list": requestsListResponseSchema,
   "requests.get": requestDetailSchema,
   "approvals.list": approvalsListResponseSchema,
   "approvals.decided": approvalsDecidedResponseSchema,
   "grants.mine": grantsMineResponseSchema,
+  "vpn.grantDevices": vpnGrantDevicesResponseSchema,
+  "vpn.personDevices": vpnDevicesResponseSchema,
   "people.list": peopleListResponseSchema,
   "people.get": personCardSchema,
   "onboarding.check": onboardingCheckResponseSchema,
@@ -78,6 +100,7 @@ const GET_SCHEMAS: Record<GetRouteKey, z.ZodType | null> = {
   "reconcile.summary": reconcileSummaryResponseSchema,
   "settings.effective": effectiveSettingsResponseSchema,
   "adminSettings.get": adminSettingsResponseSchema,
+  "hierarchy.get": hierarchyResponseSchema,
   "setup.get": setupStateResponseSchema,
   "audit.list": auditListResponseSchema,
   "metrics.report": metricsReportResponseSchema,
@@ -117,6 +140,7 @@ async function routePaths(): Promise<Record<GetRouteKey, string>> {
   const catalogId = (await first("/api/catalog", catalogListResponseSchema)).id;
   const entitlementId = (await first("/api/admin/catalog", adminCatalogListResponseSchema)).id;
   const requestId = (await first("/api/requests", requestsListResponseSchema)).id;
+  const grantId = (await first("/api/grants/mine", grantsMineResponseSchema)).id;
   const personId = (await first("/api/people", peopleListResponseSchema)).id;
   const userId = (await first("/api/admin/users", adminUsersListResponseSchema)).id;
   const systemCode = (await first("/api/admin/systems", adminSystemsListResponseSchema)).code;
@@ -127,13 +151,17 @@ async function routePaths(): Promise<Record<GetRouteKey, string>> {
     "entitlements.holders": catalogId,
     "adminEntitlements.get": entitlementId,
     "systems.icon": systemCode,
+    "systems.sshCa": "ssh-lab",
     "requests.get": requestId,
+    "vpn.grantDevices": grantId,
+    "vpn.personDevices": personId,
     "people.get": personId,
     "adminUsers.sessions": userId,
     "adminSystems.objects": systemCode,
   };
   const queries: Partial<Record<GetRouteKey, string>> = {
     "onboarding.check": "?login=new.person&email=new.person%40example.com",
+    "adminExternalAccounts.lookup": "?system=github&login=casey-dev",
     "import.groupsPreview": `?system=${systemCode}`,
     "import.membersPreview": `?entitlement=${entitlementId}`,
   };
@@ -148,17 +176,23 @@ async function routePaths(): Promise<Record<GetRouteKey, string>> {
   return paths;
 }
 
-async function contractViolations(): Promise<string[]> {
+async function contractViolations(role: "admin" | "user"): Promise<string[]> {
   const paths = await routePaths();
   const violations: string[] = [];
   for (const [key, schema] of Object.entries(GET_SCHEMAS) as [GetRouteKey, z.ZodType | null][]) {
     if (!schema) continue;
     const { status, body } = await call(paths[key]);
-    if (status !== 200) {
+    const adminOnly =
+      key === "adminCatalog.tags" ||
+      key === "systems.sshCa" ||
+      key === "vpn.personDevices" ||
+      key === "adminExternalAccounts.lookup";
+    const expectedStatus = adminOnly && role !== "admin" ? 403 : 200;
+    if (status !== expectedStatus) {
       violations.push(`${key} ${paths[key]}: status ${status}`);
       continue;
     }
-    const parsed = schema.safeParse(body);
+    const parsed = (status === 403 ? errorEnvelopeSchema : schema).safeParse(body);
     if (!parsed.success) violations.push(`${key} ${paths[key]}: ${parsed.error.message}`);
   }
   return violations;
@@ -190,9 +224,89 @@ describe("browser mocks shipped in the demo", () => {
       await signInAs(persona, locale);
       const me = meResponseSchema.parse((await call("/api/me")).body);
       expect({ role: me.role, owner: me.owns.length > 0 }).toEqual(EXPECTED_PROFILE[persona]);
-      expect(await contractViolations()).toEqual([]);
+      expect(await contractViolations(me.role)).toEqual([]);
     },
   );
+
+  it("serves browser VPN orders, polling and one-time pickup with contract data", async () => {
+    await signInAs("employee", "en");
+    const me = meResponseSchema.parse((await call("/api/me")).body);
+    const grants = grantsMineResponseSchema.parse((await call("/api/grants/mine")).body);
+    const grant = grants.items.find(({ system }) => system.name === "Lab VPN");
+    if (!grant) throw new Error("The demo has no VPN grant");
+    expect(grant.system.connectorType).toBe("vpn");
+    const devices = await call(`/api/grants/${grant.id}/devices`);
+    expect(devices.status).toBe(200);
+    expect(vpnGrantDevicesResponseSchema.parse(devices.body).endpoint?.protocol).toBe("wireguard");
+
+    vi.stubGlobal("crypto", webcrypto);
+    try {
+      const keys = await createVpnDownloadKeys();
+      const email = await call(`/api/grants/${grant.id}/vpn-profile`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ delivery: "email" }),
+      });
+      expect(email.status).toBe(202);
+      const emailTask = taskAcceptedSchema.parse(email.body);
+      await call(`/api/tasks/${emailTask.taskId}`);
+      const emailDone = await call(`/api/tasks/${emailTask.taskId}`);
+      expect(taskResponseSchema.parse(emailDone.body)).toMatchObject({
+        operation: "issue_vpn_profile",
+        status: "done",
+      });
+
+      const order = await call(`/api/grants/${grant.id}/vpn-profile`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          delivery: "download",
+          deviceName: "Phone",
+          devicePublicKey: keys.devicePublicKey,
+          recipientKey: keys.recipientKey,
+        }),
+      });
+      expect(order.status).toBe(202);
+      const { taskId } = taskAcceptedSchema.parse(order.body);
+      const queued = await call(`/api/tasks/${taskId}`);
+      const done = await call(`/api/tasks/${taskId}`);
+      expect(queued.status).toBe(200);
+      expect(done.status).toBe(200);
+      expect(taskResponseSchema.parse(queued.body).status).toBe("queued");
+      const task = taskResponseSchema.parse(done.body);
+      expect(task).toMatchObject({ operation: "issue_vpn_profile", status: "done" });
+
+      const deviceId = task.result?.deviceId;
+      if (typeof deviceId !== "string") throw new Error("Expected a string VPN device ID");
+      const path = `/api/vpn/devices/${deviceId}/pickup`;
+      const pickup = await getResponse(
+        demoMockHandlers,
+        new Request(`http://localhost${path}`, { method: "POST" }),
+      );
+      expect(pickup?.status).toBe(200);
+      expect(pickup?.headers.get("Cache-Control")).toBe("no-store");
+      const { sealed } = vpnProfilePickupResponseSchema.parse(await pickup?.json());
+      const profile = await openVpnDownload(
+        sealed,
+        keys,
+        {
+          grantId: String(grant.id),
+          deviceId,
+          taskId: String(taskId),
+          personId: String(me.person.id),
+        },
+        new AbortController().signal,
+      );
+      expect(profile.startsWith("[Interface]\nPrivateKey = ")).toBe(true);
+      expect(profile.includes(VPN_PRIVATE_KEY_PLACEHOLDER)).toBe(false);
+
+      const claimed = await call(path, { method: "POST" });
+      expect(claimed.status).toBe(404);
+      expect(errorEnvelopeSchema.parse(claimed.body).code).toBe("not_found");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 
   it("serves built-in system marks throughout the catalog and systems list", async () => {
     await signInAs("admin", "en");

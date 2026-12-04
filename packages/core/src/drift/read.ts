@@ -7,7 +7,9 @@ import {
   type DriftListQuery,
   type DriftListResponse,
   type DriftResolution,
+  driftKindSchema,
   MAX_LIST_LIMIT,
+  managedBySchema,
   type PersonKind,
   type PersonStatus,
   type PersonSummary,
@@ -27,6 +29,7 @@ import { asReconcileMode, capMode, systemCeiling } from "../catalog/service";
 import { AppError } from "../errors";
 import { parseDriftDetails } from "../reconcile";
 import { getSystemSnapshotMeta } from "../snapshot";
+import { requireDriftAdmin } from "./access";
 
 export type DriftDb = DopuskDatabase | Transaction<DB>;
 
@@ -57,6 +60,7 @@ interface DriftRow {
   entitlement_id: string;
   entitlement_code: string;
   entitlement_name: string;
+  managed_by: string;
   reconcile_mode: string;
   system_code: string;
   system_name: string;
@@ -90,6 +94,7 @@ interface ReconcileRunRow {
   entitlements_checked: number;
   extra_found: number;
   missing_found: number;
+  object_found: number;
   enforced: number;
   error: string | null;
   system_code: string;
@@ -209,6 +214,32 @@ function toPersonSummary(row: DriftRow): PersonSummary | undefined {
   };
 }
 
+function parseObjectDetails(details: Json): DriftItem["object"] {
+  if (typeof details !== "object" || details === null || Array.isArray(details)) {
+    return undefined;
+  }
+  if (details.group_missing === true) {
+    return { groupMissing: true };
+  }
+  const roles = details.roles;
+  if (typeof roles !== "object" || roles === null || Array.isArray(roles)) {
+    return undefined;
+  }
+  const missingRoles = Array.isArray(roles.missing)
+    ? roles.missing.filter((value): value is string => typeof value === "string")
+    : [];
+  const extraRoles = Array.isArray(roles.extra)
+    ? roles.extra.filter((value): value is string => typeof value === "string")
+    : [];
+  if (missingRoles.length === 0 && extraRoles.length === 0) {
+    return undefined;
+  }
+  return {
+    ...(missingRoles.length > 0 ? { missingRoles } : {}),
+    ...(extraRoles.length > 0 ? { extraRoles } : {}),
+  };
+}
+
 function mapDriftRow(row: DriftRow, callerPersonId: number | null, config: AppConfig): DriftItem {
   const effectiveMode = capMode(
     asReconcileMode(row.reconcile_mode),
@@ -233,11 +264,14 @@ function mapDriftRow(row: DriftRow, callerPersonId: number | null, config: AppCo
 
   const person = toPersonSummary(row);
   const parsedDetails = parseDriftDetails(row.details);
+  const kind = driftKindSchema.parse(row.kind);
+  const actualLevel = parsedDetails.actualLevel ?? parsedDetails.level?.actual;
+  const object = kind === "object" ? parseObjectDetails(row.details) : undefined;
   const lastError = toLastError(row.last_error);
 
   return {
     id: Number(row.id),
-    kind: row.kind === "missing" ? "missing" : "extra",
+    kind,
     entitlement: {
       id: Number(row.entitlement_id),
       code: row.entitlement_code,
@@ -245,10 +279,13 @@ function mapDriftRow(row: DriftRow, callerPersonId: number | null, config: AppCo
       system: toSystemRef(row),
     },
     effectiveMode,
+    managedBy: managedBySchema.parse(row.managed_by),
     ...(account !== undefined ? { account } : {}),
     ...(person !== undefined ? { person } : {}),
     ...(row.grant_id !== null ? { grantId: Number(row.grant_id) } : {}),
+    ...(actualLevel !== undefined ? { actualLevel } : {}),
     ...(parsedDetails.level !== undefined ? { level: parsedDetails.level } : {}),
+    ...(object !== undefined ? { object } : {}),
     ...(lastError !== undefined ? { lastError } : {}),
     runId: Number(row.run_id),
     detectedAt: toIsoString(row.detected_at),
@@ -306,6 +343,7 @@ function driftBaseQuery(db: DriftDb) {
       "entitlement.id as entitlement_id",
       "entitlement.code as entitlement_code",
       "entitlement.name as entitlement_name",
+      "entitlement.managed_by",
       "entitlement.reconcile_mode",
       "target_system.code as system_code",
       "target_system.name as system_name",
@@ -351,6 +389,7 @@ function mapRunRow(row: ReconcileRunRow, secretValues: readonly string[]): Recon
     entitlementsChecked: row.entitlements_checked,
     extraFound: row.extra_found,
     missingFound: row.missing_found,
+    objectFound: row.object_found,
     enforced: row.enforced,
     ...(row.error !== null ? { error: redactSecrets(row.error, secretValues) } : {}),
   };
@@ -362,7 +401,7 @@ export async function listDrift(
   query: DriftListQuery,
   options: DriftReadOptions,
 ): Promise<DriftListResponse> {
-  const admin = requireAdmin(actor);
+  const admin = requireDriftAdmin(actor);
   const limit = pageLimit(query.limit);
   const cursor = query.cursor === undefined ? undefined : decodeTimestampCursor(query.cursor);
 
@@ -375,6 +414,9 @@ export async function listDrift(
   }
   if (query.kind !== undefined) {
     builder = builder.where("drift_event.kind", "=", query.kind);
+  }
+  if (query.managedBy !== undefined) {
+    builder = builder.where("entitlement.managed_by", "=", query.managedBy);
   }
   if (query.open === true) {
     builder = builder.where("drift_event.resolved_at", "is", null);
@@ -427,6 +469,7 @@ export async function listReconcileRuns(
       "reconcile_run.entitlements_checked",
       "reconcile_run.extra_found",
       "reconcile_run.missing_found",
+      "reconcile_run.object_found",
       "reconcile_run.enforced",
       "reconcile_run.error",
       "target_system.code as system_code",
@@ -494,6 +537,7 @@ export async function getReconcileSummary(
           "reconcile_run.entitlements_checked",
           "reconcile_run.extra_found",
           "reconcile_run.missing_found",
+          "reconcile_run.object_found",
           "reconcile_run.enforced",
           "reconcile_run.error",
           "target_system.code as system_code",

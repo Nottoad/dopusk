@@ -66,6 +66,19 @@ afterEach(() => {
 });
 
 describe("packages/config", () => {
+  it("defaults telemetry on and honors an explicit opt-out", () => {
+    expect(loadConfig({}, { yaml: BASE_YAML }).telemetry?.enabled).toBe(true);
+    expect(loadConfig({ DOPUSK_TELEMETRY: "off" }, { yaml: BASE_YAML }).telemetry?.enabled).toBe(
+      false,
+    );
+    expect(
+      loadConfig(
+        { DOPUSK_TELEMETRY: "on" },
+        { yaml: `${BASE_YAML}\ntelemetry: { enabled: false }` },
+      ).telemetry?.enabled,
+    ).toBe(false);
+  });
+
   it("derives product, metrics, env, DB role, and image names from name.ts", () => {
     expect(PRODUCT_NAME).toBe("dopusk");
     expect(ENV_PREFIX).toBe("DOPUSK_");
@@ -86,13 +99,16 @@ describe("packages/config", () => {
     const standPath = resolve(import.meta.dir, "../../../deploy/compose/config.stand.yaml");
     const standCfg = loadConfig({ DOPUSK_CONFIG: standPath });
     expect(standCfg.env).toBe("stand");
-    expect(standCfg.systems.map((s) => s.code)).toEqual(["keycloak"]);
+    expect(standCfg.systems.map((s) => s.code)).toEqual(["keycloak", "kubernetes"]);
   });
 
   it("applies defaults and rejects invalid values with field paths", () => {
     const valid = loadConfig({}, { yaml: BASE_YAML });
     expect(valid.env).toBe("production");
     expect(valid.auth.sessionLifetime).toBe(12 * 60 * 60 * 1000);
+    expect(valid.auth.providerId).toBe("keycloak");
+    expect(valid.auth.hostedDomain).toBeUndefined();
+    expect(valid.auth.scopes).toEqual(["openid", "profile", "email"]);
     expect(valid.systems[1]?.reconcileCeiling).toBe("observe");
     expect(valid.observability.metricsPort).toBe(DEFAULT_METRICS_PORT);
     expect(valid.observability.otlpEndpoint).toBeUndefined();
@@ -272,6 +288,28 @@ describe("packages/config", () => {
     );
     const loaded = loadConfig({}, { yaml: neutralYaml });
     expect(loaded.systems[0]?.connection.publicKey).toBe("pk-123");
+  });
+
+  it.each([
+    "tlsCryptKey",
+    "TLS_CRYPT_KEY",
+    "headerProtectionKey",
+    "presharedKey",
+    "agentClientKey",
+    "openvpnCaKey",
+  ])("rejects a raw VPN secret under connection: %s", (key) => {
+    const yaml = `${BASE_YAML}
+  - code: vpn
+    name: VPN
+    type: vpn
+    connection:
+      endpoints:
+        gateway:
+          ${key}: fixture-value
+`;
+    expect(() => loadConfig({}, { yaml })).toThrow(
+      `systems.2.connection.endpoints.gateway.${key}: Raw secrets are forbidden`,
+    );
   });
 
   it("accepts client ids as forbiddenRoles.clients keys and keeps the raw secret check", () => {

@@ -53,7 +53,7 @@ kubectl -n dopusk exec deploy/dopusk-api -- dopusk admin reactivate <login>
 
 The setup wizard at `/admin/setup` (menu item **Initial setup**, admins only) walks through the first configuration in order: sign-in rule and default language, connection checks and the first snapshot, import, second admin and owners, and a summary of what is still open. Every action calls the same routes as the regular pages, so confirmations, audit events and notifications are the same.
 
-- **When it opens.** An admin who lands on a bare `/` while setup is not finished is taken to the wizard, at most once per browser session. Deep links such as `/?extend=<id>` are never redirected. **Not now** sets the same once-per-session mark and opens **My access**.
+- **When it opens.** An admin who lands on a bare `/` while setup is not finished is taken to the wizard, at most once per browser session. Reminder links open **My access** at `/access?extend=<id>`, including legacy links that redirect from `/?extend=<id>`. **Not now** sets the same once-per-session mark and opens **My access**.
 - **Menu counter.** Until setup is finished the menu item shows the number of open steps (0–3) among systems, import and people. Systems are done when every configured system has a successful check and a snapshot; import is done when the catalog has at least one active access item; people are done when there are two admins and every access item has an owner.
 - **Skipping.** **Continue** moves on whether a step is done or not; nothing is stored for a skipped step. Steps are addressed by `?step=` and can be revisited at any time.
 - **Checking systems.** **Check** on a system row runs the connection check and, if it succeeds, refreshes the snapshot. If the job is still queued with no attempts after a minute, the row says that no worker picked it up: check that the worker is running and has the connector secrets.
@@ -88,7 +88,8 @@ Open **Settings** (`/admin/settings`) to manage working rules stored in PostgreS
 | **Visibility** | Visibility of other people's access | `All employees` | `All employees`, `Owners and admins`, or `Admins only` (controls active access on person pages and holders in the catalog) |
 | **Visibility** | Request visibility | `All employees` | `All employees` or `Request participants and admins` (controls request progress, justification, decisions, and history; users always see their own) |
 | **Approval and justification** | Approvals for standard access | `1` approval (`Owner or admin`) | Who approves: `Owner or admin`, `Owner only`, or `Owner, then admin` (two steps) |
-| **Approval and justification** | Approvals for privileged access | `1` approval | `1` or `2 different people`; privileged access is always approved by an admin |
+| **Approval and justification** | Approvals for privileged access | `1` approval | `1` or `2 different people` for administrator approval |
+| **Approval and justification** | Automatic approval of owner requests | `Off` | Counts as the first approval when a system or access owner submits a new standard access request for someone else in an area they own |
 | **Approval and justification** | Required justification | `Always` | `Always` or `Privileged only` |
 | **Durations by class** | Standard class | `No expiry` | Default duration (or `No expiry`), maximum duration, reminder days (default `14, 7, 1`) |
 | **Durations by class** | Privileged class | `30` days (max `90` days) | Default duration, maximum duration, reminder days (default `14, 7, 1`) |
@@ -99,7 +100,11 @@ Open **Settings** (`/admin/settings`) to manage working rules stored in PostgreS
 | **Sign-in** | Email domains | none | Up to 50 domains; used by the mode `Invited people and email domains` |
 | **Language** | Default language | `Russian` | `Russian` or `English` (see [Default language](#default-language)) |
 
-For standard access in owner-or-admin mode, eligible owners and admins can approve. In owner-only and owner-then-admin modes, if no access-specific owner can approve the first step, it goes to eligible system owners, or to eligible admins if none are available. In owner-only mode, the second step goes to eligible admins if no owner remains eligible. The requester, recipient and previous approver cannot decide; two steps require two different people. Privileged access continues to require admins. If no eligible person remains, the item waits for an administrator to resolve the missing coverage.
+When either visibility setting is restricted, people see links to their own card, and admins see links to all cards. The request and its approval rows also link to the requester's and recipient's cards for someone who can decide a current step or has already decided a step manually. Automatic owner approval leaves the names subject to the standard link rules. Every signed-in person can open a card directly. Grants and history follow their respective visibility settings.
+
+For standard access in owner-or-admin mode, eligible owners and admins can approve. In owner-only and owner-then-admin modes, if no access-specific owner can approve the first step, it goes to eligible system owners, or to eligible admins if none are available. In owner-only mode, the second step goes to eligible admins if no owner remains eligible. Manual decisions exclude the requester, recipient and previous approver. Two steps require two different people. Administrators approve requests to grant or increase privileged access. An eligible third owner or an administrator can approve a downgrade or revocation that one owner requests for another owner, including for privileged access. If no eligible person remains, the item waits for an administrator to resolve the missing coverage.
+
+When automatic approval is on, a system owner can request any standard access in their system for another person, and an access owner can request the items they own for another person. The rule applies to each item in new requests submitted by signed-in users. The audit log records **Approved automatically: owner request**. A one-step item enters the provisioning queue, and a two-step item waits for another approver. The automatic decision counts as the first decision for cancellation, so the requester loses the ability to cancel that item or the whole request as soon as they submit it. Requests for the owner's own access and privileged items follow the regular rules.
 
 **System owners** are configured on each system's detail page (`/systems/:code`, linked from **Settings** and **Systems**). System owners are saved immediately, recorded in the audit log, and inherited by every access item in that system.
 
@@ -129,12 +134,42 @@ When creating (`/admin/catalog/new`) or editing (`/admin/catalog/:id`) a resourc
 - **Owners:** **System owners** are inherited automatically from the system; **Access-specific owners** can be added or removed per item. All owners are equal—any of them can approve requests or revoke grants for that item.
 - **Reconciliation mode:** `Off`, `Observe`, or `Enforce` (capped by the system ceiling and any global override).
 
+### Resource links
+
+The **Link** field in the resource properties controls the address on the resource card and on Home.
+
+- **Automatic** uses the address from the latest system snapshot. The form shows the source or explains why the address is missing. If several addresses are available, selecting one switches to **Custom link** and fills in the address. Save a new resource or a changed target object to see its automatic address.
+- **Custom link** uses an HTTP or HTTPS address you enter. The form still shows the automatic address or why it is missing. Anyone who can see the resource can see its link. Keep passwords, tokens, and other secrets out of the address, including its query parameters.
+- **Hide link** hides the address on the resource card and removes the resource from Home. Grants remain visible in **My access**.
+
 ### Groups, roles, and target objects
 
 - **Keycloak:** specify the **Group path** (e.g. `/dev-team/backend`) and select **Realm roles** and **Client roles** from the latest system snapshot (use **Refresh** if the snapshot is missing or stale). Roles on the connector's built-in or configured `forbiddenRoles` denylist are disabled.
   - If the group does not exist in Keycloak yet, saving creates an `apply_entitlement` job (`Applying` -> `Applied`) to create it and assign its roles.
   - Once a resource has active grants, its group path is locked, while roles can still be edited. Removing roles from a group with active members requires confirmation showing how many people are affected.
-- **GitLab:** specify the existing target (`group:<path>` or `project:<path>`) and **Access level** (`guest`, `reporter`, `developer`, `maintainer`, `owner`). GitLab catalog items follow the **one group — one level** rule: one group or project corresponds to one catalog item with a single fixed access level.
+  - To provide an automatic application link, open **Clients** in the Keycloak realm, select the client whose roles the group assigns, and set its **Home URL** under **Settings**. Use an absolute HTTP(S) URL such as `https://tools.example.com/dashboard`, or a path starting with `/` and an absolute **Root URL**. dopusk picks up changes on the next snapshot refresh. A group without direct client roles uses the nearest ancestor with client roles. If there are no client roles in the group or its ancestors, or the best candidates point to different addresses, set a link manually.
+- **GitLab:** specify the existing target (`group:<path>` or `project:<path>`) and **Access level** (`guest`, `reporter`, `developer`, `maintainer`, `owner`). One group or project corresponds to one catalog item. Set `externalRef.maxLevel` through the admin API to allow requests from the lowest supported level up to that maximum. Otherwise the catalog level is the only choice.
+- **PostgreSQL:** register an existing read-only group role from the system's `connection.roles` using the catalog API with `externalRef: { "object": "app_ro" }`. The worker provisions the personal role at the first grant if the account is missing. Keep `adoptExisting` off unless the installation has verified that each matching PostgreSQL login belongs to the corresponding person. See [Connecting a PostgreSQL target](INSTALL.md#connecting-a-postgresql-target).
+
+For PostgreSQL targets in `jit` mode, set a fixed duration in days. The first grant enables sign-in. Revoking the last direct membership in the access group list disables sign-in and terminates the open sessions. The account and its `accountRoles` authentication memberships persist for the next grant.
+
+### SSH access items
+
+Each `ssh-ca` system represents one trust zone. In **Catalog management**, create an item for each host group and local account you want people to request. Choose the SSH system and set the target object to the exact principal, such as `web-prod.deploy`. Use the same principal in the host's `AuthorizedPrincipalsFile` for the `deploy` account. Local accounts, host groups and `sudo` rules are managed through infrastructure configuration. See [SSH CA installation](INSTALL.md#connecting-an-ssh-certificate-authority).
+
+Set owners, approvals and grant duration on the catalog item as for other access. Use the privileged approval class for privileged accounts. `forbiddenLogins` defaults to `[root]`. Manual revocation and offboarding stop new issuance immediately. Already-issued certificates can be used until their own expiry.
+
+To investigate a sign-in, take the serial from the host authentication log and use [SSH certificate history](API.md#ssh-certificates). Filter by `serial`, system code or person ID. The record includes the CA and user key fingerprints, principals and validity window. Match the serial to the `ssh_certificate.issued` audit event for the grants used at issuance.
+
+### Coverage between access items
+
+GitLab group grants cover subgroups and projects at the inherited level. For systems with naming patterns, higher roles in the same group of names cover lower roles. An active grant on a retired access item can still provide coverage.
+
+On a supported system's detail page, open **Name-based hierarchy → Edit**. Add up to three naming patterns, using a built-in pattern or a custom one such as `{app}-{env}-{role}`. The first matching pattern applies. Use **Preview changes** to check recognized groups, skipped items and their reasons, added and removed links, and the number of people whose access would cover another item. **Save** is available after previewing the current draft. To turn off name matching, remove all patterns, preview the change, and save. Patterns are tied to the system code in the installation configuration.
+
+Open **Settings → Role levels → Edit** to change the shared role dictionary. Use one line per level, starting with the lowest, and separate equivalent names with commas. **Check impact** shows the change in links for each affected system before you save. Both editors require a fresh preview after editing or reloading a newer revision.
+
+The [administrative entitlement API](API.md#catalog) lists which items an access item includes, which include it, and which inferred links an admin removed. An admin can replace the name-based and manual links between items in the same system without access-level ladders. GitLab ancestry is read-only. Requests for covered access are allowed. A visible grant that covers the whole requested term requires justification, and GitLab requests must meet the inherited level. Other people's coverage markers follow the setting for viewing holders of the covering access item.
 
 ### Lifecycle: apply, retire, restore, delete
 
@@ -143,23 +178,99 @@ When creating (`/admin/catalog/new`) or editing (`/admin/catalog/:id`) a resourc
 - **Restore** clears `retired_at` so the resource can be requested again (cancelled items are not restored).
 - **Delete** permanently removes a resource only when it has no grants, no requests, no drift items, and no running apply job.
 
+## Link an external account by login
+
+1. Open **People**, select the person, and go to **Accounts** → **Link account**.
+2. Select the system and enter the full external login. Choose **Find account** and check the login and external ID. If the account is missing, refresh the system snapshot.
+3. Choose **Link account**. Retry the member import for the relevant access items. The drift report immediately attributes the account to the linked person.
+
+The action is available to administrators on another person's card. A login already linked to someone else must be unlinked first. Each person can have one account per system. To correct a manual link, use **Unlink account** next to it in **Accounts**. Existing grant records remain with their current holder. Manage target access through the usual grant actions. If the account has a matching email or identity subject, a later snapshot may link it automatically. Manual linking is unavailable for accounts in the configured sign-in system. Before switching `auth.identitySystem`, remove any manual links in the new system because its accounts will serve as sign-in identities. Both actions record the administrator in the audit log.
+
 ## Initial population by import
 
 Use **Import groups and memberships** (`/admin/catalog` -> **Import groups**, or `/admin/import`) to populate the catalog from an existing target system without modifying external systems:
 
 1. **Step 1 — Groups:** select a system and refresh the snapshot if needed. Review groups marked `New`, `Already in catalog`, or `Excluded` (groups carrying a `forbidden_role` are skipped automatically). Select groups and click **Import** to create catalog drafts (`isRequestable: false`, `reconcileMode: observe`).
-2. **Step 2 — Members:** review the grant preview for each imported resource (duration defaults to `No expiry` when the class or item is perpetual, otherwise the default duration) and inspect **Unlinked accounts** (accounts disabled in the source, missing an email, or holding a different GitLab access level than the catalog item cannot be imported automatically). Click **Import members** to create active grants with origin `imported`.
+2. **Step 2 — Members:** review the grant preview for each imported resource. Imported grants have no expiry when leads manage the item or when the catalog term is perpetual. Other grants use the default duration. Inspect **Unlinked accounts**. Accounts disabled in the source, missing a required email, or holding a GitLab access level outside the allowed range need review. Click **Import members** to create active grants with origin `imported`.
 3. **Step 3 — Summary:** review counts (`Drafts created`, `Groups skipped`, `Disappeared from snapshot`, `Grants created`, `Grants skipped`, `Unlinked accounts`) and optionally download the CSV report.
 
-For GitLab, configure an explicit `connection.scope.groups` or `connection.scope.projects` list before importing. Only the listed groups and projects are included; descendants are not discovered automatically. Each object has one catalog access level: the preview suggests the most frequent supported level among its direct members, and the administrator selects the level. An object without a supported member level needs an explicit selection. When `connection.scope.usernamePrefix` is set, only matching member logins are imported. Planner and Security Manager are not supported.
+For GitLab, configure at least one of `connection.scope.groups`, `connection.scope.projects`, or `connection.scope.groupTrees` before importing. A tree includes its root and all subgroups, including ones discovered on later snapshot refreshes. Set `connection.scope.treeProjects: true` to include the projects in a tree. You can also list individual projects in `connection.scope.projects`.
 
-Keep the GitLab system ceiling at `observe`: team leads can grant access within their groups and projects themselves, and dopusk reports those changes as discrepancies. Members whose level differs from the catalog item are not imported as grants and can appear as extra access during reconciliation.
+The preview shows groups and projects beneath their nearest visible ancestor. **Direct** counts direct members. The other columns describe eligible direct memberships: **Covered by parent** means an ancestor grants the same or a higher level, **Above parent** means the member has a higher level here, and **Only here** means the member has no matching ancestor membership. New objects marked **Recommended** are selected by default. You can change the selection before importing.
 
-Do not use **Accept** for extra GitLab access whose actual level differs from the catalog item. Accept creates a grant at the catalog level; **Grant again** or `enforce` can then lower the actual access level.
+The preview suggests the most frequent eligible level that adds access beyond an ancestor as the catalog default. Choose a level for every selected object without a suggestion before importing. When `connection.scope.usernamePrefix` is set, the suggestions, coverage counts, and import use only matching member logins. Planner and Security Manager are not supported.
+
+Member import skips accounts GitLab identifies as bots or internal users. They count toward **Grants skipped**. Reconciliation also skips their memberships.
+
+Import stores each GitLab member’s actual level on the grant when it is within the allowed range. Members outside the range can appear as extra access during reconciliation.
+
+**Accept** records extra GitLab access with its actual level when allowed by the catalog item. If the level is outside the allowed range, dopusk returns `level_not_allowed`.
+
+For PostgreSQL targets in `personal` mode, import uses the current `connection.roles` list and direct memberships from the latest snapshot. It skips `NOLOGIN` roles, protected accounts and the connector account. A linked PostgreSQL account can be imported without email. Accounts without a person link appear under **Unlinked accounts** with the existing missing-email reason. Import requires the existing link even when an account and a person share a login.
+
+The drift **Link to person** action requires an email match. To establish a PostgreSQL account link through the regular grant workflow, verify the existing role belongs to the intended person, enable `adoptExisting` for the target, and submit an approved access request for that person. The worker links the existing role during account provisioning. Refresh the snapshot and import the remaining memberships after the link exists. Import records access in dopusk. Memberships granted by someone outside dopusk retain their original grantor, who must remove them at the source when that access is revoked.
 
 After importing: open the drafts in **Catalog management**, assign owners and durations, enable **Can be requested in the catalog**, and observe drift in `observe` mode before enabling `enforce`.
 
 To open many imported items at once, use the **Not open for requests** filter in **Catalog management**, tick the rows (or the header checkbox for all of them) and click **Open for requests (N)**. The dialog names how many of the selected items have no owner, because requests for them go to admins. Each item is updated on its own: if one was changed meanwhile and its revision is stale, that row is reported and stays selected while the others are opened. The initial setup summary links to the same filtered list.
+
+## Tailscale and Headscale
+
+1. Add the target to dopusk and supply its worker credential. For Tailscale,
+   create a dedicated OAuth client with `policy_file` to update policy and
+   `users` to suspend users. Add `devices:core:read` and
+   `devices:posture_attributes`, the prerequisites for `policy_file`
+   listed in the [Tailscale scope reference](https://tailscale.com/docs/reference/trust-credentials).
+   For Headscale, use version 0.29.5 or later, set `policy.mode: database`,
+   and create a dedicated API key with an expiry using
+   `headscale apikeys create --expiration 90d`. The key has server-wide
+   admin privileges. See [installation and secret settings](INSTALL.md#connecting-tailscale-and-headscale).
+2. Declare each managed group in the HuJSON policy, for example
+   `"groups": {"group:staff": []}`. Reference `group:staff` in the
+   administrator-maintained `grants` or `acls`. Set
+   `connection.scope.groups: [staff]` and use
+   `externalRef: { object: "group:staff", level: "member" }` in the catalog.
+   The connector changes membership only in the listed groups. Use
+   `protectedAccounts` to protect service or emergency accounts from offboarding.
+3. Keep policy tests that verify intended reachability and deny unintended
+   access. If the control plane rejects a proposed change, inspect the
+   failed job and the policy tests, correct the policy or the requested
+   access, and retry. A rejected update leaves the previous policy in effect.
+4. In **Systems**, run **Test connection**, review warnings, and refresh the
+   snapshot. In **Import**, review groups and their direct members. Check
+   **Unlinked accounts** before importing members. Set
+   `connection.import.excludeAccounts` for addresses to skip. Tailscale uses
+   the normalized login address. Headscale also recognizes `<name>@` for a
+   local user. Automatic account derivation requires the person's email.
+
+### Policies owned by GitOps or Terraform
+
+Keep the system ceiling at `observe` and use the connector for snapshots,
+import, and drift review. Leave catalog items closed for requests and handle
+membership changes in the policy repository. The ceiling applies to
+reconciliation and expiry. Explicit grants, revokes, and account offboarding
+have their own paths.
+
+For Tailscale observation, give the OAuth client `policy_file:read`,
+`users:read`, `devices:core:read`, and `devices:posture_attributes:read`.
+**Test connection** reports the missing write permissions while reads remain
+available. When Tailscale
+marks the policy as externally managed, the connector refuses policy writes.
+Headscale file mode also blocks policy writes. Its API key retains full server
+privileges, including the ability to expire nodes and pre-auth keys.
+
+### Managing membership through the identity provider
+
+Use an existing identity-provider group as the dopusk access item when the
+identity provider should own membership. For Tailscale, enable
+[Google Workspace group sync](https://tailscale.com/docs/integrations/google-sync)
+or [Microsoft Entra ID SCIM](https://tailscale.com/docs/integrations/identity/entra/entra-id-scim)
+and reference the synced group in the tailnet policy. Membership changes take
+effect after synchronization. For Headscale, expose the group in the OIDC
+`groups` claim and list it in
+[`oidc.allowed_groups`](https://headscale.net/stable/ref/oidc/#authorize-users-with-filters).
+Headscale checks this filter at sign-in. For urgent revocation, expire existing
+nodes and pre-auth keys in Headscale.
 
 ## Onboarding and offboarding
 
@@ -180,22 +291,39 @@ Open a person's page (`/people/:id`) and click **Offboard person**:
 3. Track progress on `/people/:id?tab=offboarding`. If one target system is temporarily unavailable, the others still complete; click **Retry** on failed steps once the system recovers.
 4. For accidental offboarding, see [First administrator and emergency CLI](#first-administrator-and-emergency-cli).
 
+For PostgreSQL, offboarding keeps the role and its audit identity, switches it to `NOLOGIN`, and ends its sessions. To allow dopusk to disable an adopted role, a database administrator must give the connector `ADMIN OPTION` on that role.
+
+For Tailscale, offboarding suspends the user. For Headscale, it expires the
+user's personal nodes and pre-auth keys and keeps the user record. Manage
+tagged devices separately, and block sign-in in the identity provider to
+prevent a Headscale user from registering again. See the
+[mistaken offboarding runbook](runbooks/mistaken-offboarding.md) for recovery.
+
 ## Reconciliation and drift
 
-dopusk periodically refreshes snapshots from target systems (`snapshot.interval`, default `15m`) and runs reconciliation to compare target system memberships against active dopusk grants. Pairs with a grant in `pending` or `revoking` are excluded while in flight.
+dopusk periodically refreshes snapshots from target systems (`snapshot.interval`, default `15m`) and runs reconciliation to compare target system memberships against active dopusk grants. Pairs with a grant in `pending` or `revoking` are excluded while in flight. After a successful refresh, reconciliation also checks that each catalog group exists and compares direct realm and client roles for Keycloak groups. This check skips retired access items, items in `off`, and items with a queued apply or an apply that finished after the snapshot.
 
 ### Modes, system ceilings, and `DOPUSK_RECONCILE_CEILING`
+
+The catalog item's `managedBy` field identifies who manages access:
+
+- **dopusk manages (`dopusk`, default).** Reconciliation reports any difference between known membership and grant levels and includes new extra access in drift notifications. The item supports Off, Observe and Enforce.
+- **Leads manage (`leads`).** Use this mode for groups or projects where team leads grant access directly. The item supports Off and Observe. A lower level in the connector's rank order is drift. Higher levels and levels outside that order are ignored when comparing membership levels. Extra access remains visible in drift without sending a notification. Member import creates grants with no expiry.
+
+Set `managedBy` through the catalog API. When changing an item from Enforce to leads-managed access, send `managedBy: "leads"` and `reconcileMode: "observe"` or `"off"` in the same update. To list drift by mode, use `GET /api/drift?managedBy=leads` or `managedBy=dopusk`.
 
 Effective reconciliation mode for an access item is the lowest of three levels (`off < observe < enforce`):
 
 1. **Access item mode** (`reconcileMode` in **Catalog management**): `Off`, `Observe`, or `Enforce`.
-2. **System ceiling** (`systems[].reconcileCeiling` in installation configuration, default `observe`): caps every access item in that system. Keep GitLab at `observe` while groups contain members at other access levels than the catalog item (for example owners, maintainers, or guests skipped by import under the **one group — one level** rule), because those members have no grant and are reported as `extra` access.
+2. **System ceiling** (`systems[].reconcileCeiling` in installation configuration, default `observe`): caps every access item in that system. Keep dopusk-managed GitLab items in `observe` while reviewing members skipped by import. They have no grant and appear as `extra` access.
 3. **Global reconciliation override** (`DOPUSK_RECONCILE_CEILING` env var / `reconcileCeiling` in configuration): `observe` or `off` (cannot be `enforce`). Lowers every system to at most this mode without changing individual system or catalog settings. When active, dopusk displays a banner at the top of **Reconciliation**.
 
 > [!WARNING]
 > Before switching any group or system to `enforce`, keep it in `observe` first (at least 3 days for initial pilot groups) and resolve every open drift item. `enforce` has no safety brake: on the next reconciliation run it automatically removes extra access in target systems and re-grants missing access.
 
-When a grant expires, dopusk queues a revocation in the target system only in effective `enforce` mode. In `observe` and `off`, dopusk leaves the membership in place, closes the grant locally, and records the expiry in the audit log. In `observe`, any remaining membership appears as extra access on the next reconciliation. `Off` disables reconciliation for the access item.
+In effective `enforce`, dopusk recreates deleted Keycloak groups at their catalog paths, adds missing direct realm and client roles, and removes extra direct roles. Reconciliation restores active memberships after the next successful snapshot that contains the group. When applying the group settings fails permanently or exhausts retries, the drift item shows the reason and automatic retries pause until the observed details change. Before upgrading, set `DOPUSK_RECONCILE_CEILING=observe`, wait for a successful snapshot, and review the **Group settings** drift items before removing the override.
+
+When a grant expires, dopusk cancels unapplied level changes and records the expiry in the audit log. In effective `enforce`, dopusk queues a revocation in the target system. In `observe` and `off`, dopusk closes the grant locally and leaves removal of the external membership to the target system or its administrators. Any membership still present in the next snapshot appears as extra access in `observe`. `Off` disables reconciliation for the access item.
 
 ### Reviewing drift
 
@@ -204,11 +332,270 @@ Open **Reconciliation** (`/drift`) to inspect system summaries and open drift it
 - **Extra access (`extra`):** a user has membership in the target system with no active grant in dopusk.
   - **Accept** — keeps the access in the target system and creates an `imported` grant in dopusk with default duration. Unavailable if the account is unlinked (`Unlinked account`): click **Link to person** first (dopusk links only to a person with the exact same email).
   - **Enforce** — removes the membership in the target system (runs as a job and closes the drift item as `enforced`). Available manually even in `observe` mode.
-- **Missing access (`missing`):** dopusk has an active grant, but the user lacks that membership in the target system (in GitLab, this also covers `different level`, e.g. `level Maintainer → will be restored to Developer`).
-  - **Grant again** — enqueues `sync_grant` to restore the membership (or restore the catalog access level in GitLab, which may promote a lower level or downgrade a higher manual level). There is no **Accept** or **Revoke** in Reconciliation: if the access is no longer needed, revoke it from the person or access page.
+- **Missing access (`missing`):** dopusk has an active grant, but the user lacks that membership or has a level that differs under the item's management mode.
+  - **Grant again** — enqueues `sync_grant` to restore the membership (or restore the level recorded on the grant in GitLab, which may promote a lower level or downgrade a higher manual level). There is no **Accept** or **Revoke** in Reconciliation: if the access is no longer needed, revoke it from the person or access page.
+- **Group settings (`object`):** a group is missing or its direct roles differ from the catalog. Reconciliation records one item per catalog entry and closes it when a later snapshot matches. New items are counted in the drift notification. **Enforce** applies the catalog settings on supported systems. In Keycloak this can recreate a missing group and add or remove direct role assignments. A missing or forbidden catalog role is shown as an apply error.
 - **Not granted (`lastError`):** when re-granting fails permanently (or exhausts retries), the grant stays `active` and the drift item remains open with a reason such as `Not granted: group not found in the system` or `Not granted: no account in the system` and a **Retry** button. Automatic retries stop until the snapshot changes. Fix the resource in **Catalog management** or the user account in the target system, then click **Retry**.
 - **Own account:** drift items on your own account cannot be resolved by you (`another admin decides`).
 - **Protected accounts:** active dopusk administrators and accounts in `systems[].connection.protectedAccounts` are protected from account disabling and password emails. Ordinary group membership is still reconciled and may be changed. GitLab `root` and each connector's own service account remain protected from membership changes. Keycloak service-client permissions also protect users holding privileged roles and the configured accounts, and deny membership changes to privileged groups. Re-run `keycloak-setup` after role, group or administrator changes. Review reconciliation mode for groups needed to sign in to dopusk.
+
+For PostgreSQL, `protectedAccounts` prevents new grants and excludes the accounts from automatic reconciliation. A scheduled or manual revoke can still remove a membership that dopusk issued before an account became protected or privileged. List service roles in `protectedAccounts` before enabling enforcement. The snapshot reports direct memberships, including nested groups as direct members. The connector must be the sole grantor for memberships it manages. If another grantor's membership remains after a revoke, dopusk reports an error and a database administrator must remove the remaining grant at the source. Retire the access item and revoke its outstanding grants before removing its group from `connection.roles`.
+
+If a JIT revoke removes the final dopusk-issued membership and only outside memberships remain in `roles`, the grant stays in `revoking`. The error identifies the remaining roles and grantors. Remove those memberships in PostgreSQL, then retry with `POST /api/grants/:id/retry` to disable sign-in and end the sessions.
+
+If a JIT revoke reports a protection error or insufficient role administration after removing the final membership, a database administrator must set the account to `NOLOGIN` and terminate its sessions. Retry the revoke once both are done. The account can stay on the protected list.
+
+## Kubernetes access
+
+Each Kubernetes catalog item points to one namespace (`externalRef.object: ns:team-a`). `level` and optional `maxLevel` select from the system's ordered ClusterRoles. Kubernetes authenticates users through the same OIDC issuer that dopusk uses for sign-in. dopusk grants access by creating a RoleBinding to the mapped username. Follow [installation](INSTALL.md#connecting-a-kubernetes-cluster) for the ServiceAccount and admission policy.
+
+The cluster operator owns the order in `connection.levels`. Review the effective
+permissions, including aggregated rules, and ensure each higher ClusterRole
+contains the permissions of the lower roles. dopusk uses the order as declared.
+With the built-in ladder, cap ordinary requests at `maxLevel: edit` and put
+`admin` behind a catalog item with the privileged approval class.
+
+Configure the API server's `--authentication-config` with the issuer, audience and username mapping used by the cluster's login client. This example uses the stable configuration API in Kubernetes 1.34 and later.
+
+```yaml
+apiVersion: apiserver.config.k8s.io/v1
+kind: AuthenticationConfiguration
+jwt:
+  - issuer:
+      url: https://idp.example.com/realms/main
+      audiences: [kubernetes]
+    claimMappings:
+      username:
+        claim: sub
+        prefix: "oidc:"
+    userValidationRules:
+      - expression: '!user.username.startsWith("system:")'
+        message: Usernames with the system prefix are reserved
+```
+
+Use the configuration API version supported by your Kubernetes release. With OIDC flags, set `--oidc-username-claim` and `--oidc-username-prefix` explicitly. Keep `connection.subject.claim` and `connection.subject.prefix` identical to the cluster mapping. Prefer `sub`, which remains stable across email changes. For `email`, require `email_verified: true` in the authenticator and match the exact case of the dopusk address. A changed email maps to a different username. Use `kubectl auth whoami` as a pilot user and compare `Username` with the prefix and claim value before issuing access. See the [Kubernetes authentication reference](https://kubernetes.io/docs/reference/access-authn-authz/authentication/#openid-connect-tokens).
+
+A manual binding to a ClusterRole in the ladder can appear as extra access. If such a binding still grants access after a revoke, dopusk reports `unmanaged_access`. Have a cluster administrator remove the external binding at its source, then retry the revoke.
+
+### Access via identity provider groups
+
+You can keep RBAC under cluster administration by creating one IdP group per namespace and level and mapping an OIDC groups claim in the cluster. Create static RoleBindings with a `Group` subject matching the prefixed group name and the chosen ClusterRole. For example, bind `oidc:k8s-example-team-a-view` to `view` in `team-a`. Expose the corresponding IdP group as a regular dopusk catalog item through its existing connector. Reconciliation covers IdP group membership. Kubernetes can continue to accept older tokens carrying the group until those tokens expire.
+
+## Connecting a VPN gateway
+
+The worker connector and the standalone agent support WireGuard and AmneziaWG
+peer management. Configure the connector in application `config.yaml` on a
+deployment that manages the file directly. The release chart rejects
+`type: vpn` in `systems`.
+
+### Build `dopusk-vpn-agent` from a release checkout
+
+Build the gateway binary from the same release tag as the `dopusk` worker image so the worker's version check passes without a `vpn_agent_version_mismatch` warning.
+
+**Option A — build on the gateway (or on another host with the same OS and architecture):**
+
+```sh
+git clone --depth 1 --branch v2026.12.4 https://github.com/nottoad/dopusk.git
+cd dopusk
+bun install --frozen-lockfile
+bun run vpn-agent:build
+./apps/vpn-agent/dist/dopusk-vpn-agent --version
+```
+
+The build compiles the release tag (`2026.12.4`, without the leading `v`) into `./apps/vpn-agent/dist/dopusk-vpn-agent` with `--no-compile-autoload-dotenv --no-compile-autoload-bunfig`. If you built on a separate host with the same OS and architecture, copy `./apps/vpn-agent/dist/dopusk-vpn-agent` to the gateway before installing it, for example:
+
+```sh
+scp -o User=root ./apps/vpn-agent/dist/dopusk-vpn-agent vpn-eu.example.com:/tmp/dopusk-vpn-agent
+```
+
+**Option B — cross-compile on another host for a Linux gateway:**
+
+```sh
+git clone --depth 1 --branch v2026.12.4 https://github.com/nottoad/dopusk.git
+cd dopusk
+bun install --frozen-lockfile
+bun run vpn-agent:build -- --version 2026.12.4 --target bun-linux-x64 --outfile ./dist/dopusk-vpn-agent-2026.12.4-linux-x64
+```
+
+Because `vpn-agent:build` runs inside `apps/vpn-agent`, `--outfile ./dist/...` writes `./apps/vpn-agent/dist/dopusk-vpn-agent-2026.12.4-linux-x64`. Copy that binary to the gateway host before installing it, for example:
+
+```sh
+scp -o User=root ./apps/vpn-agent/dist/dopusk-vpn-agent-2026.12.4-linux-x64 vpn-eu.example.com:/tmp/dopusk-vpn-agent
+```
+
+### Generate pinned mTLS certificates
+
+Both sides pin self-signed ECDSA P-384 leaf certificates (`CA:FALSE`). Include a date in each certificate's `CN` so two certificates can coexist in a bundle during zero-downtime rotation, and set `subjectAltName` on the gateway certificate to the hostname or IP in `connection.agentUrl`:
+
+```sh
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:secp384r1 -nodes -days 365 \
+  -subj "/CN=vpn-eu-agent-2026-12" \
+  -addext "basicConstraints=critical,CA:FALSE" \
+  -addext "keyUsage=critical,digitalSignature" \
+  -addext "extendedKeyUsage=serverAuth" \
+  -addext "subjectAltName=DNS:vpn-eu.example.com" \
+  -keyout agent.key -out agent.crt
+
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:secp384r1 -nodes -days 365 \
+  -subj "/CN=dopusk-worker-2026-12" \
+  -addext "basicConstraints=critical,CA:FALSE" \
+  -addext "keyUsage=critical,digitalSignature" \
+  -addext "extendedKeyUsage=clientAuth" \
+  -keyout worker-client.key -out worker-client.crt
+```
+
+Keep `agent.key` on the gateway host only (`0600`, owned by `root`) and keep `worker-client.key` in the `worker` secret store only (`secrets.agentClientKeyEnv`).
+
+### Install the agent and systemd unit on the gateway
+
+1. Install the binary on the gateway host from the path produced above, and verify its compiled version:
+
+   ```sh
+   # If built directly on the gateway from the repository checkout:
+   install -m 0755 ./apps/vpn-agent/dist/dopusk-vpn-agent /usr/local/bin/dopusk-vpn-agent
+
+   # Or if built on another host (Option A or Option B) and copied to /tmp/dopusk-vpn-agent:
+   # install -m 0755 /tmp/dopusk-vpn-agent /usr/local/bin/dopusk-vpn-agent && rm -f /tmp/dopusk-vpn-agent
+
+   /usr/local/bin/dopusk-vpn-agent --version
+   ```
+
+2. Create the configuration and state directories and install the certificates. For this installation, keep `agent.key` at mode `0600` and `/var/lib/dopusk-vpn-agent` at mode `0700`, both owned by `root` (at runtime the agent requires the TLS key and state files to be owned by the service user with no group or world permissions, and the state directory to be owned by the service user and not writable by group or others):
+
+   ```sh
+   install -d -m 0755 /etc/dopusk-vpn-agent
+   install -d -m 0700 /var/lib/dopusk-vpn-agent
+   install -m 0644 agent.crt /etc/dopusk-vpn-agent/agent.crt
+   install -m 0600 agent.key /etc/dopusk-vpn-agent/agent.key
+   install -m 0644 worker-client.crt /etc/dopusk-vpn-agent/worker-clients.pem
+   ```
+
+3. Write `/etc/dopusk-vpn-agent/config.json` (start with `mode: "readOnly"` when adopting an existing gateway, then switch to `"enforce"` after import and zero-drift verification):
+
+   ```json
+   {
+     "listen": "198.51.100.10:7443",
+     "tls": {
+       "certFile": "/etc/dopusk-vpn-agent/agent.crt",
+       "keyFile": "/etc/dopusk-vpn-agent/agent.key"
+     },
+     "trustedClientsFile": "/etc/dopusk-vpn-agent/worker-clients.pem",
+     "stateFile": "/var/lib/dopusk-vpn-agent/state.json",
+     "endpoints": [
+       { "id": "wg", "protocol": "wireguard", "interface": "wg0", "mode": "readOnly" },
+       { "id": "awg", "protocol": "amneziawg", "interface": "awg0", "mode": "readOnly" }
+     ]
+   }
+   ```
+
+4. Install `/etc/systemd/system/dopusk-vpn-agent.service`:
+
+   ```ini
+   [Unit]
+   Description=dopusk VPN gateway agent
+   After=network-online.target
+   Wants=network-online.target
+
+   [Service]
+   Type=simple
+   WorkingDirectory=/var/lib/dopusk-vpn-agent
+   ExecStart=/usr/local/bin/dopusk-vpn-agent serve --config /etc/dopusk-vpn-agent/config.json
+   Restart=on-failure
+   RestartSec=5s
+   CapabilityBoundingSet=CAP_NET_ADMIN
+   AmbientCapabilities=CAP_NET_ADMIN
+   NoNewPrivileges=yes
+   ProtectSystem=strict
+   ReadWritePaths=/var/lib/dopusk-vpn-agent
+   ProtectHome=yes
+   PrivateTmp=yes
+   RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+
+   [Install]
+   WantedBy=multi-user.target
+   ```
+
+5. Add peer restoration to each managed `[Interface]` section (`wg-quick` / `awg-quick`) so the gateway restores peers from `state.json` on reboot without reaching `dopusk`:
+
+   ```ini
+   PostUp = /usr/local/bin/dopusk-vpn-agent restore %i
+   ```
+
+6. Allow TCP port `7443` in the host firewall only from the `dopusk` worker subnet, then start and inspect the service:
+
+   ```sh
+   systemctl daemon-reload
+   systemctl enable --now dopusk-vpn-agent
+   systemctl status dopusk-vpn-agent
+   /usr/local/bin/dopusk-vpn-agent status --json
+   ```
+
+### Configure the worker connector
+
+Configure one `systems[]` entry with `type: vpn` per gateway. Set
+`connection.agentUrl` to the agent's HTTPS origin and
+`connection.agentServerCertificates` to its PEM certificate or rotation bundle.
+Set `connection.agentClientCertificate` to the worker's public mTLS certificate
+and `secrets.agentClientKeyEnv` to the environment variable holding its private
+key. See the [VPN gateway agent ADR](adr/0011-vpn-agent-on-gateway.md).
+
+List the managed endpoint IDs under `connection.endpoints`. Each endpoint
+specifies `protocol: wireguard` or `protocol: amneziawg`. The catalog entry
+uses the endpoint ID as `externalRef.object`.
+
+For WireGuard or AmneziaWG profile delivery, set `addressPool` (an IPv4 CIDR
+reserved for client devices), `publicAddress` (the client-reachable host and
+port), and `routes` (the CIDRs to route through the tunnel) on the endpoint.
+The worker skips addresses assigned to unrevoked devices, including imports. Keep gateway
+and other reserved addresses outside the pool. Optionally set `dns` to a list
+of resolver IPs and `keepalive` to an interval in seconds. Enable `notify.email`
+with TLS or STARTTLS. Route `vpn.profile_failed` to the administrators' channel
+in `notify.routes` to receive alerts after a terminal issuance failure.
+
+### Configure Compose and run the first sync
+
+For Docker Compose installations, run all Compose steps from [`deploy/compose/minimal/`](../deploy/compose/minimal/) so `config.yaml`, `.env`, `compose.yaml` and `compose.vpn.yaml` stay in the same directory:
+
+1. Change into `deploy/compose/minimal` and create `config.yaml` from the VPN example:
+
+   ```sh
+   cd deploy/compose/minimal
+   install -m 644 config.vpn.example.yaml config.yaml
+   ```
+
+   Paste `agent.crt` into `agentServerCertificates` and `worker-client.crt` into `agentClientCertificate`, and set the endpoints, CIDRs and SMTP relay in `config.yaml`.
+2. In the same `deploy/compose/minimal` directory, copy `.env.example` to `.env` (`chmod 600 .env`) if you have not already done so, and add `DOPUSK_VPN_CLIENT_KEY` (the PEM from `worker-client.key` formatted as one double-quoted line with `\n` escapes), `DOPUSK_SMTP_USER` and `DOPUSK_SMTP_PASSWORD` to `.env`. The overlay `compose.vpn.yaml` passes these variables to `worker` alone; `api` and `migrate` receive no connector or SMTP secrets.
+3. Still in `deploy/compose/minimal`, validate and apply the stack:
+
+   ```sh
+   docker compose -f compose.yaml -f compose.vpn.yaml config -q
+   docker compose -f compose.yaml -f compose.vpn.yaml up -d
+   ```
+
+4. Verify the first sync:
+   - Confirm the installed binary version on the gateway matches the `worker` release using `/usr/local/bin/dopusk-vpn-agent --version`.
+   - Open **Systems** in the panel and run **Test connection** on the VPN system. Confirm status **Connected** and check the warnings list: no `vpn_agent_version_mismatch` or `vpn_endpoint_missing` warning should appear (a `vpn_endpoint_read_only` warning is expected while an endpoint is in `readOnly`).
+   - Run **Refresh snapshot** and wait for the snapshot timestamp to update; this loads each endpoint's server public key, listen port and AmneziaWG parameters.
+   - Import the endpoints into the catalog, switch each managed endpoint in `/etc/dopusk-vpn-agent/config.json` from `readOnly` to `enforce`, and restart the agent with `systemctl restart dopusk-vpn-agent`.
+   - Run **Test connection** again and wait for the result: confirm status **Connected** with no warnings (including no `vpn_endpoint_read_only`, `vpn_endpoint_missing`, `vpn_agent_version_mismatch` or `no_response`), then verify a pilot grant delivers a working `.conf` profile and QR code (and removes the peer on revoke).
+
+### Deliver VPN profiles
+
+The worker configures WireGuard and AmneziaWG peers and can send a profile
+and QR code to the holder's email address. The VPN devices API lists and
+revokes devices and accepts orders for another profile by email. In **My access**,
+a signed-in holder can use **VPN profile** to download a `.conf` file or show its
+QR code. The panel generates keys in the tab, claims the sealed remainder once
+with `Cache-Control: no-store`, and assembles the profile in the tab. Email
+delivery is available when the browser lacks ML-KEM-768. The worker queues a
+notice to the holder when it creates the device, deletes expired pickups, and
+revokes stale unclaimed devices. The agent requires `preservePublicKeys` in tunnel updates to retain any
+already installed peers for in-progress reservations.
+
+OpenVPN gateway support, `dopusk vpn-ca init`, and OpenVPN issuance remain planned.
+[VPN devices API](API.md#vpn-devices) ·
+[OpenVPN CA adoption](adr/0009-vpn-module.md#7-openvpn-pki-revocation-and-one-restart-migration)
+· [Profile delivery](adr/0009-vpn-module.md#5-profile-delivery-by-email-and-browser-download)
 
 ## Rotating connector secrets
 
@@ -237,6 +624,15 @@ Follow the service client setup in [ADR-0002](adr/0002-keycloak-service-client.m
 
 > [!NOTE]
 > Rotating the OIDC sign-in client secret (`DOPUSK_OIDC_CLIENT_SECRET`) or session secret (`DOPUSK_AUTH_SECRET`) affects `api`, not `worker`: update the Secret and restart `api`.
+
+### SSH CA key rotation
+
+1. Generate a fresh Ed25519 CA key pair for the zone. Store the private key in the installation's secret store.
+2. Add the new public key to `additionalTrustedKeys` and deploy both public keys to the zone's `TrustedUserCAKeys` file. Validate and reload each host's `sshd` before switching the signer.
+3. Promote the new key to `caPublicKey` and move the old one into `additionalTrustedKeys`. Supply the new private key to the worker through `caPrivateKeyEnv` and redeploy dopusk. Run **Test connection** for the SSH system and confirm a newly issued certificate shows the new CA fingerprint with `ssh-keygen -L`.
+4. After the last certificate signed by the old key expires, remove the old public key from both host trust and `additionalTrustedKeys`. If you cannot determine the last expiry, wait 24 hours after the last signature under the old key, the maximum certificate lifetime.
+
+For suspected compromise, remove trust immediately using the [credential compromise runbook](runbooks/credential-compromise.md#compromised-ssh-certificate-authority).
 
 ## Metrics report and editing people via API
 
@@ -270,3 +666,13 @@ curl -fsS -X PATCH -b cookies.txt \
 An installation **must** run automated **daily PostgreSQL backups** and complete **at least one verified restore test** before production or pilot rollout.
 
 When restoring from a backup, follow the safe restore procedure in [INSTALL.md](INSTALL.md#operations): set `DOPUSK_RECONCILE_CEILING=observe` and `worker.replicas: 0`, inspect queued `outbox_task` jobs and expired grants while only `api` is running, then start `worker`, review drift, and remove the override only after drift is resolved.
+
+## Verifying the audit log
+
+Run the check with the same configuration and schema-owner database credentials as `dopusk migrate`. Migration `007_audit_hash_chain` must already be applied.
+
+```sh
+dopusk audit verify
+```
+
+Verification reads a consistent snapshot of the audit log and its saved chain head. It exits with code 0 when the chain is intact. On a break it prints an `audit_event` ID to stderr and exits with code 1. For a single missing event, it reports the missing ID. Compare the reported ID against structured audit logs and backups. Someone who can rewrite both the journal and its saved head can replace the chain, so retain the external logs and backups.

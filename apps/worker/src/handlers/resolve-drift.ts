@@ -13,11 +13,13 @@ import {
   AUDIT_OBJECT_TYPE,
   audit,
   flushTransactionAuditLogs,
+  getConnectorSchema,
   isProtectedAccount,
   normalizeProtectedAccounts,
   type OutboxFailureInfo,
   type OutboxRegistry,
   resolveEffectiveReconcileMode,
+  snapshotGroupEnforceBlock,
   TaskError,
   type WorkerLogger,
 } from "@dopusk/core";
@@ -168,7 +170,15 @@ export function registerResolveDriftHandler(
             systemCeiling,
             globalCeiling: deps.config.reconcileCeiling,
           });
-          if (effective.mode !== "enforce") {
+          const reason =
+            effective.reason ??
+            (await snapshotGroupEnforceBlock(
+              trx,
+              systemConfig && getConnectorSchema(systemConfig.type, systemConfig.connection),
+              entitlement.system_id,
+              entitlement.external_ref,
+            ));
+          if (reason) {
             await audit(
               trx,
               SYSTEM_ACTOR,
@@ -178,7 +188,7 @@ export function registerResolveDriftHandler(
                 objectId: Number(drift.id),
                 details: {
                   mode: "automatic",
-                  skipReason: effective.reason,
+                  skipReason: reason,
                   operation: "resolve_drift",
                   taskId: Number(task.id),
                   entitlementId: Number(entitlement.id),
@@ -188,7 +198,7 @@ export function registerResolveDriftHandler(
                   systemCode: entitlement.system_code,
                   systemName: entitlement.system_name,
                   systemCeiling,
-                  effectiveMode: effective.mode,
+                  effectiveMode: effective.mode === "enforce" ? "observe" : effective.mode,
                   ...(deps.config.reconcileCeiling !== undefined
                     ? { globalCeiling: deps.config.reconcileCeiling }
                     : {}),
@@ -196,7 +206,7 @@ export function registerResolveDriftHandler(
               },
               { clock: ctx.clock, secretValues },
             );
-            return { status: "skipped", result: "noop" as const, reason: effective.reason };
+            return { status: "skipped", result: "noop" as const, reason };
           }
         }
 

@@ -1,11 +1,10 @@
 import { type AppConfig, redactSecrets, scheduleIntervalToCron } from "@dopusk/config";
-import { GitLabSecretRejectedError } from "@dopusk/connector-gitlab";
-import { KeycloakSecretRejectedError } from "@dopusk/connector-keycloak";
-import type {
-  ConnectionCheck,
-  Connector,
-  ExternalMember,
-  ExternalObject,
+import {
+  type ConnectionCheck,
+  type Connector,
+  ConnectorSecretRejectedError,
+  type ExternalMember,
+  type ExternalObject,
 } from "@dopusk/connector-kit";
 import {
   applySystemSnapshot,
@@ -58,17 +57,15 @@ export function registerSnapshotHandlers(
         checkResult.version !== undefined
           ? redactSecrets(checkResult.version, secretValues)
           : undefined;
-      if (checkResult.error && checkResult.credentialsRejected) {
-        await deps.onSecretRejected?.(
-          systemCode,
-          new KeycloakSecretRejectedError("Connector rejected credentials during connection check"),
-        );
-      } else if (
+      if (
+        (checkResult.error && checkResult.credentialsRejected) ||
         checkResult.missingPermissions.some((permission) => permission === "authentication")
       ) {
         await deps.onSecretRejected?.(
           systemCode,
-          new GitLabSecretRejectedError("Connector rejected credentials during connection check"),
+          new ConnectorSecretRejectedError(
+            "Connector rejected credentials during connection check",
+          ),
         );
       }
 

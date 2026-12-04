@@ -76,10 +76,13 @@ function parseAccountSnapshot(
   const login = nonEmptyString(attrs.login) ?? nonEmptyString(obj.name);
   const rawEmail = normalizedEmail(attrs.email);
   // Sign-in system accounts may link by email only when the IdP marks the address verified.
-  const email = isIdentitySystem && attrs.emailVerified !== true ? null : rawEmail;
-  const sub = isIdentitySystem
-    ? obj.externalId
-    : (nonEmptyString(attrs.externUid) ?? nonEmptyString(attrs.sub));
+  const external = attrs.external === true;
+  const email = external || (isIdentitySystem && attrs.emailVerified !== true) ? null : rawEmail;
+  const sub = external
+    ? null
+    : isIdentitySystem
+      ? obj.externalId
+      : (nonEmptyString(attrs.externUid) ?? nonEmptyString(attrs.sub));
   const title = isIdentitySystem ? nonEmptyString(attrs.title) : null;
   const team = isIdentitySystem ? nonEmptyString(obj.attrs.team) : null;
 
@@ -265,6 +268,7 @@ async function reconcileSnapshotAccounts(
     .selectFrom("external_account")
     .select(["id", "external_id", "login", "person_id"])
     .where("system_id", "=", systemId)
+    .orderBy("id")
     .forUpdate()
     .execute();
 

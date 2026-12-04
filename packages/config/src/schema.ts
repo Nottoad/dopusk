@@ -168,6 +168,14 @@ const SECRET_SINGLE_WORDS = new Set([
 ]);
 
 const SECRET_KEY_PREFIXES = new Set(["api", "private", "access", "signing", "encryption"]);
+const SECRET_KEY_NAMES = new Set([
+  "agentclientkey",
+  "headerprotectionkey",
+  "openvpncakey",
+  "openvpntlscryptkey",
+  "presharedkey",
+  "tlscryptkey",
+]);
 
 export function splitKeyWords(key: string): string[] {
   return key
@@ -187,6 +195,9 @@ export function isSecretKeyName(key: string): boolean {
   const prevWord = words[words.length - 2];
   if (lastWord === "env" || (prevWord === "expires" && lastWord === "at")) {
     return false;
+  }
+  if (SECRET_KEY_NAMES.has(words.join(""))) {
+    return true;
   }
   for (let i = 0; i < words.length; i += 1) {
     const word = words[i] ?? "";
@@ -418,10 +429,19 @@ export const rawConfigSchema = z
     auth: z
       .object({
         issuer: httpBaseUrlSchema,
+        providerId: z
+          .string()
+          .regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/)
+          .default("keycloak"),
         clientId: z.string().trim().min(1, "OIDC clientId is required"),
         clientSecretEnv: envVarNameSchema.default(`${ENV_PREFIX}OIDC_CLIENT_SECRET`),
         sessionSecretEnv: envVarNameSchema.default(`${ENV_PREFIX}AUTH_SECRET`),
         identitySystem: z.string().trim().min(1, "auth.identitySystem is required"),
+        hostedDomain: z
+          .hostname()
+          .transform((domain) => domain.toLowerCase())
+          .optional(),
+        scopes: z.array(z.string().regex(/^\S+$/)).min(1).default(["openid", "profile", "email"]),
         sessionLifetime: durationMsSchema.default(DEFAULT_SESSION_LIFETIME_MS),
       })
       .strict(),
@@ -464,6 +484,7 @@ export const rawConfigSchema = z
         metricsPort: DEFAULT_METRICS_PORT,
       }),
     notify: notifyConfigSchema,
+    telemetry: z.strictObject({ enabled: z.boolean().default(true) }).prefault({}),
     bootstrapAdmin: z.email({ message: "Expected a valid email address" }).optional(),
     reconcileCeiling: z.enum(RECONCILE_OVERRIDES).optional(),
     clockFile: z.string().trim().min(1).optional(),

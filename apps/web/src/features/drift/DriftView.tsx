@@ -10,6 +10,7 @@ import {
   Banner,
   Button,
   EmptyState,
+  FilterSelect,
   PageHead,
   Panel,
   PanelBody,
@@ -119,9 +120,10 @@ export function DriftView({ filters, onFiltersChange }: DriftViewProps) {
       open: true,
       system: filters.system || undefined,
       kind: filters.kind || undefined,
+      managedBy: filters.managedBy,
       entitlement: filters.entitlement,
     }),
-    [filters.entitlement, filters.kind, filters.system],
+    [filters.entitlement, filters.kind, filters.managedBy, filters.system],
   );
 
   const closedApiQuery: DriftListQuery = useMemo(
@@ -129,9 +131,10 @@ export function DriftView({ filters, onFiltersChange }: DriftViewProps) {
       open: false,
       system: filters.system || undefined,
       kind: filters.kind || undefined,
+      managedBy: filters.managedBy,
       entitlement: filters.entitlement,
     }),
-    [filters.entitlement, filters.kind, filters.system],
+    [filters.entitlement, filters.kind, filters.managedBy, filters.system],
   );
 
   const runsApiQuery: ReconcileRunsQuery = useMemo(
@@ -264,7 +267,9 @@ export function DriftView({ filters, onFiltersChange }: DriftViewProps) {
       toast.showSuccess(
         item.kind === "extra"
           ? t("drift.enforceExtra.toast", { resource: item.entitlement.name })
-          : t("drift.enforceMissing.toast", { resource: item.entitlement.name }),
+          : item.kind === "object"
+            ? t("drift.enforceObject.toast", { resource: item.entitlement.name })
+            : t("drift.enforceMissing.toast", { resource: item.entitlement.name }),
       );
     }
     void queryClient.invalidateQueries({ queryKey: driftKeys.all });
@@ -361,6 +366,7 @@ export function DriftView({ filters, onFiltersChange }: DriftViewProps) {
 
   const extraOpenCount = openUnfilteredItems.filter((i) => i.kind === "extra").length;
   const missingOpenCount = openUnfilteredItems.filter((i) => i.kind === "missing").length;
+  const objectOpenCount = openUnfilteredItems.filter((i) => i.kind === "object").length;
 
   const showSummaryFigure =
     !summaryQuery.isLoading &&
@@ -370,7 +376,7 @@ export function DriftView({ filters, onFiltersChange }: DriftViewProps) {
 
   const hasActiveFilters = Boolean(
     filters.system ||
-      (filters.tab !== "runs" && filters.kind) ||
+      (filters.tab !== "runs" && (filters.kind || filters.managedBy)) ||
       filters.entitlement ||
       normalizedQuery.length > 0,
   );
@@ -487,12 +493,27 @@ export function DriftView({ filters, onFiltersChange }: DriftViewProps) {
                   figure: totalOpenCount,
                   unit: t("drift.summary.unit"),
                   tone: "warn",
-                  segments: openUnfilteredQuery.data?.nextCursor
-                    ? undefined
-                    : [
-                        { tone: "warn", value: extraOpenCount, label: t("drift.summary.extra") },
-                        { tone: "err", value: missingOpenCount, label: t("drift.summary.missing") },
-                      ],
+                  segments:
+                    !openUnfilteredQuery.data?.nextCursor &&
+                    extraOpenCount + missingOpenCount + objectOpenCount > 0
+                      ? [
+                          { tone: "warn", value: extraOpenCount, label: t("drift.summary.extra") },
+                          {
+                            tone: "err",
+                            value: missingOpenCount,
+                            label: t("drift.summary.missing"),
+                          },
+                          ...(objectOpenCount > 0
+                            ? [
+                                {
+                                  tone: "now" as const,
+                                  value: objectOpenCount,
+                                  label: t("drift.summary.object"),
+                                },
+                              ]
+                            : []),
+                        ]
+                      : undefined,
                 }
               : { state: "unavailable", label: summaryLabel }
         }
@@ -505,6 +526,7 @@ export function DriftView({ filters, onFiltersChange }: DriftViewProps) {
                 ...filters,
                 tab: nextTab,
                 kind: nextTab === "runs" ? undefined : filters.kind,
+                managedBy: nextTab === "runs" ? undefined : filters.managedBy,
               })
             }
             items={[
@@ -587,6 +609,22 @@ export function DriftView({ filters, onFiltersChange }: DriftViewProps) {
                 { value: "all", label: t("drift.filterAllKinds") },
                 { value: "extra", label: t("drift.filterExtra") },
                 { value: "missing", label: t("drift.filterMissing") },
+                { value: "object", label: t("drift.filterObject") },
+              ]}
+            />
+          ) : null}
+
+          {filters.tab !== "runs" ? (
+            <FilterSelect
+              ariaLabel={t("common.managedBy")}
+              value={filters.managedBy ?? ""}
+              onValueChange={(managedBy) =>
+                onFiltersChange({ ...filters, managedBy: managedBy || undefined })
+              }
+              options={[
+                { value: "", label: t("drift.filterAllManagement") },
+                { value: "dopusk", label: t("common.managedBy.dopusk") },
+                { value: "leads", label: t("common.managedBy.leads") },
               ]}
             />
           ) : null}
@@ -643,7 +681,9 @@ export function DriftView({ filters, onFiltersChange }: DriftViewProps) {
                 localErrors={localErrors}
                 groupByKind={!filters.kind}
                 onAccept={(item) => setAcceptTarget(item)}
-                onEnforce={(item) => setEnforceTarget(item)}
+                onEnforce={(item) =>
+                  setEnforceTarget({ ...item, lastError: localErrors[item.id] ?? item.lastError })
+                }
                 onLink={(item) => setLinkTarget(item)}
               />
             )

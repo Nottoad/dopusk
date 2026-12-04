@@ -20,8 +20,10 @@ English · [Русский](ru/README.md)
 |---|---|
 | [ADMIN.md](ADMIN.md) | Roles and access control, initial setup wizard, registration modes, admin settings, catalog management, import, onboarding, offboarding, reconciliation and drift, rotating connector secrets, and backups |
 | [ADOPTION.md](ADOPTION.md) | Infrastructure-as-code boundary (Terraform `removed` blocks) and `import` → `observe` → `enforce` rollout |
-| [INSTALL.md](INSTALL.md) | Kubernetes installation, Helm chart values, PostgreSQL, Keycloak and GitLab prerequisites, secrets, email and channel notifications, connector verification (`verify:connectors`), and emergency CLI |
-| [runbooks/](runbooks/README.md) | Operational incident, recovery, and security runbooks (outages, database restore, realm change, mistaken offboarding, admin role change, credential compromise, queue backlog, `enforce` catalog mistake, no admins left, missing emails) |
+| [INSTALL.md](INSTALL.md) | Helm and Compose installation, connector setup, secrets, notifications, usage statistics, connector verification, and emergency CLI |
+| [MCP.md](MCP.md) | MCP transports, delegated credentials, available tools, and audit attribution |
+| [TELEMETRY.md](TELEMETRY.md) | Anonymous usage reporting, report fields, preview, and opt-out |
+| [Runbooks](runbooks/README.md) | Procedures for incidents, database restore, connector credential and SSH CA compromise, and service recovery |
 | [Local stand](../deploy/compose/README.md) | Docker Compose stand for local testing, test accounts, Mailpit, and clock shifts; single-host [minimal compose](../deploy/compose/minimal/README.md) and [full demo stack](../deploy/compose/full/README.md) |
 
 ---
@@ -31,7 +33,7 @@ English · [Русский](ru/README.md)
 | Document | Covers |
 |---|---|
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Processes, trust boundaries, package layering, data model, state machines, reliability guarantees, connectors, sizing defaults, and residual risks |
-| [adr/](adr/) | Architecture decision records: [ADR-0001](adr/0001-better-auth-and-pg-boss.md) (`better-auth` and `pg-boss` transactional outbox), [ADR-0002](adr/0002-keycloak-service-client.md) (Keycloak FGAP v2 service client), [ADR-0003](adr/0003-gitlab-admin-token.md) (GitLab admin token policy and scope guards), [ADR-0009](adr/0009-vpn-module.md) (VPN module: gateway agent, mTLS transport, email profile delivery, and OpenVPN/WireGuard/AmneziaWG adoption) |
+| [adr/](adr/) | [Auth and transactional outbox](adr/0001-better-auth-and-pg-boss.md), [Keycloak service client](adr/0002-keycloak-service-client.md), [GitLab admin token](adr/0003-gitlab-admin-token.md), [PostgreSQL targets](adr/0004-database-access.md), [Google Workspace](adr/0005-google-workspace-service-account.md), [GitHub App](adr/0006-github-app.md), [Kubernetes RBAC](adr/0007-kubernetes-rbac.md), [SSH CA](adr/0008-ssh-certificate-authority.md), [VPN module and profile delivery](adr/0009-vpn-module.md), [Tailscale and Headscale](adr/0010-tailscale-connector.md), [VPN gateway agent](adr/0011-vpn-agent-on-gateway.md) |
 | [API.md](API.md) | Canonical HTTP route table, access rules, cross-origin guard, and error envelope |
 | [STACK.md](STACK.md) | Pinned runtime, database, and library versions and one-job–one-library rules |
 | [TESTING.md](TESTING.md) | Canonical "Tests — minimum" policy, test levels, local check commands, and non-goals |

@@ -19,6 +19,27 @@ const SAMPLE_EXPIRES = "2027-02-25T00:00:00.000Z";
 function makeSampleEvents(): NotifyEventInput[] {
   return [
     {
+      event: "vpn.device_created",
+      dedupeKey: "evt-vpn-device",
+      payload: {
+        grantId: "301",
+        deviceId: "302",
+        deviceName: "Browser device",
+        resource: "Example VPN",
+        occurredAt: SAMPLE_DATE,
+      },
+    },
+    {
+      event: "vpn.profile_failed",
+      dedupeKey: "evt-vpn-profile",
+      payload: {
+        entitlementId: "301",
+        resource: "Example VPN",
+        occurredAt: SAMPLE_DATE,
+        reasonCode: "smtp_rejected",
+      },
+    },
+    {
       event: "request.awaiting_approval",
       dedupeKey: "evt-1",
       payload: {
@@ -59,6 +80,15 @@ function makeSampleEvents(): NotifyEventInput[] {
         resource: "Grafana Editor",
         recipientName: "Elena Sokolova",
         expiresAt: null,
+      },
+    },
+    {
+      event: "grant.level_change_failed",
+      dedupeKey: "evt-level-change-failed",
+      payload: {
+        requestId: "214",
+        resource: "Grafana Editor",
+        reasonCode: "group_missing",
       },
     },
     {
@@ -343,6 +373,15 @@ function makeSampleEvents(): NotifyEventInput[] {
       },
     },
     {
+      event: "item.cancelled_grant_revoked",
+      dedupeKey: "evt-grant-change-cancelled",
+      payload: {
+        requestId: "214",
+        resource: "Grafana Editor",
+        cancelledAt: SAMPLE_DATE,
+      },
+    },
+    {
       event: "request.submitted",
       dedupeKey: "evt-33",
       payload: {
@@ -356,6 +395,33 @@ function makeSampleEvents(): NotifyEventInput[] {
 }
 
 describe("@dopusk/notify templates and adapters", () => {
+  it("renders object drift counts and defaults older queued notifications to zero", () => {
+    const payload = {
+      systemName: "Example System",
+      detectedAt: SAMPLE_DATE,
+      extraCount: 2,
+      missingCount: 1,
+    };
+    for (const locale of ["en", "ru"] as const) {
+      const input = {
+        event: "drift.detected",
+        channel: "access-ops",
+        baseUrl: "https://dopusk.example.com",
+        locale,
+        occurredAt: new Date(SAMPLE_DATE),
+      };
+      const count = 53;
+      const rendered = renderNotification({
+        ...input,
+        payload: { ...payload, objectCount: count },
+      });
+      const legacy = renderNotification({ ...input, payload });
+      const zero = renderNotification({ ...input, payload: { ...payload, objectCount: 0 } });
+      expect(rendered.body).toContain(String(count));
+      expect(legacy.body).toBe(zero.body);
+    }
+  });
+
   it("renders all notification events in RU and EN per WRITING.md with UI links and translated reasons", () => {
     const samples = makeSampleEvents();
     expect(samples.map((s) => s.event).sort()).toEqual([...NOTIFICATION_EVENTS].sort());
@@ -377,6 +443,14 @@ describe("@dopusk/notify templates and adapters", () => {
         expect(rendered.body.length).toBeGreaterThan(0);
         expect(rendered.body).not.toContain("..");
         expect(rendered.link).toStartWith("https://dopusk.example.com/");
+        if (sample.event === "grant.active" || sample.event === "grant.revoked") {
+          expect(rendered.link).toBe("https://dopusk.example.com/access");
+        }
+        if (sample.event === "grant.expiry_reminder") {
+          expect(rendered.link).toBe(
+            `https://dopusk.example.com/access?extend=${sample.payload.grantId}`,
+          );
+        }
         expect(rendered.message).toBe(
           `${rendered.title}\n${rendered.body}\n${rendered.linkLabel}: ${rendered.link}`,
         );
@@ -893,9 +967,9 @@ notify:
         return out;
       });
 
-      // request.submitted goes by email only, so it has no channel row.
+      const emailOnly = new Set(["request.submitted", "vpn.device_created"]);
       for (const item of results) {
-        expect(item.res.status).toBe(item.event === "request.submitted" ? "unrouted" : "enqueued");
+        expect(item.res.status).toBe(emailOnly.has(item.event) ? "unrouted" : "enqueued");
       }
 
       const persisted = await tdb.appDb
@@ -903,7 +977,7 @@ notify:
         .select("event")
         .where("dedupe_key", "like", "all-events-%")
         .execute();
-      expect(persisted.length).toBe(NOTIFICATION_EVENTS.length - 1);
+      expect(persisted.length).toBe(NOTIFICATION_EVENTS.length - emailOnly.size);
     } finally {
       await apiBoss.stop();
     }

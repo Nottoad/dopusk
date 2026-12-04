@@ -1,11 +1,8 @@
 import { type AppConfig, getEffectiveSystemCeiling, systemClock } from "@dopusk/config";
 import {
-  DEFAULT_GITLAB_PROTECTED_ACCOUNTS,
-  GITLAB_CONNECTOR_TYPE,
-} from "@dopusk/connector-gitlab/schema";
-import {
   type Clock,
   createOutbox,
+  getConnectorSchema,
   isUserBanned,
   type OutboxHandlerContext,
   type OutboxRegistry,
@@ -29,13 +26,16 @@ export interface ReconcileHandlerDeps {
   logger?: WorkerLogger;
 }
 
-function isSnapshotTokenAccount(attrs: Json | null | undefined): boolean {
+function isSnapshotAccountFlag(
+  attrs: Json | null | undefined,
+  flag: "bot" | "tokenAccount",
+): boolean {
   return (
     attrs !== null &&
     attrs !== undefined &&
     typeof attrs === "object" &&
     !Array.isArray(attrs) &&
-    attrs.tokenAccount === true
+    attrs[flag] === true
   );
 }
 
@@ -56,6 +56,7 @@ export interface DefaultProtectedAccounts {
   readonly adminPersonIds: ReadonlySet<string>;
   readonly adminEmails: ReadonlySet<string>;
   readonly tokenAccountExternalIds: ReadonlySet<string>;
+  readonly botAccountExternalIds: ReadonlySet<string>;
 }
 
 export async function loadDefaultProtectedAccounts(
@@ -135,8 +136,12 @@ export async function loadDefaultProtectedAccounts(
   }
 
   const tokenAccountExternalIds = new Set<string>();
+  const botAccountExternalIds = new Set<string>();
   for (const row of snapshotAccountRows) {
-    if (!isSnapshotTokenAccount(row.attrs)) {
+    if (isSnapshotAccountFlag(row.attrs, "bot")) {
+      botAccountExternalIds.add(row.external_id);
+    }
+    if (!isSnapshotAccountFlag(row.attrs, "tokenAccount")) {
       continue;
     }
     tokenAccountExternalIds.add(row.external_id);
@@ -159,6 +164,7 @@ export async function loadDefaultProtectedAccounts(
     adminPersonIds,
     adminEmails,
     tokenAccountExternalIds,
+    botAccountExternalIds,
   };
 }
 
@@ -179,7 +185,11 @@ export function withReconcileAfterSnapshot(
     outboxConfig: deps.config.outbox,
   });
 
-  const reconcile = async (ctx: OutboxHandlerContext, systemId: string): Promise<void> => {
+  const reconcile = async (
+    ctx: OutboxHandlerContext,
+    systemId: string,
+    snapshotAt?: Date,
+  ): Promise<void> => {
     const system = await ctx.db
       .selectFrom("target_system")
       .select(["code"])
@@ -191,9 +201,11 @@ export function withReconcileAfterSnapshot(
     }
 
     const defaults = await loadDefaultProtectedAccounts(ctx.db, deps.config, systemId, ctx.clock);
+    const schema = getConnectorSchema(systemConfig.type, systemConfig.connection);
     const membershipProtectedAccounts = [
       ...defaults.tokenAccountExternalIds,
-      ...(systemConfig.type === GITLAB_CONNECTOR_TYPE ? DEFAULT_GITLAB_PROTECTED_ACCOUNTS : []),
+      ...defaults.botAccountExternalIds,
+      ...(schema?.membershipProtectedAccounts ?? []),
     ];
 
     const result = await runSystemReconcile(ctx.db, systemId, {
@@ -202,6 +214,9 @@ export function withReconcileAfterSnapshot(
         systemConfig.reconcileCeiling,
         deps.config.reconcileCeiling,
       ),
+      accountDirectory: schema?.accountDirectory,
+      schema,
+      snapshotAt,
       membershipProtectedAccounts,
       outbox,
       notify: (trx, event) => notifier.notify(trx, event),
@@ -222,7 +237,14 @@ export function withReconcileAfterSnapshot(
             execute: async (row, ctx): Promise<JsonValue | undefined> => {
               const result = await snapshot.execute(row, ctx);
               if (row.system_id !== null) {
-                await reconcile(ctx, row.system_id);
+                const timestamp =
+                  result === undefined ? undefined : readSnapshotStringAttr(result, "snapshotAt");
+                const snapshotAt = timestamp === undefined ? undefined : new Date(timestamp);
+                await reconcile(
+                  ctx,
+                  row.system_id,
+                  snapshotAt && !Number.isNaN(snapshotAt.getTime()) ? snapshotAt : undefined,
+                );
               }
               return result === undefined ? undefined : result;
             },

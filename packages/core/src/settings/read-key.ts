@@ -1,4 +1,9 @@
-import { type AdminSettings, localeSchema, registrationSettingSchema } from "@dopusk/contract";
+import {
+  type AdminSettings,
+  localeSchema,
+  registrationSettingSchema,
+  telemetrySettingSchema,
+} from "@dopusk/contract";
 import type { DB, DopuskDatabase } from "@dopusk/db";
 import type { Transaction } from "kysely";
 import { DEFAULT_ADMIN_SETTINGS, type SettingKey } from "./schema";
@@ -62,4 +67,8 @@ export function readDefaultLanguage(db: SettingsReader, logger?: SettingReadLogg
     DEFAULT_ADMIN_SETTINGS.defaultLanguage,
     logger,
   );
+}
+
+export function readTelemetrySetting(db: SettingsReader) {
+  return readSettingKey(db, "telemetry", telemetrySettingSchema, { enabled: false });
 }

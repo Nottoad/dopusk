@@ -1,5 +1,4 @@
 import type { DriftItem, PersonDirectoryItem } from "@dopusk/contract";
-import { getReasonText } from "@dopusk/i18n";
 import { Avatar, Button, ConfirmDialog, FormDialog, SkeletonRows, useToast } from "@dopusk/ui";
 import { useForm } from "@tanstack/react-form";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -16,7 +15,7 @@ import {
   meQueryOptions,
   peopleListQueryOptions,
 } from "../../services";
-import { getAccountLabel, getTargetDisplayName } from "./driftHelpers";
+import { getAccountLabel, getDriftLevelText, getTargetDisplayName } from "./driftHelpers";
 
 export interface AcceptDriftDialogProps {
   item: DriftItem | null;
@@ -95,6 +94,7 @@ export function EnforceDriftDialog({ item, onOpenChange, onTaskStarted }: Enforc
   }, [item?.id]);
 
   const isExtra = item?.kind === "extra";
+  const isObject = item?.kind === "object";
   const accountLabel = item ? getAccountLabel(item) : "";
   const targetLabel = item ? getTargetDisplayName(item) : "";
 
@@ -105,10 +105,12 @@ export function EnforceDriftDialog({ item, onOpenChange, onTaskStarted }: Enforc
           access: item.entitlement.name,
           target: targetLabel,
         })
-      : t("drift.enforceMissing.title", {
-          access: item.entitlement.name,
-          target: targetLabel,
-        });
+      : isObject
+        ? t("drift.enforceObject.title", { access: item.entitlement.name })
+        : t("drift.enforceMissing.title", {
+            access: item.entitlement.name,
+            target: targetLabel,
+          });
 
   const description = !item
     ? ""
@@ -117,18 +119,18 @@ export function EnforceDriftDialog({ item, onOpenChange, onTaskStarted }: Enforc
           system: item.entitlement.system.name,
           account: accountLabel,
         })
-      : t("drift.enforceMissing.description", {
-          system: item.entitlement.system.name,
-          account: accountLabel,
-        });
+      : isObject
+        ? t("drift.enforceObject.description", { system: item.entitlement.system.name })
+        : t("drift.enforceMissing.description", {
+            system: item.entitlement.system.name,
+            account: accountLabel,
+          });
 
+  const levelText = item?.level ? getDriftLevelText(item, locale, t) : undefined;
   const levelNote =
-    item?.kind === "missing" && item.level
+    item?.kind === "missing" && levelText
       ? t("drift.enforceMissing.levelNote", {
-          levelText: getReasonText(locale, "drift", "level_differs", {
-            actual: item.level.actual,
-            expected: item.level.expected,
-          }),
+          levelText,
           system: item.entitlement.system.name,
         })
       : null;
@@ -137,7 +139,7 @@ export function EnforceDriftDialog({ item, onOpenChange, onTaskStarted }: Enforc
     ? t("drift.enforceExtra.confirm")
     : item?.lastError
       ? t("common.retry")
-      : t("drift.enforceMissing.confirm");
+      : t(isObject ? "drift.action.enforce" : "drift.enforceMissing.confirm");
 
   const handleConfirm = () => {
     if (!item) return;

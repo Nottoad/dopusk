@@ -1,5 +1,10 @@
 import type { ContractHandlers, ImportMembersApplyResponse } from "@dopusk/contract";
-import { applyMemberImport, type MemberImportOptions, previewMemberImport } from "@dopusk/core";
+import {
+  applyMemberImport,
+  type MemberImportOptions,
+  type OutboxService,
+  previewMemberImport,
+} from "@dopusk/core";
 import { getAuditCorrelationId } from "../audit";
 import type { CatalogImportHandlersDeps } from "./index";
 
@@ -7,9 +12,13 @@ export type CatalogImportMembersHandlerKeys = "import.membersPreview" | "import.
 
 // The same rows as `byEntitlement` of the JSON report.
 function toCsvResponse(report: ImportMembersApplyResponse): Response {
+  const showCovered = report.byEntitlement.some((row) => row.covered !== undefined);
   const lines = [
-    "entitlementId,created,skipped",
-    ...report.byEntitlement.map((row) => `${row.entitlementId},${row.created},${row.skipped}`),
+    showCovered ? "entitlementId,created,skipped,covered" : "entitlementId,created,skipped",
+    ...report.byEntitlement.map(
+      (row) =>
+        `${row.entitlementId},${row.created},${row.skipped}${showCovered ? `,${row.covered ?? 0}` : ""}`,
+    ),
   ];
   return new Response(`${lines.join("\n")}\n`, {
     status: 200,
@@ -18,10 +27,11 @@ function toCsvResponse(report: ImportMembersApplyResponse): Response {
 }
 
 export function createCatalogImportMembersHandlers(
-  deps: CatalogImportHandlersDeps,
+  deps: CatalogImportHandlersDeps & { outbox?: OutboxService },
 ): Pick<ContractHandlers, CatalogImportMembersHandlerKeys> {
   const options = (): MemberImportOptions => ({
     config: deps.config,
+    outbox: deps.outbox,
     clock: deps.clock,
     correlationId: getAuditCorrelationId(),
     secretValues: deps.secretValues,

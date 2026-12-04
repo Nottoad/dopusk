@@ -27,30 +27,38 @@ This table lists every key of [`values.yaml`](values.yaml). Durations are writte
 | `imagePullSecrets` | `[]` | Secrets for a private registry: a list of `name` |
 | `nameOverride` | `""` | Replaces the name of the chart in the names of resources |
 | `fullnameOverride` | `""` | Replaces the full name of the resources |
-| `serviceAccount.create` | `true` | Create the ServiceAccounts: one for `api` and `worker`, one for `migrate` (a hook created and deleted together with the migration) |
-| `serviceAccount.name` | `""` | Name of the ServiceAccount of `api` and `worker`; empty means the name of the release. With `create` the one of `migrate` is always the name of the release with the suffix `-migrate`; without `create` the three processes use this name as is, or `default` when it is empty |
-| `serviceAccount.annotations` | `{}` | Annotations of both ServiceAccounts |
+| `serviceAccount.create` | `true` | Create the ServiceAccounts for `api` and `migrate`. The latter is a hook created and deleted together with the migration. The chart always creates a separate ServiceAccount for `worker` |
+| `serviceAccount.name` | `""` | Name of the ServiceAccount of `api`. With `create` an empty name uses the chart's full name, and `migrate` uses that full name with the suffix `-migrate`. Without `create` both processes use this name, or `default` when it is empty. The worker ServiceAccount uses the chart's full name with the suffix `-worker`, which is reserved for it |
+| `serviceAccount.annotations` | `{}` | Annotations of the ServiceAccounts for `api` and `migrate` |
+| `worker.serviceAccount.annotations` | `{}` | Annotations of the dedicated worker ServiceAccount, for example `eks.amazonaws.com/role-arn` |
+| `worker.serviceAccount.projectedToken.enabled` | `false` | Project a ServiceAccount token into the worker container |
+| `worker.serviceAccount.projectedToken.audience` | `""` | Cloud identity provider audience, required when token projection is enabled |
+| `worker.serviceAccount.projectedToken.path` | `/var/run/secrets/dopusk-workload-identity/token` | Absolute token file path. The parent directory is mounted read-only and must be dedicated to the token |
 
 For a checkout, use `helm upgrade --install dopusk ./deploy/chart --namespace dopusk --create-namespace -f values.yaml` from the repository root. The source chart pins its default image to the release in `Chart.yaml`. When deploying changes from `main`, set `image.tag` to an image built from that revision and set `image.repository` if you use a different repository.
 
 ### Behavior
 
-Default language, sign-in registration mode, allowed email domains and the extension window are admin settings stored in the database (**Settings**), not Helm values; see [Sign-in and administrator access](../../docs/INSTALL.md#8-sign-in-and-administrator-access).
+Default language, sign-in registration mode, allowed email domains and the extension window are admin settings stored in the database (**Settings**), not Helm values; see [Sign-in and administrator access](../../docs/INSTALL.md#8-first-sign-in).
 
 | Key | Default | Description |
 |---|---|---|
 | `app.baseUrl` | `https://dopusk.example.com` | Public URL of the panel: the base of links in notifications and of the OIDC redirect URI |
 | `bootstrapAdmin` | `""` | Email of the first administrator; empty or an email address |
 | `reconcileCeiling` | `""` | Emergency switch: lowers every system to at most this mode. `observe` or `off`; empty keeps the ceilings of the systems |
+| `telemetry.enabled` | `true` | Allows anonymous usage reports. Set `false` to disable reporting throughout the installation. [Usage statistics](../../docs/TELEMETRY.md) |
 | `db.urlEnv` | `DOPUSK_DATABASE_URL` | Name of the variable that holds the connection string |
 | `db.maxConnections` | `10` | Connections each process opens to PostgreSQL |
 | `auth.issuer` | `https://idp.example.com/realms/main` | OIDC issuer of the realm used for sign-in |
+| `auth.providerId` | `keycloak` | Stable OIDC provider ID used in the callback URL and stored account identity |
+| `auth.hostedDomain` | unset | Required domain in the verified ID token's `hd` claim when configured |
+| `auth.scopes` | `[openid, profile, email]` | Scopes requested at sign-in |
 | `auth.clientId` | `dopusk-web` | OIDC sign-in client |
 | `auth.clientSecretEnv` | `DOPUSK_OIDC_CLIENT_SECRET` | Name of the variable that holds the secret of the sign-in client |
 | `auth.sessionSecretEnv` | `DOPUSK_AUTH_SECRET` | Name of the variable that holds the session secret |
 | `auth.identitySystem` | `keycloak` | Code of the system whose accounts carry the sign-in identifier |
 | `auth.sessionLifetime` | `12h` | Lifetime of a session |
-| `systems` | `[]` | Connected systems: `code`, `name`, `type` (`keycloak`, `gitlab`), `connection` (address and settings, no secrets), `secrets` (names of the variables that hold the secrets), `secretExpiresAt`, `mark`, `reconcileCeiling` (`off`, `observe`, `enforce`); see `docs/INSTALL.md` |
+| `systems` | `[]` | Connected systems: `code`, `name`, `type` (`keycloak`, `gitlab`, `google-workspace`, `github`, `postgres`, `tailscale`, `headscale`, `ssh-ca`), `connection` (address and non-secret settings), `secrets` (names of the variables that hold the secrets), `secretExpiresAt`, `mark`, `reconcileCeiling` (`off`, `observe`, `enforce`); see [installation guide](../../docs/INSTALL.md) |
 | `lifecycle.expiryEvery` | `5m` | How often grants past their expiry are revoked |
 | `snapshot.interval` | `15m` | How often the snapshot of the external systems refreshes |
 | `outbox.retryLimit` | `10` | Maximum number of attempts |
@@ -58,6 +66,11 @@ Default language, sign-in registration mode, allowed email domains and the exten
 | `outbox.retryDelayMax` | `10m` | Upper limit of the growing retry delay |
 | `observability.otlpEndpoint` | `""` | OTLP endpoint for traces; empty turns the export off |
 | `observability.metricsPort` | `9464` | Port of `/metrics` on `api` and `worker` |
+
+The [chart schema](values.schema.json) rejects `kubernetes` and `vpn` in
+`systems`. Those types belong in application configuration managed outside
+this chart. See the [Kubernetes setup](../../docs/INSTALL.md#connecting-a-kubernetes-cluster)
+and [VPN gateway overview](../../docs/ADMIN.md#connecting-a-vpn-gateway).
 
 ### Notification channels
 

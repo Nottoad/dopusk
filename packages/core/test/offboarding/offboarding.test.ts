@@ -259,7 +259,7 @@ systems:
           system_id: glSystemId,
           code: "gl-core",
           name: "GL Core",
-          external_ref: { object: "group:core", accessLevel: "developer" },
+          external_ref: { object: "group:core", level: "developer" },
           approval_class: "standard",
           term_policy: "perpetual",
           reconcile_mode: "observe",

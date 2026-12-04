@@ -19,6 +19,7 @@ export const SETTING_KEYS = [
   "registration",
   "extensionWindowDays",
   "defaultLanguage",
+  "telemetry",
 ] as const;
 
 export type SettingKey = (typeof SETTING_KEYS)[number];
@@ -29,6 +30,7 @@ export const DEFAULT_ADMIN_SETTINGS: AdminSettings = {
   approvals: {
     standardMode: "owner_or_admin",
     privilegedRequired: 1,
+    autoApproveOwnerRequests: false,
   },
   justification: "always",
   terms: {
@@ -51,6 +53,7 @@ export const DEFAULT_ADMIN_SETTINGS: AdminSettings = {
   },
   extensionWindowDays: 14,
   defaultLanguage: "ru",
+  telemetry: { enabled: true },
 };
 
 function formatZodPath(prefix: string, path: readonly PropertyKey[]): string {
@@ -97,7 +100,9 @@ export function collectPatchedSettingKeys(
   if (patch.requestVisibility !== undefined) keys.push("requestVisibility");
   if (
     patch.approvals !== undefined &&
-    (patch.approvals.standardMode !== undefined || patch.approvals.privilegedRequired !== undefined)
+    (patch.approvals.standardMode !== undefined ||
+      patch.approvals.privilegedRequired !== undefined ||
+      patch.approvals.autoApproveOwnerRequests !== undefined)
   ) {
     keys.push("approvals");
   }
@@ -118,6 +123,7 @@ export function collectPatchedSettingKeys(
   }
   if (patch.extensionWindowDays !== undefined) keys.push("extensionWindowDays");
   if (patch.defaultLanguage !== undefined) keys.push("defaultLanguage");
+  if (patch.telemetry !== undefined) keys.push("telemetry");
   return keys;
 }
 
@@ -132,6 +138,8 @@ export function mergeAdminSettings(
       standardMode: patch.approvals?.standardMode ?? current.approvals.standardMode,
       privilegedRequired:
         patch.approvals?.privilegedRequired ?? current.approvals.privilegedRequired,
+      autoApproveOwnerRequests:
+        patch.approvals?.autoApproveOwnerRequests ?? current.approvals.autoApproveOwnerRequests,
     },
     justification: patch.justification ?? current.justification,
     terms: {
@@ -148,6 +156,7 @@ export function mergeAdminSettings(
     },
     extensionWindowDays: patch.extensionWindowDays ?? current.extensionWindowDays,
     defaultLanguage: patch.defaultLanguage ?? current.defaultLanguage,
+    telemetry: { enabled: patch.telemetry?.enabled ?? current.telemetry.enabled },
   };
 }
 

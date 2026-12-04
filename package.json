@@ -48,6 +48,7 @@
       "nodemailer": "10.6.1",
       "pg": "8.23.1",
       "pg-boss": "12.40.0",
+      "qr": "0.7.2",
       "react": "19.3.1",
       "react-dom": "19.3.1",
       "tailwindcss": "4.3.5",
@@ -83,8 +84,9 @@
     "stand:up": "bun run scripts/stand.ts up",
     "stand:verify": "bun run scripts/stand.ts verify",
     "verify:connectors": "bun run scripts/verify-connectors.ts",
+    "vpn-agent:build": "bun run --cwd apps/vpn-agent build",
     "typecheck": "bunx tsc --noEmit && bun run --filter '*' typecheck",
-    "test": "bun test --timeout 60000 apps/api apps/worker apps/cli apps/site packages scripts && bun run test:telemetry",
+    "test": "bun test --timeout 60000 apps/api apps/worker apps/cli apps/mcp apps/site apps/vpn-agent packages scripts && bun run test:telemetry",
     "test:telemetry": "bun --filter @dopusk/telemetry test",
     "test:web": "bun --filter @dopusk/web test",
     "prepare": "lefthook install"

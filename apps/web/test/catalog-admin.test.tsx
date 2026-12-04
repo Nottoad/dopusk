@@ -7,7 +7,7 @@ import {
 } from "@dopusk/contract/testing";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { I18nProvider } from "../src/lib/i18n";
@@ -171,8 +171,8 @@ describe("@dopusk/web catalog-admin review fixes", () => {
       expect(screen.getByText("Grafana Editor")).toBeDefined();
     });
 
-    const moreButtons = screen.getAllByRole("button", { name: "More actions" });
-    fireEvent.click(moreButtons[0] as HTMLElement);
+    const row = screen.getByRole("row", { name: /Grafana Editor/ });
+    fireEvent.click(within(row).getByRole("button", { name: "More actions" }));
 
     const deleteMenuItem = await screen.findByRole("menuitem", { name: "Delete resource" });
     fireEvent.click(deleteMenuItem);
@@ -359,7 +359,7 @@ describe("@dopusk/web catalog-admin review fixes", () => {
             code: "gl-core",
             name: "Core Repo",
             externalObject: "group:engineering/core",
-            externalRef: { object: "group:engineering/core", accessLevel: "developer" },
+            externalRef: { object: "group:engineering/core", level: "developer" },
             reconcileMode: "off",
             effectiveMode: "off",
             ceiling: "off",

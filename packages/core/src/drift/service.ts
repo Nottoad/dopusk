@@ -1,23 +1,28 @@
 import { type AppConfig, systemClock } from "@dopusk/config";
-import {
-  type AdminSettings,
-  type DriftAcceptResponse,
-  type ExternalAccount,
-  externalRefSchema,
-  type LinkExternalAccountBody,
-  type TaskAccepted,
+import type { ConnectorSchemaMap } from "@dopusk/connector-kit";
+import type {
+  AdminSettings,
+  DriftAcceptResponse,
+  ExternalAccount,
+  LinkExternalAccountBody,
+  TaskAccepted,
 } from "@dopusk/contract";
 import type { DB, DopuskDatabase, Entitlement } from "@dopusk/db";
 import { type Selectable, sql, type Transaction } from "kysely";
 import type { Actor } from "../actor";
 import { AUDIT_ACTION, AUDIT_OBJECT_TYPE, type AuditLogger, auditedTransaction } from "../audit";
 import { requireAdmin } from "../auth";
+import { externalObject } from "../catalog/external-ref";
+import { catalogAccessLevels } from "../catalog/levels";
 import { toTerm } from "../catalog/service";
 import type { Clock } from "../clock";
+import { findSystemConnection, getConnectorSchema } from "../connector-schemas";
 import { AppError } from "../errors";
+import { setExternalAccountPerson } from "../external-accounts/set-person";
 import type { OutboxService } from "../outbox";
 import { isProtectedAccount, normalizeProtectedAccounts } from "../reconcile";
 import { getSettings } from "../settings";
+import { requireDriftAdmin } from "./access";
 import { extractSnapshotEmail, loadDriftItemById, toSystemRef } from "./read";
 
 export type DriftNotifierEvent =
@@ -58,6 +63,7 @@ export interface DriftAcceptOptions {
 export interface DriftEnforceOptions {
   config: AppConfig;
   outbox: OutboxService;
+  schemas?: ConnectorSchemaMap;
   clock?: Clock;
   correlationId?: string;
   logger?: AuditLogger;
@@ -74,7 +80,6 @@ export interface DriftLinkOptions {
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MAX_PG_BIGINT = 9_223_372_036_854_775_807n;
-const ACCOUNT_PERSON_UNIQUE_CONSTRAINT = "external_account_person_uq";
 
 function normalizePositiveId(id: number, path: string): string {
   if (!Number.isSafeInteger(id) || id <= 0 || BigInt(id) > MAX_PG_BIGINT) {
@@ -83,17 +88,6 @@ function normalizePositiveId(id: number, path: string): string {
     });
   }
   return String(id);
-}
-
-function isUniqueViolation(error: unknown, constraint: string): boolean {
-  return (
-    typeof error === "object" &&
-    error !== null &&
-    "code" in error &&
-    error.code === "23505" &&
-    "constraint" in error &&
-    error.constraint === constraint
-  );
 }
 
 function resolveDefaultExpiresAt(
@@ -138,27 +132,26 @@ function isSnapshotTokenAccount(attrs: unknown): boolean {
 async function assertNotProtectedAccountForEnforce(
   trx: Transaction<DB>,
   input: {
-    system: { id: string; connector_type: string };
+    systemId: string;
     targetAccount: { external_id: string; login: string | null } | undefined;
+    protectedAccounts: readonly string[];
   },
 ): Promise<void> {
   if (!input.targetAccount) return;
   const snapshotObj = await trx
     .selectFrom("external_object")
     .select("attrs")
-    .where("system_id", "=", input.system.id)
+    .where("system_id", "=", input.systemId)
     .where("kind", "=", "account")
     .where("parent_external_id", "=", "")
     .where("external_id", "=", input.targetAccount.external_id)
     .executeTakeFirst();
-  const isRoot =
-    input.system.connector_type === "gitlab" &&
-    isProtectedAccount(
-      input.targetAccount,
-      extractSnapshotEmail(snapshotObj?.attrs),
-      normalizeProtectedAccounts(["root"]),
-    );
-  if (isSnapshotTokenAccount(snapshotObj?.attrs) || isRoot) {
+  const isProtected = isProtectedAccount(
+    input.targetAccount,
+    extractSnapshotEmail(snapshotObj?.attrs),
+    normalizeProtectedAccounts(input.protectedAccounts),
+  );
+  if (isSnapshotTokenAccount(snapshotObj?.attrs) || isProtected) {
     throw new AppError("conflict", "Protected accounts cannot be modified", {
       reason: "protected_account",
     });
@@ -171,7 +164,7 @@ export async function acceptDrift(
   driftId: number,
   options: DriftAcceptOptions,
 ): Promise<DriftAcceptResponse> {
-  const admin = requireAdmin(actor);
+  const admin = requireDriftAdmin(actor);
   const id = normalizePositiveId(driftId, "id");
   const clock = options.clock ?? systemClock;
 
@@ -233,6 +226,11 @@ export async function acceptDrift(
           reason: "already_resolved",
         });
       }
+      if (drift.kind === "object") {
+        throw new AppError("conflict", "Object drift cannot be accepted", {
+          reason: "object_not_acceptable",
+        });
+      }
       if (drift.kind !== "extra") {
         throw new AppError("conflict", "Missing access drift cannot be accepted", {
           reason: "missing_not_acceptable",
@@ -262,34 +260,44 @@ export async function acceptDrift(
         });
       }
 
-      const ref = externalRefSchema.safeParse(entitlement.external_ref);
-      if (ref.success && ref.data.accessLevel !== undefined) {
-        const membership = await trx
-          .selectFrom("external_object")
-          .select(sql<string | null>`attrs ->> 'accessLevel'`.as("access_level"))
-          .where("system_id", "=", entitlement.system_id)
-          .where("kind", "=", "membership")
-          .where("parent_external_id", "=", ref.data.object)
-          .where("external_id", "=", account.external_id)
-          .executeTakeFirst();
-        if (
-          typeof membership?.access_level === "string" &&
-          membership.access_level !== ref.data.accessLevel
-        ) {
-          throw new AppError("conflict", "Membership level differs from the access item level", {
-            reason: "access_level_mismatch",
-          });
-        }
-      }
-
       const [settings, system] = await Promise.all([
         getSettings(trx),
         trx
           .selectFrom("target_system")
-          .select(["code", "name"])
+          .select(["code", "name", "connector_type"])
           .where("id", "=", entitlement.system_id)
           .executeTakeFirstOrThrow(),
       ]);
+
+      const connection = findSystemConnection(
+        options.config.systems,
+        system.code,
+        system.connector_type,
+      );
+      const policy = catalogAccessLevels(
+        system.connector_type,
+        entitlement.external_ref,
+        connection,
+      );
+      const object = externalObject(entitlement.external_ref);
+      let level: string | null = null;
+      if (policy !== undefined && object !== null) {
+        const membership = await trx
+          .selectFrom("external_object")
+          .select(sql<string | null>`attrs ->> 'level'`.as("level"))
+          .where("system_id", "=", entitlement.system_id)
+          .where("kind", "=", "membership")
+          .where("parent_external_id", "=", object)
+          .where("external_id", "=", account.external_id)
+          .executeTakeFirst();
+        if (membership?.level == null || !policy.levels.includes(membership.level)) {
+          throw new AppError("conflict", "Membership level is not allowed for this access", {
+            reason: "level_not_allowed",
+          });
+        }
+        level = membership.level;
+      }
+
       const expiresAt = resolveDefaultExpiresAt(entitlement, settings, now);
 
       const insertedGrant = await trx
@@ -302,6 +310,7 @@ export async function acceptDrift(
           status: "active",
           valid_from: now,
           expires_at: expiresAt,
+          level,
         })
         .onConflict((oc) =>
           oc
@@ -320,7 +329,12 @@ export async function acceptDrift(
 
       await trx
         .updateTable("drift_event")
-        .set({ resolved_at: now, resolution: "accepted", last_error: null })
+        .set({
+          resolved_at: now,
+          resolution: "accepted",
+          last_error: null,
+          ...(level !== null ? { details: JSON.stringify({ actualLevel: level }) } : {}),
+        })
         .where("id", "=", drift.id)
         .execute();
 
@@ -355,6 +369,7 @@ export async function acceptDrift(
           personName: person.full_name,
           accountId: Number(account.id),
           expiresAt: expiresAt !== null ? expiresAt.toISOString() : null,
+          ...(level !== null ? { level } : {}),
         },
       });
 
@@ -380,7 +395,7 @@ export async function enforceDrift(
   driftId: number,
   options: DriftEnforceOptions,
 ): Promise<TaskAccepted> {
-  const admin = requireAdmin(actor);
+  const admin = requireDriftAdmin(actor);
   const id = normalizePositiveId(driftId, "id");
   const clock = options.clock ?? systemClock;
 
@@ -394,6 +409,22 @@ export async function enforceDrift(
       secretValues: options.secretValues,
     },
     async ({ trx, audit: record }) => {
+      // Catalog deletion locks the entitlement before deleting its object drift.
+      const objectEntitlement = await trx
+        .selectFrom("entitlement")
+        .innerJoin("drift_event", "drift_event.entitlement_id", "entitlement.id")
+        .select([
+          "entitlement.id",
+          "entitlement.system_id",
+          "entitlement.code",
+          "entitlement.name",
+          "entitlement.revision",
+        ])
+        .where("drift_event.id", "=", id)
+        .where("drift_event.kind", "=", "object")
+        .forShare("entitlement")
+        .executeTakeFirst();
+
       const drift = await trx
         .selectFrom("drift_event")
         .selectAll()
@@ -422,11 +453,12 @@ export async function enforceDrift(
               .forUpdate()
               .executeTakeFirst()
           : Promise.resolve(undefined),
-        trx
-          .selectFrom("entitlement")
-          .select(["id", "system_id", "code", "name"])
-          .where("id", "=", drift.entitlement_id)
-          .executeTakeFirstOrThrow(),
+        objectEntitlement ??
+          trx
+            .selectFrom("entitlement")
+            .select(["id", "system_id", "code", "name", "revision"])
+            .where("id", "=", drift.entitlement_id)
+            .executeTakeFirstOrThrow(),
       ]);
 
       const subjectPersonId = account?.person_id ?? grant?.person_id ?? null;
@@ -459,21 +491,32 @@ export async function enforceDrift(
               .executeTakeFirst()
           : undefined);
 
-      await assertNotProtectedAccountForEnforce(trx, {
-        system,
-        targetAccount,
-      });
+      if (drift.kind === "object") {
+        const schemas = options.schemas ?? {};
+        const schema = Object.hasOwn(schemas, system.code) ? schemas[system.code] : undefined;
+        if (!schema?.capabilities.includes("ensureEntitlement")) {
+          throw new AppError("conflict", "The connector cannot apply catalog settings", {
+            reason: "apply_not_supported",
+          });
+        }
+      } else {
+        const connection = findSystemConnection(
+          options.config.systems,
+          system.code,
+          system.connector_type,
+        );
+        const schema = getConnectorSchema(system.connector_type, connection);
+        await assertNotProtectedAccountForEnforce(trx, {
+          systemId: system.id,
+          targetAccount,
+          protectedAccounts: schema?.membershipProtectedAccounts ?? [],
+        });
 
-      if (drift.kind === "extra") {
-        if (!account) {
+        if (drift.kind === "extra" && !account) {
           throw new AppError("conflict", "Drift item has no external account", {
             reason: "no_external_account",
           });
         }
-      } else if (grant?.status !== "active") {
-        throw new AppError("conflict", "Only missing drift for an active grant can be enforced", {
-          reason: "grant_not_active",
-        });
       }
 
       if (drift.last_error !== null) {
@@ -489,6 +532,14 @@ export async function enforceDrift(
           return options.outbox.enqueue(trx, {
             operation: "resolve_drift",
             driftEventId: drift.id,
+            requestedBy: admin.personId,
+          });
+        }
+        if (drift.kind === "object") {
+          return options.outbox.enqueue(trx, {
+            operation: "apply_entitlement",
+            entitlementId: entitlement.id,
+            revision: entitlement.revision,
             requestedBy: admin.personId,
           });
         }
@@ -660,20 +711,7 @@ export async function linkExternalAccount(
         });
       }
 
-      try {
-        await trx
-          .updateTable("external_account")
-          .set({ person_id: person.id })
-          .where("id", "=", account.id)
-          .execute();
-      } catch (error) {
-        if (isUniqueViolation(error, ACCOUNT_PERSON_UNIQUE_CONSTRAINT)) {
-          throw new AppError("conflict", "Person already has an account in this system", {
-            reason: "person_has_account",
-          });
-        }
-        throw error;
-      }
+      await setExternalAccountPerson(trx, account.id, person.id);
 
       if (options.notify) {
         const actorName = await loadActorName(trx, admin.personId, admin.login);

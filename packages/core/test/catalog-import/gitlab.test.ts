@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it } from "bun:test";
 import { loadConfig } from "@dopusk/config";
+import { GITLAB_CONNECTOR_SCHEMA } from "@dopusk/connector-gitlab/schema";
 import type { ExternalMember, ExternalObject } from "@dopusk/connector-kit";
-import { externalRefSchema } from "@dopusk/contract";
 import { syncTargetSystems } from "@dopusk/db";
 import { createTestDatabase, ManualClock, type TestDatabase } from "@dopusk/testing";
 import {
@@ -9,6 +9,7 @@ import {
   applyMemberImport,
   applySystemSnapshot,
   previewGroupImport,
+  previewMemberImport,
   runSystemReconcile,
 } from "../../src/index";
 
@@ -106,7 +107,7 @@ async function setup() {
   ];
   const members: ExternalMember[] = accounts.map((account) => ({
     account: { externalId: account.id, login: account.login },
-    attrs: { accessLevel: account.level },
+    attrs: { level: account.level },
   }));
   await applySystemSnapshot(db, {
     systemId: system.id,
@@ -123,20 +124,7 @@ async function setup() {
     config,
     clock,
     schemas: {
-      gitlab: {
-        type: "gitlab",
-        capabilities: [],
-        externalRef: externalRefSchema
-          .pick({ object: true, accessLevel: true })
-          .strip()
-          .refine(
-            (ref) =>
-              /^(group|project):[^\s/?#]+(?:\/[^\s/?#]+)*$/.test(ref.object) &&
-              ["guest", "reporter", "developer", "maintainer", "owner"].some(
-                (level) => level === ref.accessLevel,
-              ),
-          ),
-      },
+      gitlab: GITLAB_CONNECTOR_SCHEMA,
     },
   };
   return { db, config, system, objects, members, options };
@@ -151,7 +139,22 @@ it("imports scoped GitLab objects and matching members only, and is idempotent",
     "project:team/app",
   ]);
   expect(preview.groups.find((group) => group.path === "group:team")).toMatchObject({
+    parentPath: null,
+    recommended: true,
+    covered: 0,
+    elevated: 0,
+    onlyHere: 3,
     suggestedAccessLevel: "developer",
+    suggestedMaxLevel: "maintainer",
+  });
+  expect(preview.groups.find((group) => group.path === "project:team/app")).toMatchObject({
+    parentPath: "group:team",
+    recommended: false,
+    covered: 3,
+    elevated: 0,
+    onlyHere: 0,
+    suggestedAccessLevel: null,
+    suggestedMaxLevel: null,
   });
   const result = await applyGroupImport(
     db,
@@ -159,7 +162,7 @@ it("imports scoped GitLab objects and matching members only, and is idempotent",
     {
       system: "gitlab",
       paths: ["group:team", "project:team/app"],
-      accessLevels: { "project:team/app": "maintainer" },
+      accessLevels: { "group:team": "developer", "project:team/app": "maintainer" },
     },
     options,
   );
@@ -171,8 +174,8 @@ it("imports scoped GitLab objects and matching members only, and is idempotent",
     .orderBy("id")
     .execute();
   expect(rows.map((row) => row.external_ref)).toEqual([
-    { object: "group:team", accessLevel: "developer" },
-    { object: "project:team/app", accessLevel: "maintainer" },
+    { object: "group:team", level: "developer" },
+    { object: "project:team/app", level: "maintainer" },
   ]);
   expect(
     (
@@ -185,9 +188,38 @@ it("imports scoped GitLab objects and matching members only, and is idempotent",
     ).skipped,
   ).toBe(2);
   const ids = rows.map((row) => Number(row.id));
-  const imported = await applyMemberImport(db, actor, ids, options);
+  const reversedIds = [...ids].reverse();
+  const membersPreview = await previewMemberImport(db, actor, reversedIds, options);
+  expect(membersPreview.grants).toMatchObject([
+    { entitlementId: ids[0], count: 2 },
+    { entitlementId: ids[1], count: 1, covered: 2 },
+  ]);
+  expect(membersPreview.orphans).toMatchObject([
+    { entitlementId: ids[0], externalId: "3", reason: "level_not_allowed" },
+  ]);
+  const imported = await applyMemberImport(db, actor, reversedIds, options);
   expect(imported.created).toBe(3);
-  expect(imported.orphans).toHaveLength(3);
+  expect(imported.byEntitlement).toMatchObject([
+    { entitlementId: ids[0], created: 2 },
+    { entitlementId: ids[1], created: 1, covered: 2 },
+  ]);
+  expect(imported.orphans).toEqual(membersPreview.orphans);
+  await db
+    .updateTable("external_object")
+    .set({ attrs: JSON.stringify({ enabled: true, login: "pilot-alice" }) })
+    .where("system_id", "=", system.id)
+    .where("kind", "=", "account")
+    .where("external_id", "=", "1")
+    .execute();
+  const projectIds = reversedIds.slice(0, 1);
+  expect(await previewMemberImport(db, actor, projectIds, options)).toMatchObject({
+    grants: [{ entitlementId: ids[1], count: 0, covered: 2 }],
+    orphans: [],
+  });
+  expect(await applyMemberImport(db, actor, projectIds, options)).toMatchObject({
+    byEntitlement: [{ entitlementId: ids[1], created: 0, covered: 2 }],
+    orphans: [],
+  });
   expect((await applyMemberImport(db, actor, ids, options)).created).toBe(0);
 
   await applySystemSnapshot(db, {
@@ -308,7 +340,11 @@ it("normalizes whitespace in scoped paths", async () => {
     await applyGroupImport(
       db,
       actor,
-      { system: "gitlab", paths: ["group:team", "project:team/app"] },
+      {
+        system: "gitlab",
+        paths: ["group:team", "project:team/app"],
+        accessLevels: { "project:team/app": "developer" },
+      },
       spaced,
     ),
   ).toMatchObject({ created: 2, disappeared: [] });

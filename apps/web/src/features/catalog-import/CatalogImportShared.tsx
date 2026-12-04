@@ -19,9 +19,12 @@ import {
   PanelHeader,
   StatusBadge,
 } from "@dopusk/ui";
+import { useQuery } from "@tanstack/react-query";
 import { createColumnHelper, tableFeatures, useTable } from "@tanstack/react-table";
 import { type ReactElement, useMemo } from "react";
 import { useI18n } from "../../lib/i18n";
+import { meQueryOptions } from "../../services";
+import { ResourceLink } from "../links";
 import { TableMeta } from "../lists/TableMeta";
 
 export type ImportGroupState = ImportGroupPreviewItem["state"];
@@ -80,25 +83,22 @@ export function renderGroupSkipReason(reason: ImportGroupSkipReason, t: Translat
 }
 
 function renderOrphanReason(reason: ImportOrphanReason, t: TranslateFn): ReactElement {
-  switch (reason) {
-    case "disabled":
-      return (
-        <StatusBadge label={t("catalogImport.orphanReason.disabled")} tone="warn" shape="cross" />
-      );
-    case "no_email":
-      return (
-        <StatusBadge label={t("catalogImport.orphanReason.no_email")} tone="warn" shape="circle" />
-      );
-    case "different_level":
-      return (
-        <StatusBadge
-          label={t("catalogImport.orphanReason.different_level")}
-          tone="warn"
-          shape="circle"
-        />
-      );
-  }
+  return (
+    <StatusBadge
+      label={t(orphanReasonKeys[reason])}
+      tone="warn"
+      shape={reason === "disabled" ? "cross" : "circle"}
+    />
+  );
 }
+
+const orphanReasonKeys = {
+  disabled: "catalogImport.orphanReason.disabled",
+  no_email: "catalogImport.orphanReason.no_email",
+  unlinked_account: "catalogImport.orphanReason.unlinked_account",
+  level_not_allowed: "catalogImport.orphanReason.level_not_allowed",
+  external_member: "catalogImport.orphanReason.external_member",
+} as const;
 
 export function formatGrantDuration(
   grant: { perpetual: boolean; defaultDays?: number },
@@ -239,6 +239,7 @@ export function OrphansPanel({
   entitlementNames: Readonly<Record<number, string>>;
   t: TranslateFn;
 }) {
+  const { data: me } = useQuery(meQueryOptions());
   const columns = useMemo(
     () => [
       orphanColHelper.display({
@@ -274,9 +275,7 @@ export function OrphansPanel({
           const name = entitlementNames[id] ?? `#${id}`;
           return (
             <div className="cell-cut">
-              <span className="cut" title={name}>
-                {name}
-              </span>
+              <ResourceLink resource={{ id, name }} viewer={{ me }} />
             </div>
           );
         },
@@ -287,7 +286,7 @@ export function OrphansPanel({
         cell: ({ row }) => renderOrphanReason(row.original.reason, t),
       }),
     ],
-    [entitlementNames, t],
+    [entitlementNames, me, t],
   );
 
   const table = useTable({
@@ -344,7 +343,7 @@ export function OrphansPanel({
                           {colId === "account" ? (
                             <TableMeta
                               med={[
-                                `${t("catalogImport.step2.colReason")}: ${t(row.original.reason === "disabled" ? "catalogImport.orphanReason.disabled" : row.original.reason === "no_email" ? "catalogImport.orphanReason.no_email" : "catalogImport.orphanReason.different_level")}`,
+                                `${t("catalogImport.step2.colReason")}: ${t(orphanReasonKeys[row.original.reason])}`,
                               ]}
                             />
                           ) : null}
@@ -358,7 +357,15 @@ export function OrphansPanel({
           </div>
         )}
       </PanelBody>
-      {orphans.length > 0 ? <PanelFooter note={t("catalogImport.step2.orphansNote")} /> : null}
+      {orphans.length > 0 ? (
+        <PanelFooter
+          note={t(
+            orphans.some(({ reason }) => reason === "unlinked_account")
+              ? "catalogImport.step2.kubernetesOrphansNote"
+              : "catalogImport.step2.orphansNote",
+          )}
+        />
+      ) : null}
     </Panel>
   );
 }

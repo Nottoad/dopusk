@@ -10,6 +10,7 @@ export type RouteAccess =
   | "requester"
   | "approver"
   | "holder_or_owner_or_admin"
+  | "holder_or_admin"
   | "holder"
   | "requester_or_admin";
 
@@ -30,6 +31,12 @@ export const ROUTES = {
   "probes.readyz": {
     method: "GET",
     path: "/readyz",
+    access: "public",
+    caller: "public",
+  },
+  "auth.provider": {
+    method: "GET",
+    path: "/api/auth/provider",
     access: "public",
     caller: "public",
   },
@@ -75,10 +82,28 @@ export const ROUTES = {
     access: "requester_or_admin",
     caller: "requester, admin",
   },
+  "ssh.create": {
+    method: "POST",
+    path: "/api/ssh/certificates",
+    access: "authenticated",
+    caller: "all",
+  },
+  "ssh.list": {
+    method: "GET",
+    path: "/api/ssh/certificates",
+    access: "authenticated",
+    caller: "all",
+  },
 
   "catalog.list": {
     method: "GET",
     path: "/api/catalog",
+    access: "authenticated",
+    caller: "all",
+  },
+  "catalog.tags": {
+    method: "GET",
+    path: "/api/catalog/tags",
     access: "authenticated",
     caller: "all",
   },
@@ -99,6 +124,12 @@ export const ROUTES = {
     path: "/api/admin/catalog",
     access: "owner_or_admin",
     caller: "admin, owner",
+  },
+  "adminCatalog.tags": {
+    method: "GET",
+    path: "/api/admin/catalog/tags",
+    access: "admin",
+    caller: "admin",
   },
   "adminEntitlements.get": {
     method: "GET",
@@ -148,6 +179,12 @@ export const ROUTES = {
     access: "admin",
     caller: "admin",
   },
+  "adminEntitlements.setCovers": {
+    method: "PUT",
+    path: "/api/admin/entitlements/:id/covers",
+    access: "admin",
+    caller: "admin",
+  },
   "adminSystems.setOwners": {
     method: "PUT",
     path: "/api/admin/systems/:code/owners",
@@ -165,6 +202,12 @@ export const ROUTES = {
     path: "/api/systems/:code/icon",
     access: "authenticated",
     caller: "all",
+  },
+  "systems.sshCa": {
+    method: "GET",
+    path: "/api/systems/:code/ssh-ca",
+    access: "admin",
+    caller: "admin",
   },
 
   "requests.create": {
@@ -228,6 +271,12 @@ export const ROUTES = {
     access: "holder_or_owner_or_admin",
     caller: "admin, owner, holder",
   },
+  "grants.changeLevel": {
+    method: "POST",
+    path: "/api/grants/:id/level",
+    access: "holder_or_owner_or_admin",
+    caller: "admin, owner, holder",
+  },
   "grants.extend": {
     method: "POST",
     path: "/api/grants/:id/extend",
@@ -245,6 +294,36 @@ export const ROUTES = {
     path: "/api/grants/:id/close",
     access: "admin",
     caller: "admin",
+  },
+  "vpn.sendProfile": {
+    method: "POST",
+    path: "/api/grants/:id/vpn-profile",
+    access: "holder_or_admin",
+    caller: "holder, admin",
+  },
+  "vpn.pickupProfile": {
+    method: "POST",
+    path: "/api/vpn/devices/:id/pickup",
+    access: "holder",
+    caller: "holder",
+  },
+  "vpn.grantDevices": {
+    method: "GET",
+    path: "/api/grants/:id/devices",
+    access: "holder_or_admin",
+    caller: "holder, admin",
+  },
+  "vpn.personDevices": {
+    method: "GET",
+    path: "/api/people/:id/vpn-devices",
+    access: "admin",
+    caller: "admin",
+  },
+  "vpn.revokeDevice": {
+    method: "DELETE",
+    path: "/api/vpn/devices/:id",
+    access: "holder_or_admin",
+    caller: "holder, admin",
   },
 
   "people.list": {
@@ -438,6 +517,25 @@ export const ROUTES = {
     caller: "admin (not self, matching email)",
   },
 
+  "adminExternalAccounts.lookup": {
+    method: "GET",
+    path: "/api/admin/external-accounts",
+    access: "admin",
+    caller: "admin",
+  },
+  "adminExternalAccounts.link": {
+    method: "POST",
+    path: "/api/admin/external-accounts/:id/link",
+    access: "admin",
+    caller: "admin (not self)",
+  },
+  "adminExternalAccounts.unlink": {
+    method: "DELETE",
+    path: "/api/admin/external-accounts/:id/link",
+    access: "admin",
+    caller: "admin (not self)",
+  },
+
   "settings.effective": {
     method: "GET",
     path: "/api/settings/effective",
@@ -453,6 +551,25 @@ export const ROUTES = {
   "adminSettings.update": {
     method: "PUT",
     path: "/api/admin/settings",
+    access: "admin",
+    caller: "admin",
+  },
+
+  "hierarchy.get": {
+    method: "GET",
+    path: "/api/admin/hierarchy",
+    access: "admin",
+    caller: "admin",
+  },
+  "hierarchy.update": {
+    method: "PUT",
+    path: "/api/admin/hierarchy",
+    access: "admin",
+    caller: "admin",
+  },
+  "hierarchy.preview": {
+    method: "POST",
+    path: "/api/admin/hierarchy/preview",
     access: "admin",
     caller: "admin",
   },

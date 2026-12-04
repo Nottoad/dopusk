@@ -3,6 +3,19 @@ export type {
   UserRole,
 } from "./actor";
 export {
+  AGENT_SCOPES,
+  type AgentCredentialStore,
+  type AgentIdentity,
+  type AgentScope,
+  type AgentTokenLookup,
+  type AgentTokenRecord,
+  createAgentAuthenticator,
+  digestAgentToken,
+  redactAgentTokens,
+  registerAgentCredential,
+  revokeAgentCredential,
+} from "./agent-tokens";
+export {
   type ApprovalDecisionOptions,
   type ApprovalNotifierEvent,
   approversOf,
@@ -47,12 +60,16 @@ export {
   getCatalogItem,
   getEntitlementDetail,
   listAdminCatalog,
+  listAdminCatalogTags,
   listCatalog,
+  listCatalogTags,
   listSystems,
+  previewHierarchy,
   recalculateRequestStatuses,
   restoreEntitlement,
   retireEntitlement,
   retryEntitlementApply,
+  setEntitlementCovers,
   setEntitlementOwners,
   setSystemOwners,
   updateEntitlement,
@@ -69,6 +86,7 @@ export {
   previewMemberImport,
 } from "./catalog-import/members";
 export type { Clock } from "./clock";
+export { getConnectorSchema, validateConfiguredConnections } from "./connector-schemas";
 export {
   acceptDrift,
   type DriftNotifier,
@@ -93,6 +111,7 @@ export {
   requestExtension,
   sendExpiryReminders,
 } from "./extension";
+export { changeManualAccountLink, lookupExternalAccounts } from "./external-accounts/service";
 export {
   closeGrant,
   countExpiredUnrevokedGrants,
@@ -102,9 +121,11 @@ export {
   failSyncGrant,
   type GrantMutationOptions,
   listMyGrants,
+  requestGrantLevelChange,
   retryGrant,
   revokeGrant,
 } from "./grants";
+export { isCascadeGrantSyncKey } from "./grants/sync";
 export type { ListPage } from "./list";
 export {
   listMySessions,
@@ -175,6 +196,7 @@ export {
   resolveEffectiveReconcileMode,
   runSystemReconcile,
 } from "./reconcile";
+export { snapshotGroupEnforceBlock } from "./reconcile/group-membership";
 export {
   autoCancelRequests,
   cancelRequest,
@@ -209,11 +231,13 @@ export {
   DEFAULT_ADMIN_SETTINGS,
   getAdminSettings,
   getEffectiveSettings,
+  getHierarchySettings,
   getSettings,
   getSettingsState,
   readDefaultLanguage,
   type SettingsChangedNotifier,
   updateAdminSettings,
+  updateHierarchySettings,
 } from "./settings";
 export {
   completeSetup,
@@ -228,12 +252,33 @@ export {
   saveSystemFavicon,
 } from "./snapshot";
 export {
+  issueSshCertificate,
+  type RequestSshCertificateInput,
+  requestSshCertificate,
+} from "./ssh/certificates";
+export { getSshCa, listSshCertificates } from "./ssh/read";
+export {
   getTaskStatus,
   requestSystemCheck,
   requestSystemRefresh,
 } from "./tasks";
+export { initializeTelemetry, runTelemetryReport } from "./telemetry/service";
 export { getRequestTimelineDetail } from "./timeline";
 export {
   canPersonSee,
   type VisibilitySubject,
 } from "./visibility";
+export {
+  listGrantVpnDevices,
+  listPersonVpnDevices,
+  pickupVpnProfile,
+  requestVpnProfile,
+  revokeVpnDevice,
+} from "./vpn/devices";
+export {
+  issueVpnProfile,
+  recoverUndeliveredVpnProfile,
+  type VpnProfileDelivery,
+  type VpnProfileOptions,
+} from "./vpn/issue";
+export { cleanUpVpnPickups } from "./vpn/pickup-cleanup";

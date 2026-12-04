@@ -1016,7 +1016,8 @@ describe("Catalog member import HTTP API: GitLab access level filtering", () => 
             name: "GitLab Platform Dev",
             external_ref: JSON.stringify({
               object: "group:eng/platform",
-              accessLevel: "developer",
+              level: "developer",
+              maxLevel: "maintainer",
             }),
             reconcile_mode: "off",
           })
@@ -1054,7 +1055,7 @@ describe("Catalog member import HTTP API: GitLab access level filtering", () => 
           "group:eng/platform",
           accounts.map((account) => ({
             account: { externalId: account.id, login: account.login },
-            attrs: { accessLevel: account.level },
+            attrs: { level: account.level },
           })),
         ],
       ]),
@@ -1084,7 +1085,7 @@ describe("Catalog member import HTTP API: GitLab access level filtering", () => 
     await testDb?.stop();
   }, 60_000);
 
-  it("skips GitLab members of other levels in preview and apply, leaving no missing level drift on reconcile", async () => {
+  it("imports GitLab levels through the cap without creating missing level drift", async () => {
     const previewRes = await app.handle(
       new Request(
         `http://localhost/api/admin/catalog/import/members/preview?entitlement=${gitlabAccessId}`,
@@ -1095,21 +1096,9 @@ describe("Catalog member import HTTP API: GitLab access level filtering", () => 
     const expectedOrphans: ImportMemberOrphan[] = [
       {
         entitlementId: gitlabAccessId,
-        externalId: "gl-2",
-        login: "gl.maintainer",
-        reason: "different_level",
-      },
-      {
-        entitlementId: gitlabAccessId,
         externalId: "gl-3",
         login: "gl.owner",
-        reason: "different_level",
-      },
-      {
-        entitlementId: gitlabAccessId,
-        externalId: "gl-4",
-        login: "gl.guest",
-        reason: "different_level",
+        reason: "level_not_allowed",
       },
     ];
     expect(importMembersPreviewResponseSchema.parse(await previewRes.json())).toEqual({
@@ -1119,7 +1108,7 @@ describe("Catalog member import HTTP API: GitLab access level filtering", () => 
         {
           entitlementId: gitlabAccessId,
           entitlementName: "GitLab Platform Dev",
-          count: 1,
+          count: 3,
           perpetual: true,
         },
       ],
@@ -1136,9 +1125,9 @@ describe("Catalog member import HTTP API: GitLab access level filtering", () => 
     );
     expect(applyRes.status).toBe(200);
     expect(importMembersApplyResponseSchema.parse(await applyRes.json())).toEqual({
-      created: 1,
+      created: 3,
       skipped: 0,
-      byEntitlement: [{ entitlementId: gitlabAccessId, created: 1, skipped: 0 }],
+      byEntitlement: [{ entitlementId: gitlabAccessId, created: 3, skipped: 0 }],
       orphans: expectedOrphans,
       emptyEntitlements: [],
     });
@@ -1146,17 +1135,22 @@ describe("Catalog member import HTTP API: GitLab access level filtering", () => 
     const grants = await db
       .selectFrom("access_grant")
       .innerJoin("person", "person.id", "access_grant.person_id")
-      .select(["person.login", "access_grant.status"])
+      .select(["person.login", "access_grant.status", "access_grant.level"])
+      .orderBy("person.login")
       .where("access_grant.entitlement_id", "=", String(gitlabAccessId))
       .execute();
-    expect(grants).toEqual([{ login: "gl.dev", status: "active" }]);
+    expect(grants).toEqual([
+      { login: "gl.dev", status: "active", level: "developer" },
+      { login: "gl.guest", status: "active", level: "guest" },
+      { login: "gl.maintainer", status: "active", level: "maintainer" },
+    ]);
 
     const run = await runSystemReconcile(db, gitlabSystemId, { clock, ceiling: "observe" });
     expect(run).toMatchObject({
       status: "done",
       entitlementsChecked: 1,
       missingFound: 0,
-      extraFound: 3,
+      extraFound: 1,
       enforced: 0,
     });
     const drifts = await db
@@ -1164,6 +1158,6 @@ describe("Catalog member import HTTP API: GitLab access level filtering", () => 
       .select(["kind", "details"])
       .where("resolved_at", "is", null)
       .execute();
-    expect(drifts.every((row) => row.kind === "extra")).toBe(true);
+    expect(drifts).toEqual([{ kind: "extra", details: { actualLevel: "owner" } }]);
   });
 });

@@ -28,6 +28,10 @@ export const notify = {
   "notify.grant.active.body":
     "Получатель: {person}, срок: {term}. Проверьте в\u00a0«Моих доступах».",
 
+  "notify.grant.level_change_failed.title": "Не\u00a0удалось изменить уровень доступа: {resource}",
+  "notify.grant.level_change_failed.body": "Уровень доступа остался прежним. {reason}.",
+  "notify.item.cancelled_grant_revoked.title": "Изменение доступа отменено: {resource}",
+  "notify.item.cancelled_grant_revoked.body": "{reason}.",
   "notify.grant.failed.title": "Доступ не\u00a0выдан: {resource}",
   "notify.grant.failed.body": "Получатель: {person}, {date}: {reason}. {action}.",
 
@@ -55,7 +59,7 @@ export const notify = {
 
   "notify.drift.detected.title": "Найдены расхождения: {system}",
   "notify.drift.detected.body":
-    "Прогон {date}: лишних прав: {extraCount}, отсутствующих: {missingCount}. Проверьте в\u00a0разделе «Сверка».",
+    "Прогон {date}: лишних прав: {extraCount}, отсутствующих: {missingCount}, расхождений в\u00a0настройках групп: {objectCount}. Проверьте в\u00a0разделе «Сверка».",
 
   "notify.drift.extra_removed.title": "Лишнее право снято: {resource}",
   "notify.drift.extra_removed.body":
@@ -72,6 +76,13 @@ export const notify = {
   "notify.secret.rejected.title": "Секрет не\u00a0принят: {system}",
   "notify.secret.rejected.body":
     "Система {system} отклонила {credentialName} {date}. Обновите секрет и\u00a0повторите.",
+
+  "notify.vpn.device_created.title": "Создано устройство VPN: {resource}",
+  "notify.vpn.device_created.body":
+    "Устройство «{deviceName}» добавлено {date}. Если вы его не\u00a0узнаёте, отзовите его в\u00a0разделе «Мои доступы».",
+
+  "notify.vpn.profile_failed.title": "Профиль VPN не\u00a0отправлен: {resource}",
+  "notify.vpn.profile_failed.body": "Письмо не\u00a0доставлено {date}: {reason}. {action}.",
 
   "notify.role.granted.title": "Назначен администратор: {person}",
   "notify.role.granted.body":

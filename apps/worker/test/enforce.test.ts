@@ -46,23 +46,23 @@ class EnforceConnector extends FakeConnector {
     const levels = this.levels[object] ?? {};
     return members.map((member) => {
       const level = levels[member.account.externalId];
-      return level === undefined ? member : { ...member, attrs: { accessLevel: level } };
+      return level === undefined ? member : { ...member, attrs: { level: level } };
     });
   }
 
   override async grant(
     account: { externalId: string; login?: string },
-    ref: ExternalRef & { accessLevel?: string },
+    ref: ExternalRef & { level?: string },
     options?: GrantOptions,
   ): Promise<MutationResult> {
     this.grantedCalls.push({ externalId: account.externalId, object: ref.object });
     const res = await super.grant(account, ref, options);
-    if (typeof ref.accessLevel === "string") {
+    if (typeof ref.level === "string") {
       const groupLevels = this.levels[ref.object] ?? {};
       const prev = groupLevels[account.externalId];
-      groupLevels[account.externalId] = ref.accessLevel;
+      groupLevels[account.externalId] = ref.level;
       this.levels[ref.object] = groupLevels;
-      if (prev !== undefined && prev !== ref.accessLevel) {
+      if (prev !== undefined && prev !== ref.level) {
         return { result: "changed" };
       }
     }
@@ -326,7 +326,7 @@ describe("worker reconcile enforcement", () => {
           system_id: enforceSysId,
           code: "levels",
           name: "Levels",
-          external_ref: JSON.stringify({ object: "/levels", accessLevel: "developer" }),
+          external_ref: JSON.stringify({ object: "/levels", level: "developer" }),
           reconcile_mode: "enforce",
         })
         .returning("id")
@@ -2047,9 +2047,9 @@ describe("worker reconcile enforcement", () => {
       ],
       groupMembers: {
         "platform/core": [
-          { userId: 500, accessLevel: 50, expiresAt: null },
-          { userId: 501, accessLevel: 40, expiresAt: null },
-          { userId: 502, accessLevel: 30, expiresAt: null },
+          { userId: 500, level: 50, expiresAt: null },
+          { userId: 501, level: 40, expiresAt: null },
+          { userId: 502, level: 30, expiresAt: null },
         ],
       },
     });
@@ -2182,7 +2182,7 @@ describe("worker reconcile enforcement", () => {
         system_id: glSysId,
         code: "gl-core",
         name: "Platform Core",
-        external_ref: JSON.stringify({ object: "group:platform/core", accessLevel: "developer" }),
+        external_ref: JSON.stringify({ object: "group:platform/core", level: "developer" }),
         reconcile_mode: "enforce",
       })
       .execute();
@@ -2278,8 +2278,8 @@ describe("worker reconcile enforcement", () => {
       ],
       groupMembers: {
         "platform/core": [
-          { userId: 600, accessLevel: 50, expiresAt: null },
-          { userId: 601, accessLevel: 40, expiresAt: null },
+          { userId: 600, level: 50, expiresAt: null },
+          { userId: 601, level: 40, expiresAt: null },
         ],
       },
     });
@@ -2388,7 +2388,7 @@ describe("worker reconcile enforcement", () => {
         system_id: glSysId,
         code: "gl-direct-core",
         name: "Platform Core",
-        external_ref: JSON.stringify({ object: "group:platform/core", accessLevel: "developer" }),
+        external_ref: JSON.stringify({ object: "group:platform/core", level: "developer" }),
         reconcile_mode: "enforce",
       })
       .returning("id")
@@ -2486,7 +2486,7 @@ describe("worker reconcile enforcement", () => {
       tokenUser,
       users: [tokenUser],
       groupMembers: {
-        "platform/core": [{ userId: 610, accessLevel: 50, expiresAt: null }],
+        "platform/core": [{ userId: 610, level: 50, expiresAt: null }],
       },
     });
 
@@ -2559,7 +2559,7 @@ describe("worker reconcile enforcement", () => {
         system_id: glSysId,
         code: "gl-fault-core",
         name: "Platform Core",
-        external_ref: JSON.stringify({ object: "group:platform/core", accessLevel: "developer" }),
+        external_ref: JSON.stringify({ object: "group:platform/core", level: "developer" }),
         reconcile_mode: "enforce",
       })
       .returning("id")
@@ -2688,9 +2688,9 @@ describe("worker reconcile enforcement", () => {
       ],
       groupMembers: {
         "platform/core": [
-          { userId: 700, accessLevel: 50, expiresAt: null },
-          { userId: 701, accessLevel: 40, expiresAt: null },
-          { userId: 702, accessLevel: 40, expiresAt: null },
+          { userId: 700, level: 50, expiresAt: null },
+          { userId: 701, level: 40, expiresAt: null },
+          { userId: 702, level: 40, expiresAt: null },
         ],
       },
     });
@@ -2803,7 +2803,7 @@ describe("worker reconcile enforcement", () => {
         system_id: glSysId,
         code: "gl-offb-core",
         name: "Platform Core",
-        external_ref: JSON.stringify({ object: "group:platform/core", accessLevel: "developer" }),
+        external_ref: JSON.stringify({ object: "group:platform/core", level: "developer" }),
         reconcile_mode: "enforce",
       })
       .execute();

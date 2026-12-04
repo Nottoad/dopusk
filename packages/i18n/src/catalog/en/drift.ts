@@ -6,6 +6,7 @@ export const drift = {
   "drift.summary.aria": "Open drift summary",
   "drift.summary.extra": "extra",
   "drift.summary.missing": "missing",
+  "drift.summary.object": "group settings",
   "drift.tabs.aria": "Reconciliation views",
   "drift.tabs.drift": "Drift",
   "drift.tabs.closed": "Closed",
@@ -41,9 +42,11 @@ export const drift = {
   "drift.filterSystemAria": "Filter by system",
   "drift.filterAllSystems": "All systems",
   "drift.filterKindAria": "Filter by drift kind",
+  "drift.filterAllManagement": "Any management mode",
   "drift.filterAllKinds": "All",
   "drift.filterExtra": "Extra",
   "drift.filterMissing": "Missing",
+  "drift.filterObject": "Group settings",
 
   "drift.col.access": "Access",
   "drift.col.mode": "Effective mode",
@@ -55,6 +58,7 @@ export const drift = {
 
   "drift.kind.extra": "extra",
   "drift.kind.missing": "missing",
+  "drift.kind.object": "group settings",
   "drift.kind.differentLevel": "different level",
   "drift.note.noSuchAccess": "no such access in dopusk",
   "drift.unlinkedAccount": "Unlinked account",
@@ -92,6 +96,10 @@ export const drift = {
     "{levelText}. Restoring the level may downgrade current access in {system}.",
   "drift.enforceMissing.confirm": "Grant again",
   "drift.enforceMissing.toast": "Granted again: {resource}",
+  "drift.enforceObject.title": "Restore group settings for {access}?",
+  "drift.enforceObject.description":
+    "dopusk will apply catalog roles in {system} and remove extra roles. If the group is missing, dopusk will create it.",
+  "drift.enforceObject.toast": "Group settings applied for {resource}",
 
   "drift.link.title": "Link account {account} to person",
   "drift.link.description":
@@ -115,6 +123,7 @@ export const drift = {
   "drift.runs.colChecked": "Checked",
   "drift.runs.colExtra": "Extra",
   "drift.runs.colMissing": "Missing",
+  "drift.runs.colObject": "Objects",
   "drift.runs.colEnforced": "Enforced",
   "drift.runs.colStatus": "Status",
   "drift.runs.statusDone": "Done",

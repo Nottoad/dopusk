@@ -1,5 +1,6 @@
 import type {
   ExternalAccount,
+  MeResponse,
   PersonCard,
   PersonGrant,
   PersonHistoryEntry,
@@ -15,6 +16,7 @@ import {
 } from "@dopusk/i18n";
 import {
   Avatar,
+  Button,
   EmptyState,
   MoreHorizontalIcon,
   PageHead,
@@ -24,6 +26,7 @@ import {
   PanelFooter,
   PanelHeader,
   PopoverMenu,
+  type PopoverMenuItem,
   SkeletonRows,
   StatusBadge,
   SystemMark,
@@ -32,20 +35,23 @@ import {
   Tag,
   TermBar,
 } from "@dopusk/ui";
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { createColumnHelper, tableFeatures, useTable } from "@tanstack/react-table";
-import { useMemo, useState, useSyncExternalStore } from "react";
+import { Fragment, useMemo, useState, useSyncExternalStore } from "react";
 import { ApiError, getErrorDisplay } from "../../lib/errors";
 import { useI18n } from "../../lib/i18n";
 import { SpaHrefLink } from "../../lib/SpaHrefLink";
 import { useApplyWait } from "../../lib/useApplyWait";
 import {
   canRequestForOthers,
+  catalogDetailQueryOptions,
   effectiveSettingsQueryOptions,
   meQueryOptions,
   personDetailQueryOptions,
 } from "../../services";
+import { type EntityLinkViewer, linkInText, PersonLink, SystemLink } from "../links";
+import { ChangeGrantLevelDialog, hasAlternateLevel } from "../my-access/ChangeGrantLevelDialog";
 import {
   hasInFlightPersonOperations,
   isLastAdminTarget,
@@ -55,6 +61,7 @@ import {
   OffboardPersonDialog,
   summarizeOffboarding,
 } from "../offboarding";
+import { accessLevelLabel } from "../request-form/accessLevel";
 import {
   BlockErrorState,
   LostConnectionBanner,
@@ -67,6 +74,7 @@ import {
   ReactivatePersonDialog,
   RevokeGrantDialog,
 } from "./admin";
+import { LinkAccountDialog, UnlinkAccountDialog } from "./admin/ManualAccountDialogs";
 import {
   calcTermProgress,
   getAccessFooterNoteKey,
@@ -78,6 +86,7 @@ import {
   getPersonStatusBadge,
   mapPersonAvatarKind,
 } from "./peopleHelpers";
+import { SshCertificatesPanel } from "./SshCertificatesPanel";
 
 const COMPACT_MEDIA_QUERY = "(max-width: 760px)";
 
@@ -141,12 +150,31 @@ function getHistoryKindLabelKey(kind: PersonHistoryEntry["kind"]): TranslationKe
   }
 }
 
+function ApprovedBy({
+  people,
+  viewer,
+}: {
+  people: Readonly<PersonGrant["approvedBy"]>;
+  viewer: EntityLinkViewer;
+}) {
+  const { t } = useI18n();
+  const names = people.map((person, index) => (
+    <Fragment key={person.id}>
+      {index > 0 ? ", " : null}
+      <PersonLink person={person} viewer={viewer} variant="inline" />
+    </Fragment>
+  ));
+  return linkInText(t("people.approvedBy"), "names", names);
+}
+
 function ActivityFeed({
   entries,
   limit,
+  viewer,
 }: {
   entries: readonly PersonHistoryEntry[];
   limit?: number;
+  viewer: EntityLinkViewer;
 }) {
   const { t, locale } = useI18n();
 
@@ -166,13 +194,6 @@ function ActivityFeed({
           entry.revokeReason === "offboarding";
         const isHumanMarker = Boolean(entry.actor) && !isErrorMarker;
         const timeText = formatDateTime(entry.at, locale);
-        const actorText = entry.actor ? entry.actor.fullName : t("people.historyAuto");
-        const approversText =
-          entry.approvedBy && entry.approvedBy.length > 0
-            ? t("people.approvedBy", {
-                names: entry.approvedBy.map((a) => a.fullName).join(", "),
-              })
-            : null;
         const revokeReasonText = entry.revokeReason
           ? getReasonText(locale, "revoke", entry.revokeReason)
           : null;
@@ -207,8 +228,16 @@ function ActivityFeed({
               </div>
               <div className="sm mu flex flex-wrap items-center gap-x-2 gap-y-1">
                 <span className="m-flex mono">{timeText}</span>
-                <span>{actorText}</span>
-                {approversText ? <span>· {approversText}</span> : null}
+                {entry.actor ? (
+                  <PersonLink person={entry.actor} viewer={viewer} variant="inline" />
+                ) : (
+                  <span>{t("people.historyAuto")}</span>
+                )}
+                {entry.approvedBy && entry.approvedBy.length > 0 ? (
+                  <span>
+                    · <ApprovedBy people={entry.approvedBy} viewer={viewer} />
+                  </span>
+                ) : null}
                 {entry.requestId !== undefined ? (
                   <SpaHrefLink href={`/requests/${entry.requestId}`} className="nom">
                     {t("people.historyRequestLink")}
@@ -226,14 +255,29 @@ function ActivityFeed({
 
 function GrantsTable({
   grants,
-  isAdmin,
+  me,
   onRevokeGrant,
+  onChangeLevel,
+  viewer,
 }: {
   grants: readonly PersonGrant[];
-  isAdmin: boolean;
+  me: MeResponse | undefined;
   onRevokeGrant: (grant: PersonGrant) => void;
+  onChangeLevel: (grant: PersonGrant) => void;
+  viewer: EntityLinkViewer;
 }) {
   const { t, locale } = useI18n();
+  const isAdmin = me?.role === "admin";
+  const manageable = grants.filter(
+    (grant) => grant.status === "active" && (isAdmin || me?.owns.includes(grant.entitlement.id)),
+  );
+  const changeable = useQueries({
+    queries: manageable.map((grant) => catalogDetailQueryOptions(grant.entitlement.id)),
+    combine: (details) =>
+      manageable.flatMap((grant, index) =>
+        hasAlternateLevel(details[index]?.data, grant.level) ? [grant.id] : [],
+      ),
+  });
 
   const columns = useMemo(
     () => [
@@ -243,7 +287,13 @@ function GrantsTable({
         cell: ({ row }) => {
           const grant = row.original;
           const sys = grant.entitlement.system;
-          const subtitle = `${sys.name} · ${grant.entitlement.code}`;
+          const levelLabel =
+            grant.level === undefined
+              ? undefined
+              : t("common.accessLevelValue", { level: accessLevelLabel(grant.level, t) });
+          const subtitle = [sys.name, grant.entitlement.code, levelLabel]
+            .filter(Boolean)
+            .join(" · ");
           return (
             <div className="row gap-ui-12 min-w-0">
               <SystemMark
@@ -268,6 +318,7 @@ function GrantsTable({
                     {sys.name}
                     {"\u00a0· "}
                     <span className="mono">{grant.entitlement.code}</span>
+                    {levelLabel ? ` · ${levelLabel}` : null}
                   </span>
                 </div>
                 <span className="tbl-meta tbl-meta-low tbl-meta-med">
@@ -326,9 +377,7 @@ function GrantsTable({
               </div>
               {grant.approvedBy.length > 0 ? (
                 <span className="sm mu">
-                  {t("people.approvedBy", {
-                    names: grant.approvedBy.map((a) => a.fullName).join(", "),
-                  })}
+                  <ApprovedBy people={grant.approvedBy} viewer={viewer} />
                 </span>
               ) : null}
             </div>
@@ -354,7 +403,7 @@ function GrantsTable({
           return <StatusBadge label={t(badge.labelKey)} tone={badge.tone} shape={badge.shape} />;
         },
       }),
-      ...(isAdmin
+      ...(isAdmin || changeable.length > 0
         ? [
             grantColumnHelper.display({
               id: "actions",
@@ -364,6 +413,23 @@ function GrantsTable({
                 if (grant.status !== "active") {
                   return null;
                 }
+                const items: PopoverMenuItem[] = [];
+                if (changeable.includes(grant.id)) {
+                  items.push({
+                    id: "change-level",
+                    label: t("myAccess.level.action"),
+                    onSelect: () => onChangeLevel(grant),
+                  });
+                }
+                if (isAdmin) {
+                  items.push({
+                    id: "revoke",
+                    label: t("common.revoke"),
+                    danger: true,
+                    onSelect: () => onRevokeGrant(grant),
+                  });
+                }
+                if (!items.length) return null;
                 return (
                   <span>
                     <PopoverMenu
@@ -372,14 +438,7 @@ function GrantsTable({
                       triggerLabel={t("people.admin.grantMoreAria", {
                         resource: grant.entitlement.name,
                       })}
-                      items={[
-                        {
-                          id: "revoke",
-                          label: t("common.revoke"),
-                          danger: true,
-                          onSelect: () => onRevokeGrant(grant),
-                        },
-                      ]}
+                      items={items}
                     />
                   </span>
                 );
@@ -388,7 +447,7 @@ function GrantsTable({
           ]
         : []),
     ],
-    [t, locale, isAdmin, onRevokeGrant],
+    [t, locale, isAdmin, changeable, onChangeLevel, onRevokeGrant, viewer],
   );
 
   const table = useTable({
@@ -569,7 +628,57 @@ function OwnsTable({ items }: { items: readonly OwnedResource[] }) {
   );
 }
 
-function AccountsTable({ accounts }: { accounts: readonly ExternalAccount[] }) {
+function PersonAccountsPanel({ card, me }: { card: PersonCard; me: EntityLinkViewer["me"] }) {
+  const { t } = useI18n();
+  const [linkOpen, setLinkOpen] = useState(false);
+  const [unlinkAccount, setUnlinkAccount] = useState<ExternalAccount>();
+  const { person, accounts } = card;
+  const canLink = person.id !== me?.person.id && person.status !== "disabled";
+
+  return (
+    <Panel>
+      <PanelHeader
+        title={t("people.tab.accounts")}
+        actions={
+          canLink ? (
+            <Button size="sm" onClick={() => setLinkOpen(true)}>
+              {t("people.accounts.link")}
+            </Button>
+          ) : null
+        }
+      />
+      <PanelBody>
+        {accounts?.length ? (
+          <AccountsTable accounts={accounts} me={me} onUnlink={setUnlinkAccount} />
+        ) : (
+          <EmptyState
+            art="empty"
+            title={t("people.accountsEmptyTitle")}
+            description={t("people.accountsEmptyBody")}
+          />
+        )}
+      </PanelBody>
+      {linkOpen ? <LinkAccountDialog person={person} onClose={() => setLinkOpen(false)} /> : null}
+      {unlinkAccount ? (
+        <UnlinkAccountDialog
+          person={person}
+          account={unlinkAccount}
+          onClose={() => setUnlinkAccount(undefined)}
+        />
+      ) : null}
+    </Panel>
+  );
+}
+
+function AccountsTable({
+  accounts,
+  me,
+  onUnlink,
+}: {
+  accounts: readonly ExternalAccount[];
+  me: EntityLinkViewer["me"];
+  onUnlink: (account: ExternalAccount) => void;
+}) {
   const { t } = useI18n();
 
   const columns = useMemo(
@@ -593,9 +702,7 @@ function AccountsTable({ accounts }: { accounts: readonly ExternalAccount[] }) {
               />
               <div className="col flex-1 min-w-0">
                 <div className="cell-cut">
-                  <span className="b cut" title={account.system.name}>
-                    {account.system.name}
-                  </span>
+                  <SystemLink system={account.system} viewer={{ me }} className="b" />
                 </div>
                 <div className="cell-cut">
                   <span
@@ -668,8 +775,18 @@ function AccountsTable({ accounts }: { accounts: readonly ExternalAccount[] }) {
             <StatusBadge label={t("status.active")} tone="default" shape="check" />
           ),
       }),
+      accountsColumnHelper.display({
+        id: "actions",
+        header: () => null,
+        cell: ({ row }) =>
+          row.original.manualLink && row.original.personId !== me?.person.id ? (
+            <Button size="sm" variant="tertiary" onClick={() => onUnlink(row.original)}>
+              {t("people.accounts.unlink")}
+            </Button>
+          ) : null,
+      }),
     ],
-    [t],
+    [me, onUnlink, t],
   );
 
   const table = useTable({
@@ -685,6 +802,7 @@ function AccountsTable({ accounts }: { accounts: readonly ExternalAccount[] }) {
       case "origin":
         return "col-p-low col-fit";
       case "status":
+      case "actions":
         return "col-fit";
       default:
         return undefined;
@@ -700,6 +818,7 @@ function AccountsTable({ accounts }: { accounts: readonly ExternalAccount[] }) {
       case "origin":
         return "col-p-low col-fit";
       case "status":
+      case "actions":
         return "col-fit";
       default:
         return undefined;
@@ -760,6 +879,7 @@ export function PersonCardView({ personId, tab, onTabChange }: PersonCardViewPro
   const isCompact = useIsCompactViewport();
   const isValidId = Number.isInteger(personId) && personId > 0;
   const [revokeTarget, setRevokeTarget] = useState<PersonGrant | null>(null);
+  const [levelTarget, setLevelTarget] = useState<PersonGrant | null>(null);
   const [editOpen, setEditOpen] = useState(false);
   const [reactivateOpen, setReactivateOpen] = useState(false);
   const [offboardOpen, setOffboardOpen] = useState(false);
@@ -844,6 +964,7 @@ export function PersonCardView({ personId, tab, onTabChange }: PersonCardViewPro
   }
 
   const { person } = card;
+  const viewer = { me: meQuery.data, settings: settingsQuery.data };
   const isAdmin = meQuery.data?.role === "admin";
   const isOwnPage = meQuery.data?.person.id === person.id;
   const firstName = getFirstName(person.fullName);
@@ -1004,7 +1125,7 @@ export function PersonCardView({ personId, tab, onTabChange }: PersonCardViewPro
             <span>{t(getPersonKindLabelKey(person.kind))}</span>
             <span className="mono">{person.login}</span>
             {departmentRole ? <span>{departmentRole}</span> : null}
-            {isOwnPage ? <Link to="/">{t("nav.myAccess")}</Link> : null}
+            {isOwnPage ? <Link to="/access">{t("nav.myAccess")}</Link> : null}
           </>
         }
         summary={
@@ -1055,7 +1176,7 @@ export function PersonCardView({ personId, tab, onTabChange }: PersonCardViewPro
                   title={t("people.tab.access")}
                   actions={
                     isOwnPage ? (
-                      <Link to="/" className="btn t">
+                      <Link to="/access" className="btn t">
                         {t("nav.myAccess")}
                       </Link>
                     ) : undefined
@@ -1077,8 +1198,10 @@ export function PersonCardView({ personId, tab, onTabChange }: PersonCardViewPro
                   ) : (
                     <GrantsTable
                       grants={activeGrants}
-                      isAdmin={isAdmin}
-                      onRevokeGrant={(grant) => setRevokeTarget(grant)}
+                      me={meQuery.data}
+                      onRevokeGrant={setRevokeTarget}
+                      onChangeLevel={setLevelTarget}
+                      viewer={viewer}
                     />
                   )}
                 </PanelBody>
@@ -1093,6 +1216,15 @@ export function PersonCardView({ personId, tab, onTabChange }: PersonCardViewPro
                   />
                 ) : null}
               </Panel>
+
+              {meQuery.data && (isAdmin || isOwnPage) ? (
+                <SshCertificatesPanel
+                  key={`${meQuery.data.person.id}:${meQuery.data.role}:${person.id}`}
+                  personId={person.id}
+                  viewerId={meQuery.data.person.id}
+                  isAdmin={isAdmin}
+                />
+              ) : null}
 
               <Panel>
                 <PanelHeader
@@ -1124,7 +1256,7 @@ export function PersonCardView({ personId, tab, onTabChange }: PersonCardViewPro
                       description={t("people.historyEmptyBody")}
                     />
                   ) : (
-                    <ActivityFeed entries={card.history} limit={3} />
+                    <ActivityFeed entries={card.history} limit={3} viewer={viewer} />
                   )}
                 </PanelBody>
               </Panel>
@@ -1151,7 +1283,7 @@ export function PersonCardView({ personId, tab, onTabChange }: PersonCardViewPro
                     description={t("people.historyEmptyBody")}
                   />
                 ) : (
-                  <ActivityFeed entries={card.history} />
+                  <ActivityFeed entries={card.history} viewer={viewer} />
                 )}
               </PanelBody>
             </Panel>
@@ -1178,20 +1310,7 @@ export function PersonCardView({ personId, tab, onTabChange }: PersonCardViewPro
             !isAdmin ? (
               <NoAccessState requiredAccess="admin" />
             ) : (
-              <Panel>
-                <PanelHeader title={t("people.tab.accounts")} />
-                <PanelBody>
-                  {!card.accounts || card.accounts.length === 0 ? (
-                    <EmptyState
-                      art="empty"
-                      title={t("people.accountsEmptyTitle")}
-                      description={t("people.accountsEmptyBody")}
-                    />
-                  ) : (
-                    <AccountsTable accounts={card.accounts} />
-                  )}
-                </PanelBody>
-              </Panel>
+              <PersonAccountsPanel key={person.id} card={card} me={meQuery.data} />
             )
           ) : null}
 
@@ -1331,6 +1450,15 @@ export function PersonCardView({ personId, tab, onTabChange }: PersonCardViewPro
           </Panel>
         </aside>
       </div>
+
+      {levelTarget ? (
+        <ChangeGrantLevelDialog
+          key={levelTarget.id}
+          grant={levelTarget}
+          person={person}
+          onClose={() => setLevelTarget(null)}
+        />
+      ) : null}
 
       {isAdmin ? (
         <>

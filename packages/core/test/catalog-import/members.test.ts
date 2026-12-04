@@ -2,12 +2,20 @@ import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { type AppConfig, loadConfig } from "@dopusk/config";
 import type { ExternalMember, ExternalObject } from "@dopusk/connector-kit";
 import type { ImportMemberOrphan } from "@dopusk/contract";
-import { type DopuskDatabase, type Json, syncTargetSystems } from "@dopusk/db";
+import {
+  createApiBoss,
+  type DopuskDatabase,
+  grantAppRolePrivileges,
+  type Json,
+  migratePgBoss,
+  syncTargetSystems,
+} from "@dopusk/db";
 import { createTestDatabase, ManualClock, type TestDatabase } from "@dopusk/testing";
 import {
   type Actor,
   applyMemberImport,
   applySystemSnapshot,
+  createOutbox,
   previewMemberImport,
   updateAdminSettings,
 } from "../../src/index";
@@ -52,6 +60,28 @@ systems:
     type: gitlab
     connection:
       baseUrl: https://git.example.com
+  - code: kubernetes
+    name: Kubernetes
+    type: kubernetes
+    connection:
+      server: https://kubernetes.example.com
+      subject: { prefix: "oidc:" }
+      scope: { namespaces: [team] }
+      levels: [team-viewer, team-developer, team-admin]
+  - code: headscale
+    name: Headscale
+    type: headscale
+    connection:
+      baseUrl: https://headscale.example.com
+      scope:
+        groups: [staff]
+  - code: tailscale
+    name: Tailscale
+    type: tailscale
+    connection:
+      oauthClientId: example-client
+      scope:
+        groups: [staff]
 `;
 
 interface SeedAccount {
@@ -103,6 +133,23 @@ describe("core member import: people resolution", () => {
       .returning("id")
       .executeTakeFirstOrThrow();
 
+  const insertAccess = async (systemId: string, code: string, object: string) =>
+    Number(
+      (
+        await db
+          .insertInto("entitlement")
+          .values({
+            system_id: systemId,
+            code,
+            name: code,
+            external_ref: JSON.stringify({ object }),
+            reconcile_mode: "off",
+          })
+          .returning("id")
+          .executeTakeFirstOrThrow()
+      ).id,
+    );
+
   beforeAll(async () => {
     tdb = await createTestDatabase();
     db = tdb.appDb;
@@ -151,22 +198,6 @@ describe("core member import: people resolution", () => {
     await insertPerson("kim", "kim@example.com");
     await insertPerson("kim.admin", "kim@example.com", "legacy");
 
-    const insertAccess = async (systemId: string, code: string, object: string) =>
-      Number(
-        (
-          await db
-            .insertInto("entitlement")
-            .values({
-              system_id: systemId,
-              code,
-              name: code,
-              external_ref: JSON.stringify({ object }),
-              reconcile_mode: "off",
-            })
-            .returning("id")
-            .executeTakeFirstOrThrow()
-        ).id,
-      );
     peopleId = await insertAccess(keycloakSystemId, "import-people", GROUP);
     emptyId = await insertAccess(keycloakSystemId, "import-empty", "/import/empty");
     gitlabId = await insertAccess(gitlabSystemId, "gitlab-project", "project:demo");
@@ -547,7 +578,7 @@ describe("core member import: people resolution", () => {
           object,
           members.map((account) => ({
             account: { externalId: account.id, login: account.login },
-            attrs: account.level !== undefined ? { accessLevel: account.level } : {},
+            attrs: account.level !== undefined ? { level: account.level } : {},
           })),
         ]),
       ),
@@ -691,7 +722,7 @@ describe("core member import: people resolution", () => {
     }
   });
 
-  it("skips GitLab members whose access level differs from the item level in preview and apply", async () => {
+  it("imports allowable GitLab member levels and reports members above the cap", async () => {
     const devAccessId = Number(
       (
         await db
@@ -700,7 +731,11 @@ describe("core member import: people resolution", () => {
             system_id: await gitlabSystemId(),
             code: "gitlab-eng-core-dev",
             name: "gitlab-eng-core-dev",
-            external_ref: JSON.stringify({ object: "group:eng/core", accessLevel: "developer" }),
+            external_ref: JSON.stringify({
+              object: "group:eng/core",
+              level: "developer",
+              maxLevel: "maintainer",
+            }),
             reconcile_mode: "off",
           })
           .returning("id")
@@ -732,15 +767,9 @@ describe("core member import: people resolution", () => {
       },
       {
         entitlementId: devAccessId,
-        externalId: "gl-guest",
-        login: "gl.guest",
-        reason: "different_level",
-      },
-      {
-        entitlementId: devAccessId,
         externalId: "gl-owner",
         login: "gl.owner",
-        reason: "different_level",
+        reason: "level_not_allowed",
       },
     ];
 
@@ -751,7 +780,7 @@ describe("core member import: people resolution", () => {
         {
           entitlementId: devAccessId,
           entitlementName: "gitlab-eng-core-dev",
-          count: 1,
+          count: 2,
           perpetual: true,
         },
       ],
@@ -761,9 +790,9 @@ describe("core member import: people resolution", () => {
 
     const report = await apply([devAccessId]);
     expect(report).toEqual({
-      created: 1,
+      created: 2,
       skipped: 0,
-      byEntitlement: [{ entitlementId: devAccessId, created: 1, skipped: 0 }],
+      byEntitlement: [{ entitlementId: devAccessId, created: 2, skipped: 0 }],
       orphans: expectedOrphans,
       emptyEntitlements: [],
     });
@@ -771,25 +800,126 @@ describe("core member import: people resolution", () => {
     const grants = await db
       .selectFrom("access_grant")
       .innerJoin("person", "person.id", "access_grant.person_id")
-      .select(["person.login", "access_grant.status", "access_grant.origin"])
+      .select(["person.login", "access_grant.status", "access_grant.origin", "access_grant.level"])
+      .orderBy("person.login")
       .where("access_grant.entitlement_id", "=", String(devAccessId))
       .execute();
-    expect(grants).toEqual([{ login: "gl.dev", status: "active", origin: "import" }]);
+    expect(grants).toEqual([
+      { login: "gl.dev", status: "active", origin: "import", level: "developer" },
+      { login: "gl.guest", status: "active", origin: "import", level: "guest" },
+    ]);
 
     const skippedPeople = await db
       .selectFrom("person")
       .select("login")
-      .where("email", "in", ["gl.owner@example.com", "gl.guest@example.com"])
+      .where("email", "=", "gl.owner@example.com")
       .execute();
     expect(skippedPeople).toEqual([]);
 
     expect(await apply([devAccessId])).toEqual({
       created: 0,
-      skipped: 1,
-      byEntitlement: [{ entitlementId: devAccessId, created: 0, skipped: 1 }],
+      skipped: 2,
+      byEntitlement: [{ entitlementId: devAccessId, created: 0, skipped: 2 }],
       orphans: expectedOrphans,
       emptyEntitlements: [],
     });
+  });
+
+  it("imports Kubernetes member levels using the ladder from the connection", async () => {
+    const system = await db
+      .selectFrom("target_system")
+      .select("id")
+      .where("code", "=", "kubernetes")
+      .executeTakeFirstOrThrow();
+    const object = "ns:team";
+    const access = await db
+      .insertInto("entitlement")
+      .values({
+        system_id: system.id,
+        code: "kubernetes-team",
+        name: "Kubernetes Team",
+        external_ref: JSON.stringify({
+          object,
+          level: "team-viewer",
+          maxLevel: "team-developer",
+        }),
+        reconcile_mode: "off",
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    const members = [
+      { login: "team.dev", level: "team-developer" },
+      { login: "team.admin", level: "team-admin" },
+    ];
+    await applySystemSnapshot(db, {
+      systemId: system.id,
+      systemCode: "kubernetes",
+      identitySystemCode: "keycloak",
+      objects: [
+        { kind: "group", externalId: object, name: "Team", attrs: {} },
+        ...members.map(({ login }) => ({
+          kind: "account" as const,
+          externalId: `oidc:${login}`,
+          name: login,
+          attrs: { email: `${login}@example.com` },
+        })),
+      ],
+      membersByGroup: new Map([
+        [
+          object,
+          members.map(({ login, level }) => ({
+            account: { externalId: `oidc:${login}`, login },
+            attrs: { level },
+          })),
+        ],
+      ]),
+      clock,
+    });
+
+    const entitlementId = Number(access.id);
+    for (const { login } of members) {
+      const { id: personId } = await insertPerson(login, `${login}@example.com`);
+      await db
+        .updateTable("external_account")
+        .set({ person_id: personId })
+        .where("system_id", "=", system.id)
+        .where("external_id", "=", `oidc:${login}`)
+        .executeTakeFirstOrThrow();
+    }
+
+    const orphans = [
+      {
+        entitlementId,
+        externalId: "oidc:team.admin",
+        login: "team.admin",
+        reason: "level_not_allowed",
+      },
+    ];
+    expect(await preview([entitlementId])).toMatchObject({
+      grants: [{ entitlementId, count: 1 }],
+      orphans,
+    });
+    await migratePgBoss(tdb.url);
+    await grantAppRolePrivileges(tdb.ownerDb);
+    const boss = createApiBoss(tdb.appUrl);
+    try {
+      await boss.start();
+      expect(
+        await applyMemberImport(db, ADMIN, [entitlementId], {
+          ...options,
+          outbox: createOutbox({ boss }),
+        }),
+      ).toMatchObject({ created: 1, orphans });
+    } finally {
+      await boss.stop();
+    }
+    expect(
+      await db
+        .selectFrom("access_grant")
+        .select("level")
+        .where("entitlement_id", "=", access.id)
+        .execute(),
+    ).toEqual([{ level: "team-developer" }]);
   });
 
   it("does not link an unverified sign-in account to an existing person by email on import", async () => {
@@ -894,4 +1024,82 @@ describe("core member import: people resolution", () => {
       expect(person.email).toBeNull();
     }
   });
+
+  it.each([
+    { systemCode: "headscale", linkedLogin: "local@", unlinkedLogin: "pending@example.com" },
+    {
+      systemCode: "tailscale",
+      linkedLogin: "existing@example.com",
+      unlinkedLogin: "first-login@example.com",
+    },
+  ])(
+    "imports a linked $systemCode policy member",
+    async ({ systemCode, linkedLogin, unlinkedLogin }) => {
+      const { id: systemId } = await db
+        .selectFrom("target_system")
+        .select("id")
+        .where("code", "=", systemCode)
+        .executeTakeFirstOrThrow();
+      const group = "group:staff";
+      const accessId = await insertAccess(systemId, "staff", group);
+      await db
+        .insertInto("external_account")
+        .values({ system_id: systemId, external_id: linkedLogin, person_id: carolId })
+        .execute();
+
+      // Stub the connector's policy snapshot at the worker-to-core boundary.
+      await applySystemSnapshot(db, {
+        systemId,
+        systemCode,
+        identitySystemCode: config.auth.identitySystem,
+        objects: [
+          { kind: "group", externalId: group, name: "staff", attrs: {} },
+          {
+            kind: "account",
+            externalId: linkedLogin,
+            name: linkedLogin,
+            attrs: { login: linkedLogin },
+          },
+          {
+            kind: "account",
+            externalId: unlinkedLogin,
+            name: unlinkedLogin,
+            attrs: { email: unlinkedLogin, login: unlinkedLogin, registered: false },
+          },
+        ],
+        membersByGroup: new Map([
+          [
+            group,
+            [linkedLogin, unlinkedLogin].map((externalId) => ({
+              account: { externalId },
+              attrs: { level: "member" },
+            })),
+          ],
+        ]),
+        clock,
+      });
+      await insertPerson(`${systemCode}-unlinked`, unlinkedLogin);
+
+      const previewed = await preview([accessId]);
+      expect(previewed.grants).toMatchObject([{ entitlementId: accessId, count: 1 }]);
+      const orphans: ImportMemberOrphan[] = [
+        {
+          entitlementId: accessId,
+          externalId: unlinkedLogin,
+          login: unlinkedLogin,
+          reason: "no_email",
+        },
+      ];
+      expect(previewed.orphans).toEqual(orphans);
+      expect(await apply([accessId])).toMatchObject({ created: 1, skipped: 0, orphans });
+      expect(await apply([accessId])).toMatchObject({ created: 0 });
+      expect(
+        await db
+          .selectFrom("access_grant")
+          .select(["person_id", "origin", "status"])
+          .where("entitlement_id", "=", String(accessId))
+          .execute(),
+      ).toEqual([{ person_id: carolId, origin: "import", status: "active" }]);
+    },
+  );
 });

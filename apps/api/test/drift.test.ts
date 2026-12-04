@@ -10,11 +10,18 @@ import {
   taskAcceptedSchema,
   taskResponseSchema,
 } from "@dopusk/contract";
-import { type Actor, AUDIT_ACTION, AUDIT_OBJECT_TYPE, runSystemReconcile } from "@dopusk/core";
+import {
+  type Actor,
+  AUDIT_ACTION,
+  AUDIT_OBJECT_TYPE,
+  createOutbox,
+  runSystemReconcile,
+} from "@dopusk/core";
 import {
   createApiBoss,
   type DopuskDatabase,
   grantAppRolePrivileges,
+  type Json,
   migratePgBoss,
   syncTargetSystems,
 } from "@dopusk/db";
@@ -188,7 +195,11 @@ describe("Drift & Reconcile HTTP API", () => {
           system_id: glSystemId,
           code: "gl-backend",
           name: "GitLab Backend",
-          external_ref: JSON.stringify({ object: "eng/backend", accessLevel: "Developer" }),
+          external_ref: JSON.stringify({
+            object: "group:eng/backend",
+            level: "developer",
+            maxLevel: "maintainer",
+          }),
           approval_class: "standard",
           term_policy: "class",
           reconcile_mode: "enforce",
@@ -287,7 +298,7 @@ describe("Drift & Reconcile HTTP API", () => {
         {
           system_id: glSystemId,
           kind: "group",
-          external_id: "eng/backend",
+          external_id: "group:eng/backend",
           attrs: "{}",
           seen_at: clock.now(),
         },
@@ -295,16 +306,16 @@ describe("Drift & Reconcile HTTP API", () => {
           system_id: glSystemId,
           kind: "membership",
           external_id: "gl-unlinked",
-          parent_external_id: "eng/backend",
-          attrs: JSON.stringify({ accessLevel: "Developer" }),
+          parent_external_id: "group:eng/backend",
+          attrs: JSON.stringify({ level: "developer" }),
           seen_at: clock.now(),
         },
         {
           system_id: glSystemId,
           kind: "membership",
           external_id: "gl-owner",
-          parent_external_id: "eng/backend",
-          attrs: JSON.stringify({ accessLevel: "Maintainer" }),
+          parent_external_id: "group:eng/backend",
+          attrs: JSON.stringify({ level: "maintainer" }),
           seen_at: clock.now(),
         },
       ])
@@ -442,7 +453,7 @@ describe("Drift & Reconcile HTTP API", () => {
     expect(missingList.items[0]).toMatchObject({
       kind: "missing",
       grantId: Number(missingGrantId),
-      level: { actual: "Maintainer", expected: "Developer" },
+      level: { actual: "maintainer", expected: "developer" },
       lastError: "account_missing",
     });
 
@@ -463,7 +474,7 @@ describe("Drift & Reconcile HTTP API", () => {
     expect(cappedSummary.systems.every((s) => s.ceiling === "observe")).toBe(true);
   });
 
-  it("accepts matching extra access and refuses GitLab level mismatch, missing access and own drift", async () => {
+  it("accepts extra access within the GitLab cap and refuses out-of-range, missing and own drift", async () => {
     currentActor = actors.admin;
 
     const openRes = await app.handle(new Request("http://localhost/api/drift?open=true"));
@@ -559,23 +570,20 @@ describe("Drift & Reconcile HTTP API", () => {
       app.handle(
         new Request(`http://localhost/api/drift/${unlinkedDrift.id}/accept`, { method: "POST" }),
       );
-    const setMembershipLevel = (accessLevel: string) =>
+    const setMembershipLevel = (level: string) =>
       db
         .updateTable("external_object")
-        .set({ attrs: JSON.stringify({ accessLevel }) })
+        .set({ attrs: JSON.stringify({ level }) })
         .where("system_id", "=", glSystemId)
         .where("kind", "=", "membership")
-        .where("parent_external_id", "=", "eng/backend")
+        .where("parent_external_id", "=", "group:eng/backend")
         .where("external_id", "=", "gl-unlinked")
         .executeTakeFirstOrThrow();
 
-    await setMembershipLevel("Maintainer");
+    await setMembershipLevel("owner");
     const levelMismatchRes = await acceptLinkedDrift();
     expect(levelMismatchRes.status).toBe(409);
-    expect(errorEnvelopeSchema.parse(await levelMismatchRes.json())).toMatchObject({
-      code: "conflict",
-      details: { reason: "access_level_mismatch" },
-    });
+    const levelMismatchBody: unknown = await levelMismatchRes.json();
     const driftAfterMismatch = await db
       .selectFrom("drift_event")
       .select("resolved_at")
@@ -591,10 +599,22 @@ describe("Drift & Reconcile HTTP API", () => {
         .executeTakeFirst(),
     ).toBeUndefined();
 
-    await setMembershipLevel("Developer");
+    await setMembershipLevel("reporter");
     const postLinkAcceptRes = await acceptLinkedDrift();
     expect(postLinkAcceptRes.status).toBe(200);
-    driftAcceptResponseSchema.parse(await postLinkAcceptRes.json());
+    const acceptedGitLab = driftAcceptResponseSchema.parse(await postLinkAcceptRes.json());
+    expect(acceptedGitLab.drift.actualLevel).toBe("reporter");
+    expect(
+      await db
+        .selectFrom("access_grant")
+        .select("level")
+        .where("id", "=", String(acceptedGitLab.grantId))
+        .executeTakeFirstOrThrow(),
+    ).toEqual({ level: "reporter" });
+    expect(errorEnvelopeSchema.parse(levelMismatchBody)).toMatchObject({
+      code: "conflict",
+      details: { reason: "level_not_allowed" },
+    });
 
     // Audit events, notifications, and pgboss jobs were recorded.
     const auditRows = await db
@@ -747,5 +767,177 @@ describe("Drift & Reconcile HTTP API", () => {
       new Request(`http://localhost/api/drift/${closedDrift.id}/enforce`, { method: "POST" }),
     );
     expect(closedEnforce.status).toBe(409);
+  });
+
+  async function seedObjectDrift(
+    code: string,
+    details: Json = { group_missing: true },
+    systemId = kcSystemId,
+  ) {
+    const entitlement = await db
+      .insertInto("entitlement")
+      .values({
+        system_id: systemId,
+        code,
+        name: code,
+        external_ref: JSON.stringify({ object: `/${code}` }),
+        reconcile_mode: "observe",
+        revision: 3,
+      })
+      .returning(["id", "revision"])
+      .executeTakeFirstOrThrow();
+    const run = await db
+      .selectFrom("reconcile_run")
+      .where("system_id", "=", systemId)
+      .select("id")
+      .executeTakeFirstOrThrow();
+    const drift = await db
+      .insertInto("drift_event")
+      .values({
+        run_id: run.id,
+        entitlement_id: entitlement.id,
+        kind: "object",
+        details: JSON.stringify(details),
+        last_error: "role_missing",
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    return { entitlement, drift, run };
+  }
+
+  it("enforces object drift in observe mode by applying the entitlement as the requesting admin", async () => {
+    currentActor = actors.admin;
+    const { entitlement, drift } = await seedObjectDrift("object-to-enforce");
+    const response = await app.handle(
+      new Request(`http://localhost/api/drift/${drift.id}/enforce`, { method: "POST" }),
+    );
+    expect(response.status).toBe(202);
+    const { taskId } = taskAcceptedSchema.parse(await response.json());
+    const task = await db
+      .selectFrom("outbox_task")
+      .select(["operation", "entitlement_id", "requested_by", "idempotency_key"])
+      .where("id", "=", String(taskId))
+      .executeTakeFirstOrThrow();
+    expect(task).toEqual({
+      operation: "apply_entitlement",
+      entitlement_id: entitlement.id,
+      requested_by: adminId,
+      idempotency_key: `apply_entitlement:${entitlement.id}:${entitlement.revision}`,
+    });
+    const row = await db
+      .selectFrom("drift_event")
+      .select(["last_error", "resolved_at"])
+      .where("id", "=", drift.id)
+      .executeTakeFirstOrThrow();
+    expect(row).toEqual({ last_error: null, resolved_at: null });
+    const poll = await app.handle(new Request(`http://localhost/api/tasks/${taskId}`));
+    expect(poll.status).toBe(200);
+    expect(taskResponseSchema.parse(await poll.json()).operation).toBe("apply_entitlement");
+  });
+
+  it("reuses and promotes a queued object apply across repeated manual enforcement", async () => {
+    currentActor = actors.admin;
+    const { entitlement, drift } = await seedObjectDrift("object-in-queue");
+    await boss.start();
+    const outbox = createOutbox({ boss });
+    const queued = await db.transaction().execute((trx) =>
+      outbox.enqueue(trx, {
+        operation: "apply_entitlement",
+        entitlementId: entitlement.id,
+        revision: entitlement.revision,
+        requestedBy: null,
+      }),
+    );
+
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const response = await app.handle(
+        new Request(`http://localhost/api/drift/${drift.id}/enforce`, { method: "POST" }),
+      );
+      expect(response.status).toBe(202);
+      expect(taskAcceptedSchema.parse(await response.json()).taskId).toBe(Number(queued.id));
+    }
+    const tasks = await db
+      .selectFrom("outbox_task")
+      .select(["id", "requested_by"])
+      .where("entitlement_id", "=", entitlement.id)
+      .execute();
+    expect(tasks).toEqual([{ id: queued.id, requested_by: adminId }]);
+    const jobs = await sql<{ count: string }>`
+      SELECT count(*)::text AS count FROM pgboss.job WHERE data->>'taskId' = ${queued.id}
+    `.execute(db);
+    expect(jobs.rows).toEqual([{ count: "1" }]);
+  });
+
+  it("rejects accepting object drift with a specific conflict reason", async () => {
+    currentActor = actors.admin;
+    const { drift } = await seedObjectDrift("object-to-accept");
+    const response = await app.handle(
+      new Request(`http://localhost/api/drift/${drift.id}/accept`, { method: "POST" }),
+    );
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({
+      code: "conflict",
+      details: { reason: "object_not_acceptable" },
+    });
+  });
+
+  it("filters object drift and exposes its group details and run count", async () => {
+    currentActor = actors.admin;
+    const missing = await seedObjectDrift("object-missing");
+    const roles = await seedObjectDrift("object-different-roles", {
+      roles: { missing: ["realm:reader"], extra: ["client:example:writer"] },
+    });
+    await db
+      .updateTable("reconcile_run")
+      .set({ object_found: 2 })
+      .where("id", "=", missing.run.id)
+      .execute();
+    const response = await app.handle(new Request("http://localhost/api/drift?kind=object"));
+    expect(response.status).toBe(200);
+    const { items } = driftListResponseSchema.parse(await response.json());
+    expect(items.every((item) => item.kind === "object")).toBe(true);
+    for (const [fixture, object] of [
+      [missing, { groupMissing: true }],
+      [roles, { missingRoles: ["realm:reader"], extraRoles: ["client:example:writer"] }],
+    ] as const) {
+      const row = items.find((item) => item.id === Number(fixture.drift.id));
+      expect(row).toMatchObject({ object, isOwnAccount: false });
+      expect(row?.account).toBeUndefined();
+      expect(row?.person).toBeUndefined();
+      expect(row?.grantId).toBeUndefined();
+    }
+
+    const runsResponse = await app.handle(new Request("http://localhost/api/reconcile/runs"));
+    expect(runsResponse.status).toBe(200);
+    const runs = reconcileRunsResponseSchema.parse(await runsResponse.json());
+    expect(runs.items.find((run) => run.id === Number(missing.run.id))).toHaveProperty(
+      "objectFound",
+      2,
+    );
+    expect(runs.items.find((run) => run.system.code === "gitlab")).toHaveProperty("objectFound", 0);
+  });
+
+  it("rejects enforcing object drift when the connector cannot apply the entitlement", async () => {
+    currentActor = actors.admin;
+    const { entitlement, drift } = await seedObjectDrift(
+      "object-apply-unsupported",
+      { group_missing: true },
+      glSystemId,
+    );
+    const response = await app.handle(
+      new Request(`http://localhost/api/drift/${drift.id}/enforce`, { method: "POST" }),
+    );
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({
+      code: "conflict",
+      details: { reason: "apply_not_supported" },
+    });
+    expect(
+      await db
+        .selectFrom("outbox_task")
+        .select("id")
+        .where("entitlement_id", "=", entitlement.id)
+        .execute(),
+    ).toEqual([]);
   });
 });

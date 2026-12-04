@@ -14,20 +14,52 @@ Goal — finish the MVP quickly rather than chase coverage. Test only what is ex
   - who can approve: own request, privileged access, two approvals by different people;
   - durations and revocation on expiry;
   - `sync_grant`: granting, revocation, race "revoked while grant is in flight";
+  - VPN devices — test the active device set sent to capable connectors, atomic revocation through the connector and on local expiry, the grant-only subject of `issue_vpn_profile`, OpenVPN imports without a public key or certificate PEM, the serial requirement for emailed and browser OpenVPN devices, and the origin and public-key constraints for WireGuard and AmneziaWG. Test that browser peers can be recorded as delivered and that the pickup table is unlogged with zero table and TOAST autovacuum thresholds.
+  - VPN profile issuance — test that the private key and PSK stay out of PostgreSQL, logs, and audit; the worker applies the device before sending email; an SMTP retry revokes the undelivered device and generates fresh keys; disabled holders receive neither a device nor email; WireGuard and AmneziaWG 1.0 profiles match their expected configuration.
+  - VPN profile delivery — test that WireGuard and AmneziaWG browser issuance uses the submitted X25519 public key and stores a five-minute sealed profile with a private-key placeholder. Only the intended recipient can open it. Check that the PSK stays out of database tables and logs, a secret-free email notification is enqueued for the holder, and a retry reuses the device with a fresh PSK. Reject invalid device keys, stored tasks without a delivery mode, and OpenVPN downloads before signing support is available.
+  - VPN pickup cleanup — test that an expired pickup is deleted and its unclaimed browser device is revoked with a `sync_grant` job. Check that cleanup also revokes stale unclaimed devices when the pickup table is empty, while claimed and recent devices stay active.
+  - VPN reservation sync — test that a grant can revoke other devices while a browser reservation exists. The gateway preserves previously installed peers of the same account with their PSKs, skips unapplied reservations, and accepts a fresh PSK on retry. An invalid recipient key fails before reserving a device.
+  - VPN profile email — test MIME attachments for the profile and tunnel QR, preservation of `notification` rows, and rejection of insecure production SMTP with `smtp_insecure` before connecting ([secret-email.test.ts](../packages/notify/test/secret-email.test.ts)).
+  - VPN device API — test atomic profile enqueue on first grant activation without devices, distinct addresses and retained devices after parallel profile requests, valid public WireGuard and AmneziaWG metadata, rejection of extra body fields and key uploads outside the browser order, the route access matrix, Keycloak invitation eligibility, and API startup without VPN connector secrets.
+  - VPN browser profile API — test that a holder's order queues only the submitted public keys, that invalid recipient and device key lengths return `validation`, and that a non-holder admin cannot order a download or claim a foreign pickup. Test concurrent pickup calls, expiry, `Cache-Control: no-store`, and that only a successful pickup records the delivery timestamp and audit event. The worker's profile delivery test verifies that the notice reaches the holder's email queue without secrets in `notification.payload`.
+  - SSH certificates: only active people with their own active grants receive certificates; revoking a grant or disabling the holder while issuance is queued prevents issuance; certificate validity never exceeds grant expiry or system TTL, and principals are nonempty;
   - outbox: a job from a rolled-back transaction does not run, handler failure retries, idempotency key;
   - offboarding and its race with granting;
   - reconciler: extra and missing access, in-flight operations excluded, stale snapshot yields no conclusions; enforcement in `enforce` mode (extra and missing) and system ceiling `observe`;
+  - object drift: group existence and direct roles, no duplicate rows or notifications, and closure on a matching snapshot. Observation skips off or retired items and in-flight or newer applies. Observe queues no apply. Missing or forbidden catalog roles record an apply error.
   - roles: cannot elevate self, cannot remove the last admin, closed plugin routes;
   - sign-in registration from admin settings: unknown person rejected by default, exact email-domain match, change applies on the next sign-in, existing users unaffected;
   - initial setup state: open steps computed from data, idempotent completion with one audit event, settings revision unaffected;
   - visibility of other people's access and requests per settings;
+  - Resource links — test that only valid HTTP(S) addresses without credentials reach the API from either source, the configured mode selects the link, and unusable snapshot URLs are omitted. Keycloak derivation prefers the Home URL and skips built-in and bearer-only clients, unrestricted wildcard redirects, and loopback redirect addresses. Ambiguous candidates produce no automatic link.
+  - Manual external account links — test system-scoped login lookup, admin-only link and unlink, audit attribution, conflict on reassignment, preservation of automatic links, and that linking a GitHub account without email attributes drift and allows importing its grants. Lookup and linking refuse the configured sign-in system. Lookup also refuses ambiguous logins, and linking refuses the administrator’s own person.
   - audit log is append-only;
+  - The audit hash chain stays intact through concurrent inserts and upgrades of populated journals. `dopusk audit verify` reports altered or missing events and exits with a nonzero status.
+  - Schema upgrades — test that migrations applied to the latest reachable published release's schema and migration history produce the current schema dump. The CI checkout includes release tags for this test ([upgrade-schema.test.ts](../packages/db/test/upgrade-schema.test.ts)).
+  - Release planner — test that a plan with migrations added since the previous release reports `Rollback without restore: no` in the generated notes ([plan.test.ts](../scripts/release/plan.test.ts)).
   - email delivery over SMTP against a local SMTP stub: one message with a text and an HTML part, subject and body in the recipient's language (RU and EN) with the default language as fallback, no external resources and escaped slots in the HTML;
   - emails to request participants, through the worker to the SMTP stub: every event of the recipients table reaches exactly its people; a request for oneself gives one email; people without an email or not `active` get none; a shared address gets one email while anyone there may still see the event; a repeated event creates no second email and a worker restart does not resend an email already marked sent (an SMTP transfer cut off before that mark may arrive twice with the same `Message-ID`, at-least-once — [ARCHITECTURE.md](ARCHITECTURE.md) §4);
   - `api` has no connector secrets, route permissions match [API.md](API.md).
-- **Connectors.** Shared contract suite: against a fake connector; against Keycloak in testcontainers — one integration test covering group, membership, account; GitLab — against a stub. GitLab scope guards — test: on a live instance, a mistake is costly.
+- **Connectors.** Run the shared contract suite against a fake connector, Keycloak in testcontainers (one integration test covering group, membership, account), a GitLab stub, and PostgreSQL in testcontainers. GitLab scope guards — test, because a mistake is costly on a live instance. PostgreSQL guards — test that the connector refuses an unlisted role, a protected or privileged account and a malformed name before writing, rejects an unmarked role collision by default, and reports a permanent error while another grantor's membership remains.
+  - PostgreSQL JIT — test that the last revoke sets `NOLOGIN` and ends sessions, and a concurrent grant and revoke for two different roles on the same account preserve sign-in.
+  - GitHub runs the shared contract suite against a stub. GitHub scope guards — test: out-of-scope reads, grants, and revocations make zero HTTP requests.
+  - Kubernetes read scope guards — test: member reads outside the namespace allowlist or in denied namespaces make zero HTTP requests.
+  - Tailscale and Headscale policy membership — test against stub APIs: edits preserve comments and bytes outside the selected array, invalid groups fail, repeated changes are idempotent, out-of-scope operations make zero requests, and concurrent edits trigger a reread or a retryable error.
+  - Tailscale and Headscale lifecycle — test against stub APIs: a rejected policy check leaves the original policy in place, limited credentials or read-only policies prevent policy writes, and offboarding is idempotent and preserves protected accounts. Headscale retries offboarding after an unconfirmed node expiry and skips pre-auth keys already expired on the previous attempt.
+  - GitHub membership behavior — test: owner team grants are idempotent, role mismatches for regular members are rejected, snapshots tolerate missing team metadata and unknown invitation roles, and organization mutations reject billing managers.
+  - SSH CA — test with OpenSSH in testcontainers: `ssh-keygen` decodes the issued certificate and `sshd` accepts a valid certificate, while refusing an unauthorized principal, an expired certificate, and a certificate from another CA. Public-key parsing rejects private and unsupported keys without echoing their contents. An invalid or mismatched CA key prevents signing.
+  - SSH CA extensions — test in the same fixture: unconfigured extensions issue only `permit-pty`, with no critical options, and support interactive sign-in. An explicit list replaces the default, and an empty list issues no extensions and supports non-interactive sign-in.
+  - VPN gateway agent — test pinned mTLS and duplicate subjects, peer-only command batches, idempotent writes, the read-only guard, atomic state and local restore, reconciliation that preserves unmanaged peers and removes revoked keys, rejection of revoked keys on reissue, and AWG snapshots with unknown fields and recorded handshakes.
+  - VPN connector — run the shared contract suite against the in-process gateway agent with a fake tunnel driver. Test rejection of an unpinned server certificate, retry on unavailability, public-only snapshots, connection warnings, startup rejection of OpenVPN without a CA key reference, and rejection of raw VPN keys in system connection settings.
+  - VPN profile seal — test WireGuard and OpenVPN profile round trips and rejection of changed ML-KEM ciphertext, a changed AES-GCM tag, a different recipient, mismatched recipient keys, a different task context, and an unknown envelope version.
+  - VPN tunnel QR — decode the PNG QR code back to the original WireGuard and AmneziaWG profiles ([qr-png.test.ts](../packages/connector-vpn/qr-png.test.ts)).
 - **Frontend.** Vitest — only for non-trivial logic (role-based navigation in the app shell) and for the browser mocks shipped in the static demo: every GET route answers each demo persona with data that passes the contract's zod schema. No visual snapshots, no axe, no per-page test suites.
-- **Telemetry receiver.** Wrangler's local Workers and D1 harness covers report validation, byte limits, rate limiting, daily upserts, persisted fields, and scheduled aggregation and retention. The suite uses Node's built-in test runner and runs without Internet access or a Cloudflare account.
+  - — test: WireGuard and AmneziaWG browser orders send only the device and recipient public keys. Captured panel requests through profile presentation contain neither the device private key nor the assembled profile in URLs, headers, or bodies.
+  - — test: The panel replaces exactly one private-key marker and rejects sealed profiles with zero or multiple markers.
+  - — test: The displayed VPN QR SVG decodes with `qr/decode.js` to the exact text of the `.conf` download.
+  - — test: When ML-KEM-768 is unavailable, the panel hides browser download and keeps email delivery available.
+  - — test: The demo VPN order, task polling, and one-time pickup responses match the API schemas.
+- **Telemetry receiver.** Wrangler's local Workers and D1 harness covers report validation, byte limits, rate limiting, daily upserts, persisted fields, and scheduled aggregation and retention. The suite requires Node.js and uses its built-in test runner. It runs without Internet access or a Cloudflare account.
 - **E2E.** Three Playwright scenarios in [`apps/web/e2e/`](../apps/web/e2e/):
   1. request → approval → grant;
   2. revocation on expiry;
@@ -43,14 +75,52 @@ Goal — finish the MVP quickly rather than chase coverage. Test only what is ex
 
 - Tests live outside `src/` (`<pkg>/test/*.test.ts` or `<pkg>/*.test.ts`); `@dopusk/testing` is a `devDependency` imported only from tests, never from `src/`.
 - A new test counts only if it fails on its own defect; an import error or a timeout is not a failure.
-- Tests never hit the network: PostgreSQL and Keycloak run in testcontainers, GitLab is a stub.
+- Tests never hit the network. PostgreSQL and Keycloak run in testcontainers. GitLab, GitHub, Kubernetes, Tailscale, and Headscale use stubs.
+
+`bun run test` includes the CI backend suites and adds `apps/mcp` locally. CI runs the telemetry receiver and Vitest suites in separate steps.
 
 ```sh
 bun run check          # Biome, layer boundaries, i18n checks, and web token lint
 bun run neutral:check  # verify no installation-specific names, addresses, or paths
 bun run typecheck      # TypeScript checks across workspaces
-bun run test           # backend, package, and telemetry suites (Docker required for testcontainers)
-bun run test:telemetry # local Worker and D1 integration suite
+bun run test           # backend, package, and telemetry suites (Docker and Node.js required)
+bun run test:telemetry # local Worker and D1 integration suite (Node.js)
 bun run test:web       # Vitest suite for apps/web
 bun run e2e            # three Playwright scenarios against the local stand
+```
+
+## Headscale local stand
+
+Start the Headscale 0.29.8 API fixture in its own local Compose project.
+
+```sh
+docker compose -p dopusk-headscale-check -f deploy/compose/docker-compose.dev.yml --profile headscale up -d --wait headscale
+```
+
+Use the optional Headscale system example in
+[`config.stand.yaml`](../deploy/compose/config.stand.yaml) in the configuration
+for a locally running dopusk worker. Set `DOPUSK_STAND_HEADSCALE_PORT` and
+update the example's `baseUrl` together if port 8090 is in use. Create a
+short-lived API key in the local container and supply its value in the
+worker environment.
+
+1. Declare two policy groups, add only one to `connection.scope.groups`,
+   and seed a direct member linked to a local dopusk person. Refresh the
+   snapshot, import the group and import its member. Confirm that the group
+   outside scope is absent and that the policy is unchanged.
+2. Open the managed item for requests. Approve a request from a different
+   person and verify their address appears in the managed group. Revoke
+   the grant and verify that the address disappears. Compare the rest of the
+   policy with the original.
+3. Give the imported member a personal node and a reusable pre-auth key
+   in this Headscale instance. Offboard the person and verify that their
+   membership is removed, the node and key are expired, and their Headscale
+   user record still exists.
+
+Record the observed outcomes in the review. Run Tailscale checks against
+the [stub](../packages/connector-tailscale/test/tailscale.test.ts).
+Remove the isolated Compose project and its fixture data after checking.
+
+```sh
+docker compose -p dopusk-headscale-check -f deploy/compose/docker-compose.dev.yml --profile headscale down -v
 ```

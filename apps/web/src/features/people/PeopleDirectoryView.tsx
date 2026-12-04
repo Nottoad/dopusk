@@ -1,6 +1,5 @@
 import type { PersonDirectoryItem, PersonKind, PersonStatus } from "@dopusk/contract";
 import {
-  Avatar,
   Button,
   Checkbox,
   EmptyState,
@@ -17,7 +16,6 @@ import {
   type SummaryProps,
 } from "@dopusk/ui";
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
 import { createColumnHelper, tableFeatures, useTable } from "@tanstack/react-table";
 import { Fragment, useCallback, useMemo } from "react";
 import { ApiError, getErrorDisplay } from "../../lib/errors";
@@ -27,15 +25,11 @@ import {
   meQueryOptions,
   peopleListQueryOptions,
 } from "../../services";
+import { PersonLink } from "../links";
 import { formatCountWithMore, ShowMoreButton } from "../lists/ShowMoreButton";
 import { useInfiniteList } from "../lists/useInfiniteList";
 import { BlockErrorState, LostConnectionBanner, NoAccessState } from "../shell/StateScreens";
-import {
-  getDirectoryLeadKey,
-  getPersonKindLabelKey,
-  getPersonStatusBadge,
-  mapPersonAvatarKind,
-} from "./peopleHelpers";
+import { getDirectoryLeadKey, getPersonKindLabelKey, getPersonStatusBadge } from "./peopleHelpers";
 
 export type PeopleStatusFilter = "all" | PersonStatus;
 export type PeopleKindFilter = "all" | PersonKind;
@@ -75,8 +69,10 @@ export function PeopleDirectoryView({
   const { t, locale } = useI18n();
 
   const meQuery = useQuery(meQueryOptions());
-  const isAdmin = meQuery.data?.role === "admin";
+  const me = meQuery.data;
+  const isAdmin = me?.role === "admin";
   const settingsQuery = useQuery(effectiveSettingsQueryOptions());
+  const settings = settingsQuery.data;
 
   const normalizedQuery = queryText.trim();
   const apiStatus = statusFilter === "all" ? undefined : statusFilter;
@@ -178,22 +174,13 @@ export function PeopleDirectoryView({
         cell: ({ row }) => {
           const person = row.original;
           return (
-            <div className="row gap-ui-12 min-w-0">
-              <Avatar
-                seed={person.login}
-                kind={mapPersonAvatarKind(person.kind)}
-                size={32}
-                label={person.fullName}
-              />
-              <Link
-                to="/people/$id"
-                params={{ id: String(person.id) }}
-                className="b cut"
-                title={person.fullName}
-              >
-                {person.fullName}
-              </Link>
-            </div>
+            <PersonLink
+              person={person}
+              viewer={{ me, settings }}
+              avatarSize={32}
+              className="b"
+              rowLink
+            />
           );
         },
       }),
@@ -260,7 +247,7 @@ export function PeopleDirectoryView({
     );
 
     return base;
-  }, [isAdmin, t]);
+  }, [isAdmin, me, settings, t]);
 
   const table = useTable({
     features: peopleTableFeatures,

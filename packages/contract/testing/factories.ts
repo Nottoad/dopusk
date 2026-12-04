@@ -154,8 +154,10 @@ export function createCatalogItem(overrides: Partial<CatalogItem> = {}): Catalog
     code: "grafana-editor",
     name: "Grafana Editor",
     description: "Editor role in Grafana via Keycloak group",
+    tags: [],
     owners: [createOwnerPerson()],
     term: createCatalogTerm(),
+    managedBy: "dopusk",
     approvalClass: "standard",
     approvalsRequired: 1,
     holdersCount: 14,
@@ -189,6 +191,7 @@ export function createAdminCatalogItem(
     code: "grafana-editor",
     name: "Grafana Editor",
     description: "Editor role in Grafana via Keycloak group",
+    tags: [],
     externalObject: "/grafana/editor",
     owners: [createOwnerPerson()],
     term: createCatalogTerm(),
@@ -198,6 +201,7 @@ export function createAdminCatalogItem(
     isRequestable: true,
     draft: false,
     reconcileMode: "observe",
+    managedBy: "dopusk",
     effectiveMode: "observe",
     ceiling: "enforce",
     applyState: "applied",
@@ -212,7 +216,9 @@ export function createAdminEntitlementDetail(
 ): AdminEntitlementDetail {
   return {
     ...createAdminCatalogItem(),
+    covers: { includes: [], includedIn: [], removed: [] },
     externalRef: { object: "/grafana/editor" },
+    linkMode: "auto",
     defaultTermDays: 90,
     maxTermDays: 180,
     configuredApprovalsRequired: 1,
@@ -463,6 +469,7 @@ export function createMyGrant(overrides: Partial<MyGrant> = {}): MyGrant {
     approvedBy: [createSecondPersonSummary()],
     origin: "request",
     canExtend: true,
+    canChangeLevel: false,
     ...overrides,
   };
 }
@@ -839,6 +846,7 @@ export function createDriftItem(overrides: Partial<DriftItem> = {}): DriftItem {
       system: createSystemSummaryRef(),
     },
     effectiveMode: "observe",
+    managedBy: "dopusk",
     account: {
       id: 301,
       externalId: "kc-user-alex",
@@ -869,6 +877,7 @@ export function createReconcileRun(overrides: Partial<ReconcileRun> = {}): Recon
     entitlementsChecked: 8,
     extraFound: 1,
     missingFound: 0,
+    objectFound: 0,
     enforced: 0,
     ...overrides,
   };
@@ -940,6 +949,7 @@ export function createAdminSettings(overrides: Partial<AdminSettings> = {}): Adm
     approvals: {
       standardMode: "owner_or_admin",
       privilegedRequired: 1,
+      autoApproveOwnerRequests: false,
     },
     justification: "privileged",
     terms: {
@@ -961,6 +971,7 @@ export function createAdminSettings(overrides: Partial<AdminSettings> = {}): Adm
     registration: { mode: "domain", allowedDomains: ["example.com"] },
     extensionWindowDays: 14,
     defaultLanguage: "en",
+    telemetry: { enabled: true },
     ...overrides,
   };
 }
@@ -1001,6 +1012,21 @@ export function createAdminSettingsResponse(
     settings: createAdminSettings(),
     revision: 1,
     config: createReadonlyConfigSummary(),
+    telemetry: {
+      status: "off",
+      reason: "stand",
+      receiver: "https://telemetry.dopusk.dev/v1/report",
+      previewUsesSampleId: true,
+      preview: {
+        schema: 1,
+        installationId: "00000000-0000-4000-8000-000000000000",
+        version: null,
+        deployment: "other",
+        size: { people: "0", systems: "0", catalogItems: "0", activeGrants: "0" },
+        connectors: {},
+        reconcile: { off: "0", observe: "0", enforce: "0" },
+      },
+    },
     updatedAt: MOCK_NOW,
     updatedBy: {
       id: 2,
@@ -1110,6 +1136,7 @@ export function createMetricsReport(
         weekStart: "2026-11-23",
         extra: 2,
         missing: 1,
+        object: 0,
       },
     ],
     catalogChangesCount: 4,

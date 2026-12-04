@@ -113,7 +113,10 @@ async function captureStand(
   await adminPage
     .locator(".li")
     .filter({ has: adminPage.getByText(stand.qaTeam.name, { exact: true }) })
-    .getByRole("button", { name: t("common.request"), exact: true })
+    .getByRole("button", {
+      name: t("catalog.addToRequestAria", { resource: stand.qaTeam.name }),
+      exact: true,
+    })
     .click();
   await adminPage.getByRole("button", { name: t("onboarding.catalogPanelDone") }).click();
   await expect(adminPage.getByRole("button", { name: t("onboarding.submitButton") })).toBeEnabled();

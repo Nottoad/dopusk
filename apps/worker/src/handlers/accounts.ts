@@ -91,6 +91,14 @@ export function registerAccountHandlers(
         }
 
         if (resendEmail) {
+          if (isPlainRecord(task.payload) && task.payload.onlyBeforeFirstLogin === true) {
+            const user = await trx
+              .selectFrom("auth_user")
+              .select("id")
+              .where("person_id", "=", person.id)
+              .executeTakeFirst();
+            if (user) return { result: "skipped" as const };
+          }
           const existingAccount = await trx
             .selectFrom("external_account")
             .select(["id", "external_id", "login", "disabled_at"])

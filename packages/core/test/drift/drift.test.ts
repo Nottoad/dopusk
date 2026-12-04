@@ -158,7 +158,11 @@ describe("core drift read, accept, and account linking", () => {
           system_id: glSystemId,
           code: "gl-devs",
           name: "GitLab Devs",
-          external_ref: JSON.stringify({ object: "platform/core", accessLevel: "Developer" }),
+          external_ref: JSON.stringify({
+            object: "group:platform/core",
+            level: "developer",
+            maxLevel: "maintainer",
+          }),
           approval_class: "standard",
           term_policy: "class",
           reconcile_mode: "enforce",
@@ -245,7 +249,7 @@ describe("core drift read, accept, and account linking", () => {
         {
           system_id: glSystemId,
           kind: "group",
-          external_id: "platform/core",
+          external_id: "group:platform/core",
           attrs: "{}",
           seen_at: clock.now(),
         },
@@ -253,24 +257,24 @@ describe("core drift read, accept, and account linking", () => {
           system_id: glSystemId,
           kind: "membership",
           external_id: "gl-admin",
-          parent_external_id: "platform/core",
-          attrs: JSON.stringify({ accessLevel: "Developer" }),
+          parent_external_id: "group:platform/core",
+          attrs: JSON.stringify({ level: "developer" }),
           seen_at: clock.now(),
         },
         {
           system_id: glSystemId,
           kind: "membership",
           external_id: "gl-unlinked",
-          parent_external_id: "platform/core",
-          attrs: JSON.stringify({ accessLevel: "Developer" }),
+          parent_external_id: "group:platform/core",
+          attrs: JSON.stringify({ level: "developer" }),
           seen_at: clock.now(),
         },
         {
           system_id: glSystemId,
           kind: "membership",
           external_id: "gl-dave",
-          parent_external_id: "platform/core",
-          attrs: JSON.stringify({ accessLevel: "Maintainer" }),
+          parent_external_id: "group:platform/core",
+          attrs: JSON.stringify({ level: "maintainer" }),
           seen_at: clock.now(),
         },
       ])
@@ -320,6 +324,21 @@ describe("core drift read, accept, and account linking", () => {
     );
     await expect(getReconcileSummary(tdb.appDb, userActor(), { config })).rejects.toThrow(AppError);
     await expect(acceptDrift(tdb.appDb, userActor(), 1, { config })).rejects.toThrow(AppError);
+    const user = userActor();
+    await expect(
+      acceptDrift(
+        tdb.appDb,
+        {
+          kind: "agent",
+          agentId: "test-agent",
+          login: user.login,
+          personId: user.personId,
+          role: "user",
+        },
+        1,
+        { config },
+      ),
+    ).rejects.toMatchObject({ code: "forbidden", details: { reason: "admin_required" } });
     await expect(
       linkExternalAccount(tdb.appDb, userActor(), Number(unlinkedGlAccountId), {
         personId: Number(carolPersonId),
@@ -348,7 +367,7 @@ describe("core drift read, accept, and account linking", () => {
       kind: "missing",
       grantId: Number(missingGrantId),
       effectiveMode: "observe",
-      level: { actual: "Maintainer", expected: "Developer" },
+      level: { actual: "maintainer", expected: "developer" },
       lastError: "group_missing",
       isOwnAccount: false,
       person: { id: Number(davePersonId) },
@@ -545,21 +564,37 @@ describe("core drift read, accept, and account linking", () => {
     expect(linkAudit.details).toMatchObject({ personId: Number(carolPersonId) });
     expect(notifications.some((n) => n.event === "account.linked")).toBe(true);
 
+    const updateSnapshotLevel = (level: string) =>
+      tdb.appDb
+        .updateTable("external_object")
+        .set({ attrs: { level } })
+        .where("system_id", "=", glSystemId)
+        .where("kind", "=", "membership")
+        .where("external_id", "=", "gl-unlinked")
+        .execute();
+    await updateSnapshotLevel("owner");
+    await expect(
+      acceptDrift(tdb.appDb, adminActor(), unlinkedDrift.id, { config, clock }),
+    ).rejects.toMatchObject({ code: "conflict", details: { reason: "level_not_allowed" } });
+    await updateSnapshotLevel("reporter");
+
     // After linking, accepting succeeds (standard class default term is perpetual -> expires_at null).
     const accepted = await acceptDrift(tdb.appDb, adminActor(), unlinkedDrift.id, {
       config,
       clock,
     });
     expect(accepted.drift.resolution).toBe("accepted");
+    expect(accepted.drift.actualLevel).toBe("reporter");
     expect(accepted.drift.person?.id).toBe(Number(carolPersonId));
     const grantRow = await tdb.appDb
       .selectFrom("access_grant")
-      .select(["origin", "request_item_id", "expires_at"])
+      .select(["origin", "request_item_id", "expires_at", "level"])
       .where("id", "=", String(accepted.grantId))
       .executeTakeFirstOrThrow();
     expect(grantRow.origin).toBe("import");
     expect(grantRow.request_item_id).toBeNull();
     expect(grantRow.expires_at).toBeNull();
+    expect(grantRow.level).toBe("reporter");
   });
 
   it("enforceDrift allows administrator membership changes while protecting GitLab token accounts and root", async () => {

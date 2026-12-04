@@ -1,5 +1,10 @@
 import { httpBaseUrlSchema } from "@dopusk/config";
-import type { ConnectorSchema, ExternalRef } from "@dopusk/connector-kit";
+import type {
+  ConnectorSchema,
+  ExternalObject,
+  ExternalRef,
+  ObjectDiff,
+} from "@dopusk/connector-kit";
 import { z } from "zod";
 
 export const KEYCLOAK_CONNECTOR_TYPE = "keycloak";
@@ -117,6 +122,33 @@ export interface KeycloakExternalRef extends ExternalRef {
   readonly clientRoles?: readonly KeycloakClientRoleRef[];
 }
 
+const groupSnapshotRolesSchema = z.object({
+  realmRoles: z.array(roleNameSchema()).catch([]),
+  clientRoles: z.array(keycloakClientRoleRefSchema).catch([]),
+});
+
+function roleKeys(roles: Pick<KeycloakExternalRef, "realmRoles" | "clientRoles">): Set<string> {
+  return new Set([
+    ...(roles.realmRoles ?? []).map((role) => `realm:${canonicalRoleName(role)}`),
+    ...(roles.clientRoles ?? []).map(
+      ({ client, role }) => `client:${canonicalRoleName(client)}:${canonicalRoleName(role)}`,
+    ),
+  ]);
+}
+
+function diffObject(
+  ref: KeycloakExternalRef,
+  attrs: ExternalObject["attrs"] | undefined,
+): ObjectDiff {
+  const expected = roleKeys(ref);
+  const actual = roleKeys(groupSnapshotRolesSchema.parse(attrs ?? {}));
+  return {
+    expectedRoles: [...expected],
+    missing: [...expected].filter((role) => !actual.has(role)).sort(),
+    extra: [...actual].filter((role) => !expected.has(role)).sort(),
+  };
+}
+
 export type KeycloakRoleTarget =
   | { readonly kind: "realm"; readonly name: string }
   | { readonly kind: "client"; readonly client: string; readonly name: string };
@@ -223,6 +255,17 @@ export const KEYCLOAK_CONNECTOR_SCHEMA: ConnectorSchema<KeycloakExternalRef> = {
   type: KEYCLOAK_CONNECTOR_TYPE,
   capabilities: KEYCLOAK_CONNECTOR_CAPABILITIES,
   externalRef: keycloakExternalRefSchema,
+  namingPath(object) {
+    const path = groupPathSchema.safeParse(object);
+    return path.success ? path.data.slice(1) : null;
+  },
+  diffObject,
+  accountDirectory: "external",
+  credentialLabel: "client_secret",
+  credentialName: "Keycloak client secret",
+  supportsGroupImport: true,
+  connectionSchema: keycloakConnectionSchema,
+  secretKeys: ["clientSecretEnv"],
 };
 
 function extractForbiddenRolesFromConnection(connection: unknown): ParsedKeycloakForbiddenRoles {
@@ -240,8 +283,7 @@ export function createKeycloakConnectorSchema(
 ): ConnectorSchema<KeycloakExternalRef> {
   const forbiddenRoles = extractForbiddenRolesFromConnection(connection);
   return {
-    type: KEYCLOAK_CONNECTOR_TYPE,
-    capabilities: KEYCLOAK_CONNECTOR_CAPABILITIES,
+    ...KEYCLOAK_CONNECTOR_SCHEMA,
     externalRef: createKeycloakExternalRefSchema(forbiddenRoles),
   };
 }

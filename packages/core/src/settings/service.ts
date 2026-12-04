@@ -15,6 +15,8 @@ import { AUDIT_ACTION, AUDIT_OBJECT_TYPE, type AuditLogger, auditedTransaction }
 import { requireAdmin, requireAuth } from "../auth";
 import type { Clock } from "../clock";
 import { AppError } from "../errors";
+import { isDelegatedAgent } from "../requests/common";
+import { clearTelemetryState, getTelemetryStatus } from "../telemetry/service";
 import {
   collectPatchedSettingKeys,
   DEFAULT_ADMIN_SETTINGS,
@@ -181,6 +183,7 @@ export async function getAdminSettings(
   db: SettingsDb,
   actor: Actor | null,
   config: AppConfig,
+  clock: Clock = systemClock,
 ): Promise<AdminSettingsResponse> {
   requireAdmin(actor);
   const [{ settings, revision }, readonlyConfig, lastChange] = await Promise.all([
@@ -192,6 +195,7 @@ export async function getAdminSettings(
     settings,
     revision,
     config: readonlyConfig,
+    telemetry: await getTelemetryStatus(db, config, clock, settings.telemetry.enabled),
     ...lastChange,
   };
 }
@@ -202,14 +206,15 @@ export async function getEffectiveSettings(
 ): Promise<EffectiveSettingsResponse> {
   const authed = requireAuth(actor);
   const settings = await getSettings(db);
+  const principal = authed.kind === "user" || isDelegatedAgent(authed) ? authed : undefined;
 
   let requestForOthers = false;
   if (settings.requestForOthers === "all") {
     requestForOthers = true;
-  } else if (authed.kind === "user" && authed.role === "admin") {
+  } else if (principal?.role === "admin") {
     requestForOthers = true;
-  } else if (settings.requestForOthers === "owners_admins" && authed.kind === "user") {
-    requestForOthers = await isAnyResourceOwner(db, authed.personId);
+  } else if (settings.requestForOthers === "owners_admins" && principal) {
+    requestForOthers = await isAnyResourceOwner(db, principal.personId);
   }
 
   return {
@@ -276,6 +281,10 @@ export async function updateAdminSettings(
         parsedInput.settings,
       );
       const nextRevision = currentRevision + 1;
+
+      if (parsedInput.settings.telemetry?.enabled === false) {
+        await clearTelemetryState(trx);
+      }
 
       const before: Record<string, unknown> = {};
       const after: Record<string, unknown> = {};

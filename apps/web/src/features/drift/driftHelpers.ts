@@ -2,12 +2,16 @@ import type {
   DriftItem,
   DriftKind,
   DriftResolution,
+  ManagedBy,
   ReconcileCeilingOverride,
   ReconcileMode,
   ReconcileRun,
   ReconcileSummaryResponse,
 } from "@dopusk/contract";
 import { getCatalog, getReasonText, type Locale, type TranslationKey } from "@dopusk/i18n";
+
+import type { useI18n } from "../../lib/i18n";
+import { accessLevelLabel } from "../request-form/accessLevel";
 
 export type DriftTab = "drift" | "closed" | "runs";
 export type DriftKindFilter = "all" | DriftKind;
@@ -16,6 +20,7 @@ export interface DriftFilters {
   tab: DriftTab;
   system?: string;
   kind?: DriftKind;
+  managedBy?: ManagedBy;
   entitlement?: number;
   q?: string;
 }
@@ -56,7 +61,7 @@ export function shouldShowNextRunLabel(
   const sysSummary = summary?.systems.find((s) => s.system.code === item.entitlement.system.code);
   if (sysSummary && sysSummary.ceiling !== "enforce") return false;
   if (item.effectiveMode !== "enforce") return false;
-  if (item.kind === "missing" && item.lastError) return false;
+  if (item.kind !== "extra" && item.lastError) return false;
   return true;
 }
 
@@ -96,10 +101,50 @@ export function matchesRunQuery(run: ReconcileRun, normalizedQuery: string): boo
   return haystacks.some((val) => val?.toLowerCase().includes(normalizedQuery));
 }
 
+const NEXT_RUN_REASONS = {
+  extra: "will_remove",
+  missing: "will_grant",
+  object: "will_restore",
+} as const satisfies Record<DriftKind, string>;
+
+export function getNextRunText(kind: DriftKind, locale: Locale): string {
+  return getReasonText(locale, "drift", NEXT_RUN_REASONS[kind]);
+}
+
+export function getObjectDriftText(item: DriftItem, locale: Locale): string | undefined {
+  if (!item.object) return undefined;
+  if (item.object.groupMissing) return getReasonText(locale, "drift", "group_missing");
+  const missing = item.object.missingRoles?.join(", ");
+  const extra = item.object.extraRoles?.join(", ");
+  if (!missing && !extra) return undefined;
+  return getReasonText(locale, "drift", "roles_differ", {
+    missing: missing || "—",
+    extra: extra || "—",
+  });
+}
+
+export function getDriftLevelText(
+  item: DriftItem,
+  locale: Locale,
+  t: ReturnType<typeof useI18n>["t"],
+): string | undefined {
+  if (item.level) {
+    return getReasonText(locale, "drift", "level_differs", {
+      actual: accessLevelLabel(item.level.actual, t),
+      expected: accessLevelLabel(item.level.expected, t),
+    });
+  }
+  if (item.actualLevel !== undefined) {
+    return t("common.accessLevelValue", { level: accessLevelLabel(item.actualLevel, t) });
+  }
+  return undefined;
+}
+
 export function getClosedResolutionText(
   item: DriftItem,
   locale: Locale,
   resolution: Exclude<DriftResolution, "disappeared">,
+  t: ReturnType<typeof useI18n>["t"],
 ): string {
   if (resolution === "accepted") {
     return getReasonText(locale, "drift", "accepted");
@@ -107,8 +152,13 @@ export function getClosedResolutionText(
   if (item.kind === "extra") {
     return getReasonText(locale, "drift", "reconcile_enforced");
   }
+  if (item.kind === "object") {
+    return getReasonText(locale, "drift", "settings_restored");
+  }
   if (item.level) {
-    return getReasonText(locale, "drift", "level_restored", { expected: item.level.expected });
+    return getReasonText(locale, "drift", "level_restored", {
+      expected: accessLevelLabel(item.level.expected, t),
+    });
   }
   return getReasonText(locale, "drift", "reconcile_regranted");
 }

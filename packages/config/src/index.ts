@@ -10,6 +10,7 @@ import {
   IMAGE_NAME,
   METRICS_PREFIX,
   PRODUCT_NAME,
+  TELEMETRY_REPORT_URL,
 } from "./name";
 import type {
   Mailbox,
@@ -62,6 +63,7 @@ export {
   scheduleIntervalToCron,
   splitKeyWords,
   systemClock,
+  TELEMETRY_REPORT_URL,
 };
 
 export interface ConfigIssue {
@@ -105,6 +107,8 @@ export function resolveNotifyChannel(
 
 export interface AppConfig extends ParsedRawConfig {
   profile: ProcessProfile;
+  version: string | null;
+  deployment: "helm" | "compose" | "other";
   secretPresence: Record<string, boolean>;
   secrets: ProcessSecrets;
 }
@@ -283,6 +287,14 @@ function applyEnvOverrides(
 
   const reconcileCeiling = getNonEmptyEnv(env, `${ENV_PREFIX}RECONCILE_CEILING`);
   if (reconcileCeiling !== undefined) merged.reconcileCeiling = reconcileCeiling;
+
+  const telemetry = getNonEmptyEnv(env, `${ENV_PREFIX}TELEMETRY`);
+  if (telemetry !== undefined && telemetry !== "on" && telemetry !== "off") {
+    throw new ConfigError("Expected on or off", [
+      { path: `${ENV_PREFIX}TELEMETRY`, message: "Expected on or off" },
+    ]);
+  }
+  if (telemetry === "off") ensureSection(merged, "telemetry").enabled = false;
 
   const clockFile = getNonEmptyEnv(env, `${ENV_PREFIX}CLOCK_FILE`);
   if (clockFile !== undefined) merged.clockFile = clockFile;
@@ -641,10 +653,14 @@ export function loadConfig(
   if (smtp && resolved.smtpUser !== undefined) {
     smtp.user = resolved.smtpUser;
   }
+  const version = getNonEmptyEnv(env, `${ENV_PREFIX}VERSION`);
+  const deployment = getNonEmptyEnv(env, `${ENV_PREFIX}DEPLOYMENT`);
 
   const config: AppConfig = {
     ...parsed,
     profile,
+    version: version !== undefined && /^\d{4}\.\d{1,2}\.\d{1,3}$/.test(version) ? version : null,
+    deployment: deployment === "helm" || deployment === "compose" ? deployment : "other",
     secretPresence: resolved.secretPresence,
     secrets: resolved.secrets,
   };
@@ -704,6 +720,7 @@ export function formatConfigForPrint(config: AppConfig): string {
     outbox: config.outbox,
     observability: config.observability,
     notify,
+    telemetry: config.telemetry,
     ...(config.bootstrapAdmin !== undefined ? { bootstrapAdmin: config.bootstrapAdmin } : {}),
     ...(config.reconcileCeiling !== undefined ? { reconcileCeiling: config.reconcileCeiling } : {}),
     ...(config.clockFile !== undefined ? { clockFile: config.clockFile } : {}),

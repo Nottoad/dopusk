@@ -12,12 +12,18 @@ import {
   SystemMark,
   useToast,
 } from "@dopusk/ui";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { getErrorDisplay } from "../../lib/errors";
 import { useI18n } from "../../lib/i18n";
 import { SpaHrefLink } from "../../lib/SpaHrefLink";
-import { grantKeys, peopleKeys, retryOffboardMutationOptions } from "../../services";
+import {
+  grantKeys,
+  meQueryOptions,
+  peopleKeys,
+  retryOffboardMutationOptions,
+} from "../../services";
+import { ResourceLink, SystemLink } from "../links";
 import { summarizeOffboarding } from "./offboardingHelpers";
 
 function SidebarRequestLink({ requestId }: { requestId: number }) {
@@ -187,6 +193,8 @@ export function OffboardingProgressView({
   const { t, locale } = useI18n();
   const toast = useToast();
   const queryClient = useQueryClient();
+  const { data: me } = useQuery(meQueryOptions());
+  const viewer = { me };
   const retryMutation = useMutation(retryOffboardMutationOptions());
   const [retryError, setRetryError] = useState<string | null>(null);
 
@@ -415,9 +423,7 @@ export function OffboardingProgressView({
                             size={32}
                           />
                           <div className="col flex-1 min-w-0 gap-ui-4">
-                            <span className="b cut" title={account.system.name}>
-                              {account.system.name}
-                            </span>
+                            <SystemLink system={account.system} viewer={viewer} className="b" />
                             <span className="sm mu cut" title={subtitle}>
                               {subtitle}
                             </span>
@@ -487,12 +493,12 @@ export function OffboardingProgressView({
                             size={32}
                           />
                           <div className="col flex-1 min-w-0 gap-ui-4">
-                            <span className="b cut" title={grant.entitlementName}>
-                              {grant.entitlementName}
-                            </span>
-                            <span className="sm mu cut" title={grant.system.name}>
-                              {grant.system.name}
-                            </span>
+                            <ResourceLink
+                              resource={{ id: grant.entitlementId, name: grant.entitlementName }}
+                              viewer={viewer}
+                              className="b"
+                            />
+                            <SystemLink system={grant.system} viewer={viewer} className="sm mu" />
                             {isFailed ? (
                               <span className="hint err-tx">
                                 {getReasonText(locale, "connector", grant.error ?? "unknown")}

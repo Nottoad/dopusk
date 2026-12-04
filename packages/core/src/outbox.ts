@@ -1,6 +1,10 @@
 import { isSecretKeyName, redactSecrets } from "@dopusk/config";
 import { ConnectorError } from "@dopusk/connector-kit";
-import { connectorErrorReasonSchema } from "@dopusk/contract";
+import {
+  connectorErrorReasonSchema,
+  type IssueVpnProfilePayload,
+  issueVpnProfilePayloadSchema,
+} from "@dopusk/contract";
 import {
   type DB,
   type DopuskDatabase,
@@ -45,6 +49,13 @@ export class TaskError extends Error {
   }
 }
 
+export class RetryOutboxRecovery extends Error {
+  constructor(cause: TaskError) {
+    super(cause.message, { cause });
+    this.name = "RetryOutboxRecovery";
+  }
+}
+
 export type DbId = string | number | bigint;
 
 export type OutboxPayload = Record<string, JsonValue | undefined>;
@@ -55,6 +66,16 @@ type OutboxTaskSubject =
       grantId: DbId;
       grantStatus?: string;
       expiresAt?: Date | string | null;
+      personId?: never;
+      systemId?: never;
+      entitlementId?: never;
+      notificationId?: never;
+      driftEventId?: never;
+    }
+  | {
+      operation: "issue_vpn_profile";
+      grantId: DbId;
+      payload?: IssueVpnProfilePayload;
       personId?: never;
       systemId?: never;
       entitlementId?: never;
@@ -125,6 +146,16 @@ type OutboxTaskSubject =
       systemId?: never;
       entitlementId?: never;
       notificationId?: never;
+    }
+  | {
+      operation: "issue_ssh_certificate";
+      personId: DbId;
+      systemId: DbId;
+      idempotencyKey: string;
+      grantId?: never;
+      entitlementId?: never;
+      notificationId?: never;
+      driftEventId?: never;
     };
 
 interface OutboxRetryConfig {
@@ -179,6 +210,11 @@ interface OutboxTaskBase {
 
 interface OutboxTaskByOperation {
   sync_grant: OutboxTaskBase & { operation: "sync_grant"; grantId: string };
+  issue_vpn_profile: OutboxTaskBase & {
+    operation: "issue_vpn_profile";
+    grantId: string;
+    payload: IssueVpnProfilePayload | null;
+  };
   ensure_account: OutboxTaskBase & {
     operation: "ensure_account";
     personId: string;
@@ -197,6 +233,11 @@ interface OutboxTaskByOperation {
   check_connection: OutboxTaskBase & { operation: "check_connection"; systemId: string };
   notify: OutboxTaskBase & { operation: "notify"; notificationId: string };
   resolve_drift: OutboxTaskBase & { operation: "resolve_drift"; driftEventId: string };
+  issue_ssh_certificate: OutboxTaskBase & {
+    operation: "issue_ssh_certificate";
+    personId: string;
+    systemId: string;
+  };
 }
 
 export type OutboxTaskFor<Op extends OutboxOperation> = OutboxTaskByOperation[Op];
@@ -227,6 +268,7 @@ function formatExpiresAtKey(expiresAt?: Date | string | null): string {
 export const outboxIdempotencyKey = {
   syncGrant: (grantId: DbId, status: string, expiresAt?: Date | string | null): string =>
     `sync_grant:${String(grantId)}:${status}:${formatExpiresAtKey(expiresAt)}`,
+  issueVpnProfile: (grantId: DbId): string => `issue_vpn_profile:${String(grantId)}`,
   ensureAccount: (personId: DbId, systemId: DbId, inviteOnly = false): string =>
     inviteOnly
       ? `ensure_account:${String(personId)}:${String(systemId)}:invite`
@@ -260,6 +302,8 @@ function deriveIdempotencyKey(task: OutboxTaskInput): string {
         );
       }
       return outboxIdempotencyKey.syncGrant(task.grantId, task.grantStatus, task.expiresAt);
+    case "issue_vpn_profile":
+      return outboxIdempotencyKey.issueVpnProfile(task.grantId);
     case "ensure_account":
       return outboxIdempotencyKey.ensureAccount(task.personId, task.systemId, task.inviteOnly);
     case "disable_account":
@@ -280,6 +324,8 @@ function deriveIdempotencyKey(task: OutboxTaskInput): string {
       return outboxIdempotencyKey.notify(task.notificationId);
     case "resolve_drift":
       return outboxIdempotencyKey.resolveDrift(task.driftEventId);
+    case "issue_ssh_certificate":
+      throw new AppError("validation", "SSH certificate issuance requires an idempotency key");
   }
 }
 
@@ -327,6 +373,11 @@ function assertSubjectId(value: string | null, field: string, operation: OutboxO
   return value;
 }
 
+function storedVpnProfilePayload(payload: Json): IssueVpnProfilePayload | null {
+  const parsed = issueVpnProfilePayloadSchema.safeParse(payload);
+  return parsed.success ? parsed.data : null;
+}
+
 function mapBaseRow(row: Selectable<OutboxTask>): Omit<OutboxTaskBase, "operation"> {
   const status = row.status as OutboxTaskStatus;
   return {
@@ -356,6 +407,12 @@ const TASK_BUILDERS: {
     ...mapBaseRow(row),
     operation: "sync_grant",
     grantId: assertSubjectId(row.grant_id, "grant_id", "sync_grant"),
+  }),
+  issue_vpn_profile: (row) => ({
+    ...mapBaseRow(row),
+    operation: "issue_vpn_profile",
+    grantId: assertSubjectId(row.grant_id, "grant_id", "issue_vpn_profile"),
+    payload: storedVpnProfilePayload(row.payload),
   }),
   ensure_account: (row) => ({
     ...mapBaseRow(row),
@@ -394,6 +451,12 @@ const TASK_BUILDERS: {
     operation: "resolve_drift",
     driftEventId: assertSubjectId(row.drift_event_id, "drift_event_id", "resolve_drift"),
   }),
+  issue_ssh_certificate: (row) => ({
+    ...mapBaseRow(row),
+    operation: "issue_ssh_certificate",
+    personId: assertSubjectId(row.person_id, "person_id", "issue_ssh_certificate"),
+    systemId: assertSubjectId(row.system_id, "system_id", "issue_ssh_certificate"),
+  }),
 };
 
 function toTaskForOperation<Op extends OutboxOperation>(
@@ -429,9 +492,11 @@ function subjectColumnsForInput(task: OutboxTaskInput): {
   };
   switch (task.operation) {
     case "sync_grant":
+    case "issue_vpn_profile":
       return { ...base, grant_id: String(task.grantId) };
     case "ensure_account":
     case "disable_account":
+    case "issue_ssh_certificate":
       return {
         ...base,
         person_id: String(task.personId),
@@ -463,7 +528,14 @@ export async function enqueueOutboxTask(
   options: EnqueueOptions = {},
 ): Promise<OutboxTaskRecord> {
   const idempotencyKey = deriveIdempotencyKey(task);
-  const payload = validateOutboxPayload(task.payload);
+  let payload = validateOutboxPayload(task.payload);
+  if (task.operation === "issue_vpn_profile") {
+    const parsed = issueVpnProfilePayloadSchema.safeParse(task.payload ?? { delivery: "email" });
+    if (!parsed.success) {
+      throw new AppError("validation", "Invalid VPN profile delivery payload");
+    }
+    payload = parsed.data;
+  }
   const subjects = subjectColumnsForInput(task);
   const cfg = options.outboxConfig ?? DEFAULT_OUTBOX_RETRY_CONFIG;
 
@@ -569,6 +641,7 @@ type OutboxOperationHandler<Op extends OutboxOperation = OutboxOperation> = (
 
 // Runs after the failed status commits, potentially more than once or after a newer task.
 // Implementations must be idempotent and check that the task is still the latest for its key.
+// RetryOutboxRecovery commits completed work and keeps recovery pending.
 type OutboxFailureHandler<Op extends OutboxOperation = OutboxOperation> = (
   trx: Transaction<DB>,
   task: OutboxTaskFor<Op>,
@@ -932,12 +1005,23 @@ export function createWorkerRunner(deps: WorkerRunnerDeps): WorkerRunner {
             .where("id", "=", locked.id)
             .returningAll()
             .executeTakeFirstOrThrow();
-          await registration.onFailure?.(trx, row, failure, { clock: deps.clock });
+          try {
+            await registration.onFailure?.(trx, row, failure, { clock: deps.clock });
+          } catch (error) {
+            if (!(error instanceof RetryOutboxRecovery)) throw error;
+            await trx
+              .updateTable("outbox_task")
+              .set({ last_error: expectedPending })
+              .where("id", "=", row.id)
+              .execute();
+            return error;
+          }
         })
-        .then(() => {
+        .then((recoveryError) => {
           if (failureTrx) {
             flushTransactionAuditLogs(failureTrx, deps.logger);
           }
+          if (recoveryError) throw recoveryError;
           failureAttemptOrder.delete(job.task_id);
         })
         .catch((error: unknown) => {
@@ -1063,11 +1147,22 @@ export function createWorkerRunner(deps: WorkerRunnerDeps): WorkerRunner {
       const isTerminal = kind === "permanent" || job.retryCount >= job.retryLimit;
 
       if (!isTerminal) {
+        const keepVpnReservation =
+          operation === "issue_vpn_profile" &&
+          storedVpnProfilePayload(claimedRow.payload)?.delivery === "download";
         await deps.db
           .updateTable("outbox_task")
           .set({
             last_error: safeMessage,
-            result: toFailureResult({ kind, message: safeMessage, ...(code ? { code } : {}) }),
+            ...(keepVpnReservation
+              ? {}
+              : {
+                  result: toFailureResult({
+                    kind,
+                    message: safeMessage,
+                    ...(code ? { code } : {}),
+                  }),
+                }),
           })
           .where("id", "=", claimedRow.id)
           .where("status", "=", "queued")
