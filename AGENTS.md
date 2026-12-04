@@ -19,11 +19,11 @@ If the answer is not in `docs/` or the issue contradicts `docs/ARCHITECTURE.md`,
 
 Enforced by `bun run layers:check` (`scripts/check-layers.ts` + `scripts/package-layers.json`):
 
-- **Tiers (bottom-up):** `0: config, i18n` → `1: observability, connector-kit, contract` → `2: db` → `3: core` → `4: connector-keycloak, connector-gitlab, notify, ui` → `apps` (`api`, `worker`, `web`, `cli`, `site`, `telemetry`).
+- **Tiers (bottom-up):** `0: config, i18n` → `1: observability, connector-kit, contract` → `2: db` → `3: core` → `4: connector-*, notify, ui` → `apps` (`api`, `worker`, `web`, `cli`, `site`, `mcp`, `telemetry`, `vpn-agent`).
 - **Direction:** Packages import only their own or lower tiers; dependency cycles and `apps`-to-`apps` imports are forbidden.
 - **Connectors:** `core`, `apps/api`, and `apps/web` may import from `connector-*` only the `/schema` subpath (no network code).
 - **Runtime purity:** `packages/core` forbids `Bun.*`, runtime `node:*` (type-only allowed), `fetch`, and `elysia`; `elysia` is allowed only in `packages/contract` and `apps/api`.
-- **Exports:** Packages expose only `./src/index.ts` (`connector-keycloak` and `connector-gitlab` also expose `./schema: ./src/schema.ts`; `ui` also exposes `./styles.css: ./src/styles/index.css` and `./art: ./src/art/dopusk-art.ts` for the script-free landing page); deep imports and cross-package relative imports are forbidden. A package may also expose `./testing: ./testing/index.ts` with test doubles, importable only from test files (`test/`, `*.test.ts`) and from `apps/web/src/mocks/**`, never from the rest of `src/`.
+- **Exports:** The default package entry is `./src/index.ts`. The tier 4 `connector-*` packages also expose `./schema: ./src/schema.ts`. The `ui` package also exposes `./styles.css: ./src/styles/index.css` and `./art: ./src/art/dopusk-art.ts` for the script-free landing page. Deep imports and cross-package relative imports are forbidden. A package may also expose `./testing: ./testing/index.ts` with test doubles, importable only from test files (`test/`, `*.test.ts`) and from `apps/web/src/mocks/**`, never from the rest of `src/`.
 - **Dependencies:** Inter-package imports use `@dopusk/*` with `workspace:*`; external dependencies use `catalog:`.
 - **Composition root:** `apps/*/src/main.ts` is the only entry that reads `env`, loads config, wires adapters, and starts `createApp`/`worker` under `if (import.meta.main)`.
 - **Environment:** `process.env` and `Bun.env` are allowed only in `packages/config` and `apps/*/src/main.ts`.
@@ -42,7 +42,7 @@ Enforced by `bun run layers:check` (`scripts/check-layers.ts` + `scripts/package
 **Layers.**
 - Tier order, bottom-up: `packages/contract` → `packages/db` → `packages/core`; `core` imports both `contract` and `db`. `packages/connector-kit` sits at tier 1, `connector-*` and `notify` at tier 4, above `core`. Imports go top-down only (a package imports only its own or lower tiers), no cycles, another package only through its public entry.
 - `apps/api`, `apps/worker`, `apps/cli`, `apps/web` are thin adapters over `core`; business rules live in `core`.
-- `apps/api` and `core` import from `connector-*` only the `/schema` subpath. `api` never calls external systems (except the IdP for sign-in): external work is a `worker` job via "task + poll".
+- `core`, `apps/api`, and `apps/web` import from `connector-*` only the `/schema` subpath. `api` never calls external systems (except the IdP for sign-in). External work is a `worker` job via "task + poll".
 - Only `worker` receives connector secrets. The database holds no secrets.
 - Environment is read only in `packages/config`; time only through `Clock` — no `Date.now()` or `new Date()` in use cases.
 
@@ -97,7 +97,7 @@ Fill in `.github/PULL_REQUEST_TEMPLATE.md`. Keep the summary short, without emoj
 
 - `bun install` — dependencies.
 - `bun run check` — Biome and `layers:check`; `bun run typecheck` — types.
-- `bun run test` — the same backend and telemetry receiver suites as CI (Docker required for backend testcontainers). A bare `bun test` also collects `apps/web`, which needs Vitest. `bun run test:web` — Vitest for `apps/web`.
+- `bun run test` — the CI backend suites plus `apps/mcp`, followed by the telemetry receiver suite. Docker is required for backend testcontainers and Node.js for the receiver. A bare `bun test` also discovers the Vitest and telemetry receiver files. Run those suites with `bun run test:web` and `bun run test:telemetry` respectively.
 - `bun run neutral:check` — no installation-specific data.
 - `bun run stand:up` — local stand (PostgreSQL, Keycloak, mail); `bun run db:migrate` — migrations.
 - `bun run e2e` — the three Playwright scenarios in `apps/web/e2e/`.

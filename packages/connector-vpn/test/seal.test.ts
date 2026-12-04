@@ -94,6 +94,12 @@ describe("VPN profile seal", () => {
     await expect(openProfile(sealed, otherRecipient, context)).rejects.toThrow();
   });
 
+  it("rejects a recipient public key that does not match the private keys", async () => {
+    await expect(
+      openProfile(sealed, { ...recipient, publicKey: otherRecipient.publicKey }, context),
+    ).rejects.toThrow();
+  });
+
   for (const key of ["mlKemPrivateKey", "x25519PrivateKey"] as const) {
     it(`rejects a mismatched ${key}`, async () => {
       await expect(
