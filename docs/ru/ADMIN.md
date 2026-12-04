@@ -369,18 +369,187 @@ jwt:
 управляет этим файлом напрямую. В этом выпуске Helm chart отклоняет
 `type: vpn` в `systems`.
 
+### Сборка `dopusk-vpn-agent` из релизного тега
+
+Соберите бинарный файл агента из того же релизного тега, что и образ `worker`, чтобы проверка версии проходила без предупреждения `vpn_agent_version_mismatch`.
+
+**Вариант A — сборка на шлюзе (или на другом хосте с той же ОС и архитектурой):**
+
+```sh
+git clone --depth 1 --branch v2026.12.4 https://github.com/nottoad/dopusk.git
+cd dopusk
+bun install --frozen-lockfile
+bun run vpn-agent:build
+./apps/vpn-agent/dist/dopusk-vpn-agent --version
+```
+
+Сборка вкомпилирует версию тега (`2026.12.4`, без ведущей `v`) в файл `./apps/vpn-agent/dist/dopusk-vpn-agent` с флагами `--no-compile-autoload-dotenv --no-compile-autoload-bunfig`. Если сборка выполнялась на отдельном хосте с той же ОС и архитектурой, перед установкой перенесите `./apps/vpn-agent/dist/dopusk-vpn-agent` на шлюз, например:
+
+```sh
+scp -o User=root ./apps/vpn-agent/dist/dopusk-vpn-agent vpn-eu.example.com:/tmp/dopusk-vpn-agent
+```
+
+**Вариант B — кросс-компиляция на другой машине под Linux-шлюз:**
+
+```sh
+git clone --depth 1 --branch v2026.12.4 https://github.com/nottoad/dopusk.git
+cd dopusk
+bun install --frozen-lockfile
+bun run vpn-agent:build -- --version 2026.12.4 --target bun-linux-x64 --outfile ./dist/dopusk-vpn-agent-2026.12.4-linux-x64
+```
+
+Поскольку `vpn-agent:build` выполняется внутри `apps/vpn-agent`, флаг `--outfile ./dist/...` записывает файл `./apps/vpn-agent/dist/dopusk-vpn-agent-2026.12.4-linux-x64`. Перед установкой перенесите собранный файл на шлюз, например:
+
+```sh
+scp -o User=root ./apps/vpn-agent/dist/dopusk-vpn-agent-2026.12.4-linux-x64 vpn-eu.example.com:/tmp/dopusk-vpn-agent
+```
+
+### Выпуск закреплённых mTLS-сертификатов
+
+Обе стороны закрепляют самоподписанные конечные сертификаты ECDSA P-384 (`CA:FALSE`). Указывайте дату в `CN` каждого сертификата, чтобы при ротации без простоя в бандле могли одновременно находиться два сертификата с разными `Subject`, а в `subjectAltName` сертификата шлюза укажите имя хоста или IP из `connection.agentUrl`:
+
+```sh
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:secp384r1 -nodes -days 365 \
+  -subj "/CN=vpn-eu-agent-2026-12" \
+  -addext "basicConstraints=critical,CA:FALSE" \
+  -addext "keyUsage=critical,digitalSignature" \
+  -addext "extendedKeyUsage=serverAuth" \
+  -addext "subjectAltName=DNS:vpn-eu.example.com" \
+  -keyout agent.key -out agent.crt
+
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:secp384r1 -nodes -days 365 \
+  -subj "/CN=dopusk-worker-2026-12" \
+  -addext "basicConstraints=critical,CA:FALSE" \
+  -addext "keyUsage=critical,digitalSignature" \
+  -addext "extendedKeyUsage=clientAuth" \
+  -keyout worker-client.key -out worker-client.crt
+```
+
+Храните `agent.key` только на хосте шлюза (права `0600`, владелец `root`), а `worker-client.key` — только в хранилище секретов `worker` (`secrets.agentClientKeyEnv`).
+
+### Установка агента и systemd-юнита на шлюз
+
+1. Установите бинарный файл на шлюз из пути, полученного на этапе сборки, и проверьте вкомпилированную версию:
+
+   ```sh
+   # При сборке непосредственно на шлюзе из клона репозитория:
+   install -m 0755 ./apps/vpn-agent/dist/dopusk-vpn-agent /usr/local/bin/dopusk-vpn-agent
+
+   # Либо при сборке на другой машине (вариант A или B) и копировании в /tmp/dopusk-vpn-agent:
+   # install -m 0755 /tmp/dopusk-vpn-agent /usr/local/bin/dopusk-vpn-agent && rm -f /tmp/dopusk-vpn-agent
+
+   /usr/local/bin/dopusk-vpn-agent --version
+   ```
+
+2. Создайте каталоги конфигурации и состояния и установите сертификаты. Для этой установки задайте права `0600` для `agent.key` и `0700` для `/var/lib/dopusk-vpn-agent`, владелец `root` (при работе агент проверяет, что ключ TLS и файлы состояния принадлежат пользователю службы и не имеют прав для группы и остальных, а каталог состояния принадлежит пользователю службы и закрыт на запись для группы и остальных):
+
+   ```sh
+   install -d -m 0755 /etc/dopusk-vpn-agent
+   install -d -m 0700 /var/lib/dopusk-vpn-agent
+   install -m 0644 agent.crt /etc/dopusk-vpn-agent/agent.crt
+   install -m 0600 agent.key /etc/dopusk-vpn-agent/agent.key
+   install -m 0644 worker-client.crt /etc/dopusk-vpn-agent/worker-clients.pem
+   ```
+
+3. Создайте `/etc/dopusk-vpn-agent/config.json` (при подключении существующего шлюза начните с `mode: "readOnly"`, а на `"enforce"` перейдите после импорта и проверки нулевого дрейфа):
+
+   ```json
+   {
+     "listen": "198.51.100.10:7443",
+     "tls": {
+       "certFile": "/etc/dopusk-vpn-agent/agent.crt",
+       "keyFile": "/etc/dopusk-vpn-agent/agent.key"
+     },
+     "trustedClientsFile": "/etc/dopusk-vpn-agent/worker-clients.pem",
+     "stateFile": "/var/lib/dopusk-vpn-agent/state.json",
+     "endpoints": [
+       { "id": "wg", "protocol": "wireguard", "interface": "wg0", "mode": "readOnly" },
+       { "id": "awg", "protocol": "amneziawg", "interface": "awg0", "mode": "readOnly" }
+     ]
+   }
+   ```
+
+4. Установите `/etc/systemd/system/dopusk-vpn-agent.service`:
+
+   ```ini
+   [Unit]
+   Description=dopusk VPN gateway agent
+   After=network-online.target
+   Wants=network-online.target
+
+   [Service]
+   Type=simple
+   WorkingDirectory=/var/lib/dopusk-vpn-agent
+   ExecStart=/usr/local/bin/dopusk-vpn-agent serve --config /etc/dopusk-vpn-agent/config.json
+   Restart=on-failure
+   RestartSec=5s
+   CapabilityBoundingSet=CAP_NET_ADMIN
+   AmbientCapabilities=CAP_NET_ADMIN
+   NoNewPrivileges=yes
+   ProtectSystem=strict
+   ReadWritePaths=/var/lib/dopusk-vpn-agent
+   ProtectHome=yes
+   PrivateTmp=yes
+   RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+
+   [Install]
+   WantedBy=multi-user.target
+   ```
+
+5. Добавьте восстановление пиров в секцию `[Interface]` каждого управляемого интерфейса (`wg-quick` / `awg-quick`), чтобы после перезагрузки шлюз восстанавливал пиры из `state.json` без обращения к `dopusk`:
+
+   ```ini
+   PostUp = /usr/local/bin/dopusk-vpn-agent restore %i
+   ```
+
+6. Разрешите на межсетевом экране шлюза TCP-порт `7443` только из подсети `worker`, затем запустите и проверьте службу:
+
+   ```sh
+   systemctl daemon-reload
+   systemctl enable --now dopusk-vpn-agent
+   systemctl status dopusk-vpn-agent
+   /usr/local/bin/dopusk-vpn-agent status --json
+   ```
+
+### Настройка коннектора worker
+
 На каждый шлюз задайте одну систему `vpn`. Укажите адрес агента в
 `connection.agentUrl`, его открытые сертификаты в
 `connection.agentServerCertificates` и открытый сертификат mTLS worker в
 `connection.agentClientCertificate`. Передайте закрытый ключ worker через
-переменную из `secrets.agentClientKeyEnv`. Агент должен доверять сертификату
-worker. В `connection.endpoints` укажите идентификаторы конечных точек с
+переменную из `secrets.agentClientKeyEnv`. В `connection.endpoints` укажите
+идентификаторы конечных точек с
 `protocol: wireguard` или `protocol: amneziawg`. В каталоге укажите
 идентификатор конечной точки как `externalRef.object`.
 
-В разделе **«Системы»** проверьте соединение и предупреждения о конечных
-точках и версиях. В агенте есть команды для управления пирами и локального
-восстановления.
+### Настройка Compose и первая синхронизация
+
+Для установки через Docker Compose выполняйте все шаги из каталога [`deploy/compose/minimal/`](../../deploy/compose/minimal/), чтобы `config.yaml`, `.env`, `compose.yaml` и `compose.vpn.yaml` находились в одном рабочем каталоге:
+
+1. Перейдите в `deploy/compose/minimal` и создайте `config.yaml` из примера VPN:
+
+   ```sh
+   cd deploy/compose/minimal
+   install -m 644 config.vpn.example.yaml config.yaml
+   ```
+
+   Вставьте `agent.crt` в `agentServerCertificates` и `worker-client.crt` в `agentClientCertificate`, укажите конечные точки, подсети и SMTP-релей в `config.yaml`.
+2. В том же каталоге `deploy/compose/minimal` скопируйте `.env.example` в `.env` (`chmod 600 .env`), если файл ещё не создан, и добавьте в `.env` переменные `DOPUSK_VPN_CLIENT_KEY` (PEM из `worker-client.key` в одну строку в двойных кавычках с переносами `\n`), `DOPUSK_SMTP_USER` и `DOPUSK_SMTP_PASSWORD`. Файл `compose.vpn.yaml` передаёт эти переменные только в `worker`; `api` и `migrate` не получают секретов коннекторов и SMTP.
+3. Находясь в `deploy/compose/minimal`, проверьте модель и примените конфигурацию:
+
+   ```sh
+   docker compose -f compose.yaml -f compose.vpn.yaml config -q
+   docker compose -f compose.yaml -f compose.vpn.yaml up -d
+   ```
+
+4. Выполните первую синхронизацию и проверку:
+   - Убедитесь на шлюзе, что установленный бинарь совпадает с релизом `worker`, выполнив `/usr/local/bin/dopusk-vpn-agent --version`.
+   - В панели откройте **«Системы»** и нажмите **«Проверить связь»** для системы VPN. Убедитесь, что статус — **«Подключена»**, и проверьте список предупреждений: предупреждений `vpn_agent_version_mismatch` и `vpn_endpoint_missing` быть не должно (предупреждение `vpn_endpoint_read_only` ожидаемо, пока конечная точка работает в `readOnly`).
+   - Нажмите **«Обновить снимок»** и дождитесь обновления времени снимка: в снимок загрузятся открытый ключ сервера, порт и параметры AmneziaWG.
+   - Импортируйте конечные точки в каталог, переключите управляемые конечные точки в `/etc/dopusk-vpn-agent/config.json` из `readOnly` в `enforce` и перезапустите службу командой `systemctl restart dopusk-vpn-agent`.
+   - Повторно нажмите **«Проверить связь»** и дождитесь результата: убедитесь, что статус снова — **«Подключена»**, а предупреждений нет (включая отсутствие `vpn_endpoint_read_only`, `vpn_endpoint_missing`, `vpn_agent_version_mismatch` и `no_response`), и только после этого проверьте на тестовой выдаче получение рабочего профиля `.conf` и QR-кода, а также удаление пира при отзыве.
+
+### Выдача профилей VPN
 
 Процесс `worker` регистрирует пиры WireGuard и AmneziaWG на шлюзе и может
 отправить профиль с QR-кодом на адрес держателя. API устройств VPN позволяет
@@ -392,8 +561,7 @@ worker. В `connection.endpoints` укажите идентификаторы к
 доступна и в браузерах без поддержки ML-KEM-768.
 Процесс `worker` ставит в очередь уведомление держателю о создании устройства,
 удаляет просроченные записи выдачи и отзывает устройства, за которыми вовремя
-не забрали профиль. Используйте `worker` и агент из этого выпуска. Агент требует
-поле `preservePublicKeys` в запросах обновления, чтобы сохранить уже установленные
+не забрали профиль. Агент требует поле `preservePublicKeys` в запросах обновления, чтобы сохранить уже установленные
 пиры, для которых выпуск ещё идёт.
 
 Поддержка шлюзов OpenVPN, команда `dopusk vpn-ca init` и выпуск профилей OpenVPN

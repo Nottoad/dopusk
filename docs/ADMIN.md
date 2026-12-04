@@ -378,14 +378,156 @@ peer management. Configure the connector in application `config.yaml` on a
 deployment that manages the file directly. The release chart rejects
 `type: vpn` in `systems`.
 
+### Build `dopusk-vpn-agent` from a release checkout
+
+Build the gateway binary from the same release tag as the `dopusk` worker image so the worker's version check passes without a `vpn_agent_version_mismatch` warning.
+
+**Option A — build on the gateway (or on another host with the same OS and architecture):**
+
+```sh
+git clone --depth 1 --branch v2026.12.4 https://github.com/nottoad/dopusk.git
+cd dopusk
+bun install --frozen-lockfile
+bun run vpn-agent:build
+./apps/vpn-agent/dist/dopusk-vpn-agent --version
+```
+
+The build compiles the release tag (`2026.12.4`, without the leading `v`) into `./apps/vpn-agent/dist/dopusk-vpn-agent` with `--no-compile-autoload-dotenv --no-compile-autoload-bunfig`. If you built on a separate host with the same OS and architecture, copy `./apps/vpn-agent/dist/dopusk-vpn-agent` to the gateway before installing it, for example:
+
+```sh
+scp -o User=root ./apps/vpn-agent/dist/dopusk-vpn-agent vpn-eu.example.com:/tmp/dopusk-vpn-agent
+```
+
+**Option B — cross-compile on another host for a Linux gateway:**
+
+```sh
+git clone --depth 1 --branch v2026.12.4 https://github.com/nottoad/dopusk.git
+cd dopusk
+bun install --frozen-lockfile
+bun run vpn-agent:build -- --version 2026.12.4 --target bun-linux-x64 --outfile ./dist/dopusk-vpn-agent-2026.12.4-linux-x64
+```
+
+Because `vpn-agent:build` runs inside `apps/vpn-agent`, `--outfile ./dist/...` writes `./apps/vpn-agent/dist/dopusk-vpn-agent-2026.12.4-linux-x64`. Copy that binary to the gateway host before installing it, for example:
+
+```sh
+scp -o User=root ./apps/vpn-agent/dist/dopusk-vpn-agent-2026.12.4-linux-x64 vpn-eu.example.com:/tmp/dopusk-vpn-agent
+```
+
+### Generate pinned mTLS certificates
+
+Both sides pin self-signed ECDSA P-384 leaf certificates (`CA:FALSE`). Include a date in each certificate's `CN` so two certificates can coexist in a bundle during zero-downtime rotation, and set `subjectAltName` on the gateway certificate to the hostname or IP in `connection.agentUrl`:
+
+```sh
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:secp384r1 -nodes -days 365 \
+  -subj "/CN=vpn-eu-agent-2026-12" \
+  -addext "basicConstraints=critical,CA:FALSE" \
+  -addext "keyUsage=critical,digitalSignature" \
+  -addext "extendedKeyUsage=serverAuth" \
+  -addext "subjectAltName=DNS:vpn-eu.example.com" \
+  -keyout agent.key -out agent.crt
+
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:secp384r1 -nodes -days 365 \
+  -subj "/CN=dopusk-worker-2026-12" \
+  -addext "basicConstraints=critical,CA:FALSE" \
+  -addext "keyUsage=critical,digitalSignature" \
+  -addext "extendedKeyUsage=clientAuth" \
+  -keyout worker-client.key -out worker-client.crt
+```
+
+Keep `agent.key` on the gateway host only (`0600`, owned by `root`) and keep `worker-client.key` in the `worker` secret store only (`secrets.agentClientKeyEnv`).
+
+### Install the agent and systemd unit on the gateway
+
+1. Install the binary on the gateway host from the path produced above, and verify its compiled version:
+
+   ```sh
+   # If built directly on the gateway from the repository checkout:
+   install -m 0755 ./apps/vpn-agent/dist/dopusk-vpn-agent /usr/local/bin/dopusk-vpn-agent
+
+   # Or if built on another host (Option A or Option B) and copied to /tmp/dopusk-vpn-agent:
+   # install -m 0755 /tmp/dopusk-vpn-agent /usr/local/bin/dopusk-vpn-agent && rm -f /tmp/dopusk-vpn-agent
+
+   /usr/local/bin/dopusk-vpn-agent --version
+   ```
+
+2. Create the configuration and state directories and install the certificates. For this installation, keep `agent.key` at mode `0600` and `/var/lib/dopusk-vpn-agent` at mode `0700`, both owned by `root` (at runtime the agent requires the TLS key and state files to be owned by the service user with no group or world permissions, and the state directory to be owned by the service user and not writable by group or others):
+
+   ```sh
+   install -d -m 0755 /etc/dopusk-vpn-agent
+   install -d -m 0700 /var/lib/dopusk-vpn-agent
+   install -m 0644 agent.crt /etc/dopusk-vpn-agent/agent.crt
+   install -m 0600 agent.key /etc/dopusk-vpn-agent/agent.key
+   install -m 0644 worker-client.crt /etc/dopusk-vpn-agent/worker-clients.pem
+   ```
+
+3. Write `/etc/dopusk-vpn-agent/config.json` (start with `mode: "readOnly"` when adopting an existing gateway, then switch to `"enforce"` after import and zero-drift verification):
+
+   ```json
+   {
+     "listen": "198.51.100.10:7443",
+     "tls": {
+       "certFile": "/etc/dopusk-vpn-agent/agent.crt",
+       "keyFile": "/etc/dopusk-vpn-agent/agent.key"
+     },
+     "trustedClientsFile": "/etc/dopusk-vpn-agent/worker-clients.pem",
+     "stateFile": "/var/lib/dopusk-vpn-agent/state.json",
+     "endpoints": [
+       { "id": "wg", "protocol": "wireguard", "interface": "wg0", "mode": "readOnly" },
+       { "id": "awg", "protocol": "amneziawg", "interface": "awg0", "mode": "readOnly" }
+     ]
+   }
+   ```
+
+4. Install `/etc/systemd/system/dopusk-vpn-agent.service`:
+
+   ```ini
+   [Unit]
+   Description=dopusk VPN gateway agent
+   After=network-online.target
+   Wants=network-online.target
+
+   [Service]
+   Type=simple
+   WorkingDirectory=/var/lib/dopusk-vpn-agent
+   ExecStart=/usr/local/bin/dopusk-vpn-agent serve --config /etc/dopusk-vpn-agent/config.json
+   Restart=on-failure
+   RestartSec=5s
+   CapabilityBoundingSet=CAP_NET_ADMIN
+   AmbientCapabilities=CAP_NET_ADMIN
+   NoNewPrivileges=yes
+   ProtectSystem=strict
+   ReadWritePaths=/var/lib/dopusk-vpn-agent
+   ProtectHome=yes
+   PrivateTmp=yes
+   RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+
+   [Install]
+   WantedBy=multi-user.target
+   ```
+
+5. Add peer restoration to each managed `[Interface]` section (`wg-quick` / `awg-quick`) so the gateway restores peers from `state.json` on reboot without reaching `dopusk`:
+
+   ```ini
+   PostUp = /usr/local/bin/dopusk-vpn-agent restore %i
+   ```
+
+6. Allow TCP port `7443` in the host firewall only from the `dopusk` worker subnet, then start and inspect the service:
+
+   ```sh
+   systemctl daemon-reload
+   systemctl enable --now dopusk-vpn-agent
+   systemctl status dopusk-vpn-agent
+   /usr/local/bin/dopusk-vpn-agent status --json
+   ```
+
+### Configure the worker connector
+
 Configure one `systems[]` entry with `type: vpn` per gateway. Set
 `connection.agentUrl` to the agent's HTTPS origin and
 `connection.agentServerCertificates` to its PEM certificate or rotation bundle.
-Each pin is a self-signed leaf with a distinct subject, and the certificate
-must match the hostname or IP in `agentUrl`. Set `connection.agentClientCertificate`
-to the worker's public mTLS certificate and `secrets.agentClientKeyEnv` to the
-environment variable holding its private key. The gateway must trust the
-worker certificate. See the [VPN gateway agent ADR](adr/0011-vpn-agent-on-gateway.md).
+Set `connection.agentClientCertificate` to the worker's public mTLS certificate
+and `secrets.agentClientKeyEnv` to the environment variable holding its private
+key. See the [VPN gateway agent ADR](adr/0011-vpn-agent-on-gateway.md).
 
 List the managed endpoint IDs under `connection.endpoints`. Each endpoint
 specifies `protocol: wireguard` or `protocol: amneziawg`. The catalog entry
@@ -396,15 +538,38 @@ reserved for client devices), `publicAddress` (the client-reachable host and
 port), and `routes` (the CIDRs to route through the tunnel) on the endpoint.
 The worker skips addresses assigned to unrevoked devices, including imports. Keep gateway
 and other reserved addresses outside the pool. Optionally set `dns` to a list
-of resolver IPs and `keepalive` to an interval in seconds. Refresh the snapshot
-to load the server public key and AmneziaWG parameters. Enable `notify.email`
-with TLS or STARTTLS. Route `vpn.profile_failed` to the administrators\' channel
+of resolver IPs and `keepalive` to an interval in seconds. Enable `notify.email`
+with TLS or STARTTLS. Route `vpn.profile_failed` to the administrators' channel
 in `notify.routes` to receive alerts after a terminal issuance failure.
 
-Use **Test connection** in **Systems** to verify the agent version and
-configured endpoints. The check reports missing or read-only endpoints and
-a mismatch between the agent and worker releases. The agent provides peer
-management and local restore commands.
+### Configure Compose and run the first sync
+
+For Docker Compose installations, run all Compose steps from [`deploy/compose/minimal/`](../deploy/compose/minimal/) so `config.yaml`, `.env`, `compose.yaml` and `compose.vpn.yaml` stay in the same directory:
+
+1. Change into `deploy/compose/minimal` and create `config.yaml` from the VPN example:
+
+   ```sh
+   cd deploy/compose/minimal
+   install -m 644 config.vpn.example.yaml config.yaml
+   ```
+
+   Paste `agent.crt` into `agentServerCertificates` and `worker-client.crt` into `agentClientCertificate`, and set the endpoints, CIDRs and SMTP relay in `config.yaml`.
+2. In the same `deploy/compose/minimal` directory, copy `.env.example` to `.env` (`chmod 600 .env`) if you have not already done so, and add `DOPUSK_VPN_CLIENT_KEY` (the PEM from `worker-client.key` formatted as one double-quoted line with `\n` escapes), `DOPUSK_SMTP_USER` and `DOPUSK_SMTP_PASSWORD` to `.env`. The overlay `compose.vpn.yaml` passes these variables to `worker` alone; `api` and `migrate` receive no connector or SMTP secrets.
+3. Still in `deploy/compose/minimal`, validate and apply the stack:
+
+   ```sh
+   docker compose -f compose.yaml -f compose.vpn.yaml config -q
+   docker compose -f compose.yaml -f compose.vpn.yaml up -d
+   ```
+
+4. Verify the first sync:
+   - Confirm the installed binary version on the gateway matches the `worker` release using `/usr/local/bin/dopusk-vpn-agent --version`.
+   - Open **Systems** in the panel and run **Test connection** on the VPN system. Confirm status **Connected** and check the warnings list: no `vpn_agent_version_mismatch` or `vpn_endpoint_missing` warning should appear (a `vpn_endpoint_read_only` warning is expected while an endpoint is in `readOnly`).
+   - Run **Refresh snapshot** and wait for the snapshot timestamp to update; this loads each endpoint's server public key, listen port and AmneziaWG parameters.
+   - Import the endpoints into the catalog, switch each managed endpoint in `/etc/dopusk-vpn-agent/config.json` from `readOnly` to `enforce`, and restart the agent with `systemctl restart dopusk-vpn-agent`.
+   - Run **Test connection** again and wait for the result: confirm status **Connected** with no warnings (including no `vpn_endpoint_read_only`, `vpn_endpoint_missing`, `vpn_agent_version_mismatch` or `no_response`), then verify a pilot grant delivers a working `.conf` profile and QR code (and removes the peer on revoke).
+
+### Deliver VPN profiles
 
 The worker configures WireGuard and AmneziaWG peers and can send a profile
 and QR code to the holder's email address. The VPN devices API lists and
@@ -414,8 +579,7 @@ QR code. The panel generates keys in the tab, claims the sealed remainder once
 with `Cache-Control: no-store`, and assembles the profile in the tab. Email
 delivery is available when the browser lacks ML-KEM-768. The worker queues a
 notice to the holder when it creates the device, deletes expired pickups, and
-revokes stale unclaimed devices. Use the worker and agent from this release.
-The agent requires `preservePublicKeys` in tunnel updates to retain any
+revokes stale unclaimed devices. The agent requires `preservePublicKeys` in tunnel updates to retain any
 already installed peers for in-progress reservations.
 
 OpenVPN gateway support, `dopusk vpn-ca init`, and OpenVPN issuance remain planned.
