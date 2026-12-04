@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { createHash, generateKeyPairSync } from "node:crypto";
+import { createHash, generateKeyPairSync, randomBytes } from "node:crypto";
 import { loadConfig, NOTIFY_EMAIL_CHANNEL } from "@dopusk/config";
 import {
   type ConnectorAccount,
@@ -80,6 +80,11 @@ class Gateway extends FakeConnector {
     const next = new Map<string, string>();
     for (const device of options?.devices ?? []) {
       if (device.protocol === "openvpn") throw new Error("Unexpected VPN protocol");
+      if (device.reserved) {
+        const installedPsk = current.get(device.publicKey);
+        if (installedPsk) next.set(device.publicKey, installedPsk);
+        continue;
+      }
       const psk = device.presharedKey ?? current.get(device.publicKey);
       if (!psk) throw new Error("A new peer needs a PSK");
       next.set(device.publicKey, psk);
@@ -670,6 +675,60 @@ describe("VPN profile worker", () => {
     expect(finalPsk === first.psk).toBe(false);
     await expectSecretsAbsent([first.psk, finalPsk]);
   });
+
+  it.each(["unapplied", "applied"] as const)(
+    "syncs other devices with an %s browser reservation",
+    async (state) => {
+      const applied = state === "applied";
+      const login = `browser-sync-${state}`;
+      accountNames.set(login, login);
+      const { grantId, personId, taskId } = await issue(login, "active");
+      expect((await awaitTask(taskId)).status).toBe("done");
+      const [existing] = await devices(grantId);
+      if (!existing) throw new Error("The test did not issue the initial peer");
+      const pair = generateKeyPairSync("x25519");
+      const publicKey = Buffer.from(
+        pair.publicKey.export({ format: "jwk" }).x ?? "",
+        "base64url",
+      ).toString("base64");
+      await tdb.appDb
+        .insertInto("vpn_device")
+        .values({
+          grant_id: grantId,
+          person_id: personId,
+          system_id: systemId,
+          endpoint: "wg",
+          protocol: "wireguard",
+          name: "Reserved browser device",
+          origin: "browser",
+          public_key: publicKey,
+          address: applied ? "192.0.2.241" : "192.0.2.240",
+          created_at: clock.now(),
+        })
+        .execute();
+      const current = gateway.active.get(login);
+      if (!current) throw new Error("The test did not apply the initial peer");
+      const psk = randomBytes(32).toString("base64");
+      if (applied) current.set(publicKey, psk);
+
+      const sync = await tdb.appDb.transaction().execute(async (trx) => {
+        await trx
+          .updateTable("vpn_device")
+          .set({ revoked_at: clock.now() })
+          .where("id", "=", existing.id)
+          .execute();
+        return enqueueOutboxTask(trx, apiBoss, {
+          operation: "sync_grant",
+          grantId,
+          grantStatus: "active",
+          retryLimit: 0,
+        });
+      });
+      expect((await awaitTask(sync.id)).status).toBe("done");
+      expect([...(gateway.active.get(login)?.keys() ?? [])]).toEqual(applied ? [publicKey] : []);
+      if (applied) expect(gateway.active.get(login)?.get(publicKey) === psk).toBe(true);
+    },
+  );
 
   it.each([31, 32, 33])(
     "rejects an invalid %i-byte browser key before applying a peer",

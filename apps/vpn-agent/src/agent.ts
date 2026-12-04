@@ -114,19 +114,28 @@ export function createAgent(
   async function replace(
     id: string,
     account: string,
-    requested: readonly TunnelCredential[],
+    desired: readonly TunnelCredential[],
+    preservePublicKeys: readonly string[] = [],
   ): Promise<AgentMutation> {
     const { endpoint, driver } = findEndpoint(id);
     if (endpoint.mode === "readOnly") throw new AgentError("read_only");
     return store.use(async (state, persist) => {
       const saved = endpointState(state.endpoints, endpoint);
       const revoked = new Set(saved.revoked);
-      if (requested.some(({ publicKey }) => revoked.has(publicKey))) {
+      if (desired.some(({ publicKey }) => revoked.has(publicKey))) {
         throw new AgentError("credential_revoked");
       }
       const previous =
         saved.members.find((member) => member.account === account)?.credentials ?? [];
       const others = saved.members.filter((member) => member.account !== account);
+      const preserve = new Set(preservePublicKeys);
+      if (desired.some(({ publicKey }) => preserve.has(publicKey))) {
+        throw new AgentError("invalid_request");
+      }
+      const requested = [
+        ...desired,
+        ...previous.filter(({ publicKey }) => preserve.has(publicKey)),
+      ];
       const requestedKeys = new Set(requested.map(({ publicKey }) => publicKey));
       const requestedAddresses = new Set(requested.map(({ address }) => address));
       if (requested.length !== requestedKeys.size || requested.length !== requestedAddresses.size) {

@@ -181,23 +181,6 @@ async function createDevice(
     throw new TaskError("permanent", "VPN device limit reached", { code: "vpn_device_limit" });
   }
 
-  const unapplied = await trx
-    .selectFrom("vpn_device")
-    .leftJoin("vpn_profile_pickup", "vpn_profile_pickup.device_id", "vpn_device.id")
-    .select("vpn_device.id")
-    .where("grant_id", "=", task.grantId)
-    .where("origin", "=", "browser")
-    .where("delivered_at", "is", null)
-    .where("revoked_at", "is", null)
-    .where("vpn_profile_pickup.device_id", "is", null)
-    .executeTakeFirst();
-  if (unapplied) {
-    // Applying a full device set would require the other task's in-memory PSK.
-    throw new TaskError("retryable", "Another VPN profile is being issued", {
-      code: "system_unavailable",
-    });
-  }
-
   const browser = task.payload?.delivery === "download" ? task.payload : undefined;
   const address = await allocateAddress(trx, target, settings.addressPool);
   const device = await trx
@@ -558,7 +541,9 @@ export async function issueVpnProfile(
         target,
         account,
         devices.map((device) =>
-          device.id === id ? { ...device, presharedKey: keys.presharedKey } : device,
+          device.id === id && device.protocol !== "openvpn"
+            ? { ...device, reserved: undefined, presharedKey: keys.presharedKey }
+            : device,
         ),
         secretValues,
       );
