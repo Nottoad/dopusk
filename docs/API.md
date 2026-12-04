@@ -214,11 +214,11 @@ PostgreSQL connection checks report role, permission and provider conditions usi
 
 | Method | Path | Caller | DTO |
 |---|---|---|---|
-| GET | `/api/admin/external-accounts` | admin | `?system=&login=` → `{ items: [{ id, login, externalId }] }`. Matches the full login in the system's latest account snapshot, ignoring case. Returns an empty list if no available account matches, or `409` for ambiguous or already linked logins. |
+| GET | `/api/admin/external-accounts` | admin | `?system=&login=` → `{ account: { id, login, externalId } \| null }`. Matches the full login in the system's latest account snapshot, ignoring case. Returns `null` in `account` if no available account matches, or `409` for ambiguous or already linked logins. |
 | POST | `/api/admin/external-accounts/:id/link` | admin (not self) | `{ personId }` → `{ id }`. Links an unlinked account in the snapshot. Returns `409` if the account is already linked, the person already has an account in this system, or the person is disabled. |
 | DELETE | `/api/admin/external-accounts/:id/link` | admin (not self) | `?personId=` → `{ id }`. Removes the manual link to that person. Returns `409` if that manual link no longer exists. |
 
-The administrator's person card response includes `manualLink: true` on accounts linked through this flow. The audit log records `external_account.linked` and `external_account.unlinked` with the administrator and the person.
+Lookup and link return `403 identity_system_manual_link` for the configured sign-in system. The administrator's person card response includes `manualLink: true` on accounts linked through this flow. The audit log records `external_account.linked` and `external_account.unlinked` with the administrator and the person.
 
 ## Settings
 

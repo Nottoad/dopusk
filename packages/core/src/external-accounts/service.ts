@@ -11,6 +11,7 @@ import { hasManualAccountLink } from "./manual-link";
 import { setExternalAccountPerson } from "./set-person";
 
 interface ManualAccountLinkOptions {
+  identitySystem: string;
   clock?: Clock;
   correlationId?: string;
   secretValues?: readonly string[];
@@ -28,12 +29,26 @@ function accountInSnapshot(eb: ExpressionBuilder<DB, "external_account" | "targe
   );
 }
 
+function requireLinkableSystem(system: string, identitySystem: string): void {
+  if (system === identitySystem) {
+    throw new AppError(
+      "forbidden",
+      "Manual account linking is unavailable for the sign-in system",
+      {
+        reason: "identity_system_manual_link",
+      },
+    );
+  }
+}
+
 export async function lookupExternalAccounts(
   db: DopuskDatabase,
   actor: Actor | null,
   query: ExternalAccountLookupQuery,
+  identitySystem: string,
 ): Promise<ExternalAccountLookupResponse> {
   requireAdmin(actor);
+  requireLinkableSystem(query.system, identitySystem);
   const items = await db
     .selectFrom("external_account")
     .innerJoin("target_system", "target_system.id", "external_account.system_id")
@@ -58,10 +73,10 @@ export async function lookupExternalAccounts(
     });
   }
   return {
-    items:
+    account:
       account?.login == null
-        ? []
-        : [{ id: Number(account.id), login: account.login, externalId: account.external_id }],
+        ? null
+        : { id: Number(account.id), login: account.login, externalId: account.external_id },
   };
 }
 
@@ -106,6 +121,7 @@ export async function changeManualAccountLink(
     async ({ trx, audit }) => {
       const account = await currentAccount(trx, accountId);
       if (change === "link") {
+        requireLinkableSystem(account.system_code, options.identitySystem);
         if (account.person_id !== null) {
           throw new AppError("conflict", "External account is already linked to a person", {
             reason: "account_linked",

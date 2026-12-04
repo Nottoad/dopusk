@@ -25,7 +25,7 @@ export function LinkAccountDialog({
   const queryClient = useQueryClient();
   const systems = useQuery(adminSystemsQueryOptions());
   const lookup = useMutation({ mutationFn: lookupExternalAccounts });
-  const match = lookup.data?.items[0];
+  const match = lookup.data?.account;
   const link = useMutation({
     mutationFn: (account: { id: number; login: string }) =>
       linkManualExternalAccount(account.id, person.id),

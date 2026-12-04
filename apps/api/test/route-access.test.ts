@@ -790,11 +790,16 @@ describe("Route access matrix over the contract", () => {
       .executeTakeFirstOrThrow();
     ids.taskEmp = task.id;
 
-    const addAccount = async (key: string, person: string | null, email: string) => {
+    const addAccount = async (
+      key: string,
+      person: string | null,
+      email: string,
+      systemId = kcId,
+    ) => {
       const account = await db
         .insertInto("external_account")
         .values({
-          system_id: kcId,
+          system_id: systemId,
           external_id: `kc-${key}`,
           login: `routes.${key}`,
           person_id: person === null ? null : (ids[person] ?? ""),
@@ -805,7 +810,7 @@ describe("Route access matrix over the contract", () => {
       await db
         .insertInto("external_object")
         .values({
-          system_id: kcId,
+          system_id: systemId,
           kind: "account",
           external_id: `kc-${key}`,
           name: `routes.${key}`,
@@ -818,7 +823,7 @@ describe("Route access matrix over the contract", () => {
     await addAccount("accOther", "other", "routes.other@example.com");
     await addAccount("accDrifter", "drifter", "routes.drifter@example.com");
     await addAccount("accUnlinked", null, "routes.linkable@example.com");
-    await addAccount("accManual", null, "");
+    await addAccount("accManual", null, "", glId);
     await db
       .insertInto("external_object")
       .values({
@@ -1270,7 +1275,7 @@ describe("Route access matrix over the contract", () => {
       }),
 
       "adminExternalAccounts.lookup": any(
-        "/api/admin/external-accounts?system=keycloak&login=routes.accManual",
+        "/api/admin/external-accounts?system=gitlab&login=routes.accManual",
       ),
       "adminExternalAccounts.link": any(`/api/admin/external-accounts/${id("accManual")}/link`, {
         personId: Number(id("manualLinkTarget")),

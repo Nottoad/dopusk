@@ -3,7 +3,6 @@ import type { DB, DopuskDatabase } from "@dopusk/db";
 import { sql, type Transaction } from "kysely";
 import type { Clock } from "../clock";
 import { AppError } from "../errors";
-import { hasManualAccountLink } from "../external-accounts/manual-link";
 
 export interface ApplySystemSnapshotInput {
   systemId: string | number;
@@ -187,7 +186,6 @@ async function resolveSubToPersonMap(
     .where("target_system.code", "=", identitySystemCode)
     .where("external_account.external_id", "in", [...subs])
     .where("external_account.person_id", "is not", null)
-    .where(sql<boolean>`not ${hasManualAccountLink}`)
     .execute();
 
   for (const row of identityExtRows) {

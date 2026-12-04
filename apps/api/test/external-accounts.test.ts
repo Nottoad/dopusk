@@ -1,12 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { type AppConfig, loadConfig } from "@dopusk/config";
 import { driftListResponseSchema, personCardSchema } from "@dopusk/contract";
-import {
-  type Actor,
-  applySystemSnapshot,
-  evaluateOidcSignIn,
-  runSystemReconcile,
-} from "@dopusk/core";
+import { type Actor, applySystemSnapshot, runSystemReconcile } from "@dopusk/core";
 import { type DopuskDatabase, syncTargetSystems } from "@dopusk/db";
 import { createTestDatabase, ManualClock, type TestDatabase } from "@dopusk/testing";
 import type { ApiApp } from "../src/index";
@@ -129,6 +124,9 @@ systems:
     { externalId: "21", login: "gh-casey" },
     { externalId: "22", login: "gh-audit" },
     { externalId: "23", login: "gh-taken" },
+    { externalId: "24", login: "gh-self" },
+    { externalId: "25", login: "duplicate" },
+    { externalId: "26", login: "Duplicate" },
     member,
   ];
   await applySystemSnapshot(db, {
@@ -215,7 +213,11 @@ test("looks up an unlinked login within a system, links it, and removes that man
   const response = await request(`${base}?system=github&login=GH-CASEY`);
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual({
-    items: [{ id: Number(ids.get("gh-casey")), login: "gh-casey", externalId: "21" }],
+    account: { id: Number(ids.get("gh-casey")), login: "gh-casey", externalId: "21" },
+  });
+
+  expect(await (await request(`${base}?system=github&login=missing`)).json()).toEqual({
+    account: null,
   });
 
   expect((await link("gh-casey")).status).toBe(200);
@@ -288,16 +290,35 @@ test("manual GitHub linkage attributes drift and lets import create a grant with
   expect(grants).toEqual([{ person_id: String(personId), level: "member", origin: "import" }]);
 });
 
-test("a manual link in the identity system does not establish an OIDC sign-in match", async () => {
-  expect((await link("idp-account", otherId)).status).toBe(200);
-  expect(
-    await evaluateOidcSignIn(db, {
-      action: "create-user",
-      clock,
-      identitySystem: "keycloak",
-      sub: "idp-subject",
-      email: "outside@example.com",
-      emailVerified: true,
-    }),
-  ).toEqual({ allowed: false, reason: "registration_closed" });
+test("refuses to link or look up an account in the sign-in system", async () => {
+  const result = await link("idp-account", otherId);
+  expect(result.status).toBe(403);
+  expect(await result.json()).toMatchObject({
+    details: { reason: "identity_system_manual_link" },
+  });
+
+  const account = await db
+    .selectFrom("external_account")
+    .select("person_id")
+    .where("id", "=", ids.get("idp-account") ?? "")
+    .executeTakeFirstOrThrow();
+  expect(account.person_id).toBeNull();
+
+  const lookup = await request(`${base}?system=keycloak&login=idp-account`);
+  expect(lookup.status).toBe(403);
+  expect(await lookup.json()).toMatchObject({
+    details: { reason: "identity_system_manual_link" },
+  });
+});
+
+test("rejects ambiguous logins in the selected system", async () => {
+  const lookup = await request(`${base}?system=github&login=duplicate`);
+  expect(lookup.status).toBe(409);
+  expect(await lookup.json()).toMatchObject({ details: { reason: "account_login_ambiguous" } });
+});
+
+test("an administrator cannot manually link an account to their own person", async () => {
+  const result = await link("gh-self", adminId);
+  expect(result.status).toBe(403);
+  expect(await result.json()).toMatchObject({ details: { reason: "own_account" } });
 });

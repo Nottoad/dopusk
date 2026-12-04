@@ -250,6 +250,8 @@ export const reason = {
     "В\u00a0системе несколько учётных записей с\u00a0этим логином",
   "reason.auth.account_link_not_manual":
     "У\u00a0человека нет ручной привязки к\u00a0этой учётной записи",
+  "reason.auth.identity_system_manual_link":
+    "В\u00a0системе входа ручная привязка учётных записей недоступна",
   "reason.auth.person_has_account": "У\u00a0сотрудника уже есть учётная запись в\u00a0этой системе",
   "reason.auth.level_change_pending": "Заявка на\u00a0изменение уровня уже рассматривается",
   "reason.auth.level_unchanged": "Выберите другой уровень доступа",

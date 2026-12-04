@@ -184,6 +184,7 @@ export const WRITING_REASON_CODES = {
     "account_linked",
     "account_login_ambiguous",
     "account_link_not_manual",
+    "identity_system_manual_link",
     "email_mismatch",
     "person_has_account",
     "extension_pending",

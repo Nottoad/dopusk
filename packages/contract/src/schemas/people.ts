@@ -89,11 +89,12 @@ export const externalAccountLookupQuerySchema = z.object({
 export type ExternalAccountLookupQuery = z.infer<typeof externalAccountLookupQuerySchema>;
 
 export const externalAccountLookupResponseSchema = z.object({
-  items: z.array(
-    externalAccountSchema.pick({ id: true, externalId: true }).extend({
+  account: externalAccountSchema
+    .pick({ id: true, externalId: true })
+    .extend({
       login: z.string().min(1),
-    }),
-  ),
+    })
+    .nullable(),
 });
 export type ExternalAccountLookupResponse = z.infer<typeof externalAccountLookupResponseSchema>;
 

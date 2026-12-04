@@ -1,10 +1,8 @@
-import {
-  externalAccountLookupQuerySchema,
-  linkExternalAccountBodySchema,
-  type OffboardingProgress,
-  type PersonCard,
-  type PersonDirectoryItem,
-  unlinkExternalAccountQuerySchema,
+import type {
+  LinkExternalAccountBody,
+  OffboardingProgress,
+  PersonCard,
+  PersonDirectoryItem,
 } from "@dopusk/contract";
 import {
   createErrorEnvelope,
@@ -659,52 +657,20 @@ export const devPeopleHandlers = [
         { status: 403 },
       );
     }
-    const query = externalAccountLookupQuerySchema.safeParse(
-      Object.fromEntries(new URL(request.url).searchParams),
-    );
-    if (!query.success)
-      return HttpResponse.json(createErrorEnvelope("validation"), { status: 422 });
-    if (
-      query.data.system !== mockAccount.system.code ||
-      query.data.login.toLowerCase() !== mockAccount.login
-    ) {
-      return HttpResponse.json({ items: [] });
-    }
-    if (mockAccountPersonId !== undefined) {
-      return HttpResponse.json(
-        createErrorEnvelope("conflict", { details: { reason: "account_linked" } }),
-        { status: 409 },
-      );
-    }
-    return HttpResponse.json({
-      items: [{ id: mockAccount.id, login: mockAccount.login, externalId: mockAccount.externalId }],
-    });
+    const query = new URL(request.url).searchParams;
+    const { id, externalId, login, system } = mockAccount;
+    const matched =
+      mockAccountPersonId === undefined &&
+      query.get("system") === system.code &&
+      query.get("login")?.trim().toLowerCase() === login;
+    return HttpResponse.json({ account: matched ? { id, login, externalId } : null });
   }),
 
   http.post("*/api/admin/external-accounts/:id/link", async ({ params, request }) => {
-    if (!isMockAdmin()) {
-      return HttpResponse.json(createErrorEnvelope("forbidden"), { status: 403 });
-    }
-    if (Number(params.id) !== mockAccount.id) {
-      return HttpResponse.json(createErrorEnvelope("not_found"), { status: 404 });
-    }
-    const body = linkExternalAccountBodySchema.safeParse(await request.json().catch(() => null));
-    if (!body.success) return HttpResponse.json(createErrorEnvelope("validation"), { status: 422 });
-    const { personId } = body.data;
+    if (Number(params.id) !== mockAccount.id) return undefined;
+    const { personId } = (await request.json()) as LinkExternalAccountBody;
     const card = getOrCreateCard(personId);
     if (!card) return HttpResponse.json(createErrorEnvelope("not_found"), { status: 404 });
-    if (mockAccountPersonId !== undefined) {
-      return HttpResponse.json(
-        createErrorEnvelope("conflict", { details: { reason: "account_linked" } }),
-        { status: 409 },
-      );
-    }
-    if (card.accounts?.some(({ system }) => system.code === mockAccount.system.code)) {
-      return HttpResponse.json(
-        createErrorEnvelope("conflict", { details: { reason: "person_has_account" } }),
-        { status: 409 },
-      );
-    }
     mockAccountPersonId = personId;
     statefulCards.set(personId, {
       ...card,
@@ -713,30 +679,15 @@ export const devPeopleHandlers = [
     return HttpResponse.json({ id: mockAccount.id });
   }),
 
-  http.delete("*/api/admin/external-accounts/:id/link", ({ params, request }) => {
-    if (!isMockAdmin()) {
-      return HttpResponse.json(createErrorEnvelope("forbidden"), { status: 403 });
+  http.delete("*/api/admin/external-accounts/:id/link", ({ params }) => {
+    if (Number(params.id) !== mockAccount.id || mockAccountPersonId === undefined) return undefined;
+    const card = getOrCreateCard(mockAccountPersonId);
+    if (card) {
+      statefulCards.set(mockAccountPersonId, {
+        ...card,
+        accounts: card.accounts?.filter(({ id }) => id !== mockAccount.id),
+      });
     }
-    if (Number(params.id) !== mockAccount.id) {
-      return HttpResponse.json(createErrorEnvelope("not_found"), { status: 404 });
-    }
-    const query = unlinkExternalAccountQuerySchema.safeParse(
-      Object.fromEntries(new URL(request.url).searchParams),
-    );
-    if (!query.success)
-      return HttpResponse.json(createErrorEnvelope("validation"), { status: 422 });
-    const { personId } = query.data;
-    const card = getOrCreateCard(personId);
-    if (!card || mockAccountPersonId !== personId) {
-      return HttpResponse.json(
-        createErrorEnvelope("conflict", { details: { reason: "account_link_not_manual" } }),
-        { status: 409 },
-      );
-    }
-    statefulCards.set(personId, {
-      ...card,
-      accounts: card.accounts?.filter(({ id }) => id !== mockAccount.id),
-    });
     mockAccountPersonId = undefined;
     return HttpResponse.json({ id: mockAccount.id });
   }),

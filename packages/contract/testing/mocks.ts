@@ -1230,7 +1230,7 @@ export function createContractMocks(options: ContractMockOptions = {}): Contract
     "adminExternalAccounts.lookup": http.get(url("adminExternalAccounts.lookup"), () => {
       const err = maybeScenarioError("adminExternalAccounts.lookup");
       if (err) return err;
-      return HttpResponse.json({ items: [] });
+      return HttpResponse.json({ account: null });
     }),
 
     "adminExternalAccounts.link": http.post(url("adminExternalAccounts.link"), ({ params }) => {

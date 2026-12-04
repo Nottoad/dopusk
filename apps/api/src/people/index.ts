@@ -33,14 +33,20 @@ export type PeopleHandlerKeys =
 export function createPeopleHandlers(
   deps: PeopleHandlersDeps,
 ): Pick<ContractHandlers, PeopleHandlerKeys> {
-  const auditContext = () => ({
+  const manualLinkContext = () => ({
+    identitySystem: deps.config.auth.identitySystem,
     clock: deps.clock,
     correlationId: getAuditCorrelationId(),
     secretValues: deps.secretValues,
   });
   return {
     "adminExternalAccounts.lookup": async ({ request, query }) =>
-      lookupExternalAccounts(deps.db, await deps.resolveRequestActor(request), query),
+      lookupExternalAccounts(
+        deps.db,
+        await deps.resolveRequestActor(request),
+        query,
+        deps.config.auth.identitySystem,
+      ),
     "adminExternalAccounts.link": async ({ request, params, body }) =>
       changeManualAccountLink(
         deps.db,
@@ -48,7 +54,7 @@ export function createPeopleHandlers(
         params.id,
         body.personId,
         "link",
-        auditContext(),
+        manualLinkContext(),
       ),
     "adminExternalAccounts.unlink": async ({ request, params, query }) =>
       changeManualAccountLink(
@@ -57,7 +63,7 @@ export function createPeopleHandlers(
         params.id,
         query.personId,
         "unlink",
-        auditContext(),
+        manualLinkContext(),
       ),
     "people.reactivate": async ({ request, params }) =>
       reactivatePerson(deps.db, await deps.resolveRequestActor(request), params.id, {

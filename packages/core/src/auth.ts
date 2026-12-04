@@ -4,7 +4,6 @@ import { sql } from "kysely";
 import type { Actor, UserRole } from "./actor";
 import type { Clock } from "./clock";
 import { AppError } from "./errors";
-import { hasManualAccountLink } from "./external-accounts/manual-link";
 import { readRegistrationSetting, type SettingReadLogger } from "./settings/read-key";
 
 type SignInRejectionCode =
@@ -125,7 +124,6 @@ async function findPersonByIdentityExternalAccount(
     .where("target_system.code", "=", identitySystem)
     .where("external_account.external_id", "=", sub)
     .where("external_account.person_id", "is not", null)
-    .where(sql<boolean>`not ${hasManualAccountLink}`)
     .where((eb) =>
       eb.or([
         eb("external_account.created_by_dopusk", "=", true),
