@@ -246,6 +246,10 @@ export const reason = {
   "reason.auth.vpn_device_limit": "Удалите устройство VPN, чтобы отправить новый профиль",
   "reason.auth.account_linked": "Учётная запись уже привязана к\u00a0сотруднику",
   "reason.auth.email_mismatch": "Почта учётной записи не\u00a0совпадает с\u00a0почтой сотрудника",
+  "reason.auth.account_login_ambiguous":
+    "В\u00a0системе несколько учётных записей с\u00a0этим логином",
+  "reason.auth.account_link_not_manual":
+    "У\u00a0человека нет ручной привязки к\u00a0этой учётной записи",
   "reason.auth.person_has_account": "У\u00a0сотрудника уже есть учётная запись в\u00a0этой системе",
   "reason.auth.level_change_pending": "Заявка на\u00a0изменение уровня уже рассматривается",
   "reason.auth.level_unchanged": "Выберите другой уровень доступа",

@@ -210,6 +210,16 @@ PostgreSQL connection checks report role, permission and provider conditions usi
 | POST | `/api/drift/:id/enforce` | admin (not self) | manual enforcement, works even in `observe`: `extra` removes access; `missing` triggers "Grant again" / "Retry" (`sync_grant`); `object` applies catalog settings (`apply_entitlement`), reusing a queued task for the entitlement revision, or returns `conflict` with `apply_not_supported` if the connector lacks that capability → `202 { taskId }` on acceptance |
 | POST | `/api/external-accounts/:id/link` | admin (not self, matching email) | `{ personId }` → account |
 
+## Manual external account links
+
+| Method | Path | Caller | DTO |
+|---|---|---|---|
+| GET | `/api/admin/external-accounts` | admin | `?system=&login=` → `{ items: [{ id, login, externalId }] }`. Matches the full login in the system's latest account snapshot, ignoring case. Returns an empty list if no available account matches, or `409` for ambiguous or already linked logins. |
+| POST | `/api/admin/external-accounts/:id/link` | admin (not self) | `{ personId }` → `{ id }`. Links an unlinked account in the snapshot. Returns `409` if the account is already linked, the person already has an account in this system, or the person is disabled. |
+| DELETE | `/api/admin/external-accounts/:id/link` | admin (not self) | `?personId=` → `{ id }`. Removes the manual link to that person. Returns `409` if that manual link no longer exists. |
+
+The administrator's person card response includes `manualLink: true` on accounts linked through this flow. The audit log records `external_account.linked` and `external_account.unlinked` with the administrator and the person.
+
 ## Settings
 
 Admin settings include the boolean `approvals.autoApproveOwnerRequests`, which defaults to `false`. Update it with `PUT /api/admin/settings` using the current `revision` and `settings: { approvals: { autoApproveOwnerRequests: true } }`.

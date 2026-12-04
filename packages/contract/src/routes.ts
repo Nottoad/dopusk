@@ -517,6 +517,25 @@ export const ROUTES = {
     caller: "admin (not self, matching email)",
   },
 
+  "adminExternalAccounts.lookup": {
+    method: "GET",
+    path: "/api/admin/external-accounts",
+    access: "admin",
+    caller: "admin",
+  },
+  "adminExternalAccounts.link": {
+    method: "POST",
+    path: "/api/admin/external-accounts/:id/link",
+    access: "admin",
+    caller: "admin (not self)",
+  },
+  "adminExternalAccounts.unlink": {
+    method: "DELETE",
+    path: "/api/admin/external-accounts/:id/link",
+    access: "admin",
+    caller: "admin (not self)",
+  },
+
   "settings.effective": {
     method: "GET",
     path: "/api/settings/effective",

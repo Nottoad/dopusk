@@ -124,6 +124,7 @@ export const audit = {
   "audit.action.adminSignedIn": "Вход администратора",
   "audit.action.importApplied": "Импорт каталога",
   "audit.action.externalAccountLinked": "Учётная запись привязана",
+  "audit.action.externalAccountUnlinked": "Учётная запись отвязана",
   "audit.action.personReactivated": "Сотрудник восстановлен",
   "audit.action.personUpdated": "Данные сотрудника изменены",
   "audit.action.driftEnforceEnqueued": "Приведение запущено",

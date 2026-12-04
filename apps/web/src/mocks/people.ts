@@ -1,4 +1,11 @@
-import type { OffboardingProgress, PersonCard, PersonDirectoryItem } from "@dopusk/contract";
+import {
+  externalAccountLookupQuerySchema,
+  linkExternalAccountBodySchema,
+  type OffboardingProgress,
+  type PersonCard,
+  type PersonDirectoryItem,
+  unlinkExternalAccountQuerySchema,
+} from "@dopusk/contract";
 import {
   createErrorEnvelope,
   createExternalAccount,
@@ -16,6 +23,7 @@ import {
 import { HttpResponse, http } from "msw";
 import { getMockScenario } from "./controller";
 import { getDemoPersonById, matchesMockPersonSearch, withDemoDirectory } from "./demoPeople";
+import { githubMockSystem } from "./githubHandlers";
 import { getMockGrantLevelChange } from "./requestsHandlers";
 
 const grafanaSystem = createSystemSummaryRef({
@@ -628,7 +636,111 @@ function stripEmail(item: PersonDirectoryItem): PersonDirectoryItem {
   return rest;
 }
 
+const mockAccount = createExternalAccount({
+  id: 9810,
+  system: {
+    code: githubMockSystem.code,
+    name: githubMockSystem.name,
+    mark: githubMockSystem.mark,
+  },
+  login: "casey-dev",
+  externalId: "8121",
+  personId: undefined,
+  email: undefined,
+  createdByDopusk: false,
+});
+let mockAccountPersonId: number | undefined;
+
 export const devPeopleHandlers = [
+  http.get("*/api/admin/external-accounts", ({ request }) => {
+    if (!isMockAdmin()) {
+      return HttpResponse.json(
+        createErrorEnvelope("forbidden", { details: { reason: "admin_required" } }),
+        { status: 403 },
+      );
+    }
+    const query = externalAccountLookupQuerySchema.safeParse(
+      Object.fromEntries(new URL(request.url).searchParams),
+    );
+    if (!query.success)
+      return HttpResponse.json(createErrorEnvelope("validation"), { status: 422 });
+    if (
+      query.data.system !== mockAccount.system.code ||
+      query.data.login.toLowerCase() !== mockAccount.login
+    ) {
+      return HttpResponse.json({ items: [] });
+    }
+    if (mockAccountPersonId !== undefined) {
+      return HttpResponse.json(
+        createErrorEnvelope("conflict", { details: { reason: "account_linked" } }),
+        { status: 409 },
+      );
+    }
+    return HttpResponse.json({
+      items: [{ id: mockAccount.id, login: mockAccount.login, externalId: mockAccount.externalId }],
+    });
+  }),
+
+  http.post("*/api/admin/external-accounts/:id/link", async ({ params, request }) => {
+    if (!isMockAdmin()) {
+      return HttpResponse.json(createErrorEnvelope("forbidden"), { status: 403 });
+    }
+    if (Number(params.id) !== mockAccount.id) {
+      return HttpResponse.json(createErrorEnvelope("not_found"), { status: 404 });
+    }
+    const body = linkExternalAccountBodySchema.safeParse(await request.json().catch(() => null));
+    if (!body.success) return HttpResponse.json(createErrorEnvelope("validation"), { status: 422 });
+    const { personId } = body.data;
+    const card = getOrCreateCard(personId);
+    if (!card) return HttpResponse.json(createErrorEnvelope("not_found"), { status: 404 });
+    if (mockAccountPersonId !== undefined) {
+      return HttpResponse.json(
+        createErrorEnvelope("conflict", { details: { reason: "account_linked" } }),
+        { status: 409 },
+      );
+    }
+    if (card.accounts?.some(({ system }) => system.code === mockAccount.system.code)) {
+      return HttpResponse.json(
+        createErrorEnvelope("conflict", { details: { reason: "person_has_account" } }),
+        { status: 409 },
+      );
+    }
+    mockAccountPersonId = personId;
+    statefulCards.set(personId, {
+      ...card,
+      accounts: [...(card.accounts ?? []), { ...mockAccount, personId, manualLink: true }],
+    });
+    return HttpResponse.json({ id: mockAccount.id });
+  }),
+
+  http.delete("*/api/admin/external-accounts/:id/link", ({ params, request }) => {
+    if (!isMockAdmin()) {
+      return HttpResponse.json(createErrorEnvelope("forbidden"), { status: 403 });
+    }
+    if (Number(params.id) !== mockAccount.id) {
+      return HttpResponse.json(createErrorEnvelope("not_found"), { status: 404 });
+    }
+    const query = unlinkExternalAccountQuerySchema.safeParse(
+      Object.fromEntries(new URL(request.url).searchParams),
+    );
+    if (!query.success)
+      return HttpResponse.json(createErrorEnvelope("validation"), { status: 422 });
+    const { personId } = query.data;
+    const card = getOrCreateCard(personId);
+    if (!card || mockAccountPersonId !== personId) {
+      return HttpResponse.json(
+        createErrorEnvelope("conflict", { details: { reason: "account_link_not_manual" } }),
+        { status: 409 },
+      );
+    }
+    statefulCards.set(personId, {
+      ...card,
+      accounts: card.accounts?.filter(({ id }) => id !== mockAccount.id),
+    });
+    mockAccountPersonId = undefined;
+    return HttpResponse.json({ id: mockAccount.id });
+  }),
+
   http.get("*/api/people", ({ request }) => {
     if (getMockScenario() !== "default") return undefined;
 

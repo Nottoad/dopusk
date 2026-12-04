@@ -3,6 +3,8 @@ import type { ContractHandlers } from "@dopusk/contract";
 import {
   type Actor,
   type Clock,
+  changeManualAccountLink,
+  lookupExternalAccounts,
   type OutboxService,
   reactivatePerson,
   resendInvite,
@@ -21,12 +23,42 @@ export interface PeopleHandlersDeps {
   secretValues?: readonly string[];
 }
 
-export type PeopleHandlerKeys = "people.resendInvite" | "people.reactivate";
+export type PeopleHandlerKeys =
+  | "adminExternalAccounts.lookup"
+  | "adminExternalAccounts.link"
+  | "adminExternalAccounts.unlink"
+  | "people.resendInvite"
+  | "people.reactivate";
 
 export function createPeopleHandlers(
   deps: PeopleHandlersDeps,
 ): Pick<ContractHandlers, PeopleHandlerKeys> {
+  const auditContext = () => ({
+    clock: deps.clock,
+    correlationId: getAuditCorrelationId(),
+    secretValues: deps.secretValues,
+  });
   return {
+    "adminExternalAccounts.lookup": async ({ request, query }) =>
+      lookupExternalAccounts(deps.db, await deps.resolveRequestActor(request), query),
+    "adminExternalAccounts.link": async ({ request, params, body }) =>
+      changeManualAccountLink(
+        deps.db,
+        await deps.resolveRequestActor(request),
+        params.id,
+        body.personId,
+        "link",
+        auditContext(),
+      ),
+    "adminExternalAccounts.unlink": async ({ request, params, query }) =>
+      changeManualAccountLink(
+        deps.db,
+        await deps.resolveRequestActor(request),
+        params.id,
+        query.personId,
+        "unlink",
+        auditContext(),
+      ),
     "people.reactivate": async ({ request, params }) =>
       reactivatePerson(deps.db, await deps.resolveRequestActor(request), params.id, {
         clock: deps.clock,

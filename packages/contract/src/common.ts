@@ -110,6 +110,8 @@ export const REJECTION_REASONS = [
   "vpn_endpoint_unknown",
   "vpn_device_limit",
   "account_linked",
+  "account_login_ambiguous",
+  "account_link_not_manual",
   "email_mismatch",
   "person_has_account",
   "extension_pending",

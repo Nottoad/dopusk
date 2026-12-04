@@ -234,6 +234,8 @@ export const reason = {
   "reason.auth.vpn_device_limit": "Remove a VPN device before sending a new profile",
   "reason.auth.account_linked": "The account is already linked to a person",
   "reason.auth.email_mismatch": "The account email does not match the person's email",
+  "reason.auth.account_login_ambiguous": "More than one account has this login in the system",
+  "reason.auth.account_link_not_manual": "This person has no manual link to the account",
   "reason.auth.person_has_account": "The person already has an account in this system",
   "reason.auth.level_change_pending": "An access level change is already pending",
   "reason.auth.level_unchanged": "Choose a different access level",

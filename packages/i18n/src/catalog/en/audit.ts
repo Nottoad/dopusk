@@ -124,6 +124,7 @@ export const audit = {
   "audit.action.adminSignedIn": "Admin sign-in",
   "audit.action.importApplied": "Catalog imported",
   "audit.action.externalAccountLinked": "Account linked",
+  "audit.action.externalAccountUnlinked": "Account unlinked",
   "audit.action.personReactivated": "Person reactivated",
   "audit.action.personUpdated": "Person updated",
   "audit.action.driftEnforceEnqueued": "Drift enforcement queued",

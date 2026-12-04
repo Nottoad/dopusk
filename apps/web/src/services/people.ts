@@ -1,4 +1,5 @@
 import type {
+  ExternalAccountLookupQuery,
   OffboardBody,
   OnboardingCheckQuery,
   OnboardingCreateBody,
@@ -77,6 +78,22 @@ export function updatePersonMutationOptions() {
     mutationFn: async ({ id, body }: { id: number; body: UpdatePersonBody }) =>
       unwrapEden(await api.api.admin.people({ id }).patch(body)),
   });
+}
+
+export async function lookupExternalAccounts(query: ExternalAccountLookupQuery) {
+  return unwrapEden(await api.api.admin["external-accounts"].get({ query }));
+}
+
+export async function linkManualExternalAccount(id: number, personId: number) {
+  return unwrapEden(await api.api.admin["external-accounts"]({ id }).link.post({ personId }));
+}
+
+export async function unlinkManualExternalAccount(id: number, personId: number) {
+  return unwrapEden(
+    await api.api.admin["external-accounts"]({ id }).link.delete(undefined, {
+      query: { personId },
+    }),
+  );
 }
 
 export function reactivatePersonMutationOptions() {

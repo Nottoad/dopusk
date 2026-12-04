@@ -16,6 +16,7 @@ import {
 } from "@dopusk/i18n";
 import {
   Avatar,
+  Button,
   EmptyState,
   MoreHorizontalIcon,
   PageHead,
@@ -73,6 +74,7 @@ import {
   ReactivatePersonDialog,
   RevokeGrantDialog,
 } from "./admin";
+import { LinkAccountDialog, UnlinkAccountDialog } from "./admin/ManualAccountDialogs";
 import {
   calcTermProgress,
   getAccessFooterNoteKey,
@@ -626,12 +628,56 @@ function OwnsTable({ items }: { items: readonly OwnedResource[] }) {
   );
 }
 
+function PersonAccountsPanel({ card, me }: { card: PersonCard; me: EntityLinkViewer["me"] }) {
+  const { t } = useI18n();
+  const [linkOpen, setLinkOpen] = useState(false);
+  const [unlinkAccount, setUnlinkAccount] = useState<ExternalAccount>();
+  const { person, accounts } = card;
+  const canLink = person.id !== me?.person.id && person.status !== "disabled";
+
+  return (
+    <Panel>
+      <PanelHeader
+        title={t("people.tab.accounts")}
+        actions={
+          canLink ? (
+            <Button size="sm" onClick={() => setLinkOpen(true)}>
+              {t("people.accounts.link")}
+            </Button>
+          ) : null
+        }
+      />
+      <PanelBody>
+        {accounts?.length ? (
+          <AccountsTable accounts={accounts} me={me} onUnlink={setUnlinkAccount} />
+        ) : (
+          <EmptyState
+            art="empty"
+            title={t("people.accountsEmptyTitle")}
+            description={t("people.accountsEmptyBody")}
+          />
+        )}
+      </PanelBody>
+      {linkOpen ? <LinkAccountDialog person={person} onClose={() => setLinkOpen(false)} /> : null}
+      {unlinkAccount ? (
+        <UnlinkAccountDialog
+          person={person}
+          account={unlinkAccount}
+          onClose={() => setUnlinkAccount(undefined)}
+        />
+      ) : null}
+    </Panel>
+  );
+}
+
 function AccountsTable({
   accounts,
   me,
+  onUnlink,
 }: {
   accounts: readonly ExternalAccount[];
   me: EntityLinkViewer["me"];
+  onUnlink: (account: ExternalAccount) => void;
 }) {
   const { t } = useI18n();
 
@@ -729,8 +775,18 @@ function AccountsTable({
             <StatusBadge label={t("status.active")} tone="default" shape="check" />
           ),
       }),
+      accountsColumnHelper.display({
+        id: "actions",
+        header: () => null,
+        cell: ({ row }) =>
+          row.original.manualLink && row.original.personId !== me?.person.id ? (
+            <Button size="sm" variant="tertiary" onClick={() => onUnlink(row.original)}>
+              {t("people.accounts.unlink")}
+            </Button>
+          ) : null,
+      }),
     ],
-    [me, t],
+    [me, onUnlink, t],
   );
 
   const table = useTable({
@@ -746,6 +802,7 @@ function AccountsTable({
       case "origin":
         return "col-p-low col-fit";
       case "status":
+      case "actions":
         return "col-fit";
       default:
         return undefined;
@@ -761,6 +818,7 @@ function AccountsTable({
       case "origin":
         return "col-p-low col-fit";
       case "status":
+      case "actions":
         return "col-fit";
       default:
         return undefined;
@@ -1252,20 +1310,7 @@ export function PersonCardView({ personId, tab, onTabChange }: PersonCardViewPro
             !isAdmin ? (
               <NoAccessState requiredAccess="admin" />
             ) : (
-              <Panel>
-                <PanelHeader title={t("people.tab.accounts")} />
-                <PanelBody>
-                  {!card.accounts || card.accounts.length === 0 ? (
-                    <EmptyState
-                      art="empty"
-                      title={t("people.accountsEmptyTitle")}
-                      description={t("people.accountsEmptyBody")}
-                    />
-                  ) : (
-                    <AccountsTable accounts={card.accounts} me={meQuery.data} />
-                  )}
-                </PanelBody>
-              </Panel>
+              <PersonAccountsPanel card={card} me={meQuery.data} />
             )
           ) : null}
 

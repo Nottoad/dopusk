@@ -111,6 +111,7 @@ export {
   requestExtension,
   sendExpiryReminders,
 } from "./extension";
+export { changeManualAccountLink, lookupExternalAccounts } from "./external-accounts/service";
 export {
   closeGrant,
   countExpiredUnrevokedGrants,

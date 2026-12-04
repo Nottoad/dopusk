@@ -71,6 +71,7 @@ export const AUDIT_ACTION_KEYS: Readonly<Record<AuditAction, TranslationKey>> = 
   [AUDIT_ACTION.ADMIN_SIGNED_IN]: "audit.action.adminSignedIn",
   [AUDIT_ACTION.IMPORT_APPLIED]: "audit.action.importApplied",
   [AUDIT_ACTION.EXTERNAL_ACCOUNT_LINKED]: "audit.action.externalAccountLinked",
+  [AUDIT_ACTION.EXTERNAL_ACCOUNT_UNLINKED]: "audit.action.externalAccountUnlinked",
   [AUDIT_ACTION.PERSON_REACTIVATED]: "audit.action.personReactivated",
   [AUDIT_ACTION.PERSON_UPDATED]: "audit.action.personUpdated",
   [AUDIT_ACTION.DRIFT_ENFORCE_ENQUEUED]: "audit.action.driftEnforceEnqueued",
