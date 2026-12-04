@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
+import { parseCertificateBundle } from "../src/certificate-bundle";
 import { createVpnConnectorSchema, vpnConnectionSchema } from "../src/schema";
 
+const beginMarker = "-----BEGIN CERTIFICATE-----";
 const certificate = "-----BEGIN CERTIFICATE-----\nZml4dHVyZQ==\n-----END CERTIFICATE-----";
 const connection = {
   agentUrl: "https://gateway.example.com",
@@ -8,6 +10,62 @@ const connection = {
   agentClientCertificate: certificate,
   endpoints: { wg: { protocol: "wireguard" } },
 };
+
+function certificateWithBody(body: string): string {
+  return `-----BEGIN CERTIFICATE-----${body}-----END CERTIFICATE-----`;
+}
+
+test.each([
+  ["one certificate", certificate, certificate],
+  ["adjacent certificates", certificate.repeat(2), certificate.repeat(2)],
+  [
+    "outer and inter-certificate whitespace",
+    `\u00a0 ${certificate}\r\n\t${certificate} \r\n`,
+    `${certificate}\r\n\t${certificate}`,
+  ],
+  ["body whitespace and CRLF", certificateWithBody("\r\n Zml4\t\r\ndHVyZQ== \r\n"), true],
+  ["whitespace-only body", certificateWithBody(" \t"), true],
+  ["empty bundle", " \r\n", false],
+  ["missing initial body whitespace", certificateWithBody("Zml4dHVyZQ==\n"), false],
+  ["only one body character", certificateWithBody("\n"), false],
+  ["invalid body character", certificateWithBody("\nZml4:dHVyZQ==\n"), false],
+  ["missing end marker", "-----BEGIN CERTIFICATE-----\nZml4dHVyZQ==\n", false],
+  ["text between certificates", `${certificate}\ntext\n${certificate}`, false],
+  ["trailing text", `${certificate}\ntext`, false],
+] as const)("validates agent certificate bundles with %s", (_label, bundle, expected) => {
+  const parsed = vpnConnectionSchema.safeParse({ ...connection, agentServerCertificates: bundle });
+  if (typeof expected === "string") {
+    expect(parsed.data?.agentServerCertificates).toBe(expected);
+  } else {
+    expect(parsed.success).toBe(expected);
+  }
+});
+
+test.each([
+  ["one block", certificate, true],
+  ["whitespace around one block", `\u00a0 ${certificate}\r\n\t`, true],
+  ["whitespace-only body", certificateWithBody("\r\n\t"), true],
+  ["adjacent blocks", certificate.repeat(2), false],
+  ["whitespace between two blocks", `${certificate}\r\n\t${certificate}`, false],
+  ["empty body", certificateWithBody(""), false],
+  ["only one body character", certificateWithBody("\n"), false],
+  ["invalid body character", certificateWithBody("\nZml4:dHVyZQ==\n"), false],
+] as const)("validates single client and OpenVPN CA certificates with %s", (_label, pem, valid) => {
+  const parsed = vpnConnectionSchema.safeParse({
+    ...connection,
+    agentClientCertificate: pem,
+  });
+  expect(parsed.data?.agentClientCertificate).toBe(valid ? pem.trim() : undefined);
+
+  const openVpn = vpnConnectionSchema.safeParse({
+    ...connection,
+    endpoints: { ovpn: { protocol: "openvpn", caCertificate: pem } },
+  });
+  const endpoint = openVpn.data?.endpoints.ovpn;
+  expect(endpoint?.protocol === "openvpn" ? endpoint.caCertificate : undefined).toBe(
+    valid ? pem.trim() : undefined,
+  );
+});
 
 test("requires OpenVPN secrets only for connections with an OpenVPN endpoint", () => {
   expect(createVpnConnectorSchema(connection).secretKeys).toEqual(["agentClientKeyEnv"]);
@@ -33,3 +91,30 @@ test.each([
 ])("refuses a non-HTTPS-origin agent URL: %s", (agentUrl) => {
   expect(vpnConnectionSchema.safeParse({ ...connection, agentUrl }).success).toBe(false);
 });
+
+test("rejects a malformed single certificate with many tabs in linear time", () => {
+  const pem = `${beginMarker} ${"\t".repeat(60_000)}x`;
+  const started = performance.now();
+  const result = vpnConnectionSchema.shape.agentClientCertificate.safeParse(pem);
+  const elapsed = performance.now() - started;
+  expect(result.success).toBe(false);
+  expect(elapsed).toBeLessThan(200);
+}, 60_000);
+
+test("rejects a malformed certificate bundle with many tabs in linear time", () => {
+  const bundle = `${beginMarker} ${"\t".repeat(80_000)}x`;
+  const started = performance.now();
+  const result = vpnConnectionSchema.shape.agentServerCertificates.safeParse(bundle);
+  const elapsed = performance.now() - started;
+  expect(result.success).toBe(false);
+  expect(elapsed).toBeLessThan(200);
+}, 60_000);
+
+test("returns undefined for repeated unclosed PEM headers in linear time", () => {
+  const bundle = beginMarker.repeat(15_000);
+  const started = performance.now();
+  const result = parseCertificateBundle(bundle);
+  const elapsed = performance.now() - started;
+  expect(result).toBeUndefined();
+  expect(elapsed).toBeLessThan(200);
+}, 60_000);

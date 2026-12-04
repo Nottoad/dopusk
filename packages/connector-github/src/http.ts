@@ -33,7 +33,9 @@ export class GitHubHttp {
   readonly now: () => number;
 
   constructor(baseUrl: string, options: GitHubConnectorOptions) {
-    this.base = new URL(`${baseUrl.replace(/\/+$/, "")}/`);
+    let end = baseUrl.length;
+    while (baseUrl[end - 1] === "/") end -= 1;
+    this.base = new URL(`${baseUrl.slice(0, end)}/`);
     this.fetcher = options.fetch ?? globalThis.fetch;
     this.timeoutMs = options.requestTimeoutMs ?? 10_000;
     this.now = options.now ?? Date.now;

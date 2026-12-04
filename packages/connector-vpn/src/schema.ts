@@ -1,5 +1,6 @@
 import type { ConnectorSchema } from "@dopusk/connector-kit";
 import { z } from "zod";
+import { parseCertificateBundle } from "./certificate-bundle";
 
 export const vpnEndpointIdSchema = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,62}$/);
 export const vpnAccountSchema = z
@@ -20,11 +21,14 @@ export type VpnExternalRef = z.output<typeof vpnExternalRefSchema>;
 const publicCertificate = z
   .string()
   .trim()
-  .regex(/^-----BEGIN CERTIFICATE-----\s+[A-Za-z0-9+/=\s]+?-----END CERTIFICATE-----$/);
+  .refine((value) => parseCertificateBundle(value)?.length === 1, "Expected one PEM block");
 const publicCertificateBundle = z
   .string()
   .trim()
-  .regex(/^(?:-----BEGIN CERTIFICATE-----\s+[A-Za-z0-9+/=\s]+?-----END CERTIFICATE-----\s*)+$/);
+  .refine(
+    (value) => parseCertificateBundle(value) !== undefined,
+    "Expected PEM certificate blocks",
+  );
 const tunnelEndpointSchema = z.strictObject({ protocol: tunnelProtocolSchema });
 export const vpnProfileEndpointSchema = tunnelEndpointSchema.extend({
   addressPool: z.cidrv4(),
