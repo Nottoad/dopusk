@@ -95,3 +95,84 @@ Keep the dopusk ServiceAccount, its RBAC, and the admission policy in Git. Hand 
 2. Wait for the worker to create the dopusk RoleBindings. Use `kubectl -n team-a get rolebindings -l app.kubernetes.io/managed-by=dopusk -o yaml` to check the namespace, `User` subject, and `ClusterRole` reference for each grant you are transferring. Keep the existing binding until the corresponding dopusk binding is present at the same level.
 3. If GitOps manages an existing binding, coordinate the removal in Git. Keep the binding in place until the replacement is verified, then remove the transferred subjects from the manifest and sync. Preserve any other subjects on a shared binding. For a manually managed binding, remove just the transferred subjects or delete the binding if every subject was transferred.
 4. Refresh the snapshot and check **Reconciliation** in `observe` mode. Later revocations remove the dopusk RoleBinding. If `unmanaged_access` is reported, review the remaining direct bindings and remove any that should no longer grant access. Review Group and ClusterRoleBinding access separately because it can still grant permissions independently.
+
+## 4. Close Access Paths Outside dopusk
+
+Restrict direct grants after membership import and before switching to `enforce`.
+Reconciliation runs after a successful snapshot refresh. Scheduled refreshes
+use `snapshot.interval` (default `15m`). In `enforce`, an extra membership can
+grant access until a refresh detects it and the revocation job runs.
+[Reconciliation and drift](ADMIN.md#reconciliation-and-drift)
+
+Review these access paths on the platforms before enabling enforcement.
+
+- **GitLab:** dopusk reads direct memberships on catalog groups and projects.
+  Access inherited through a group shared with another group or project is
+  outside that list, as are pending email invitations.
+  [Direct group members](https://docs.gitlab.com/api/group_members/#list-all-group-members),
+  [direct project members](https://docs.gitlab.com/api/project_members/#list-all-direct-members-of-a-project),
+  [pending invitations](https://docs.gitlab.com/api/invitations/#list-all-pending-invitations-for-a-group-or-project)
+- **GitHub:** dopusk reconciles organization and team catalog items. Direct
+  repository access and pending repository collaborator invitations are outside
+  its scope. Snapshots include pending organization and team invitations, and
+  reconciliation can report an extra invitation when its account is already
+  known to dopusk. An invitation identified only by its invitation ID has no
+  matching account. Review pending invitations in GitHub as well.
+  [Organization invitations](https://docs.github.com/en/organizations/managing-membership-in-your-organization/inviting-users-to-join-your-organization),
+  [repository collaborators](https://docs.github.com/en/organizations/managing-user-access-to-your-organizations-repositories/managing-outside-collaborators/adding-outside-collaborators-to-repositories-in-your-organization)
+
+### GitLab
+
+Group Owners can add group members and share groups with other groups. Project
+Maintainers and Owners can add direct project members. Sharing a project with a
+group requires the project Owner role. For everyday access, use `guest`,
+`reporter`, or `developer` as the dopusk catalog maximum. Reserve `maintainer`
+and `owner` for people who need to administer projects or groups.
+[Group membership](https://docs.gitlab.com/user/group/#add-users-to-a-group),
+[project membership](https://docs.gitlab.com/user/project/members/#add-users-to-a-project),
+[roles and permissions](https://docs.gitlab.com/user/permissions/),
+[sharing projects and groups](https://docs.gitlab.com/user/project/members/sharing_projects_groups/)
+
+The dopusk GitLab connector requires a Self-Managed instance administrator
+token. The GitLab.com settings below describe platform controls.
+[GitLab token](INSTALL.md#3-gitlab-token)
+
+| Setting | Availability | Action |
+| --- | --- | --- |
+| **Prevent group member invitations** (`disable_invite_members`) | Self-Managed and Dedicated, Premium and Ultimate, 18.0+ | Enable under **Admin > Settings > General > Visibility and access controls** to reserve invitations for instance administrators, including the dedicated dopusk account. Review sharing separately. [Admin settings](https://docs.gitlab.com/administration/settings/visibility_and_access_controls/#prevent-invitations-to-groups-and-projects), [GitLab 18.0 release notes](https://docs.gitlab.com/releases/18/gitlab-18-0-released/#disable-user-invitations) |
+| **Disable Group/Project members invitation** | GitLab.com, Premium and Ultimate, 18.0+ | On a top-level group with enterprise users, enable under **Settings > General > Permissions and group features** to block invitations in the group hierarchy, including invitations by Owners. [Group settings](https://docs.gitlab.com/user/group/manage/#prevent-invitations-to-a-group), [GitLab 18.0 release notes](https://docs.gitlab.com/releases/18/gitlab-18-0-released/#disable-user-invitations) |
+
+On Free, restrict membership management by keeping the standard Owner and
+Maintainer roles with designated administrators. On Free and Premium, review
+the following controls under **Settings > General > Permissions and group
+features** on the groups you manage.
+
+| Setting | Availability | Action |
+| --- | --- | --- |
+| **Projects in `group` cannot be shared with other groups** | Free and above, Self-Managed and GitLab.com | Enable to block project sharing. Check existing shares first because shared groups lose project access. Check subgroups for Owner overrides. [Prevent project sharing](https://docs.gitlab.com/user/project/members/sharing_projects_groups/#prevent-a-project-from-being-shared-with-groups) |
+| **Members cannot invite groups outside of `group` and its subgroups** | Free and above, Self-Managed and GitLab.com | Enable on the top-level group to prevent its subgroups and projects from inviting groups outside that hierarchy. Review shares inside the hierarchy separately. [Restrict group sharing](https://docs.gitlab.com/user/project/members/sharing_projects_groups/#prevent-inviting-groups-outside-the-group-hierarchy) |
+| **Users cannot be added to projects in this group** (`membership_lock`) | Premium and Ultimate, Self-Managed and GitLab.com | Enable under **Membership** where access should come through group membership. Set it on each relevant subgroup. The lock also blocks the API call dopusk uses to add direct project members. Keep it off on groups with projects that use `project:` catalog grants. Owners can still grant access through group membership or sharing, subject to the other controls. [Membership lock](https://docs.gitlab.com/user/group/access_and_permissions/#prevent-members-from-being-added-to-projects-in-a-group) |
+| **Allow users to request access** | Free and above, Self-Managed and GitLab.com | Clear it to route new requests through dopusk. On public projects, clear **Users can request access** under **Visibility, project features, permissions**. Review pending requests separately. [Group requests](https://docs.gitlab.com/user/group/access_and_permissions/#prevent-users-from-requesting-access-to-a-group), [project requests](https://docs.gitlab.com/user/project/members/#prevent-users-from-requesting-access-to-a-project) |
+| **Minimum role required to create projects** and **Roles allowed to create subgroups** | Free and above, Self-Managed and GitLab.com | Require at least Maintainer for project creation and restrict subgroup creation to Owners. [Project creation](https://docs.gitlab.com/user/group/#specify-who-can-add-projects-to-a-group), [subgroup creation](https://docs.gitlab.com/user/group/subgroups/#change-who-can-create-subgroups), [Groups API](https://docs.gitlab.com/api/groups/#update-group-attributes) |
+
+### GitHub
+
+Organization owners can invite people to join the organization. Team maintainers
+can add existing organization members to their teams. Repository admins can grant
+repository access to individuals and teams, including outside collaborators where
+organization policy allows it. Grant everyday access through the organization
+and team `member` levels in dopusk. Reserve team `maintainer` and repository
+**Admin** for designated administrators. Give teams **Maintain** or a lower
+repository role for everyday access.
+[Organization invitations](https://docs.github.com/en/organizations/managing-membership-in-your-organization/inviting-users-to-join-your-organization),
+[team maintainers](https://docs.github.com/en/organizations/organizing-members-into-teams/assigning-the-team-maintainer-role-to-a-team-member#about-team-maintainers),
+[repository roles](https://docs.github.com/en/organizations/managing-user-access-to-your-organizations-repositories/managing-repository-roles/repository-roles-for-an-organization#permissions-for-each-role)
+
+Configure these controls under **Settings > Member privileges** for the organization.
+
+| Setting | Availability | Action |
+| --- | --- | --- |
+| **Base permissions** | Free, Team, Enterprise Cloud | Set to **No permission** to give members private repository access through assigned teams or other explicit grants. Internal repositories retain at least Read access. [Base permissions](https://docs.github.com/en/organizations/managing-user-access-to-your-organizations-repositories/managing-repository-roles/setting-base-permissions-for-an-organization) |
+| **Allow members to create teams** | Free, Team, Enterprise Cloud | Clear under **Team creation rules** to reserve team creation for organization owners. [Team creation permissions](https://docs.github.com/en/organizations/managing-organization-settings/setting-team-creation-permissions-in-your-organization) |
+| **Repository creation** | Free, Team, Enterprise Cloud | Clear the repository types available to members. Organization owners can still create repositories. [Repository creation permissions](https://docs.github.com/en/organizations/managing-organization-settings/restricting-repository-creation-in-your-organization) |
+| **Allow repository administrators to invite outside collaborators to repositories for this organization** | Enterprise Cloud | Clear under **Repository outside collaborators** to restrict outside invitations to organization owners. An enterprise policy can set this restriction centrally. On Free and Team, limit who holds repository **Admin**, which includes this invitation permission. [Outside collaborator permissions](https://docs.github.com/en/enterprise-cloud@latest/organizations/managing-organization-settings/setting-permissions-for-adding-outside-collaborators), [enterprise policy](https://docs.github.com/en/enterprise-cloud@latest/admin/enforcing-policies/enforcing-policies-for-your-enterprise/enforcing-repository-management-policies-in-your-enterprise#enforcing-a-policy-for-inviting-outside-collaborators-to-repositories) |
