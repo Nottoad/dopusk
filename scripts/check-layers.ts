@@ -34,7 +34,7 @@ interface ParsedSource {
 }
 
 const DEFAULT_CONFIG_PATH = join(import.meta.dir, "package-layers.json");
-const ASTRO_FRONTMATTER_OPEN = /^\s*---/;
+const ASTRO_FRONTMATTER_OPEN = /^[^<{}]*?---/;
 const NETWORK_MODULES = new Set([
   "node:http",
   "node:http2",
@@ -135,6 +135,7 @@ function parseSource(source: string, astro: boolean): ParsedSource {
   const strippedChars: string[] = [];
   const tokens: Array<{ kind: "word" | "punct" | "str"; value: string }> = [];
   let i = opening?.length ?? 0;
+  let slashIsRegex = true;
   const templateStack: number[] = [];
 
   const scanString = (quote: "'" | '"'): string => {
@@ -148,6 +149,11 @@ function parseSource(source: string, astro: boolean): ParsedSource {
       }
       if (ch === quote) {
         i += 1;
+        slashIsRegex = false;
+        break;
+      }
+      if (opening && (ch === "\r" || ch === "\n")) {
+        slashIsRegex = true;
         break;
       }
       if (ch === "\n") {
@@ -157,6 +163,53 @@ function parseSource(source: string, astro: boolean): ParsedSource {
       i += 1;
     }
     return val;
+  };
+
+  const scanTemplateText = () => {
+    i += 1;
+    while (i < source.length) {
+      const ch = source[i];
+      if (ch === "\\") {
+        i += 2;
+        continue;
+      }
+      if (ch === "`") {
+        strippedChars.push("`");
+        slashIsRegex = false;
+        i += 1;
+        return;
+      }
+      if (ch === "$" && source[i + 1] === "{") {
+        strippedChars.push("${");
+        templateStack.push(1);
+        slashIsRegex = true;
+        i += 2;
+        return;
+      }
+      if (ch === "\n") strippedChars.push("\n");
+      i += 1;
+    }
+  };
+
+  const scanRegExp = () => {
+    let inClass = false;
+    for (i += 1; i < source.length; i += 1) {
+      const ch = source[i];
+      if (ch === "\\") {
+        i += 1;
+      } else if (ch === "\n" || ch === "\r") {
+        return;
+      } else if (ch === "[") {
+        inClass = true;
+      } else if (ch === "]") {
+        inClass = false;
+      } else if (ch === "/" && !inClass) {
+        i += 1;
+        while (/[A-Za-z]/.test(source[i] ?? "")) i += 1;
+        slashIsRegex = false;
+        return;
+      }
+    }
   };
 
   while (i < source.length) {
@@ -183,6 +236,14 @@ function parseSource(source: string, astro: boolean): ParsedSource {
       continue;
     }
 
+    // Match Astro's fence scanner, including its regex-versus-division context.
+    if (opening && ch === "/" && slashIsRegex) {
+      scanRegExp();
+      strippedChars.push(" ");
+      tokens.push({ kind: "punct", value: "/" });
+      continue;
+    }
+
     if (ch === "'" || ch === '"') {
       const val = scanString(ch);
       strippedChars.push(ch, ch);
@@ -192,56 +253,17 @@ function parseSource(source: string, astro: boolean): ParsedSource {
 
     if (ch === "`") {
       strippedChars.push("`");
-      i += 1;
-      while (i < source.length) {
-        const tch = source[i];
-        if (tch === "\\") {
-          i += 2;
-          continue;
-        }
-        if (tch === "`") {
-          strippedChars.push("`");
-          i += 1;
-          break;
-        }
-        if (tch === "$" && source[i + 1] === "{") {
-          strippedChars.push("${");
-          templateStack.push(1);
-          i += 2;
-          break;
-        }
-        if (tch === "\n") strippedChars.push("\n");
-        i += 1;
-      }
+      scanTemplateText();
       continue;
     }
 
     if (ch === "}" && templateStack.length > 0) {
       const top = (templateStack[templateStack.length - 1] ?? 1) - 1;
+      slashIsRegex = false;
       if (top === 0) {
         templateStack.pop();
         strippedChars.push("}");
-        i += 1;
-        while (i < source.length) {
-          const tch = source[i];
-          if (tch === "\\") {
-            i += 2;
-            continue;
-          }
-          if (tch === "`") {
-            strippedChars.push("`");
-            i += 1;
-            break;
-          }
-          if (tch === "$" && source[i + 1] === "{") {
-            strippedChars.push("${");
-            templateStack.push(1);
-            i += 2;
-            break;
-          }
-          if (tch === "\n") strippedChars.push("\n");
-          i += 1;
-        }
+        scanTemplateText();
         continue;
       }
       templateStack[templateStack.length - 1] = top;
@@ -264,9 +286,11 @@ function parseSource(source: string, astro: boolean): ParsedSource {
         i += 1;
       }
       tokens.push({ kind: "word", value: word });
+      slashIsRegex = false;
       continue;
     }
 
+    if (ch !== " " && ch !== "\t") slashIsRegex = ch !== ")" && ch !== "]";
     strippedChars.push(ch ?? "");
     if (ch !== undefined && !/\s/.test(ch)) {
       tokens.push({ kind: "punct", value: ch });

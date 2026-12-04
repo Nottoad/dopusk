@@ -220,6 +220,57 @@ describe("check-layers", () => {
     ]);
   });
 
+  const deepImport = 'import "@dopusk/config/src/index";';
+  const deepImportError =
+    ': deep import "@dopusk/config/src/index" past package exports is forbidden';
+
+  it.each([
+    ["a regex containing the fence", `const pattern = /---/;\n${deepImport}`, deepImportError],
+    ["a regex with flags", `const pattern = /^---$/gm;\n${deepImport}`, deepImportError],
+    [
+      "an environment read",
+      "const pattern = /---/;\nconst flag = process.env.FLAG;",
+      ": process.env and Bun.env are allowed only in packages/config and apps/*/src/main.ts",
+    ],
+    [
+      "a Biome diagnostic",
+      "const pattern = /---/;\n// biome-ignore lint/suspicious/noExplicitAny",
+      ':3: biome-ignore must include ": <reason>"',
+    ],
+    ["regex quotes", `const pattern = /'/;\n${deepImport}\nconst other = /'/;`, deepImportError],
+    [
+      "escaped slashes on the import line",
+      String.raw`const pattern = /http:\/\//; ${deepImport}`,
+      deepImportError,
+    ],
+  ])("checks Astro frontmatter with %s", (_label, code, diagnostic) => {
+    const files = baseCleanFiles();
+    files["apps/cli/src/Page.astro"] = `---\n${code}\n---\n<h1>Page</h1>`;
+    expect(checkLayers(makeTempTree(files))).toEqual([`apps/cli/src/Page.astro${diagnostic}`]);
+  });
+
+  it.each([
+    ['function inline(text: string) { return text.replace(/`([^`]+)`/g, "<code>$1</code>"); }'],
+    [
+      String.raw`function stripInlineStyle(svg: string) { return svg.replace(/\s+style="[^"]*"/g, ""); }`,
+    ],
+    ["const pattern = /[/*]/;"],
+    [`const value = \`\${ /{/ }\`;`],
+    [`const value = \`\${total / divisor} \${/---/.test(text)}\`;`],
+  ])("accepts Astro frontmatter with %s", (code) => {
+    const files = baseCleanFiles();
+    files["apps/cli/src/Page.astro"] = `---\n${code}\n---\n<h1>Page</h1>`;
+    expect(checkLayers(makeTempTree(files))).toEqual([]);
+  });
+
+  it("finds frontmatter after leading text before any Astro markup", () => {
+    const files = baseCleanFiles();
+    files["apps/cli/src/Page.astro"] = 'Leading text\n---\nimport "@dopusk/config/src/index";\n---';
+    expect(checkLayers(makeTempTree(files))).toEqual([
+      'apps/cli/src/Page.astro: deep import "@dopusk/config/src/index" past package exports is forbidden',
+    ]);
+  });
+
   it("fails on cross-package relative imports", () => {
     const files = baseCleanFiles();
     files["packages/core/src/index.ts"] = 'import "../../db/src/index";\n';
