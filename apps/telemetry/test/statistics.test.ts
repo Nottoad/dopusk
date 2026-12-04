@@ -8,11 +8,15 @@ const settings = {
   ACCESS_TEAM_DOMAIN: "https://example.cloudflareaccess.com",
   ACCESS_AUD: "fixture-statistics",
 };
+const configPath = new URL("../wrangler.toml", import.meta.url);
 const server = createTestHarness({
-  workers: [{ configPath: new URL("../wrangler.toml", import.meta.url), vars: settings }],
+  workers: [{ configPath, vars: settings }],
 });
 const receiver = server.getWorker<Env>();
 const certsUrl = `${settings.ACCESS_TEAM_DOMAIN}/cdn-cgi/access/certs`;
+const redirectIssuer = "https://redirect.cloudflareaccess.com";
+const redirectTarget = "https://keys.example.com/access-certs";
+const cachedIssuer = "https://cached.cloudflareaccess.com";
 const recoveryIssuer = "https://unavailable.cloudflareaccess.com";
 const keyId = "fixture-key";
 const algorithm = { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" };
@@ -20,6 +24,9 @@ let env: Env;
 let trusted: CryptoKeyPair;
 let untrusted: CryptoKeyPair;
 let keyRequests = 0;
+let redirectKeyRequests = 0;
+let redirectTargetRequests = 0;
+let cachedKeyRequests = 0;
 let recoveryRequests = 0;
 let recoveryKeysAvailable = false;
 
@@ -44,6 +51,18 @@ before(async () => {
     if (url.href === certsUrl) {
       keyRequests++;
       await new Promise((resolve) => setTimeout(resolve, 100));
+      return Response.json({ keys: [{ ...publicKey, kid: keyId }] });
+    }
+    if (url.href === `${redirectIssuer}/cdn-cgi/access/certs`) {
+      redirectKeyRequests++;
+      return Response.redirect(redirectTarget, 302);
+    }
+    if (url.href === redirectTarget) {
+      redirectTargetRequests++;
+      return Response.json({ keys: [{ ...publicKey, kid: keyId }] });
+    }
+    if (url.href === `${cachedIssuer}/cdn-cgi/access/certs`) {
+      cachedKeyRequests++;
       return Response.json({ keys: [{ ...publicKey, kid: keyId }] });
     }
     if (url.href === `${recoveryIssuer}/cdn-cgi/access/certs`) {
@@ -126,6 +145,24 @@ test("concurrent statistics requests share one cold signing-key load", async () 
     await response.body?.cancel();
   }
   assert.equal(keyRequests - before, 1);
+});
+
+test("statistics refuse a redirect from the Access signing-key endpoint", async (t) => {
+  const redirectServer = createTestHarness({
+    workers: [{ configPath, vars: { ...settings, ACCESS_TEAM_DOMAIN: redirectIssuer } }],
+  });
+  t.after(() => redirectServer.close());
+  await redirectServer.listen();
+  const redirectReceiver = redirectServer.getWorker<Env>();
+  await redirectReceiver.applyD1Migrations("DB");
+  const token = await signedToken({ iss: redirectIssuer });
+
+  const response = await redirectReceiver.fetch("/", {
+    headers: { "Cf-Access-Jwt-Assertion": token },
+  });
+  assert.equal(redirectKeyRequests, 1);
+  await assertHidden(response);
+  assert.equal(redirectTargetRequests, 0);
 });
 
 test("statistics reject an untrusted signature", async () => {
@@ -220,6 +257,25 @@ test("a valid assertion sees private aggregate counts in both languages", async 
   assert.equal(translated.headers.get("content-language"), "ru");
   assert.match(await translated.text(), /<html lang="ru">[\s\S]*Версии по дням/u);
   assert.equal(keyRequests, keyRequestsAfterFirstPage);
+});
+
+test("statistics reuse available signing keys for exactly sixty seconds", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const token = await signedToken({ iss: cachedIssuer });
+  const bindings = { ...settings, ACCESS_TEAM_DOMAIN: cachedIssuer };
+
+  async function assertAuthorizedWithKeyRequests(expected: number) {
+    const response = await page(token, "/", bindings);
+    assert.equal(response.status, 200);
+    await response.body?.cancel();
+    assert.equal(cachedKeyRequests, expected);
+  }
+
+  await assertAuthorizedWithKeyRequests(1);
+  t.mock.timers.tick(59_999);
+  await assertAuthorizedWithKeyRequests(1);
+  t.mock.timers.tick(1);
+  await assertAuthorizedWithKeyRequests(2);
 });
 
 test("statistics stay hidden while signing keys are unavailable and retry after five seconds", async (t) => {
