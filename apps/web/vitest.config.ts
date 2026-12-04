@@ -12,6 +12,6 @@ export default defineConfig({
   },
   test: {
     environment: "happy-dom",
-    maxWorkers: Math.min(3, availableParallelism()),
+    maxWorkers: Math.min(2, availableParallelism()),
   },
 });
