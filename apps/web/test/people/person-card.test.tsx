@@ -322,6 +322,8 @@ describe("@dopusk/web Person card (#63)", () => {
     const accessScroll = container.querySelector(".tbl-scroll");
     expect(accessScroll).not.toBeNull();
     expect(container.querySelector(".overflow-x-auto")).toBeNull();
+    expect(container.querySelector(".px-4")).toBeNull();
+    expect(container.querySelectorAll(".px-ui-16").length).toBeGreaterThan(0);
 
     const grantsTable = accessScroll?.querySelector("table.tbl");
     expect(grantsTable?.querySelector("td.col-main .cell-cut a.b.cut")).not.toBeNull();
