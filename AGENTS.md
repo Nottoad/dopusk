@@ -97,7 +97,18 @@ Fill in `.github/PULL_REQUEST_TEMPLATE.md`. Keep the summary short, without emoj
 
 ## Commands
 
-- `bun install` — dependencies.
-- Run `bun run check`, `bun run typecheck`, `bun run neutral:check`, and tests affected by the change locally.
-- Pull request CI runs the full backend suite with testcontainers, telemetry tests, `bun run test:web`, and `bun run e2e`. `bun run test` runs the backend and telemetry suites locally.
-- Start the stand with `bun run stand:up` only to inspect or try a change by hand. Stop it with `bun run stand:down` when done. `bun run db:migrate` runs migrations.
+Run the local checks and affected tests before opening or updating a pull request.
+Pull request CI runs the full suites. See [the testing policy](docs/TESTING.md) for local debugging commands.
+
+- `bun install` installs dependencies locally. Pull request CI uses `bun install --frozen-lockfile`.
+- `bun run check` runs Biome, layer and i18n checks, and web lint locally and in pull request CI.
+- `bun run typecheck` checks TypeScript types locally and in pull request CI.
+- `bun run neutral:check` checks for installation-specific data locally and in pull request CI.
+- `bun test` with affected backend test files runs them locally. A bare `bun test` also collects `apps/web`, which needs Vitest.
+- `bun run --cwd apps/web test` with affected web test files runs them locally in Vitest.
+- `bun run test` runs the full backend and telemetry suites for local debugging (Docker required for testcontainers). Pull request CI runs the same suites with coverage for the backend.
+- `bun run test:web` runs the full Vitest suite for `apps/web` in pull request CI.
+- `bun run e2e` runs the three Playwright scenarios in `apps/web/e2e/` in pull request CI.
+- Run `bun run stand:up` only to inspect or try a change by hand. It starts the local stand (PostgreSQL, Keycloak, Mailpit, GitLab stub, `api`, and `worker`).
+- Run `bun run stand:down` to stop the local stand when done.
+- `bun run db:migrate` runs migrations against the local database.

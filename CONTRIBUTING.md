@@ -85,7 +85,7 @@ A pull request merges only after these four checks pass for its latest revision:
 
 | Check | What it runs |
 |---|---|
-| **Check, typecheck, and test** | Lint and layer boundaries (`bun run check`), the neutrality check, dashboard and alert rule consistency, TypeScript, the database schema dump, backend tests and web tests |
+| **Check, typecheck, and test** | Lint and layer boundaries (`bun run check`), the neutrality check, dashboard and alert rule consistency, TypeScript, the database schema dump, backend tests, telemetry tests, and web tests |
 | **Verify DCO sign-off** | A correctly formatted `Signed-off-by` trailer on every non-merge commit, with an exception for Dependabot’s own pull requests |
 | **Lint and validate Helm chart** | Helm lint and render tests, Kubernetes schema validation, Prometheus alert rule tests, and validation of the minimal and full Compose deployments |
 | **Build, scan, and verify image** | The image built from the pull request: a vulnerability scan that fails on high or critical findings with a fix, no test code or development packages inside, and `migrate`, `api` and `worker` running as non-root on a read-only filesystem |

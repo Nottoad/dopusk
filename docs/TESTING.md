@@ -57,7 +57,7 @@ CI runs the full backend suite with testcontainers, telemetry tests, web tests, 
 
 ```sh
 bun run test           # backend, package, and telemetry suites (Docker required for testcontainers)
-bun run test:telemetry  # local Worker and D1 integration suite
+bun run test:telemetry # local Worker and D1 integration suite
 bun run test:web       # Vitest suite for apps/web
 bun run e2e            # three Playwright scenarios against the local stand
 ```
