@@ -88,6 +88,7 @@ Enforced by `bun run layers:check` (`scripts/check-layers.ts` + `scripts/package
 3. `bun run neutral:check` passes; the diff has no secrets and nothing organization-specific.
 4. The diff has nothing extra: unrelated edits, debug output, commented-out code.
 5. API change — `docs/API.md` and the DTOs in `packages/contract` are updated in the same PR; decision change — `docs/` in the same PR.
+6. New connector or user-facing feature — `README.md`, `README.ru.md`, and the site (`apps/site`, EN and RU) are updated in the same PR.
 
 ## Pull request description
 
