@@ -8,7 +8,7 @@
     "dopusk-vpn-agent": "./src/main.ts"
   },
   "scripts": {
-    "build": "bun build --compile --minify --no-compile-autoload-dotenv --no-compile-autoload-bunfig ./src/main.ts --outfile ./dist/dopusk-vpn-agent",
+    "build": "bun run scripts/build.ts ${DOPUSK_VERSION:+--version \"$DOPUSK_VERSION\"}",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
