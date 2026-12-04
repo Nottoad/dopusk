@@ -24,7 +24,8 @@ function pages(): Plugin {
         const asset = ctx.server
           ? (repoPath: string) => `/@fs${resolve(repoRoot, repoPath)}`
           : (repoPath: string) => `${toRoot}/${repoPath}`;
-        if (page === "404.html") return renderNotFound(locales, asset);
+        if (page === "404.html") return renderNotFound(en, locales, asset, ru);
+        if (page === "ru/404.html") return renderNotFound(ru, locales, asset);
         const messages = locales.find((m) => `${m.path.slice(1)}index.html` === page);
         if (!messages) throw new Error(`No locale renders ${page}`);
         return renderHome(messages, locales, asset);
@@ -56,6 +57,7 @@ export default defineConfig({
         en: resolve(siteDir, "index.html"),
         ru: resolve(siteDir, "ru/index.html"),
         notFound: resolve(siteDir, "404.html"),
+        ruNotFound: resolve(siteDir, "ru/404.html"),
       },
     },
   },
