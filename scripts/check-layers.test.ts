@@ -182,6 +182,44 @@ describe("check-layers", () => {
     expect(checkLayers(makeTempTree(files))).toEqual([]);
   });
 
+  it("finds a deep import on the same line as the Astro fences", () => {
+    const files = baseCleanFiles();
+    files["apps/cli/src/Page.astro"] = '--- import "@dopusk/config/src/index"; ---<h1>Page</h1>';
+
+    expect(checkLayers(makeTempTree(files))).toEqual([
+      'apps/cli/src/Page.astro: deep import "@dopusk/config/src/index" past package exports is forbidden',
+    ]);
+  });
+
+  for (const [context, code] of [
+    ["a block comment", ["/*", "---", "*/"]],
+    ["a nested template literal", ["const sample = `outer ${`", "---", "`}", "---", "`;"]],
+  ] as const) {
+    it(`finds Astro imports after a frontmatter delimiter inside ${context}`, () => {
+      const files = baseCleanFiles();
+      files["apps/cli/src/Page.astro"] = [
+        "---",
+        ...code,
+        'import "@dopusk/config/src/index";',
+        "---",
+        "<h1>Page</h1>",
+      ].join("\n");
+
+      expect(checkLayers(makeTempTree(files))).toEqual([
+        'apps/cli/src/Page.astro: deep import "@dopusk/config/src/index" past package exports is forbidden',
+      ]);
+    });
+  }
+
+  it("reports an unterminated Astro frontmatter block", () => {
+    const files = baseCleanFiles();
+    files["apps/cli/src/Page.astro"] = ["---", 'import "@dopusk/config";'].join("\n");
+
+    expect(checkLayers(makeTempTree(files))).toEqual([
+      "apps/cli/src/Page.astro: unterminated Astro frontmatter",
+    ]);
+  });
+
   it("fails on cross-package relative imports", () => {
     const files = baseCleanFiles();
     files["packages/core/src/index.ts"] = 'import "../../db/src/index";\n';

@@ -128,8 +128,12 @@ async function scanPage(
           const src = el.getAttribute("src");
           if (src !== null) {
             const url = src.trim() ? URL.parse(src, pageUrl) : null;
-            if (!url || url.origin !== pageUrl.origin || url.protocol !== pageUrl.protocol) {
+            if (url?.username || url?.password) {
+              errors.push(`dist/${page}: script src contains username or password`);
+            } else if (!url || url.origin !== pageUrl.origin || url.protocol !== pageUrl.protocol) {
               errors.push(`dist/${page}: ${src} loads a script from another site`);
+            } else if (/%(?:2f|5c)/i.test(url.pathname)) {
+              errors.push(`dist/${page}: script src contains encoded path separators`);
             } else if ((type !== undefined && type !== "module") || el.hasAttribute("nomodule")) {
               errors.push(`dist/${page}: local scripts must be classic scripts or modules`);
             } else {

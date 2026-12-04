@@ -112,12 +112,15 @@ describe("site:check required pages and CSP scripts", () => {
 
   it("accepts multiple inline scripts and a local module with a matching page CSP", async () => {
     buildSite();
-    write("assets/page.js", "export {};");
+    write("assets/page café.js", "export {};");
     write(
       "ru/index.html",
       pageHtml("dopusk RU", [themeScript, "console.log(1);", "console.log(2);"])
         .replace("script-src ", "script-src 'self' ")
-        .replace("</body>", '<script type="module" src="../assets/page.js?v=1"></script></body>'),
+        .replace(
+          "</body>",
+          '<script type="module" src="../assets/page%20caf%C3%A9.js?v=1"></script></body>',
+        ),
     );
     expect(await siteErrors(dist)).toEqual([]);
   });
@@ -171,6 +174,32 @@ describe("site:check required pages and CSP scripts", () => {
       "dist/index.html: the CSP must include 'self' when the page loads local scripts",
     ]);
   });
+
+  const scriptUrl = "https://dopusk.dev/assets/page.js";
+  const withUsername = new URL(scriptUrl);
+  withUsername.username = "reader";
+  const withPassword = new URL(scriptUrl);
+  withPassword.password = "fixture";
+
+  for (const [label, src, reason] of [
+    ["a username", withUsername.href, "username or password"],
+    ["a password", withPassword.href, "username or password"],
+    ["an encoded slash", "/assets%2fpage.js", "encoded path separators"],
+    ["an encoded backslash", "/assets%5Cpage.js", "encoded path separators"],
+  ]) {
+    it(`rejects a local script URL with ${label}`, async () => {
+      buildSite();
+      write("assets/page.js", "export {};");
+      write(
+        "index.html",
+        pageHtml("dopusk", [themeScript], `<script src="${src}"></script>`).replace(
+          "script-src ",
+          "script-src 'self' ",
+        ),
+      );
+      expect(await siteErrors(dist)).toContain(`dist/index.html: script src contains ${reason}`);
+    });
+  }
 
   it("rejects unused 'self' even when another page loads a local script", async () => {
     buildSite();

@@ -30,9 +30,11 @@ interface WorkspacePkg {
 interface ParsedSource {
   specifiers: string[];
   strippedCode: string;
+  code: string | null;
 }
 
 const DEFAULT_CONFIG_PATH = join(import.meta.dir, "package-layers.json");
+const ASTRO_FRONTMATTER_OPEN = /^\s*---/;
 const NETWORK_MODULES = new Set([
   "node:http",
   "node:http2",
@@ -118,15 +120,6 @@ function collectSourceFiles(dir: string): string[] {
   return files;
 }
 
-function readSource(file: string): string {
-  const source = readFileSync(file, "utf8");
-  if (!file.endsWith(".astro")) return source;
-  const [, opening = "", code = ""] =
-    source.match(/^(\s*---[ \t]*\r?\n)([\s\S]*?)(?<=\n)---[ \t]*(?=\r?\n|$)/) ?? [];
-  // Keep the frontmatter line numbers in diagnostics.
-  return opening.replace(/[^\r\n]/g, "") + code;
-}
-
 function isIdentChar(ch: string | undefined): boolean {
   return ch !== undefined && /[A-Za-z0-9_$]/.test(ch);
 }
@@ -135,10 +128,13 @@ function isIdentChar(ch: string | undefined): boolean {
  * Strips comments and replaces string/template literal contents with empty quotes,
  * while also recording string literals that follow module import/export/require syntax.
  */
-function parseSource(source: string): ParsedSource {
+function parseSource(source: string, astro: boolean): ParsedSource {
+  const opening = astro ? ASTRO_FRONTMATTER_OPEN.exec(source)?.[0] : undefined;
+  if (astro && !opening) return { specifiers: [], strippedCode: "", code: "" };
+
   const strippedChars: string[] = [];
   const tokens: Array<{ kind: "word" | "punct" | "str"; value: string }> = [];
-  let i = 0;
+  let i = opening?.length ?? 0;
   const templateStack: number[] = [];
 
   const scanString = (quote: "'" | '"'): string => {
@@ -166,6 +162,10 @@ function parseSource(source: string): ParsedSource {
   while (i < source.length) {
     const ch = source[i];
     const next = source[i + 1];
+
+    if (opening && ch === "-" && templateStack.length === 0 && source.startsWith("---", i)) {
+      break;
+    }
 
     if (ch === "/" && next === "/") {
       i += 2;
@@ -313,9 +313,16 @@ function parseSource(source: string): ParsedSource {
     }
   }
 
+  let code: string | null = source;
+  if (opening) {
+    // Keep the frontmatter line numbers in diagnostics.
+    code =
+      i < source.length ? opening.replace(/[^\r\n]/g, "") + source.slice(opening.length, i) : null;
+  }
   return {
     specifiers: [...new Set(specifiers)],
     strippedCode: strippedChars.join(""),
+    code,
   };
 }
 
@@ -559,8 +566,15 @@ export function checkLayers(rootDir: string = process.cwd()): string[] {
         errors.push(`${relRoot}: test files must live outside src/`);
       }
 
-      const source = readSource(file);
-      const { specifiers, strippedCode } = parseSource(source);
+      const {
+        specifiers,
+        strippedCode,
+        code: source,
+      } = parseSource(readFileSync(file, "utf8"), file.endsWith(".astro"));
+      if (source === null) {
+        errors.push(`${relRoot}: unterminated Astro frontmatter`);
+        continue;
+      }
 
       // Check biome-ignore comments carry a reason
       const lines = source.split(/\r?\n/);
