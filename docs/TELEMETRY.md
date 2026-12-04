@@ -27,10 +27,6 @@ The ranges are `0`, `1-10`, `11-50`, `51-200`, `201-1000`,
 `1001-5000`, and `5001+`. The worker omits names, logins, email addresses,
 domains, groups, labels, secrets, and exact counts from the report.
 
-The receiver publishes [aggregate usage statistics](https://telemetry.dopusk.dev/).
-See the [telemetry receiver documentation](../apps/telemetry/README.md#public-usage-statistics)
-for details.
-
 ## Review or turn off usage statistics
 
 - In the setup wizard, open **Usage statistics** to review the report JSON or turn it off before continuing.
