@@ -17,6 +17,23 @@ test("normalizes trailing slashes while retaining the Kubernetes API prefix", as
   expect(fetch.mock.calls.map(([url]) => url.pathname)).toEqual(["/proxy//cluster/version"]);
 });
 
+test("handles long slash runs in server URL without backtracking", async () => {
+  const stub = createKubernetesStub();
+  const pathPrefix = `/${"/".repeat(80_000)}a`;
+  const fetch = mock((_url: URL) => Promise.resolve(Response.json({ gitVersion: "v1.35.0" })));
+  const started = performance.now();
+  const connection = kubernetesConnectionSchema.parse({
+    ...stub.connection,
+    server: `https://gateway.example.com${pathPrefix}`,
+  });
+  const http = new KubernetesHttp(connection, "fixture", { fetch });
+  const version = await http.version();
+  const elapsed = performance.now() - started;
+  expect(version).toBe("v1.35.0");
+  expect(fetch.mock.calls.map(([url]) => url.pathname)).toEqual([`${pathPrefix}/version`]);
+  expect(elapsed).toBeLessThan(200);
+}, 60_000);
+
 runConnectorContract<KubernetesExternalRef>(({ failOnPage } = {}) => {
   const stub = createKubernetesStub({
     bindings: ["view", "edit"].map((level) => ({

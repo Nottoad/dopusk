@@ -11,6 +11,15 @@ test("normalizes trailing slashes while retaining the GitHub API prefix", () => 
   expect(http.graphqlUrl().pathname).toBe("/proxy//api/graphql");
 });
 
+test("handles long slash runs in base URL without backtracking", () => {
+  const pathPrefix = `/${"/".repeat(80_000)}a`;
+  const started = performance.now();
+  const url = new GitHubHttp(`https://gateway.example.com${pathPrefix}`, {}).url("user");
+  const elapsed = performance.now() - started;
+  expect(url.pathname).toBe(`${pathPrefix}/user`);
+  expect(elapsed).toBeLessThan(200);
+}, 60_000);
+
 runConnectorContract<GitHubExternalRef>(({ failOnPage } = {}) => {
   const now = () => Date.parse("2026-01-02T03:04:05Z");
   const stub = createGitHubStub(now, failOnPage);

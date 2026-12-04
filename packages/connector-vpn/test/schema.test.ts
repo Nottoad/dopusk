@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
+import { parseCertificateBundle } from "../src/certificate-bundle";
 import { createVpnConnectorSchema, vpnConnectionSchema } from "../src/schema";
 
+const beginMarker = "-----BEGIN CERTIFICATE-----";
 const certificate = "-----BEGIN CERTIFICATE-----\nZml4dHVyZQ==\n-----END CERTIFICATE-----";
 const connection = {
   agentUrl: "https://gateway.example.com",
@@ -89,3 +91,30 @@ test.each([
 ])("refuses a non-HTTPS-origin agent URL: %s", (agentUrl) => {
   expect(vpnConnectionSchema.safeParse({ ...connection, agentUrl }).success).toBe(false);
 });
+
+test("rejects a malformed single certificate with many tabs in linear time", () => {
+  const pem = `${beginMarker} ${"\t".repeat(60_000)}x`;
+  const started = performance.now();
+  const result = vpnConnectionSchema.shape.agentClientCertificate.safeParse(pem);
+  const elapsed = performance.now() - started;
+  expect(result.success).toBe(false);
+  expect(elapsed).toBeLessThan(200);
+}, 60_000);
+
+test("rejects a malformed certificate bundle with many tabs in linear time", () => {
+  const bundle = `${beginMarker} ${"\t".repeat(80_000)}x`;
+  const started = performance.now();
+  const result = vpnConnectionSchema.shape.agentServerCertificates.safeParse(bundle);
+  const elapsed = performance.now() - started;
+  expect(result.success).toBe(false);
+  expect(elapsed).toBeLessThan(200);
+}, 60_000);
+
+test("returns undefined for repeated unclosed PEM headers in linear time", () => {
+  const bundle = beginMarker.repeat(15_000);
+  const started = performance.now();
+  const result = parseCertificateBundle(bundle);
+  const elapsed = performance.now() - started;
+  expect(result).toBeUndefined();
+  expect(elapsed).toBeLessThan(200);
+}, 60_000);
