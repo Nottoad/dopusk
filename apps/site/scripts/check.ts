@@ -45,10 +45,12 @@ const RESOURCE_ATTRS: Record<string, string[]> = {
 };
 
 function listFiles(dir: string): string[] {
-  return readdirSync(dir).flatMap((entry) => {
-    const full = join(dir, entry);
-    return statSync(full).isDirectory() ? listFiles(full) : [full];
-  });
+  return readdirSync(dir)
+    .sort()
+    .flatMap((entry) => {
+      const full = join(dir, entry);
+      return statSync(full).isDirectory() ? listFiles(full) : [full];
+    });
 }
 
 function trackedFiles(): Set<string> {
