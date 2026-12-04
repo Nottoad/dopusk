@@ -7,7 +7,7 @@ import { type DopuskDatabase, syncTargetSystems } from "@dopusk/db";
 import { initObservability, type ObservabilityRuntime } from "@dopusk/observability";
 import { createTestDatabase, ManualClock, type TestDatabase } from "@dopusk/testing";
 import { createApiAuth, createApp } from "../src/index";
-import { createTestApp } from "./app";
+import { createTestApp, startHttpTestApp } from "./app";
 import { createIdleBoss } from "./boss";
 import { blockOutboundNetwork } from "./offline";
 
@@ -125,16 +125,6 @@ async function signInViaKeycloak(opts: {
     cookieHeader: appJar.header(),
     hasSessionCookie: appJar.has("better-auth.session_token"),
   };
-}
-
-function allocateEphemeralPort(): number {
-  const server = Bun.serve({ port: 0, fetch: () => new Response("ok") });
-  const port = server.port;
-  server.stop(true);
-  if (port === undefined) {
-    throw new Error("Failed to allocate ephemeral port");
-  }
-  return port;
 }
 
 const TEST_ENV: Record<string, string> = {
@@ -555,61 +545,58 @@ describe("GET /api/audit and admin sign-in audit event", () => {
   });
 
   it("records an audit event and LogTape log line on admin OIDC sign-in without leaking secrets or tokens", async () => {
-    const port = allocateEphemeralPort();
-    const baseUrl = `http://127.0.0.1:${port}`;
     const clock = new ManualClock("2026-11-29T11:00:00.000Z");
-
-    const config = loadConfig(
-      {
-        DOPUSK_ENV: "test",
-        DOPUSK_APP_BASE_URL: baseUrl,
-        DOPUSK_AUTH_ISSUER: `${kc.baseUrl}/realms/${kc.realm}`,
-        DOPUSK_AUTH_CLIENT_ID: kc.signInClient.clientId,
-        DOPUSK_AUTH_IDENTITY_SYSTEM: "keycloak",
-        DOPUSK_DATABASE_URL: testDb.appUrl,
-        DOPUSK_AUTH_SECRET: sessionSecret,
-        DOPUSK_OIDC_CLIENT_SECRET: kc.signInClient.clientSecret,
-      },
-      {
-        profile: "api",
-        yaml: ["systems:", "  - code: keycloak", "    name: Keycloak", "    type: keycloak"].join(
-          "\n",
-        ),
-      },
-    );
-
-    await syncTargetSystems(testDb.ownerDb, config.systems);
-    await testDb.ownerDb
-      .insertInto("setting")
-      .values({
-        key: "registration",
-        value: JSON.stringify({ mode: "domain", allowedDomains: ["example.com"] }),
-        revision: 1,
-        updated_at: clock.now(),
-      })
-      .execute();
-
     const lines: string[] = [];
-    activeRuntime = await initObservability({
-      component: "api",
-      config,
-      metricsHost: "127.0.0.1",
-      metricsPort: 0,
-      writeLogLine: (line) => lines.push(line),
-    });
+    const { baseUrl, stop } = await startHttpTestApp(async (baseUrl) => {
+      const config = loadConfig(
+        {
+          DOPUSK_ENV: "test",
+          DOPUSK_APP_BASE_URL: baseUrl,
+          DOPUSK_AUTH_ISSUER: `${kc.baseUrl}/realms/${kc.realm}`,
+          DOPUSK_AUTH_CLIENT_ID: kc.signInClient.clientId,
+          DOPUSK_AUTH_IDENTITY_SYSTEM: "keycloak",
+          DOPUSK_DATABASE_URL: testDb.appUrl,
+          DOPUSK_AUTH_SECRET: sessionSecret,
+          DOPUSK_OIDC_CLIENT_SECRET: kc.signInClient.clientSecret,
+        },
+        {
+          profile: "api",
+          yaml: ["systems:", "  - code: keycloak", "    name: Keycloak", "    type: keycloak"].join(
+            "\n",
+          ),
+        },
+      );
 
-    const auth = createApiAuth({ config, db, clock, logger: activeRuntime.logger });
-    const app = createApp({
-      boss: createIdleBoss(),
-      config,
-      db,
-      clock,
-      auth,
-      port,
-      hostname: "127.0.0.1",
-      observability: activeRuntime,
+      await syncTargetSystems(testDb.ownerDb, config.systems);
+      await testDb.ownerDb
+        .insertInto("setting")
+        .values({
+          key: "registration",
+          value: JSON.stringify({ mode: "domain", allowedDomains: ["example.com"] }),
+          revision: 1,
+          updated_at: clock.now(),
+        })
+        .execute();
+
+      activeRuntime = await initObservability({
+        component: "api",
+        config,
+        metricsHost: "127.0.0.1",
+        metricsPort: 0,
+        writeLogLine: (line) => lines.push(line),
+      });
+
+      const auth = createApiAuth({ config, db, clock, logger: activeRuntime.logger });
+      const app = createApp({
+        boss: createIdleBoss(),
+        config,
+        db,
+        clock,
+        auth,
+        observability: activeRuntime,
+      });
+      return { app };
     });
-    await app.start();
 
     try {
       // Regular user signs in: must NOT produce admin.sign_in audit event
@@ -697,7 +684,7 @@ describe("GET /api/audit and admin sign-in audit event", () => {
         login: "auditadmin",
       });
     } finally {
-      await app.stop();
+      await stop();
     }
   }, 60_000);
 });
