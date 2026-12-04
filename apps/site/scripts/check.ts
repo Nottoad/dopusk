@@ -1,13 +1,32 @@
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
+import { ru } from "../src/messages/ru.ts";
+import { notFoundLangScript } from "../src/not-found.ts";
 import { REPO_URL, SITE_URL } from "../src/render.ts";
+import { themeScript } from "../src/theme.ts";
 
 interface Ref {
   page: string;
   url: string;
   resource: boolean;
 }
+
+function sha256Base64(text: string): string {
+  return createHash("sha256").update(text).digest("base64");
+}
+
+const THEME_SCRIPT_HASH = sha256Base64(themeScript);
+const NOT_FOUND_LANG_HASH = sha256Base64(notFoundLangScript(ru));
+const REQUIRED_PAGE_SCRIPTS: Record<string, readonly { label: string; hash: string }[]> = {
+  "index.html": [{ label: "theme script", hash: THEME_SCRIPT_HASH }],
+  "ru/index.html": [{ label: "theme script", hash: THEME_SCRIPT_HASH }],
+  "404.html": [
+    { label: "theme script", hash: THEME_SCRIPT_HASH },
+    { label: "404 language script", hash: NOT_FOUND_LANG_HASH },
+  ],
+  "ru/404.html": [{ label: "theme script", hash: THEME_SCRIPT_HASH }],
+};
 
 const siteDir = resolve(import.meta.dir, "..");
 const distDir = join(siteDir, "dist");
@@ -188,9 +207,7 @@ async function scanPage(
   if (inlineScripts.length === 0 || inlineScripts.some((script) => !script.trim())) {
     errors.push(`dist/${page}: expected non-empty inline head scripts`);
   } else if (validScriptSrc) {
-    const scriptHashes = inlineScripts.map((script) =>
-      createHash("sha256").update(script).digest("base64"),
-    );
+    const scriptHashes = inlineScripts.map((script) => sha256Base64(script));
     const allowedSet = new Set(allowedHashes);
     const scriptSet = new Set(scriptHashes);
     if (
@@ -200,6 +217,11 @@ async function scanPage(
       [...scriptSet].some((hash) => !allowedSet.has(hash))
     ) {
       errors.push(`dist/${page}: CSP hashes do not match the inline head scripts`);
+    }
+    for (const req of REQUIRED_PAGE_SCRIPTS[page] ?? []) {
+      if (!scriptSet.has(req.hash)) {
+        errors.push(`dist/${page}: missing the inline ${req.label}`);
+      }
     }
   }
   return { ids, refs, errors };
@@ -266,37 +288,56 @@ export async function demoErrors(dist = distDir): Promise<string[]> {
   return errors;
 }
 
-async function main(): Promise<string[]> {
-  if (!existsSync(join(distDir, "index.html"))) {
-    return ["apps/site/dist/index.html is missing: run `bun run site:build` first"];
+async function siteCheck(
+  dist = distDir,
+): Promise<{ errors: string[]; pageCount: number; checked: number }> {
+  const errors: string[] = [];
+  for (const page of Object.keys(REQUIRED_PAGE_SCRIPTS)) {
+    if (!isFile(join(dist, page))) {
+      errors.push(`dist/${page} is missing: run \`bun run site:build\` first`);
+    }
   }
-  const errors = await demoErrors();
-  const files = listFiles(distDir)
-    .map((f) => relative(distDir, f).replaceAll("\\", "/"))
+  if (!existsSync(dist)) {
+    return { errors, pageCount: 0, checked: 0 };
+  }
+  errors.push(...(await demoErrors(dist)));
+  const files = listFiles(dist)
+    .map((f) => relative(dist, f).replaceAll("\\", "/"))
     .filter((f) => !f.startsWith(`${DEMO_DIR}/`));
   for (const file of files.filter((f) => f.endsWith(".js") || f.endsWith(".mjs"))) {
-    errors.push(`dist/${file}: the site permits only the inline theme script`);
+    errors.push(
+      `dist/${file}: external JavaScript files are not permitted outside /${DEMO_DIR}/; use CSP-hashed inline <head> scripts`,
+    );
   }
 
   const pages = new Map<string, Awaited<ReturnType<typeof scanPage>>>();
   for (const page of files.filter((f) => f.endsWith(".html"))) {
-    const scanned = await scanPage(page, readFileSync(join(distDir, page), "utf8"));
+    const scanned = await scanPage(page, readFileSync(join(dist, page), "utf8"));
     pages.set(page, scanned);
     errors.push(...scanned.errors);
   }
 
-  const sitemap = readFileSync(join(distDir, "sitemap.xml"), "utf8");
-  const sitemapRefs = [...sitemap.matchAll(/(?:<loc>|href=")([^<"]+)/g)].map(([, url = ""]) => ({
-    page: "sitemap.xml",
-    url,
-    resource: false,
-  }));
-  const robots = readFileSync(join(distDir, "robots.txt"), "utf8");
-  const robotsRefs = [...robots.matchAll(/^Sitemap:\s*(\S+)/gm)].map(([, url = ""]) => ({
-    page: "robots.txt",
-    url,
-    resource: false,
-  }));
+  const sitemapPath = join(dist, "sitemap.xml");
+  const sitemapRefs = isFile(sitemapPath)
+    ? [...readFileSync(sitemapPath, "utf8").matchAll(/(?:<loc>|href=")([^<"]+)/g)].map(
+        ([, url = ""]) => ({
+          page: "sitemap.xml",
+          url,
+          resource: false,
+        }),
+      )
+    : [];
+  if (!isFile(sitemapPath)) errors.push("dist/sitemap.xml is missing");
+
+  const robotsPath = join(dist, "robots.txt");
+  const robotsRefs = isFile(robotsPath)
+    ? [...readFileSync(robotsPath, "utf8").matchAll(/^Sitemap:\s*(\S+)/gm)].map(([, url = ""]) => ({
+        page: "robots.txt",
+        url,
+        resource: false,
+      }))
+    : [];
+  if (!isFile(robotsPath)) errors.push("dist/robots.txt is missing");
 
   const tracked = trackedFiles();
   const trackedDirs = new Set(
@@ -343,16 +384,25 @@ async function main(): Promise<string[]> {
     const target = pathPart.startsWith("/")
       ? distFile(pathPart)
       : distFile(join(base, pathPart).replaceAll("\\", "/"));
-    if (!existsSync(join(distDir, target))) {
+    if (!existsSync(join(dist, target))) {
       errors.push(`${where}: ${ref.url} points to dist/${target}, which was not built`);
     } else if (fragment && !pages.get(target)?.ids.has(fragment)) {
       errors.push(`${where}: ${ref.url} has no element with id ${fragment}`);
     }
   }
 
+  return { errors, pageCount: pages.size, checked };
+}
+
+export async function siteErrors(dist = distDir): Promise<string[]> {
+  return (await siteCheck(dist)).errors;
+}
+
+async function main(): Promise<string[]> {
+  const { errors, pageCount, checked } = await siteCheck();
   if (errors.length === 0) {
     console.log(
-      `site:check: ${pages.size} page CSP hashes and ${checked} links and resources checked`,
+      `site:check: ${pageCount} page CSP hashes and ${checked} links and resources checked`,
     );
   }
   return errors;
