@@ -7,6 +7,7 @@ import { requireAdmin, requireOwnerOf } from "@dopusk/core";
 import { type DopuskDatabase, syncTargetSystems } from "@dopusk/db";
 import { createTestDatabase, ManualClock, type TestDatabase } from "@dopusk/testing";
 import { assertUserActor, createApiAuth, createApp, createAuthSessionResolver } from "../src/index";
+import { startHttpTestApp } from "./app";
 import { createTestBoss, prepareTestQueue } from "./boss";
 import { blockOutboundNetwork } from "./offline";
 
@@ -162,16 +163,6 @@ async function signInViaKeycloak(opts: {
     cookieHeader: appJar.header(),
     hasSessionCookie: appJar.has("better-auth.session_token"),
   };
-}
-
-function allocateEphemeralPort(): number {
-  const server = Bun.serve({ port: 0, fetch: () => new Response("ok") });
-  const port = server.port;
-  server.stop(true);
-  if (port === undefined) {
-    throw new Error("Failed to allocate ephemeral port");
-  }
-  return port;
 }
 
 function requireValue<T>(value: T | null | undefined, label: string): T {
@@ -367,50 +358,40 @@ describe("OIDC sign-in, matching, registration modes, and route guards", () => {
     workspaceIssuer?: string;
   }) {
     await setRegistration(opts.registration, opts.allowedDomains);
-    const port = allocateEphemeralPort();
-    const baseUrl = `http://127.0.0.1:${port}`;
-    const config = buildConfig({ baseUrl, workspaceIssuer: opts.workspaceIssuer });
-    const capturedLogs: string[] = [];
-    const logger = {
-      error: (message: string, details?: unknown) => {
-        capturedLogs.push(
-          `${message} ${typeof details === "string" ? details : JSON.stringify(details ?? "")}`,
-        );
-      },
-    };
-    const auth = createApiAuth({ config, db: appDb, clock, logger });
-    const resolveActor = createAuthSessionResolver(auth, appDb, clock);
-    const app = createApp({
-      boss: createTestBoss(testDb),
-      config,
-      db: appDb,
-      clock,
-      auth,
-      resolveActor,
-      port,
-      hostname: "127.0.0.1",
-      logger,
-      mountApi: (api) =>
-        api
-          .get("/test/admin-only", async ({ request }) => {
-            const actor = requireAdmin(await resolveActor(request));
-            return { ok: true, userId: actor.userId };
-          })
-          .get("/test/owner-only/:entitlementId", async ({ request, params }) => {
-            const actor = assertUserActor(await resolveActor(request));
-            await requireOwnerOf(appDb, actor, Number(params.entitlementId));
-            return { ok: true, personId: actor.personId };
-          }),
+    return startHttpTestApp((baseUrl) => {
+      const config = buildConfig({ baseUrl, workspaceIssuer: opts.workspaceIssuer });
+      const capturedLogs: string[] = [];
+      const logger = {
+        error: (message: string, details?: unknown) => {
+          capturedLogs.push(
+            `${message} ${typeof details === "string" ? details : JSON.stringify(details ?? "")}`,
+          );
+        },
+      };
+      const auth = createApiAuth({ config, db: appDb, clock, logger });
+      const resolveActor = createAuthSessionResolver(auth, appDb, clock);
+      const app = createApp({
+        boss: createTestBoss(testDb),
+        config,
+        db: appDb,
+        clock,
+        auth,
+        resolveActor,
+        logger,
+        mountApi: (api) =>
+          api
+            .get("/test/admin-only", async ({ request }) => {
+              const actor = requireAdmin(await resolveActor(request));
+              return { ok: true, userId: actor.userId };
+            })
+            .get("/test/owner-only/:entitlementId", async ({ request, params }) => {
+              const actor = assertUserActor(await resolveActor(request));
+              await requireOwnerOf(appDb, actor, Number(params.entitlementId));
+              return { ok: true, personId: actor.personId };
+            }),
+      });
+      return { app, auth, config, capturedLogs };
     });
-
-    await app.start();
-    return {
-      auth,
-      baseUrl,
-      config,
-      capturedLogs,
-      stop: () => app.stop(),
-    };
   }
 
   beforeAll(async () => {
