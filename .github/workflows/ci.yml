@@ -82,7 +82,7 @@ jobs:
           BACKEND_PATHS=(apps/api apps/worker apps/cli apps/mcp apps/site apps/vpn-agent packages scripts)
           bun -e '
             const keycloakFiles = new Set([
-              "apps/api/test/audit.test.ts",
+              // TEMP(verify the Keycloak group check, #237, revert after the failed CI run)
               "apps/api/test/auth.test.ts",
               "apps/api/test/roles.test.ts",
               "apps/cli/test/keycloak-account-protection.test.ts",
