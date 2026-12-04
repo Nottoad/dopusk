@@ -69,10 +69,42 @@ export const externalAccountSchema = z.object({
   email: z.string().optional(),
   personId: positiveIdSchema.optional(),
   createdByDopusk: z.boolean(),
+  manualLink: z.literal(true).optional(),
   createdAt: isoDatetimeSchema,
   disabledAt: isoDatetimeSchema.optional(),
 });
 export type ExternalAccount = z.infer<typeof externalAccountSchema>;
+
+const accountLookupTextSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(255)
+  .regex(/^[^\0]+$/);
+
+export const externalAccountLookupQuerySchema = z.object({
+  system: accountLookupTextSchema,
+  login: accountLookupTextSchema,
+});
+export type ExternalAccountLookupQuery = z.infer<typeof externalAccountLookupQuerySchema>;
+
+export const externalAccountLookupResponseSchema = z.object({
+  account: externalAccountSchema
+    .pick({ id: true, externalId: true })
+    .extend({
+      login: z.string().min(1),
+    })
+    .nullable(),
+});
+export type ExternalAccountLookupResponse = z.infer<typeof externalAccountLookupResponseSchema>;
+
+export const unlinkExternalAccountQuerySchema = z.object({
+  personId: paramIdSchema,
+});
+export type UnlinkExternalAccountQuery = z.infer<typeof unlinkExternalAccountQuerySchema>;
+
+export const accountLinkResponseSchema = externalAccountSchema.pick({ id: true });
+export type AccountLinkResponse = z.infer<typeof accountLinkResponseSchema>;
 
 const personGrantSchema = z.object({
   id: positiveIdSchema,

@@ -176,6 +176,14 @@ The [administrative entitlement API](API.md#catalog) lists which items an access
 - **Restore** clears `retired_at` so the resource can be requested again (cancelled items are not restored).
 - **Delete** permanently removes a resource only when it has no grants, no requests, no drift items, and no running apply job.
 
+## Link an external account by login
+
+1. Open **People**, select the person, and go to **Accounts** → **Link account**.
+2. Select the system and enter the full external login. Choose **Find account** and check the login and external ID. If the account is missing, refresh the system snapshot.
+3. Choose **Link account**. Retry the member import for the relevant access items. The drift report immediately attributes the account to the linked person.
+
+The action is available to administrators on another person's card. A login already linked to someone else must be unlinked first. Each person can have one account per system. To correct a manual link, use **Unlink account** next to it in **Accounts**. Existing grant records remain with their current holder. Manage target access through the usual grant actions. If the account has a matching email or identity subject, a later snapshot may link it automatically. Manual linking is unavailable for accounts in the configured sign-in system. Before switching `auth.identitySystem`, remove any manual links in the new system because its accounts will serve as sign-in identities. Both actions record the administrator in the audit log.
+
 ## Initial population by import
 
 Use **Import groups and memberships** (`/admin/catalog` -> **Import groups**, or `/admin/import`) to populate the catalog from an existing target system without modifying external systems:

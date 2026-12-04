@@ -52,6 +52,8 @@ function materializePath(path: string): string {
 function defaultQueryFor(path: string): string {
   if (path === "/api/admin/catalog/import/preview") return "?system=gitlab";
   if (path === "/api/admin/catalog/import/members/preview") return "?entitlement=1";
+  if (path === "/api/admin/external-accounts") return "?system=gitlab&login=casey";
+  if (path === "/api/admin/external-accounts/:id/link") return "?personId=1";
   return "";
 }
 
@@ -110,6 +112,7 @@ function defaultBodyFor(method: string, path: string): unknown {
     case "/api/admin/catalog/import/members/apply":
       return { entitlementIds: [1] };
     case "/api/external-accounts/:id/link":
+    case "/api/admin/external-accounts/:id/link":
       return { personId: 1 };
     case "/api/admin/settings":
       return { settings: { autoCancelDays: 7 }, revision: 1 };

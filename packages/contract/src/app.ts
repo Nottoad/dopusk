@@ -135,7 +135,13 @@ import {
   importMembersPreviewResponseSchema,
 } from "./schemas/import";
 import {
+  type AccountLinkResponse,
+  accountLinkResponseSchema,
   type ExternalAccount,
+  type ExternalAccountLookupQuery,
+  type ExternalAccountLookupResponse,
+  externalAccountLookupQuerySchema,
+  externalAccountLookupResponseSchema,
   externalAccountSchema,
   type OffboardBody,
   type OffboardRetryResponse,
@@ -159,7 +165,9 @@ import {
   personIdParamsSchema,
   type ReactivatePersonResponse,
   reactivatePersonResponseSchema,
+  type UnlinkExternalAccountQuery,
   type UpdatePersonBody,
+  unlinkExternalAccountQuerySchema,
   updatePersonBodySchema,
 } from "./schemas/people";
 import {
@@ -521,6 +529,19 @@ export interface ContractHandlers {
   "externalAccounts.link": RouteHandler<
     HandlerBaseContext & { params: { id: number }; body: LinkExternalAccountBody },
     ExternalAccount
+  >;
+
+  "adminExternalAccounts.lookup": RouteHandler<
+    HandlerBaseContext & { query: ExternalAccountLookupQuery },
+    ExternalAccountLookupResponse
+  >;
+  "adminExternalAccounts.link": RouteHandler<
+    HandlerBaseContext & { params: { id: number }; body: LinkExternalAccountBody },
+    AccountLinkResponse
+  >;
+  "adminExternalAccounts.unlink": RouteHandler<
+    HandlerBaseContext & { params: { id: number }; query: UnlinkExternalAccountQuery },
+    AccountLinkResponse
   >;
 
   "settings.effective": RouteHandler<HandlerBaseContext, EffectiveSettingsResponse>;
@@ -1232,6 +1253,35 @@ function registerRoutes(
         params: externalAccountIdParamsSchema,
         body: linkExternalAccountBodySchema,
         response: withErrors(200, externalAccountSchema),
+      },
+    )
+    .get(
+      "/admin/external-accounts",
+      ({ request, headers, query }) =>
+        getHandler("adminExternalAccounts.lookup")({ request, headers, query }),
+      {
+        query: externalAccountLookupQuerySchema,
+        response: withErrors(200, externalAccountLookupResponseSchema),
+      },
+    )
+    .post(
+      "/admin/external-accounts/:id/link",
+      ({ request, headers, params, body }) =>
+        getHandler("adminExternalAccounts.link")({ request, headers, params, body }),
+      {
+        params: externalAccountIdParamsSchema,
+        body: linkExternalAccountBodySchema,
+        response: withErrors(200, accountLinkResponseSchema),
+      },
+    )
+    .delete(
+      "/admin/external-accounts/:id/link",
+      ({ request, headers, params, query }) =>
+        getHandler("adminExternalAccounts.unlink")({ request, headers, params, query }),
+      {
+        params: externalAccountIdParamsSchema,
+        query: unlinkExternalAccountQuerySchema,
+        response: withErrors(200, accountLinkResponseSchema),
       },
     )
     .get(

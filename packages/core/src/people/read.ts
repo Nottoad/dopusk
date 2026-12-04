@@ -26,6 +26,7 @@ import { isUserBanned, requireAuth } from "../auth";
 import { isResourceOwner, ownersByEntitlement } from "../catalog/owners";
 import type { Clock } from "../clock";
 import { AppError } from "../errors";
+import { hasManualAccountLink } from "../external-accounts/manual-link";
 import { lastRevokeErrors } from "../grants/revoke-errors";
 import { loadOffboardingProgress } from "../offboarding";
 import { isDelegatedAgent, toCaller } from "../requests/common";
@@ -721,6 +722,7 @@ async function loadAdminAccounts(
       "target_system.icon_at as system_icon_at",
       "external_object.attrs as snapshot_attrs",
     ])
+    .select(hasManualAccountLink.as("manual_link"))
     .where("external_account.person_id", "=", personId)
     .orderBy("target_system.code", "asc")
     .orderBy("external_account.id", "asc")
@@ -736,6 +738,7 @@ async function loadAdminAccounts(
       ...(email !== undefined ? { email } : {}),
       ...(row.person_id !== null ? { personId: Number(row.person_id) } : {}),
       createdByDopusk: row.created_by_dopusk,
+      ...(row.manual_link ? { manualLink: true } : {}),
       createdAt: row.created_at.toISOString(),
       ...(row.disabled_at !== null ? { disabledAt: row.disabled_at.toISOString() } : {}),
     };

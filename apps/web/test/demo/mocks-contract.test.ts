@@ -17,6 +17,7 @@ import {
   effectiveSettingsResponseSchema,
   entitlementHoldersResponseSchema,
   errorEnvelopeSchema,
+  externalAccountLookupResponseSchema,
   grantsMineResponseSchema,
   hierarchyResponseSchema,
   importGroupsPreviewResponseSchema,
@@ -60,6 +61,7 @@ type GetRouteKey = {
 
 // null: probes and the system icon answer with no JSON DTO.
 const GET_SCHEMAS: Record<GetRouteKey, z.ZodType | null> = {
+  "adminExternalAccounts.lookup": externalAccountLookupResponseSchema,
   "probes.healthz": null,
   "probes.readyz": null,
   "auth.provider": authProviderResponseSchema,
@@ -159,6 +161,7 @@ async function routePaths(): Promise<Record<GetRouteKey, string>> {
   };
   const queries: Partial<Record<GetRouteKey, string>> = {
     "onboarding.check": "?login=new.person&email=new.person%40example.com",
+    "adminExternalAccounts.lookup": "?system=github&login=casey-dev",
     "import.groupsPreview": `?system=${systemCode}`,
     "import.membersPreview": `?entitlement=${entitlementId}`,
   };
@@ -180,7 +183,10 @@ async function contractViolations(role: "admin" | "user"): Promise<string[]> {
     if (!schema) continue;
     const { status, body } = await call(paths[key]);
     const adminOnly =
-      key === "adminCatalog.tags" || key === "systems.sshCa" || key === "vpn.personDevices";
+      key === "adminCatalog.tags" ||
+      key === "systems.sshCa" ||
+      key === "vpn.personDevices" ||
+      key === "adminExternalAccounts.lookup";
     const expectedStatus = adminOnly && role !== "admin" ? 403 : 200;
     if (status !== expectedStatus) {
       violations.push(`${key} ${paths[key]}: status ${status}`);

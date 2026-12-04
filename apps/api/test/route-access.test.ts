@@ -575,6 +575,7 @@ describe("Route access matrix over the contract", () => {
     await addPerson("left", { role: "user", status: "disabled" });
     await addPerson("drifter", {});
     await addPerson("linkable", {});
+    await addPerson("manualLinkTarget", {});
     await addPerson("retryHolder", {});
     await addPerson("closeHolder", {});
     await addPerson("newcomer", { status: "pending" });
@@ -789,11 +790,16 @@ describe("Route access matrix over the contract", () => {
       .executeTakeFirstOrThrow();
     ids.taskEmp = task.id;
 
-    const addAccount = async (key: string, person: string | null, email: string) => {
+    const addAccount = async (
+      key: string,
+      person: string | null,
+      email: string,
+      systemId = kcId,
+    ) => {
       const account = await db
         .insertInto("external_account")
         .values({
-          system_id: kcId,
+          system_id: systemId,
           external_id: `kc-${key}`,
           login: `routes.${key}`,
           person_id: person === null ? null : (ids[person] ?? ""),
@@ -804,7 +810,7 @@ describe("Route access matrix over the contract", () => {
       await db
         .insertInto("external_object")
         .values({
-          system_id: kcId,
+          system_id: systemId,
           kind: "account",
           external_id: `kc-${key}`,
           name: `routes.${key}`,
@@ -817,6 +823,7 @@ describe("Route access matrix over the contract", () => {
     await addAccount("accOther", "other", "routes.other@example.com");
     await addAccount("accDrifter", "drifter", "routes.drifter@example.com");
     await addAccount("accUnlinked", null, "routes.linkable@example.com");
+    await addAccount("accManual", null, "", glId);
     await db
       .insertInto("external_object")
       .values({
@@ -1266,6 +1273,16 @@ describe("Route access matrix over the contract", () => {
       "externalAccounts.link": any(`/api/external-accounts/${id("accUnlinked")}/link`, {
         personId: Number(id("linkable")),
       }),
+
+      "adminExternalAccounts.lookup": any(
+        "/api/admin/external-accounts?system=gitlab&login=routes.accManual",
+      ),
+      "adminExternalAccounts.link": any(`/api/admin/external-accounts/${id("accManual")}/link`, {
+        personId: Number(id("manualLinkTarget")),
+      }),
+      "adminExternalAccounts.unlink": any(
+        `/api/admin/external-accounts/${id("accManual")}/link?personId=${id("manualLinkTarget")}`,
+      ),
 
       "settings.effective": any("/api/settings/effective"),
       "adminSettings.get": any("/api/admin/settings"),

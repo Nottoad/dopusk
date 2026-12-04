@@ -398,6 +398,7 @@ async function loadPlans(
   settings: AdminSettings,
   rules: ImportRules,
   hierarchy: ImportHierarchy | undefined,
+  lockAccounts = false,
 ): Promise<ImportPlan> {
   const objects = [
     ...new Set(rows.map(externalObject).filter((object): object is string => object !== null)),
@@ -446,6 +447,7 @@ async function loadPlans(
           .select(["id", "external_id", "person_id", "disabled_at"])
           .where("system_id", "=", systemId)
           .where("external_id", "in", memberIds)
+          .$if(lockAccounts, (qb) => qb.orderBy("id").forUpdate())
           .execute();
   const openGrantRows = await db
     .selectFrom("access_grant")
@@ -928,6 +930,7 @@ export async function applyMemberImport(
         await getSettings(trx),
         rules,
         hierarchy,
+        true,
       );
       const people = await loadPeople(trx, accesses.systemId, plan);
 

@@ -4,6 +4,7 @@ import { getResponse, type HttpHandler } from "msw";
 import type { z } from "zod";
 import {
   type App,
+  accountLinkResponseSchema,
   adminCatalogListResponseSchema,
   adminEntitlementDetailSchema,
   adminSettingsResponseSchema,
@@ -24,6 +25,7 @@ import {
   entitlementHoldersResponseSchema,
   entitlementOwnersResponseSchema,
   errorEnvelopeSchema,
+  externalAccountLookupResponseSchema,
   externalAccountSchema,
   grantsMineResponseSchema,
   hierarchyPreviewResponseSchema,
@@ -153,6 +155,9 @@ const RESPONSE_SCHEMAS: Record<RouteKey, { status: number; schema?: z.ZodType }>
   "drift.accept": { status: 200, schema: driftAcceptResponseSchema },
   "drift.enforce": { status: 202, schema: taskAcceptedSchema },
   "externalAccounts.link": { status: 200, schema: externalAccountSchema },
+  "adminExternalAccounts.lookup": { status: 200, schema: externalAccountLookupResponseSchema },
+  "adminExternalAccounts.link": { status: 200, schema: accountLinkResponseSchema },
+  "adminExternalAccounts.unlink": { status: 200, schema: accountLinkResponseSchema },
   "settings.effective": { status: 200, schema: effectiveSettingsResponseSchema },
   "adminSettings.get": { status: 200, schema: adminSettingsResponseSchema },
   "adminSettings.update": { status: 200, schema: updateAdminSettingsResponseSchema },
@@ -177,6 +182,8 @@ function materializePath(path: string): string {
 function defaultQuery(path: string): string {
   if (path === "/api/admin/catalog/import/preview") return "?system=keycloak";
   if (path === "/api/admin/catalog/import/members/preview") return "?entitlement=10";
+  if (path === ROUTES["adminExternalAccounts.lookup"].path) return "?system=github&login=casey-dev";
+  if (path === ROUTES["adminExternalAccounts.unlink"].path) return "?personId=2";
   return "";
 }
 
@@ -234,6 +241,7 @@ function defaultBody(method: string, path: string): unknown {
     case "/api/admin/catalog/import/members/apply":
       return { entitlementIds: [10] };
     case "/api/external-accounts/:id/link":
+    case "/api/admin/external-accounts/:id/link":
       return { personId: 1 };
     case "/api/admin/settings":
       return { settings: { autoCancelDays: 14 }, revision: 1 };

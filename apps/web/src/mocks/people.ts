@@ -1,4 +1,9 @@
-import type { OffboardingProgress, PersonCard, PersonDirectoryItem } from "@dopusk/contract";
+import type {
+  LinkExternalAccountBody,
+  OffboardingProgress,
+  PersonCard,
+  PersonDirectoryItem,
+} from "@dopusk/contract";
 import {
   createErrorEnvelope,
   createExternalAccount,
@@ -16,6 +21,7 @@ import {
 import { HttpResponse, http } from "msw";
 import { getMockScenario } from "./controller";
 import { getDemoPersonById, matchesMockPersonSearch, withDemoDirectory } from "./demoPeople";
+import { githubMockSystem } from "./githubHandlers";
 import { getMockGrantLevelChange } from "./requestsHandlers";
 
 const grafanaSystem = createSystemSummaryRef({
@@ -628,7 +634,64 @@ function stripEmail(item: PersonDirectoryItem): PersonDirectoryItem {
   return rest;
 }
 
+const mockAccount = createExternalAccount({
+  id: 9810,
+  system: {
+    code: githubMockSystem.code,
+    name: githubMockSystem.name,
+    mark: githubMockSystem.mark,
+  },
+  login: "casey-dev",
+  externalId: "8121",
+  personId: undefined,
+  email: undefined,
+  createdByDopusk: false,
+});
+let mockAccountPersonId: number | undefined;
+
 export const devPeopleHandlers = [
+  http.get("*/api/admin/external-accounts", ({ request }) => {
+    if (!isMockAdmin()) {
+      return HttpResponse.json(
+        createErrorEnvelope("forbidden", { details: { reason: "admin_required" } }),
+        { status: 403 },
+      );
+    }
+    const query = new URL(request.url).searchParams;
+    const { id, externalId, login, system } = mockAccount;
+    const matched =
+      mockAccountPersonId === undefined &&
+      query.get("system") === system.code &&
+      query.get("login")?.trim().toLowerCase() === login;
+    return HttpResponse.json({ account: matched ? { id, login, externalId } : null });
+  }),
+
+  http.post("*/api/admin/external-accounts/:id/link", async ({ params, request }) => {
+    if (Number(params.id) !== mockAccount.id) return undefined;
+    const { personId } = (await request.json()) as LinkExternalAccountBody;
+    const card = getOrCreateCard(personId);
+    if (!card) return HttpResponse.json(createErrorEnvelope("not_found"), { status: 404 });
+    mockAccountPersonId = personId;
+    statefulCards.set(personId, {
+      ...card,
+      accounts: [...(card.accounts ?? []), { ...mockAccount, personId, manualLink: true }],
+    });
+    return HttpResponse.json({ id: mockAccount.id });
+  }),
+
+  http.delete("*/api/admin/external-accounts/:id/link", ({ params }) => {
+    if (Number(params.id) !== mockAccount.id || mockAccountPersonId === undefined) return undefined;
+    const card = getOrCreateCard(mockAccountPersonId);
+    if (card) {
+      statefulCards.set(mockAccountPersonId, {
+        ...card,
+        accounts: card.accounts?.filter(({ id }) => id !== mockAccount.id),
+      });
+    }
+    mockAccountPersonId = undefined;
+    return HttpResponse.json({ id: mockAccount.id });
+  }),
+
   http.get("*/api/people", ({ request }) => {
     if (getMockScenario() !== "default") return undefined;
 

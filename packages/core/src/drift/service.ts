@@ -18,6 +18,7 @@ import { toTerm } from "../catalog/service";
 import type { Clock } from "../clock";
 import { findSystemConnection, getConnectorSchema } from "../connector-schemas";
 import { AppError } from "../errors";
+import { setExternalAccountPerson } from "../external-accounts/set-person";
 import type { OutboxService } from "../outbox";
 import { isProtectedAccount, normalizeProtectedAccounts } from "../reconcile";
 import { getSettings } from "../settings";
@@ -79,7 +80,6 @@ export interface DriftLinkOptions {
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MAX_PG_BIGINT = 9_223_372_036_854_775_807n;
-const ACCOUNT_PERSON_UNIQUE_CONSTRAINT = "external_account_person_uq";
 
 function normalizePositiveId(id: number, path: string): string {
   if (!Number.isSafeInteger(id) || id <= 0 || BigInt(id) > MAX_PG_BIGINT) {
@@ -88,17 +88,6 @@ function normalizePositiveId(id: number, path: string): string {
     });
   }
   return String(id);
-}
-
-function isUniqueViolation(error: unknown, constraint: string): boolean {
-  return (
-    typeof error === "object" &&
-    error !== null &&
-    "code" in error &&
-    error.code === "23505" &&
-    "constraint" in error &&
-    error.constraint === constraint
-  );
 }
 
 function resolveDefaultExpiresAt(
@@ -722,20 +711,7 @@ export async function linkExternalAccount(
         });
       }
 
-      try {
-        await trx
-          .updateTable("external_account")
-          .set({ person_id: person.id })
-          .where("id", "=", account.id)
-          .execute();
-      } catch (error) {
-        if (isUniqueViolation(error, ACCOUNT_PERSON_UNIQUE_CONSTRAINT)) {
-          throw new AppError("conflict", "Person already has an account in this system", {
-            reason: "person_has_account",
-          });
-        }
-        throw error;
-      }
+      await setExternalAccountPerson(trx, account.id, person.id);
 
       if (options.notify) {
         const actorName = await loadActorName(trx, admin.personId, admin.login);

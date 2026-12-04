@@ -268,6 +268,7 @@ async function reconcileSnapshotAccounts(
     .selectFrom("external_account")
     .select(["id", "external_id", "login", "person_id"])
     .where("system_id", "=", systemId)
+    .orderBy("id")
     .forUpdate()
     .execute();
 
