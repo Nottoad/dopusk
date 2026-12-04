@@ -345,6 +345,7 @@ Source: `details.reason` on `forbidden`, `conflict`, and `unauthenticated` respo
 | `level_change_pending` | An access level change is already pending | My access (change level or extend) |
 | `level_unchanged` | Choose a different access level | My access (change level) |
 | `holder_only` | Only the holder can extend access | My access (extend) |
+| `vpn_download_holder_only` | Only the VPN grant holder can download a profile | My access (VPN profile) |
 | `revoke_not_allowed` | Only the holder, an owner or an admin can revoke this access | Revoke dialog |
 | `give_up_only` | You can revoke your own access only with “Give up access” | Same |
 | `request_for_others_off` | Requests for someone else are turned off in settings | Request step 3 |

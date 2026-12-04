@@ -268,6 +268,7 @@ export {
 export {
   listGrantVpnDevices,
   listPersonVpnDevices,
+  pickupVpnProfile,
   requestVpnProfile,
   revokeVpnDevice,
 } from "./vpn/devices";

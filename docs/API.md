@@ -38,7 +38,7 @@ Caller: **all** — any signed-in user; **visibility** — per the "other people
 | GET | `/api/me/sessions` | all | `{ items: [{ id, createdAt, expiresAt, ipAddress?, userAgent?, current }] }`; own unexpired sessions only, current first |
 | POST | `/api/me/sessions/:id/revoke` | all | Revoke one other session → `{ revoked }`; foreign or missing session → `not_found`, current → `conflict` (`current_session`) |
 | POST | `/api/me/sessions/revoke-others` | all | Revoke all own unexpired sessions except the current one → `{ revoked }` |
-| GET | `/api/tasks/:id` | requester, admin | `{ id, operation, status, attempts, result?, error?, createdAt, finishedAt? }`. An `issue_vpn_profile` task that delivered a profile returns `result.deviceId` as a string. |
+| GET | `/api/tasks/:id` | requester, admin | `{ id, operation, status, attempts, result?, error?, createdAt, finishedAt? }`. A completed `issue_vpn_profile` task returns `result.deviceId` as a string. |
 
 ## Catalog
 
@@ -125,10 +125,13 @@ The level must be allowed by the catalog and differ from the current level (`lev
 
 | Method | Path | Caller | DTO |
 |---|---|---|---|
-| POST | `/api/grants/:id/vpn-profile` | holder, admin | No body or `{}` → `202 { taskId }`. The worker delivers a new profile for an active WireGuard or AmneziaWG grant to the holder's email and keeps existing devices. Other fields, including keys, return `422 validation`. A malformed JSON body returns `400 validation`. |
+| POST | `/api/grants/:id/vpn-profile` | holder, admin | Queue a new device for an active WireGuard or AmneziaWG grant → `202 { taskId }`. No body, `{}`, or `{ delivery: "email" }` sends the profile to the holder by email. `{ delivery: "download", deviceName, devicePublicKey, recipientKey }` prepares a browser pickup and is restricted to the holder. A foreign download order returns `403 forbidden` with reason `vpn_download_holder_only`. Invalid keys or unexpected fields return `422 validation`. A malformed JSON body returns `400 validation`. |
+| POST | `/api/vpn/devices/:id/pickup` | holder | Claim a browser profile once → `200 { sealed }` with `Cache-Control: no-store`. A missing, foreign, expired, or previously claimed pickup returns `404 not_found`. |
 | GET | `/api/grants/:id/devices` | holder, admin | `{ items: Device[], endpoint? }`. When VPN configuration and the public snapshot are available, `endpoint` contains `{ protocol, publicKey, listenPort, awg?, publicAddress, routes[], dns?, keepalive? }`. |
 | GET | `/api/people/:id/vpn-devices` | admin | `{ items: Device[] }` for the person, including imported devices. |
 | DELETE | `/api/vpn/devices/:id` | holder, admin | Mark the device revoked and enqueue a gateway update → `202 { taskId }`. Poll the task to confirm gateway removal. |
+
+For browser delivery, `deviceName` is 1–64 characters after trimming. `devicePublicKey` is a 32-byte X25519 public key encoded in padded Base64 for WireGuard and AmneziaWG. `recipientKey` is the concatenated ML-KEM-768 and X25519 public keys (1,216 bytes total), encoded in unpadded Base64url. Poll the order with `GET /api/tasks/:id`, then use `result.deviceId` to claim the sealed profile. The pickup expires five minutes after the worker finishes preparing it. The response field `sealed` is unpadded Base64url. The worker emails the holder a `vpn.device_created` notice with the new device's name and a link to My access.
 
 `Device` is `{ id, grantId, systemCode, endpoint, protocol, name, origin, publicKey?, address?, hasPsk?, lastSeenAt?, certNotAfter?, createdAt, deliveredAt? }`. The lists show devices whose revocation has not been recorded. `lastSeenAt` and `hasPsk` depend on the latest membership snapshot. WireGuard and AmneziaWG profiles are delivered by email as soon as the grant first becomes active without devices, subject to the per-person limit for that endpoint (`maxDevicesPerPerson`, default 3). The API returns `409 grant_not_active` for inactive grants, `409 vpn_endpoint_unknown` when profile delivery is unavailable, and `409 vpn_device_limit` when the endpoint has reached its limit. A queued issuance rechecks the limit at execution and may report `vpn_device_limit`, `vpn_address_pool_exhausted`, or `vpn_key_in_use` via task polling.
 
@@ -227,7 +230,7 @@ Preview includes the explicitly supplied systems plus systems with enabled patte
 
 | Method | Path | Caller | DTO |
 |---|---|---|---|
-| GET | `/api/audit` | admin | `?from=&to=&actor=&actorKind=&action=&objectType=&objectId=&correlationId=` → events in reverse chronological order. VPN profile delivery records `action=vpn_profile.issued` with `objectType=vpn_device`. |
+| GET | `/api/audit` | admin | `?from=&to=&actor=&actorKind=&action=&objectType=&objectId=&correlationId=` → events in reverse chronological order. VPN profile issuance records `action=vpn_profile.issued` with `objectType=vpn_device`. Browser pickup records `action=connector.service_account` with `objectType=vpn_device` and `details.operation=pickup_vpn_profile`. |
 | GET | `/api/metrics/report` | admin | `?from=&to=&format=json|csv&baseline.<metric>=` → before/after metrics report (JSON with `baseline?` or CSV `metric,before,after`; defaults to the last 30 days) |
 
 Report metrics for `/api/metrics/report` (names in CSV and `baseline.<metric>` keys):

@@ -186,6 +186,7 @@ export const reason = {
     "You already decided an earlier step: another approver decides",
   "reason.auth.not_eligible": "Other approvers decide this item",
   "reason.auth.holder_only": "Only the holder can extend access",
+  "reason.auth.vpn_download_holder_only": "Only the VPN grant holder can download a profile",
   "reason.auth.revoke_not_allowed": "Only the holder, an owner or an admin can revoke this access",
   "reason.auth.give_up_only": "You can revoke your own access only with “Give up access”",
   "reason.auth.request_for_others_off": "Requests for someone else are turned off in settings",

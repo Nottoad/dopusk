@@ -283,6 +283,12 @@ export const ROUTES = {
     access: "holder_or_admin",
     caller: "holder, admin",
   },
+  "vpn.pickupProfile": {
+    method: "POST",
+    path: "/api/vpn/devices/:id/pickup",
+    access: "holder",
+    caller: "holder",
+  },
   "vpn.grantDevices": {
     method: "GET",
     path: "/api/grants/:id/devices",
