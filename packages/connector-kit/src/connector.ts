@@ -158,6 +158,8 @@ export interface GrantOptions {
         readonly publicKey: string;
         readonly address: string;
         readonly presharedKey?: string;
+        // Keep the installed peer while its browser profile is being issued.
+        readonly reserved?: true;
       }
     | {
         readonly id: string;

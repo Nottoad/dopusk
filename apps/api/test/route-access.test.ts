@@ -50,6 +50,7 @@ const CALLER_ACCESS: Record<string, RouteAccess> = {
   "current step approver (not author, not beneficiary, not prior step)": "approver",
   "admin, owner, holder": "holder_or_owner_or_admin",
   "holder, admin": "holder_or_admin",
+  holder: "holder",
   "holder of term grant": "holder",
   "requester, admin": "requester_or_admin",
 };
@@ -591,7 +592,7 @@ describe("Route access matrix over the contract", () => {
       .returning("id")
       .executeTakeFirstOrThrow();
     ids.entVpn = vpnEntitlement;
-    for (const [index, holder] of ["employee", "owner", "other"].entries()) {
+    for (const [index, holder] of ["employee", "owner", "other", "admin"].entries()) {
       const { id: grantId } = await db
         .insertInto("access_grant")
         .values({
@@ -612,13 +613,22 @@ describe("Route access matrix over the contract", () => {
           endpoint: "wg",
           protocol: "wireguard",
           name: "Routes VPN device",
-          origin: "imported",
+          origin: "browser",
           public_key: Buffer.alloc(32, index + 3).toString("base64"),
           address: `192.0.2.${index + 10}`,
         })
         .returning("id")
         .executeTakeFirstOrThrow();
       ids[`vpnDevice-${holder}`] = deviceId;
+      await db
+        .insertInto("vpn_profile_pickup")
+        .values({
+          device_id: deviceId,
+          person_id: ids[holder] ?? "",
+          sealed: Buffer.alloc(1150, 2),
+          expires_at: new Date(now.getTime() + 300_000),
+        })
+        .execute();
     }
 
     const addEntitlement = async (
@@ -932,6 +942,8 @@ describe("Route access matrix over the contract", () => {
       admin: [{ kind: "foreign", path: pathFor("other") }],
     });
 
+    const vpnPickup = (holder: string) => `/api/vpn/devices/${id(`vpnDevice-${holder}`)}/pickup`;
+
     probes = {
       "probes.healthz": any("/healthz"),
       "probes.readyz": any("/readyz"),
@@ -1179,6 +1191,20 @@ describe("Route access matrix over the contract", () => {
       "vpn.sendProfile": vpnHolderOrAdmin(
         (holder) => `/api/grants/${id(`vpnGrant-${holder}`)}/vpn-profile`,
       ),
+      "vpn.pickupProfile": {
+        employee: [
+          { kind: "foreign", path: vpnPickup("other") },
+          { kind: "mine", path: vpnPickup("employee") },
+        ],
+        owner: [
+          { kind: "foreign", path: vpnPickup("other") },
+          { kind: "mine", path: vpnPickup("owner") },
+        ],
+        admin: [
+          { kind: "foreign", path: vpnPickup("other") },
+          { kind: "mine", path: vpnPickup("admin") },
+        ],
+      },
       "vpn.grantDevices": vpnHolderOrAdmin(
         (holder) => `/api/grants/${id(`vpnGrant-${holder}`)}/devices`,
       ),
@@ -1498,6 +1524,24 @@ describe("Route access matrix over the contract", () => {
     expect(queue.noApprover).toBeUndefined();
   });
 
+  it("denies a browser VPN profile order from an admin who does not hold the grant", async () => {
+    const response = await call("vpn.sendProfile", "admin", {
+      kind: "foreign",
+      path: `/api/grants/${ids["vpnGrant-other"]}/vpn-profile`,
+      body: {
+        delivery: "download",
+        deviceName: "Browser device",
+        devicePublicKey: Buffer.alloc(32, 5).toString("base64"),
+        recipientKey: Buffer.alloc(1216, 5).toString("base64url"),
+      },
+    });
+    expect(response.status).toBe(403);
+    expect(errorEnvelopeSchema.parse(await response.json())).toMatchObject({
+      code: "forbidden",
+      details: { reason: "vpn_download_holder_only" },
+    });
+  });
+
   it("serves every route under employee, owner and admin exactly as docs/API.md allows", async () => {
     await db
       .insertInto("entitlement_owner")
@@ -1526,8 +1570,10 @@ describe("Route access matrix over the contract", () => {
           const label = `${route} as ${role} (${probe.kind} ${probe.path})`;
           if (expected === "deny") {
             const envelope = errorEnvelopeSchema.safeParse(await res.json().catch(() => null));
-            if (res.status !== 403 || envelope.data?.code !== "forbidden") {
-              failures.push(`${label}: expected 403 forbidden, got ${res.status}`);
+            const [status, code] =
+              route === "vpn.pickupProfile" ? [404, "not_found"] : [403, "forbidden"];
+            if (res.status !== status || envelope.data?.code !== code) {
+              failures.push(`${label}: expected ${status} ${code}, got ${res.status}`);
             }
           } else if (res.status >= 300 && res.status !== 304) {
             failures.push(`${label}: expected success, got ${res.status} ${await res.text()}`);

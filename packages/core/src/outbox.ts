@@ -374,15 +374,6 @@ function assertSubjectId(value: string | null, field: string, operation: OutboxO
 }
 
 function storedVpnProfilePayload(payload: Json): IssueVpnProfilePayload | null {
-  // Tasks queued before the delivery field was added have an empty object.
-  if (
-    payload !== null &&
-    typeof payload === "object" &&
-    !Array.isArray(payload) &&
-    Object.keys(payload).length === 0
-  ) {
-    return { delivery: "email" };
-  }
   const parsed = issueVpnProfilePayloadSchema.safeParse(payload);
   return parsed.success ? parsed.data : null;
 }
@@ -1156,11 +1147,22 @@ export function createWorkerRunner(deps: WorkerRunnerDeps): WorkerRunner {
       const isTerminal = kind === "permanent" || job.retryCount >= job.retryLimit;
 
       if (!isTerminal) {
+        const keepVpnReservation =
+          operation === "issue_vpn_profile" &&
+          storedVpnProfilePayload(claimedRow.payload)?.delivery === "download";
         await deps.db
           .updateTable("outbox_task")
           .set({
             last_error: safeMessage,
-            result: toFailureResult({ kind, message: safeMessage, ...(code ? { code } : {}) }),
+            ...(keepVpnReservation
+              ? {}
+              : {
+                  result: toFailureResult({
+                    kind,
+                    message: safeMessage,
+                    ...(code ? { code } : {}),
+                  }),
+                }),
           })
           .where("id", "=", claimedRow.id)
           .where("status", "=", "queued")

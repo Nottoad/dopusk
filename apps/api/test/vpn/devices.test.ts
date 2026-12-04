@@ -34,6 +34,12 @@ blockOutboundNetwork();
 const certificate = "-----BEGIN CERTIFICATE-----\nZml4dHVyZQ==\n-----END CERTIFICATE-----";
 const pem = "-----BEGIN PRIVATE KEY-----\nZml4dHVyZQ==\n-----END PRIVATE KEY-----";
 const encodedKey = (byte: number) => Buffer.alloc(32, byte).toString("base64");
+const downloadBody = {
+  delivery: "download",
+  deviceName: "Browser device",
+  devicePublicKey: encodedKey(5),
+  recipientKey: Buffer.alloc(1216, 5).toString("base64url"),
+};
 const clock = new ManualClock("2026-06-01T12:00:00.000Z");
 const connection = {
   agentUrl: "https://gateway.example.test",
@@ -301,6 +307,127 @@ describe("VPN device HTTP API", () => {
   function tasksForGrant(grantId: string) {
     return db.selectFrom("outbox_task").select("id").where("grant_id", "=", grantId).execute();
   }
+
+  it("enqueues a browser profile order with only the submitted public keys", async () => {
+    const { id, personId } = await seedGrant("wg", "order-browser-vpn");
+    const taskId = await accept(await call("POST", `/api/grants/${id}/vpn-profile`, downloadBody));
+    const task = await db
+      .selectFrom("outbox_task")
+      .select(["operation", "grant_id", "requested_by", "payload"])
+      .where("id", "=", String(taskId))
+      .executeTakeFirstOrThrow();
+    expect(task).toEqual({
+      operation: "issue_vpn_profile",
+      grant_id: id,
+      requested_by: personId,
+      payload: downloadBody,
+    });
+    expect(gateway.peers.has(`wg:${holder.login}`)).toBe(false);
+  });
+
+  it.each([
+    ["devicePublicKey", "base64", 31],
+    ["devicePublicKey", "base64", 33],
+    ["recipientKey", "base64url", 1215],
+    ["recipientKey", "base64url", 1217],
+  ] as const)("rejects an invalid %s length (%s, %i bytes)", async (field, encoding, length) => {
+    const { id } = await seedGrant("awg", `invalid-key-${length}`);
+    const response = await call("POST", `/api/grants/${id}/vpn-profile`, {
+      ...downloadBody,
+      [field]: Buffer.alloc(length, 5).toString(encoding),
+    });
+    expect(response.status).toBe(422);
+    expect(errorEnvelopeSchema.parse(await response.json())).toMatchObject({
+      code: "validation",
+      details: { issues: [{ path: field }] },
+    });
+    expect(await tasksForGrant(id)).toEqual([]);
+  });
+
+  async function seedPickup(login: string, hostOctet: number, expiresAt: Date) {
+    const { id: grantId, personId } = await seedGrant("wg", login);
+    const { id } = await db
+      .insertInto("vpn_device")
+      .values({
+        grant_id: grantId,
+        person_id: personId,
+        system_id: systemId,
+        endpoint: "wg",
+        protocol: "wireguard",
+        name: "Browser device",
+        origin: "browser",
+        public_key: encodedKey(hostOctet),
+        address: `192.0.2.${hostOctet}`,
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    const sealed = Buffer.alloc(1150, 2);
+    await db
+      .insertInto("vpn_profile_pickup")
+      .values({ device_id: id, person_id: personId, sealed, expires_at: expiresAt })
+      .execute();
+    return { id, personId, sealed };
+  }
+
+  it("serves a sealed browser profile once, even with concurrent pickup calls", async () => {
+    const { id, personId, sealed } = await seedPickup(
+      "available-vpn-pickup",
+      200,
+      new Date(clock.now().getTime() + 300_000),
+    );
+    const pickUp = () => call("POST", `/api/vpn/devices/${id}/pickup`);
+    const [first, second] = await Promise.all([pickUp(), pickUp()]);
+    const [claimed, repeated] = first.status === 200 ? [first, second] : [second, first];
+    expect(claimed.status).toBe(200);
+    expect(claimed.headers.get("Cache-Control")).toBe("no-store");
+    expect(await claimed.json()).toEqual({ sealed: sealed.toString("base64url") });
+    expect(repeated.status).toBe(404);
+    expect(errorEnvelopeSchema.parse(await repeated.json()).code).toBe("not_found");
+    expect(
+      await db
+        .selectFrom("vpn_profile_pickup")
+        .select("device_id")
+        .where("device_id", "=", id)
+        .execute(),
+    ).toEqual([]);
+    const device = await db
+      .selectFrom("vpn_device")
+      .select("delivered_at")
+      .where("id", "=", id)
+      .executeTakeFirstOrThrow();
+    expect(device.delivered_at).toEqual(clock.now());
+    const events = await db
+      .selectFrom("audit_event")
+      .select(["actor_id", "details"])
+      .where("object_type", "=", "vpn_device")
+      .where("object_id", "=", id)
+      .execute();
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      actor_id: personId,
+      details: { operation: "pickup_vpn_profile" },
+    });
+  });
+
+  it("returns not_found for an expired pickup without consuming it", async () => {
+    const { id } = await seedPickup("expired-vpn-pickup", 201, clock.now());
+    const response = await call("POST", `/api/vpn/devices/${id}/pickup`);
+    expect(response.status).toBe(404);
+    expect(errorEnvelopeSchema.parse(await response.json()).code).toBe("not_found");
+    expect(
+      await db
+        .selectFrom("vpn_profile_pickup")
+        .select("device_id")
+        .where("device_id", "=", id)
+        .execute(),
+    ).toEqual([{ device_id: id }]);
+    const device = await db
+      .selectFrom("vpn_device")
+      .select("delivered_at")
+      .where("id", "=", id)
+      .executeTakeFirstOrThrow();
+    expect(device.delivered_at).toBeNull();
+  });
 
   it("keeps the mTLS and CA secrets out of the API profile even when the variables are supplied", () => {
     const apiConfig = configFor(testDb.appUrl, {

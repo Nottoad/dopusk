@@ -40,6 +40,11 @@ the gateway to reconstruct the peer list without reaching the worker.
   A new managed peer requires a PSK. Updates that omit it reuse the recorded
   PSK. Following state loss, a worker can re-adopt an existing peer when its
   address and PSK match.
+- **Browser reservations.** Each tunnel member `PUT` carries `credentials`
+  and `preservePublicKeys`. The second list holds public keys of devices with
+  issuance in progress. Under the state lock, the agent keeps a listed peer
+  and its recorded PSK if the peer already belongs to that account. A key
+  absent from that account's state does not create a peer.
 - **Recovery and adoption.** Reconcile managed peers at startup and every
   60 seconds. Restore missing managed peers and remove revived revoked
   peers. A peer with no recorded owner is visible as an unmanaged member.

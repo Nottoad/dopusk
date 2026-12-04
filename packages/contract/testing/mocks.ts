@@ -799,6 +799,16 @@ export function createContractMocks(options: ContractMockOptions = {}): Contract
       return HttpResponse.json(createTaskAccepted({ taskId }), { status: 202 });
     }),
 
+    "vpn.pickupProfile": http.post(
+      url("vpn.pickupProfile"),
+      () =>
+        maybeScenarioError("vpn.pickupProfile") ??
+        HttpResponse.json(
+          { sealed: "AgAA".repeat(384) },
+          { headers: { "cache-control": "no-store" } },
+        ),
+    ),
+
     "vpn.grantDevices": http.get(
       url("vpn.grantDevices"),
       () => maybeScenarioError("vpn.grantDevices") ?? HttpResponse.json({ items: [] }),

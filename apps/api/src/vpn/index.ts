@@ -6,6 +6,7 @@ import {
   listGrantVpnDevices,
   listPersonVpnDevices,
   type OutboxService,
+  pickupVpnProfile,
   requestVpnProfile,
   revokeVpnDevice,
 } from "@dopusk/core";
@@ -21,7 +22,12 @@ interface VpnHandlersDeps {
   secretValues?: readonly string[];
 }
 
-type VpnRoute = "vpn.sendProfile" | "vpn.grantDevices" | "vpn.personDevices" | "vpn.revokeDevice";
+type VpnRoute =
+  | "vpn.sendProfile"
+  | "vpn.pickupProfile"
+  | "vpn.grantDevices"
+  | "vpn.personDevices"
+  | "vpn.revokeDevice";
 
 export function createVpnHandlers(deps: VpnHandlersDeps): Pick<ContractHandlers, VpnRoute> {
   const options = () => ({
@@ -33,8 +39,16 @@ export function createVpnHandlers(deps: VpnHandlersDeps): Pick<ContractHandlers,
   });
 
   return {
-    "vpn.sendProfile": async ({ request, params }) =>
-      requestVpnProfile(deps.db, await deps.resolveRequestActor(request), params.id, options()),
+    "vpn.sendProfile": async ({ request, params, body }) =>
+      requestVpnProfile(
+        deps.db,
+        await deps.resolveRequestActor(request),
+        params.id,
+        body?.delivery === "download" ? body : { delivery: "email" },
+        options(),
+      ),
+    "vpn.pickupProfile": async ({ request, params }) =>
+      pickupVpnProfile(deps.db, await deps.resolveRequestActor(request), params.id, options()),
     "vpn.grantDevices": async ({ request, params }) =>
       listGrantVpnDevices(deps.db, await deps.resolveRequestActor(request), params.id, deps),
     "vpn.personDevices": async ({ request, params }) =>

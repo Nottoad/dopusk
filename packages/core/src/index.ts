@@ -270,6 +270,7 @@ export {
 export {
   listGrantVpnDevices,
   listPersonVpnDevices,
+  pickupVpnProfile,
   requestVpnProfile,
   revokeVpnDevice,
 } from "./vpn/devices";
@@ -279,3 +280,4 @@ export {
   type VpnProfileDelivery,
   type VpnProfileOptions,
 } from "./vpn/issue";
+export { cleanUpVpnPickups } from "./vpn/pickup-cleanup";

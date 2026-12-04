@@ -72,16 +72,26 @@ describe("VPN agent mTLS routes", () => {
     try {
       const url = `${await listen(server)}/v1/endpoints/wg/members/participant%40example.com`;
       const credential = peer();
-      const put = { method: "PUT", body: JSON.stringify({ credentials: [credential] }) };
+      const put = {
+        method: "PUT",
+        body: JSON.stringify({ credentials: [credential], preservePublicKeys: [] }),
+      };
       const absent = await request(url, { method: "DELETE" });
       expect(await absent.json()).toEqual({ result: "already" });
       expect(f.setCalls()).toHaveLength(0);
+      const incomplete = await request(url, {
+        method: "PUT",
+        body: JSON.stringify({ credentials: [credential] }),
+      });
+      expect(incomplete.status).toBe(400);
+      expect(await incomplete.json()).toEqual({ code: "invalid_request" });
       const added = await request(url, put);
       expect(await added.json()).toEqual({ result: "changed" });
       const repeated = await request(url, {
         method: "PUT",
         body: JSON.stringify({
           credentials: [{ address: credential.address, publicKey: credential.publicKey }],
+          preservePublicKeys: [],
         }),
       });
       expect(await repeated.json()).toEqual({ result: "already" });
@@ -116,7 +126,10 @@ describe("VPN agent mTLS routes", () => {
       for (const init of [
         {
           method: "PUT",
-          body: JSON.stringify({ credentials: [{ publicKey, address, presharedKey }] }),
+          body: JSON.stringify({
+            credentials: [{ publicKey, address, presharedKey }],
+            preservePublicKeys: [],
+          }),
         },
         { method: "DELETE" },
       ]) {

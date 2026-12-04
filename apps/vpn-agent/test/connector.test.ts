@@ -127,3 +127,45 @@ test("keeps installed PSKs, exposes only public attributes, and rejects revoked 
     reason: "system_denied",
   });
 });
+
+test("preserves reserved installed peers while skipping reservations without a peer", async () => {
+  const { f, url } = await setup();
+  const connector = createVpnConnector(vpnConnectorContext(url, gateway.cert, client));
+  const otherAccount = { externalId: "another@example.com" };
+  const protocol = "wireguard" as const;
+  const installed = { ...peer(), id: "installed", protocol };
+  const obsolete = { ...peer("192.0.2.11"), id: "obsolete", protocol };
+  const unrelatedDevice = { ...peer("192.0.2.12"), id: "unrelated", protocol };
+  const unknown = { ...peer("192.0.2.13"), id: "unknown", protocol };
+  await connector.grant(account, ref, { devices: [installed, obsolete] });
+  await connector.grant(otherAccount, ref, { devices: [unrelatedDevice] });
+
+  const preserve = [installed, unrelatedDevice, unknown].map(({ id, publicKey, address }) => ({
+    id,
+    protocol,
+    publicKey,
+    address,
+    reserved: true as const,
+  }));
+  expect(await connector.grant(account, ref, { devices: preserve })).toEqual({ result: "changed" });
+  expect([...f.peers.keys()].sort()).toEqual(
+    [installed.publicKey, unrelatedDevice.publicKey].sort(),
+  );
+  expect(f.peers.get(installed.publicKey)?.presharedKey === installed.presharedKey).toBe(true);
+  const members = await connector.listMembers(ref.object);
+  expect(
+    members.find((member) => member.account.externalId === account.externalId)?.attrs.devices,
+  ).toEqual([{ publicKey: installed.publicKey, address: installed.address, hasPsk: true }]);
+
+  const rotatedPsk = peer().presharedKey;
+  expect(
+    await connector.grant(account, ref, {
+      devices: [{ ...installed, presharedKey: rotatedPsk }],
+    }),
+  ).toEqual({ result: "changed" });
+  expect(f.peers.get(installed.publicKey)?.presharedKey === rotatedPsk).toBe(true);
+
+  await connector.revoke(account, ref);
+  expect(await connector.grant(account, ref, { devices: preserve })).toEqual({ result: "already" });
+  expect([...f.peers.keys()]).toEqual([unrelatedDevice.publicKey]);
+});

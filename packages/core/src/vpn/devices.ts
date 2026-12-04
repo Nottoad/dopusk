@@ -7,10 +7,12 @@ import {
   vpnExternalRefSchema,
 } from "@dopusk/connector-vpn/schema";
 import type {
+  IssueVpnProfilePayload,
   TaskAccepted,
   VpnDevice,
   VpnDevicesResponse,
   VpnGrantDevicesResponse,
+  VpnProfilePickupResponse,
 } from "@dopusk/contract";
 import type { DB, DopuskDatabase } from "@dopusk/db";
 import { sql, type Transaction } from "kysely";
@@ -229,11 +231,17 @@ export async function requestVpnProfile(
   db: DopuskDatabase,
   actor: Actor | null,
   grantId: number,
+  payload: IssueVpnProfilePayload,
   options: VpnDeviceMutationOptions,
 ): Promise<TaskAccepted> {
   const user = requireUser(actor);
   return auditedTransaction(db, { ...options, actor: user }, async ({ trx, audit, clock }) => {
     const grant = await lockGrant(trx, String(grantId));
+    if (payload.delivery === "download" && String(user.personId) !== grant.person_id) {
+      throw new AppError("forbidden", "Only the VPN grant holder can download a profile", {
+        reason: "vpn_download_holder_only",
+      });
+    }
     requireHolderOrAdmin(user, grant.person_id);
     const { endpoint, settings } = readVpnTarget(grant, options.systems);
     if (!vpnGrantIsActive(grant, clock.now())) {
@@ -248,6 +256,14 @@ export async function requestVpnProfile(
       });
     }
     if (
+      payload.delivery === "download" &&
+      !tunnelPublicKeySchema.safeParse(payload.devicePublicKey).success
+    ) {
+      throw new AppError("validation", "Invalid VPN device public key", {
+        issues: [{ path: "devicePublicKey", message: "Expected a 32-byte X25519 public key" }],
+      });
+    }
+    if (
       (await activeVpnDeviceCount(trx, grant.person_id, grant.systemId, endpoint)) >=
       settings.maxDevicesPerPerson
     ) {
@@ -256,6 +272,7 @@ export async function requestVpnProfile(
 
     const task = await options.outbox.enqueue(trx, {
       operation: "issue_vpn_profile",
+      payload,
       grantId: grant.id,
       requestedBy: user.personId,
       idempotencyKey: `issue_vpn_profile:${grant.id}:${crypto.randomUUID()}`,
@@ -267,6 +284,66 @@ export async function requestVpnProfile(
       details: { operation: "send_vpn_profile", taskId: Number(task.id) },
     });
     return { result: { taskId: Number(task.id) }, audit: receipt };
+  });
+}
+
+export async function pickupVpnProfile(
+  db: DopuskDatabase,
+  actor: Actor | null,
+  deviceId: number,
+  options: Pick<VpnDeviceMutationOptions, "clock" | "correlationId" | "logger" | "secretValues">,
+): Promise<VpnProfilePickupResponse> {
+  const user = requireUser(actor);
+  const personId = String(user.personId);
+  const id = String(deviceId);
+  return auditedTransaction(db, { ...options, actor: user }, async ({ trx, audit, clock }) => {
+    const notFound = () => new AppError("not_found", "VPN profile not available");
+    const device = await trx
+      .selectFrom("vpn_device")
+      .select("grant_id")
+      .where("id", "=", id)
+      .where("person_id", "=", personId)
+      .where("origin", "=", "browser")
+      .where("revoked_at", "is", null)
+      .where("delivered_at", "is", null)
+      .executeTakeFirst();
+    if (!device) throw notFound();
+
+    const grant = await lockGrant(trx, device.grant_id);
+    const now = clock.now();
+    if (
+      grant.person_id !== personId ||
+      grant.personStatus === "disabled" ||
+      !vpnGrantIsActive(grant, now)
+    ) {
+      throw notFound();
+    }
+    const pickup = await trx
+      .deleteFrom("vpn_profile_pickup")
+      .where("device_id", "=", id)
+      .where("person_id", "=", personId)
+      .where("expires_at", ">", now)
+      .returning("sealed")
+      .executeTakeFirst();
+    if (!pickup) throw notFound();
+
+    const delivered = await trx
+      .updateTable("vpn_device")
+      .set({ delivered_at: now })
+      .where("id", "=", id)
+      .where("revoked_at", "is", null)
+      .where("delivered_at", "is", null)
+      .returning("id")
+      .executeTakeFirst();
+    if (!delivered) throw notFound();
+
+    const receipt = await audit({
+      action: AUDIT_ACTION.CONNECTOR_SERVICE_ACCOUNT_OP,
+      objectType: AUDIT_OBJECT_TYPE.VPN_DEVICE,
+      objectId: deviceId,
+      details: { operation: "pickup_vpn_profile", grantId: Number(grant.id) },
+    });
+    return { result: { sealed: pickup.sealed.toString("base64url") }, audit: receipt };
   });
 }
 

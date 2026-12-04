@@ -193,6 +193,7 @@ export const reason = {
   "reason.auth.previous_step_approver": "Вы уже решили предыдущий шаг: решает другой согласующий",
   "reason.auth.not_eligible": "Эту позицию решают другие согласующие",
   "reason.auth.holder_only": "Продлить может только держатель",
+  "reason.auth.vpn_download_holder_only": "Скачать профиль VPN может только держатель доступа",
   "reason.auth.revoke_not_allowed":
     "Отозвать доступ могут держатель, владелец и\u00a0администратор",
   "reason.auth.give_up_only": "Свой доступ можно отозвать только действием «Отказаться»",

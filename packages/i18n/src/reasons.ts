@@ -144,6 +144,7 @@ export const WRITING_REASON_CODES = {
     "previous_step_approver",
     "not_eligible",
     "holder_only",
+    "vpn_download_holder_only",
     "revoke_not_allowed",
     "give_up_only",
     "request_for_others_off",

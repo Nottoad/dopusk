@@ -59,6 +59,7 @@ import {
   initializeTelemetrySchedule,
   type TelemetryFetch,
 } from "./handlers/telemetry";
+import { createVpnPickupCleanupSchedule } from "./handlers/vpn-pickup-cleanup";
 import { registerVpnProfileHandler } from "./handlers/vpn-profile";
 import { createWorkerHealthHandler } from "./health";
 import { createWorkerMetricsMonitor } from "./metrics";
@@ -382,6 +383,7 @@ export function createWorker(deps: WorkerDeps): WorkerRuntime {
               await expiredGrantsMonitor.refresh();
             },
           }),
+          createVpnPickupCleanupSchedule(deps.config, boss),
         ]
       : []),
     ...(registry.has("notify") ? [createRemindersSchedule({ config: deps.config, boss })] : []),

@@ -241,11 +241,14 @@ import {
   userSessionsResponseSchema,
 } from "./schemas/users";
 import {
+  type SendVpnProfileBody,
   sendVpnProfileBodySchema,
   type VpnDevicesResponse,
   type VpnGrantDevicesResponse,
+  type VpnProfilePickupResponse,
   vpnDevicesResponseSchema,
   vpnGrantDevicesResponseSchema,
+  vpnProfilePickupResponseSchema,
 } from "./schemas/vpn";
 
 interface HandlerBaseContext {
@@ -391,7 +394,14 @@ export interface ContractHandlers {
   >;
   "grants.retry": RouteHandler<HandlerBaseContext & { params: { id: number } }, TaskAccepted>;
   "grants.close": RouteHandler<HandlerBaseContext & { params: { id: number } }, TaskAccepted>;
-  "vpn.sendProfile": RouteHandler<HandlerBaseContext & { params: { id: number } }, TaskAccepted>;
+  "vpn.sendProfile": RouteHandler<
+    HandlerBaseContext & { params: { id: number }; body: SendVpnProfileBody },
+    TaskAccepted
+  >;
+  "vpn.pickupProfile": RouteHandler<
+    HandlerBaseContext & { params: { id: number } },
+    VpnProfilePickupResponse
+  >;
   "vpn.grantDevices": RouteHandler<
     HandlerBaseContext & { params: { id: number } },
     VpnGrantDevicesResponse
@@ -909,8 +919,8 @@ function registerRoutes(
     )
     .post(
       "/grants/:id/vpn-profile",
-      async ({ request, headers, params, status }) =>
-        status(202, await getHandler("vpn.sendProfile")({ request, headers, params })),
+      async ({ request, headers, params, body, status }) =>
+        status(202, await getHandler("vpn.sendProfile")({ request, headers, params, body })),
       {
         params: grantIdParamsSchema,
         parse: [
@@ -925,6 +935,15 @@ function registerRoutes(
         body: sendVpnProfileBodySchema,
         response: withErrors(202, taskAcceptedSchema),
       },
+    )
+    .post(
+      "/vpn/devices/:id/pickup",
+      async ({ request, headers, params, set }) => {
+        const result = await getHandler("vpn.pickupProfile")({ request, headers, params });
+        set.headers["cache-control"] = "no-store";
+        return result;
+      },
+      { params: grantIdParamsSchema, response: withErrors(200, vpnProfilePickupResponseSchema) },
     )
     .get(
       "/grants/:id/devices",
@@ -1324,6 +1343,10 @@ export function generateOpenApiDocument(): OpenApiDocument {
   const vpnProfileBody = generated.paths["/api/grants/{id}/vpn-profile"]?.post?.requestBody;
   // The generator marks optional body schemas as required.
   if (vpnProfileBody && "content" in vpnProfileBody) vpnProfileBody.required = false;
+  const pickup = generated.paths["/api/vpn/devices/{id}/pickup"]?.post?.responses?.[200];
+  if (pickup && "description" in pickup) {
+    pickup.headers = { "Cache-Control": { schema: { type: "string", enum: ["no-store"] } } };
+  }
 
   return {
     openapi: "3.1.0",

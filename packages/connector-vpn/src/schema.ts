@@ -115,6 +115,7 @@ const openVpnCredentialSchema = z.strictObject(openVpnCredentialFields);
 
 export const agentTunnelPutSchema = z.strictObject({
   credentials: z.array(tunnelCredentialSchema),
+  preservePublicKeys: z.array(tunnelPublicKeySchema),
 });
 export const agentOpenVpnPutSchema = z.strictObject({
   credentials: z.array(openVpnCredentialSchema),

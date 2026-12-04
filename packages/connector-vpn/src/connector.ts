@@ -121,12 +121,18 @@ function credentials(protocol: Endpoint["protocol"], id: string, devices: Device
     if (!parsed.success) throw invalidDevices();
     return parsed.data;
   }
-  const values = devices.map((device) => {
+  const values = [];
+  const preservePublicKeys: string[] = [];
+  for (const device of devices) {
     if (device.protocol !== protocol) throw invalidDevices();
-    const { publicKey, address, presharedKey } = device;
-    return { publicKey, address, presharedKey };
-  });
-  const parsed = agentTunnelPutSchema.safeParse({ credentials: values });
+    const { publicKey, address, presharedKey, reserved } = device;
+    if (reserved) {
+      preservePublicKeys.push(publicKey);
+    } else {
+      values.push({ publicKey, address, presharedKey });
+    }
+  }
+  const parsed = agentTunnelPutSchema.safeParse({ credentials: values, preservePublicKeys });
   if (!parsed.success) throw invalidDevices();
   return parsed.data;
 }

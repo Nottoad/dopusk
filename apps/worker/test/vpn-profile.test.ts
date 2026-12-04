@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { loadConfig } from "@dopusk/config";
+import { createHash, generateKeyPairSync, randomBytes } from "node:crypto";
+import { loadConfig, NOTIFY_EMAIL_CHANNEL } from "@dopusk/config";
 import {
   type ConnectorAccount,
   ConnectorError,
@@ -9,9 +10,14 @@ import {
 } from "@dopusk/connector-kit";
 import { FakeConnector } from "@dopusk/connector-kit/testing";
 import { renderProfileQrPng } from "@dopusk/connector-vpn";
+import {
+  openProfile,
+  VPN_PRIVATE_KEY_PLACEHOLDER,
+  type VpnProfileRecipient,
+} from "@dopusk/connector-vpn/schema";
 import { enqueueOutboxTask, type OutboxTaskInput, TaskError } from "@dopusk/core";
 import { createApiBoss, grantAppRolePrivileges, migratePgBoss } from "@dopusk/db";
-import type { VpnProfileEmail } from "@dopusk/notify";
+import { renderNotification, type VpnProfileEmail } from "@dopusk/notify";
 import { createTestDatabase, ManualClock, type TestDatabase } from "@dopusk/testing";
 import { createWorker } from "../src/index";
 
@@ -30,11 +36,33 @@ function profileKeys(profile: string): [string, string] {
   return [privateKey, psk];
 }
 
+async function pickupRecipient(): Promise<VpnProfileRecipient> {
+  const subtle = crypto.subtle as SubtleCrypto & {
+    generateKey(
+      algorithm: "ML-KEM-768",
+      extractable: false,
+      usages: ["decapsulateBits"],
+    ): Promise<CryptoKeyPair>;
+    exportKey(format: "raw-public", key: CryptoKey): Promise<ArrayBuffer>;
+  };
+  const mlKem = await subtle.generateKey("ML-KEM-768", false, ["decapsulateBits"]);
+  const x25519 = await crypto.subtle.generateKey("X25519", false, ["deriveBits"]);
+  return {
+    publicKey: Buffer.concat([
+      Buffer.from(await subtle.exportKey("raw-public", mlKem.publicKey)),
+      Buffer.from(await crypto.subtle.exportKey("raw", x25519.publicKey)),
+    ]),
+    mlKemPrivateKey: mlKem.privateKey,
+    x25519PrivateKey: x25519.privateKey,
+  };
+}
+
 class Gateway extends FakeConnector {
   readonly applied = new Map<string, (readonly string[])[]>();
   readonly active = new Map<string, Map<string, string>>();
   readonly rejected = new Set<string>();
   readonly loseConfirmation = new Set<string>();
+  readonly retryBrowser = new Map<string, { id: string; psk: string } | null>();
   readonly offline = new Set<string>();
 
   override async grant(
@@ -51,7 +79,12 @@ class Gateway extends FakeConnector {
     const current = this.active.get(account.externalId) ?? new Map<string, string>();
     const next = new Map<string, string>();
     for (const device of options?.devices ?? []) {
-      if (device.protocol !== "wireguard") throw new Error("Unexpected VPN protocol");
+      if (device.protocol === "openvpn") throw new Error("Unexpected VPN protocol");
+      if (device.reserved) {
+        const installedPsk = current.get(device.publicKey);
+        if (installedPsk) next.set(device.publicKey, installedPsk);
+        continue;
+      }
       const psk = device.presharedKey ?? current.get(device.publicKey);
       if (!psk) throw new Error("A new peer needs a PSK");
       next.set(device.publicKey, psk);
@@ -60,6 +93,14 @@ class Gateway extends FakeConnector {
     const history = this.applied.get(account.externalId) ?? [];
     history.push([...next.keys()]);
     this.applied.set(account.externalId, history);
+    if (this.retryBrowser.get(account.externalId) === null) {
+      const applied = options?.devices?.[0];
+      if (applied?.protocol !== "wireguard" || !applied.presharedKey) {
+        throw new Error("Browser peer was not applied with a PSK");
+      }
+      this.retryBrowser.set(account.externalId, { id: applied.id, psk: applied.presharedKey });
+      throw new ConnectorError("retryable", "system_unavailable", applied.presharedKey);
+    }
     if (this.loseConfirmation.delete(account.externalId)) {
       this.offline.add(account.externalId);
       throw new ConnectorError("retryable", "system_unavailable", "VPN gateway did not confirm");
@@ -87,6 +128,8 @@ describe("VPN profile worker", () => {
   let apiBoss: ReturnType<typeof createApiBoss>;
   let worker: ReturnType<typeof createWorker>;
   let entitlementId: string;
+  let amneziaEntitlementId: string;
+  let openVpnEntitlementId: string;
   let systemId: string;
   let identityId: string;
   const gateway = new Gateway({ capabilities: ["devices"] });
@@ -132,25 +175,37 @@ describe("VPN profile worker", () => {
       .values({ code: "identity", name: "Identity", connector_type: "keycloak", mark: 0 })
       .returning("id")
       .executeTakeFirstOrThrow());
-    const entitlement = await tdb.appDb
-      .insertInto("entitlement")
-      .values({
-        system_id: systemId,
-        code: "wireguard",
-        name: "WireGuard",
-        external_ref: { object: "wg" },
-      })
-      .returning("id")
-      .executeTakeFirstOrThrow();
-    entitlementId = entitlement.id;
+    const addEntitlement = (code: string, name: string, endpoint: string) =>
+      tdb.appDb
+        .insertInto("entitlement")
+        .values({ system_id: systemId, code, name, external_ref: { object: endpoint } })
+        .returning("id")
+        .executeTakeFirstOrThrow();
+    ({ id: entitlementId } = await addEntitlement("wireguard", "WireGuard", "wg"));
+    ({ id: amneziaEntitlementId } = await addEntitlement("amneziawg", "AmneziaWG", "awg"));
+    ({ id: openVpnEntitlementId } = await addEntitlement("openvpn", "OpenVPN", "ovpn"));
     await tdb.appDb
       .insertInto("external_object")
-      .values({
-        system_id: systemId,
-        kind: "group",
-        external_id: "wg",
-        attrs: { protocol: "wireguard", server: { publicKey: serverPublicKey, listenPort: 51820 } },
-      })
+      .values([
+        {
+          system_id: systemId,
+          kind: "group",
+          external_id: "wg",
+          attrs: {
+            protocol: "wireguard",
+            server: { publicKey: serverPublicKey, listenPort: 51820 },
+          },
+        },
+        {
+          system_id: systemId,
+          kind: "group",
+          external_id: "awg",
+          attrs: {
+            protocol: "amneziawg",
+            server: { publicKey: serverPublicKey, listenPort: 51821, awg: { jc: 4 } },
+          },
+        },
+      ])
       .execute();
 
     const config = loadConfig(
@@ -190,6 +245,13 @@ describe("VPN profile worker", () => {
                     publicAddress: "vpn.example.test:51820",
                     routes: ["198.51.100.0/24"],
                   },
+                  awg: {
+                    protocol: "amneziawg",
+                    addressPool: "192.0.2.0/24",
+                    publicAddress: "vpn.example.test:51821",
+                    routes: ["198.51.100.0/24"],
+                  },
+                  ovpn: { protocol: "openvpn", caCertificate: certificate },
                 },
               },
               secrets: { agentClientKeyEnv: "VPN_AGENT_KEY" },
@@ -197,7 +259,12 @@ describe("VPN profile worker", () => {
           ],
           notify: {
             channels: [{ name: "ops", adapter: "none" }],
-            routes: { "vpn.profile_failed": "ops", "secret.rejected": "ops" },
+            routes: { "*": "ops" },
+            email: {
+              enabled: true,
+              from: "noreply@example.com",
+              smtp: { host: "127.0.0.1", port: 1, security: "none" },
+            },
           },
         }),
       },
@@ -223,6 +290,7 @@ describe("VPN profile worker", () => {
       },
     });
     await worker.start();
+    await worker.boss.offWork("notify");
   }, 120_000);
 
   afterAll(async () => {
@@ -238,6 +306,7 @@ describe("VPN profile worker", () => {
     retryLimit = 1,
     identityAccount?: { signedIn: boolean },
     payload?: Extract<OutboxTaskInput, { operation: "issue_vpn_profile" }>["payload"] | null,
+    targetEntitlement = entitlementId,
   ) {
     const { id: personId } = await tdb.appDb
       .insertInto("person")
@@ -290,7 +359,7 @@ describe("VPN profile worker", () => {
       .insertInto("access_grant")
       .values({
         person_id: personId,
-        entitlement_id: entitlementId,
+        entitlement_id: targetEntitlement,
         origin: "bootstrap",
         status: grantStatus,
       })
@@ -330,6 +399,28 @@ describe("VPN profile worker", () => {
       await Bun.sleep(50);
     }
     throw new Error("VPN profile task did not settle");
+  }
+
+  async function expectSecretsAbsent(secrets: readonly string[]) {
+    const { rows } = await tdb.ownerPool.query<{ identifier: string }>(
+      `SELECT format('%I.%I', schemaname, tablename) AS identifier
+        FROM pg_tables WHERE schemaname IN ('public', 'pgboss')`,
+    );
+    expect(rows.length).toBeGreaterThan(0);
+    const leakedTables: string[] = [];
+    for (const { identifier } of rows) {
+      const result = await tdb.ownerPool.query<{ found: boolean }>(
+        `SELECT EXISTS (SELECT 1 FROM ${identifier} AS record WHERE EXISTS (
+          SELECT 1 FROM unnest($1::text[]) AS secret(value)
+          WHERE strpos(row_to_json(record)::text, secret.value) > 0
+        )) AS found`,
+        [secrets],
+      );
+      if (result.rows[0]?.found) leakedTables.push(identifier);
+    }
+    expect(leakedTables).toEqual([]);
+    const recorded = JSON.stringify(logs);
+    expect(secrets.some((secret) => recorded.includes(secret))).toBe(false);
   }
 
   function devices(grantId: string) {
@@ -428,31 +519,295 @@ describe("VPN profile worker", () => {
     expect(gateway.applied.get(account)).toEqual([[device?.public_key ?? "missing"]]);
   });
 
-  it("uses email for a profile task queued before the delivery field was added", async () => {
-    const login = "profile-legacy";
+  it("fails a stored profile payload without a delivery mode", async () => {
+    const login = "profile-missing-delivery";
     const { taskId } = await issue(login, "pending", "active", 1, undefined, null);
-    expect(await awaitTask(taskId)).toMatchObject({ status: "done", payload: {} });
-    expect(deliveries.get(recipient(login))).toHaveLength(1);
-  });
-
-  it("permanently declines a download task without applying or emailing a device", async () => {
-    const login = "profile-download";
-    const payload = {
-      delivery: "download",
-      deviceName: "Browser device",
-      devicePublicKey: Buffer.alloc(32, 1).toString("base64"),
-      recipientKey: Buffer.alloc(1216, 2).toString("base64url"),
-    } as const;
-    const { grantId, taskId } = await issue(login, "pending", "active", 1, undefined, payload);
     expect(await awaitTask(taskId)).toMatchObject({
       status: "failed",
       attempts: 1,
-      payload,
-      result: { kind: "permanent", code: "vpn_profile_delivery_unsupported" },
+      result: { kind: "permanent", code: "system_denied" },
+    });
+    expect(deliveries.has(recipient(login))).toBe(false);
+  });
+
+  it.each(["wireguard", "amneziawg"] as const)(
+    "seals a %s profile with the browser key placeholder and keeps secrets out of storage and logs",
+    async (protocol) => {
+      const login = `profile-download-${protocol}`;
+      const receiver = await pickupRecipient();
+      const pair = generateKeyPairSync("x25519");
+      const publicKey = Buffer.from(pair.publicKey.export({ format: "jwk" }).x ?? "", "base64url");
+      const privateKey = Buffer.from(
+        pair.privateKey.export({ format: "jwk" }).d ?? "",
+        "base64url",
+      );
+      const payload = {
+        delivery: "download",
+        deviceName: "Browser device",
+        devicePublicKey: publicKey.toString("base64"),
+        recipientKey: Buffer.from(receiver.publicKey).toString("base64url"),
+      } as const;
+      const { grantId, taskId, personId } = await issue(
+        login,
+        "active",
+        "active",
+        1,
+        undefined,
+        payload,
+        protocol === "wireguard" ? entitlementId : amneziaEntitlementId,
+      );
+      const task = await awaitTask(taskId);
+      expect(task.status).toBe("done");
+      const device = await tdb.appDb
+        .selectFrom("vpn_device")
+        .selectAll()
+        .where("grant_id", "=", grantId)
+        .executeTakeFirstOrThrow();
+      expect(device).toMatchObject({
+        origin: "browser",
+        protocol,
+        name: payload.deviceName,
+        public_key: payload.devicePublicKey,
+        delivered_at: null,
+        revoked_at: null,
+      });
+      expect(task.result).toEqual({ deviceId: device.id });
+      const pickup = await tdb.appDb
+        .selectFrom("vpn_profile_pickup")
+        .selectAll()
+        .where("device_id", "=", device.id)
+        .executeTakeFirstOrThrow();
+      expect(pickup.person_id).toBe(personId);
+      expect(pickup.expires_at.getTime() - clock.now().getTime()).toBe(300_000);
+
+      const context = {
+        deviceId: device.id,
+        grantId,
+        taskId,
+        personId,
+        deviceKeyFingerprint: createHash("sha256").update(publicKey).digest("hex"),
+      };
+      const profile = await openProfile(pickup.sealed, receiver, context);
+      const [key, psk] = profileKeys(profile);
+      expect(key === VPN_PRIVATE_KEY_PLACEHOLDER).toBe(true);
+      expect(/^Jc = 4$/m.test(profile)).toBe(protocol === "amneziawg");
+      expect(profile.includes(privateKey.toString("base64"))).toBe(false);
+      expect((gateway.active.get(login)?.get(payload.devicePublicKey) ?? "") === psk).toBe(true);
+      const otherReceiver = await pickupRecipient();
+      await expect(openProfile(pickup.sealed, otherReceiver, context)).rejects.toThrow();
+      expect(deliveries.has(recipient(login))).toBe(false);
+      const audit = await tdb.appDb
+        .selectFrom("audit_event")
+        .select("details")
+        .where("action", "=", "vpn_profile.issued")
+        .where("object_id", "=", device.id)
+        .executeTakeFirstOrThrow();
+      expect(audit.details).toMatchObject({ delivery: "download", taskId });
+      const notices = await tdb.appDb
+        .selectFrom("notification")
+        .select(["id", "channel", "recipient_id", "event", "payload"])
+        .where("event", "=", "vpn.device_created")
+        .where(({ eb, or }) =>
+          or([
+            eb("dedupe_key", "=", `vpn.device_created:${device.id}`),
+            eb("dedupe_key", "like", `vpn.device_created:${device.id}:%`),
+          ]),
+        )
+        .execute();
+      expect(notices).toHaveLength(1);
+      const [notice] = notices;
+      if (!notice) throw new Error("Browser issuance did not enqueue a notification");
+      expect(notice).toMatchObject({
+        channel: NOTIFY_EMAIL_CHANNEL,
+        recipient_id: personId,
+        payload: { grantId, deviceId: device.id, deviceName: payload.deviceName },
+      });
+      const noticeTask = await tdb.appDb
+        .selectFrom("outbox_task")
+        .select("status")
+        .where("operation", "=", "notify")
+        .where("notification_id", "=", notice.id)
+        .executeTakeFirstOrThrow();
+      expect(noticeTask.status).toBe("queued");
+      for (const locale of ["en", "ru"] as const) {
+        const email = renderNotification({
+          event: notice.event,
+          payload: notice.payload,
+          channel: notice.channel,
+          locale,
+          baseUrl: "https://dopusk.example.test",
+          occurredAt: clock.now(),
+        });
+        expect(email.body).toContain(payload.deviceName);
+        expect(email.link).toBe("https://dopusk.example.test/access");
+      }
+      await expectSecretsAbsent([psk, privateKey.toString("base64")]);
+    },
+  );
+
+  it("retries an applied browser device with the same id and a fresh PSK after losing confirmation", async () => {
+    const login = "browser-retry";
+    const receiver = await pickupRecipient();
+    const pair = generateKeyPairSync("x25519");
+    const publicKey = Buffer.from(pair.publicKey.export({ format: "jwk" }).x ?? "", "base64url");
+    gateway.retryBrowser.set(login, null);
+    const { grantId, taskId } = await issue(login, "active", "active", 1, undefined, {
+      delivery: "download",
+      deviceName: "Retry device",
+      devicePublicKey: publicKey.toString("base64"),
+      recipientKey: Buffer.from(receiver.publicKey).toString("base64url"),
+    });
+    const task = await awaitTask(taskId);
+    expect(task.status).toBe("done");
+    expect(task.attempts).toBe(2);
+    const first = gateway.retryBrowser.get(login);
+    if (!first) throw new Error("The test did not interrupt the first gateway update");
+    const issued = await devices(grantId);
+    expect(issued).toHaveLength(1);
+    expect(issued[0]?.id).toBe(first.id);
+    expect(task.result).toEqual({ deviceId: first.id });
+    expect(gateway.applied.get(login)).toEqual([
+      [publicKey.toString("base64")],
+      [publicKey.toString("base64")],
+    ]);
+    const finalPsk = gateway.active.get(login)?.get(publicKey.toString("base64"));
+    if (!finalPsk) throw new Error("The retried peer has no PSK");
+    expect(finalPsk === first.psk).toBe(false);
+    await expectSecretsAbsent([first.psk, finalPsk]);
+  });
+
+  it.each(["unapplied", "applied"] as const)(
+    "syncs other devices with an %s browser reservation",
+    async (state) => {
+      const applied = state === "applied";
+      const login = `browser-sync-${state}`;
+      accountNames.set(login, login);
+      const { grantId, personId, taskId } = await issue(login, "active");
+      expect((await awaitTask(taskId)).status).toBe("done");
+      const [existing] = await devices(grantId);
+      if (!existing) throw new Error("The test did not issue the initial peer");
+      const pair = generateKeyPairSync("x25519");
+      const publicKey = Buffer.from(
+        pair.publicKey.export({ format: "jwk" }).x ?? "",
+        "base64url",
+      ).toString("base64");
+      await tdb.appDb
+        .insertInto("vpn_device")
+        .values({
+          grant_id: grantId,
+          person_id: personId,
+          system_id: systemId,
+          endpoint: "wg",
+          protocol: "wireguard",
+          name: "Reserved browser device",
+          origin: "browser",
+          public_key: publicKey,
+          address: applied ? "192.0.2.241" : "192.0.2.240",
+          created_at: clock.now(),
+        })
+        .execute();
+      const current = gateway.active.get(login);
+      if (!current) throw new Error("The test did not apply the initial peer");
+      const psk = randomBytes(32).toString("base64");
+      if (applied) current.set(publicKey, psk);
+
+      const sync = await tdb.appDb.transaction().execute(async (trx) => {
+        await trx
+          .updateTable("vpn_device")
+          .set({ revoked_at: clock.now() })
+          .where("id", "=", existing.id)
+          .execute();
+        return enqueueOutboxTask(trx, apiBoss, {
+          operation: "sync_grant",
+          grantId,
+          grantStatus: "active",
+          retryLimit: 0,
+        });
+      });
+      expect((await awaitTask(sync.id)).status).toBe("done");
+      expect([...(gateway.active.get(login)?.keys() ?? [])]).toEqual(applied ? [publicKey] : []);
+      if (applied) expect(gateway.active.get(login)?.get(publicKey) === psk).toBe(true);
+    },
+  );
+
+  it.each([31, 32, 33])(
+    "rejects an invalid %i-byte browser key before applying a peer",
+    async (size) => {
+      const login = `browser-invalid-${size}`;
+      const receiver = await pickupRecipient();
+      const publicKey = Buffer.alloc(size);
+      publicKey[0] = 1;
+      const { grantId, taskId } = await issue(login, "active", "active", 1, undefined, {
+        delivery: "download",
+        deviceName: "Invalid device",
+        devicePublicKey: publicKey.toString("base64"),
+        recipientKey: Buffer.from(receiver.publicKey).toString("base64url"),
+      });
+      expect(await awaitTask(taskId)).toMatchObject({
+        status: "failed",
+        attempts: 1,
+        result: { kind: "permanent", code: "system_denied" },
+      });
+      expect(await devices(grantId)).toEqual([]);
+      expect(gateway.applied.has(login)).toBe(false);
+    },
+  );
+
+  it.each(["ML-KEM", "X25519"] as const)(
+    "rejects an invalid %s recipient key before reserving a device",
+    async (part) => {
+      const login = `recipient-invalid-${part.toLowerCase()}`;
+      const receiver = await pickupRecipient();
+      const recipientKey = Buffer.from(receiver.publicKey);
+      if (part === "ML-KEM") {
+        recipientKey.fill(255, 0, 1184);
+      } else {
+        recipientKey.fill(0, 1184);
+        recipientKey[1184] = 1;
+      }
+      const pair = generateKeyPairSync("x25519");
+      const publicKey = Buffer.from(pair.publicKey.export({ format: "jwk" }).x ?? "", "base64url");
+      const { grantId, taskId } = await issue(login, "active", "active", 1, undefined, {
+        delivery: "download",
+        deviceName: "Invalid recipient",
+        devicePublicKey: publicKey.toString("base64"),
+        recipientKey: recipientKey.toString("base64url"),
+      });
+      expect(await awaitTask(taskId)).toMatchObject({
+        status: "failed",
+        attempts: 1,
+        result: { kind: "permanent", code: "system_denied" },
+      });
+      expect(await devices(grantId)).toEqual([]);
+      expect(gateway.applied.has(login)).toBe(false);
+    },
+  );
+
+  it("fails a browser download for OpenVPN until profile issuance is available", async () => {
+    const login = "browser-openvpn";
+    const receiver = await pickupRecipient();
+    const pair = generateKeyPairSync("ec", { namedCurve: "secp384r1" });
+    const { grantId, taskId } = await issue(
+      login,
+      "active",
+      "active",
+      1,
+      undefined,
+      {
+        delivery: "download",
+        deviceName: "OpenVPN device",
+        devicePublicKey: pair.publicKey.export({ format: "der", type: "spki" }).toString("base64"),
+        recipientKey: Buffer.from(receiver.publicKey).toString("base64url"),
+      },
+      openVpnEntitlementId,
+    );
+    expect(await awaitTask(taskId)).toMatchObject({
+      status: "failed",
+      attempts: 1,
+      result: { kind: "permanent", code: "vpn_endpoint_unknown" },
     });
     expect(await devices(grantId)).toEqual([]);
     expect(gateway.applied.has(login)).toBe(false);
-    expect(deliveries.has(recipient(login))).toBe(false);
   });
 
   it("repeats the Keycloak invitation after profile delivery only before first sign-in", async () => {
@@ -519,25 +874,7 @@ describe("VPN profile worker", () => {
     );
     expect(secrets.length).toBe(4);
 
-    const { rows } = await tdb.ownerPool.query<{ identifier: string }>(
-      `SELECT format('%I.%I', schemaname, tablename) AS identifier
-        FROM pg_tables WHERE schemaname IN ('public', 'pgboss')`,
-    );
-    expect(rows.length).toBeGreaterThan(0);
-    const leakedTables: string[] = [];
-    for (const { identifier } of rows) {
-      const result = await tdb.ownerPool.query<{ found: boolean }>(
-        `SELECT EXISTS (SELECT 1 FROM ${identifier} AS record WHERE EXISTS (
-          SELECT 1 FROM unnest($1::text[]) AS secret(value)
-          WHERE strpos(row_to_json(record)::text, secret.value) > 0
-        )) AS found`,
-        [secrets],
-      );
-      if (result.rows[0]?.found) leakedTables.push(identifier);
-    }
-    expect(leakedTables).toEqual([]);
-    const recorded = JSON.stringify(logs);
-    expect(secrets.some((secret) => recorded.includes(secret))).toBe(false);
+    await expectSecretsAbsent(secrets);
   });
 
   it("revokes the undelivered peer on an SMTP retry and generates a new pair and PSK", async () => {

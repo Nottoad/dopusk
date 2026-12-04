@@ -40,7 +40,7 @@ const errorStatus: Record<AgentErrorCode, number> = {
   endpoint_unavailable: 503,
 };
 
-async function readCredentials(request: IncomingMessage) {
+async function readPeerUpdate(request: IncomingMessage) {
   request.setEncoding("utf8");
   let size = 0;
   let body = "";
@@ -51,7 +51,7 @@ async function readCredentials(request: IncomingMessage) {
     body += text;
   }
   try {
-    return agentTunnelPutSchema.parse(JSON.parse(body)).credentials;
+    return agentTunnelPutSchema.parse(JSON.parse(body));
   } catch {
     throw new AgentError("invalid_request");
   }
@@ -83,11 +83,9 @@ async function route(agent: Agent, request: IncomingMessage): Promise<unknown> {
   if (method !== "PUT" && method !== "DELETE") throw new AgentError("method_not_allowed");
   const account = vpnAccountSchema.safeParse(decodeSegment(match[2]));
   if (!account.success) throw new AgentError("invalid_request");
-  return agent.replace(
-    endpoint.data,
-    account.data,
-    method === "PUT" ? await readCredentials(request) : [],
-  );
+  if (method === "DELETE") return agent.replace(endpoint.data, account.data, []);
+  const { credentials, preservePublicKeys } = await readPeerUpdate(request);
+  return agent.replace(endpoint.data, account.data, credentials, preservePublicKeys);
 }
 
 export function createAgentServer(

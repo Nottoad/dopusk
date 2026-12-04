@@ -85,6 +85,8 @@ Sent automatically: you take part in a request or hold access in dopusk. No repl
 
 The access-granted email for GitHub includes a reminder for the holder to accept any pending invitation in GitHub. The active grant in **My access** includes the same instruction.
 
+`vpn.device_created` is email-only. The email names the new device and links the grant holder to My access to review or revoke it.
+
 A VPN profile email uses the recipient's language. Its title is `VPN profile: {protocol}`.
 The body says `Import the attached profile into {protocol} and use it on one device.`
 The final line says `Keep the profile private.` The profile is a `.conf` attachment for
@@ -345,6 +347,7 @@ Source: `details.reason` on `forbidden`, `conflict`, and `unauthenticated` respo
 | `level_change_pending` | An access level change is already pending | My access (change level or extend) |
 | `level_unchanged` | Choose a different access level | My access (change level) |
 | `holder_only` | Only the holder can extend access | My access (extend) |
+| `vpn_download_holder_only` | Only the VPN grant holder can download a profile | My access (VPN profile) |
 | `revoke_not_allowed` | Only the holder, an owner or an admin can revoke this access | Revoke dialog |
 | `give_up_only` | You can revoke your own access only with “Give up access” | Same |
 | `request_for_others_off` | Requests for someone else are turned off in settings | Request step 3 |

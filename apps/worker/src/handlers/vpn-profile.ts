@@ -2,6 +2,11 @@ import { createHash, generateKeyPairSync, randomBytes } from "node:crypto";
 import type { AppConfig } from "@dopusk/config";
 import { renderProfileQrPng } from "@dopusk/connector-vpn";
 import {
+  sealProfile,
+  tunnelPublicKeySchema,
+  VPN_PRIVATE_KEY_PLACEHOLDER,
+} from "@dopusk/connector-vpn/schema";
+import {
   createOutbox,
   issueVpnProfile,
   type OutboxRegistry,
@@ -15,6 +20,17 @@ import type { PgBoss } from "pg-boss";
 import { type SystemConnectorDeps, toTaskError } from "./common";
 
 type ProfileSender = (message: VpnProfileEmail, signal: AbortSignal) => Promise<void>;
+type RecipientSubtleCrypto = SubtleCrypto & {
+  importKey(
+    format: "raw-public",
+    keyData: BufferSource,
+    algorithm: "ML-KEM-768",
+    extractable: false,
+    keyUsages: ["encapsulateBits"],
+  ): Promise<CryptoKey>;
+};
+
+const ML_KEM_768_PUBLIC_KEY_BYTES = 1184;
 
 interface VpnProfileHandlerDeps extends SystemConnectorDeps {
   config: AppConfig;
@@ -39,6 +55,55 @@ function generateKeys() {
   };
 }
 
+async function validateX25519Key(bytes: Uint8Array<ArrayBuffer>) {
+  const key = await crypto.subtle.importKey("raw", bytes, "X25519", false, []);
+  const probe = await crypto.subtle.generateKey("X25519", false, ["deriveBits"]);
+  const shared = await crypto.subtle.deriveBits(
+    { name: "X25519", public: key },
+    probe.privateKey,
+    256,
+  );
+  new Uint8Array(shared).fill(0);
+}
+
+function invalidRecipientKey() {
+  return new TaskError("permanent", "Invalid VPN profile recipient key", { code: "system_denied" });
+}
+
+async function generateBrowserKeys(publicKey: string, recipientKey: string) {
+  const invalidKey = () =>
+    new TaskError("permanent", "Invalid VPN device public key", {
+      code: "system_denied",
+    });
+  if (!tunnelPublicKeySchema.safeParse(publicKey).success) throw invalidKey();
+  const bytes = Buffer.from(publicKey, "base64");
+  try {
+    await validateX25519Key(bytes);
+  } catch {
+    throw invalidKey();
+  }
+  const recipient = Buffer.from(recipientKey, "base64url");
+  const subtle = crypto.subtle as RecipientSubtleCrypto;
+  try {
+    await subtle.importKey(
+      "raw-public",
+      recipient.subarray(0, ML_KEM_768_PUBLIC_KEY_BYTES),
+      "ML-KEM-768",
+      false,
+      ["encapsulateBits"],
+    );
+    await validateX25519Key(recipient.subarray(ML_KEM_768_PUBLIC_KEY_BYTES));
+  } catch {
+    throw invalidRecipientKey();
+  }
+  return {
+    publicKey,
+    privateKey: VPN_PRIVATE_KEY_PLACEHOLDER,
+    presharedKey: randomBytes(32).toString("base64"),
+    fingerprint: createHash("sha256").update(bytes).digest("hex"),
+  };
+}
+
 export function registerVpnProfileHandler(
   registry: OutboxRegistry,
   deps: VpnProfileHandlerDeps,
@@ -51,6 +116,32 @@ export function registerVpnProfileHandler(
     logger: deps.logger,
     secretValues: deps.secretValues,
     generateKeys,
+    browser: {
+      generateKeys: generateBrowserKeys,
+      async seal(profile, recipientKey, context) {
+        try {
+          return Buffer.from(
+            await sealProfile(profile, Buffer.from(recipientKey, "base64url"), context),
+          );
+        } catch {
+          throw invalidRecipientKey();
+        }
+      },
+      async notifyDeviceCreated(trx, device) {
+        await deps.notifier.notify(trx, {
+          event: "vpn.device_created",
+          dedupeKey: `vpn.device_created:${device.deviceId}`,
+          recipients: [device.personId],
+          payload: {
+            grantId: device.grantId,
+            deviceId: device.deviceId,
+            deviceName: device.name,
+            resource: device.resource,
+            occurredAt: device.createdAt.toISOString(),
+          },
+        });
+      },
+    },
     async apply(systemCode, account, ref, devices, secretValues) {
       try {
         await deps.resolveConnector(systemCode).grant(account, ref, { devices });
@@ -87,14 +178,7 @@ export function registerVpnProfileHandler(
     },
   };
   registry.register("issue_vpn_profile", {
-    execute: (task, ctx) => {
-      if (task.payload?.delivery !== "email") {
-        throw new TaskError("permanent", "Unsupported VPN profile delivery", {
-          code: "vpn_profile_delivery_unsupported",
-        });
-      }
-      return issueVpnProfile(task, ctx, options);
-    },
+    execute: (task, ctx) => issueVpnProfile(task, ctx, options),
     async onFailure(trx, task, failure, { clock }) {
       if (task.payload?.delivery !== "email") return;
       const entitlement = await trx
