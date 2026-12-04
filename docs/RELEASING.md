@@ -57,10 +57,13 @@ The notes are built from the Conventional Commits between the previous release r
 - **Breaking changes**: `type!:` headers and commits with a `BREAKING CHANGE:` footer;
 - **Features** (`feat`), **Fixes** (`fix`), **Performance** (`perf`);
 - **Maintenance**, collapsed: every other type and headers that are not Conventional Commits;
-- a line naming the added migrations: rolling back over them needs a restore from a backup;
-- `Rollback without restore: yes` or `Rollback without restore: no` for the previous release. Use `yes` only after verifying that the new release adds no dopusk migrations, leaves the pg-boss schema unchanged and supports rolling back to that release with the upgraded database. Use `no` if any of these conditions is unverified.
+- the list of added migrations and `Rollback without restore: no` when the planner detects new migrations. For other upgrades, the maintainer may add `Rollback without restore: yes` after verifying that the release leaves the pg-boss schema unchanged and supports running the previous release against the upgraded database. Use `no` if either condition is unverified.
 
 Commit headers become the lines of the notes, so write them for the people who install dopusk. Read the notes for published versions in [GitHub Releases](https://github.com/nottoad/dopusk/releases).
+
+### Release and upgrade notes for 2026.12.4
+
+Keep the reviewed **Release notes** and **Upgrade notes** in the pull request that brings the release into `main`. After the Release workflow publishes, the maintainer replaces the generated change summary on the [2026.12.4 GitHub Release](https://github.com/nottoad/dopusk/releases/tag/v2026.12.4) with those two sections and keeps the artifact digests and provenance commands. Operators open that release from **Releases** and follow **Upgrade notes** to the versioned installation procedure. The procedures are in [Installing dopusk](INSTALL.md#upgrade-from-2026123-to-2026124), [the Russian installation guide](ru/INSTALL.md#обновление-с-2026123-до-2026124) and [the Compose guide](../deploy/compose/README.md#upgrade-from-2026123-to-2026124-with-compose).
 
 ## Fixing a past series
 
