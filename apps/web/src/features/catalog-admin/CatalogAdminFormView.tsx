@@ -1556,6 +1556,7 @@ export function CatalogAdminFormView({ mode, entitlementId }: CatalogAdminFormVi
                     {(mode) => (
                       <ReconciliationFields
                         managedBy={managedBy.state.value}
+                        initialManagedBy={detail?.managedBy ?? "dopusk"}
                         leadsManagementEnabled={
                           settingsQuery.data?.settings.leadsManagementEnabled === true
                         }

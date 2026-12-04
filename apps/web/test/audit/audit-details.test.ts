@@ -15,10 +15,14 @@ describe("audit details", () => {
       details: {
         before: {
           justification: "always",
+          leadsManagementEnabled: false,
+          telemetry: { enabled: true },
           terms: { privileged: { maxDays: 90, reminderDays: [14, 7, 1], defaultDays: 30 } },
         },
         after: {
           justification: "privileged",
+          leadsManagementEnabled: true,
+          telemetry: { enabled: false },
           terms: { privileged: { maxDays: 14, reminderDays: [4, 1], defaultDays: 30 } },
         },
       },
@@ -29,6 +33,8 @@ describe("audit details", () => {
     expect(result).toContain("90 → 14 дней");
     expect(result).toContain("14, 7, 1 → 4, 1 дней");
     expect(result).toContain("Всегда → Только для привилегированных");
+    expect(result).toContain("Доступы под управлением руководителей: Нет → Да");
+    expect(result).toContain("Статистика использования: Да → Нет");
     expect(result).not.toContain("defaultDays");
     expect(result).not.toContain("{");
   });

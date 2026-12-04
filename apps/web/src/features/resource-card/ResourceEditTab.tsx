@@ -1201,6 +1201,7 @@ export function ResourceEditTab({
                 {(mode) => (
                   <ReconciliationFields
                     managedBy={managedBy.state.value}
+                    initialManagedBy={detail.managedBy}
                     leadsManagementEnabled={
                       settingsQuery.data?.settings.leadsManagementEnabled === true
                     }
