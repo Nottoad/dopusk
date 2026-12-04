@@ -77,7 +77,13 @@ Goal — finish the MVP quickly rather than chase coverage. Test only what is ex
 - A new test counts only if it fails on its own defect; an import error or a timeout is not a failure.
 - Tests never hit the network. PostgreSQL and Keycloak run in testcontainers. GitLab, GitHub, Kubernetes, Tailscale, and Headscale use stubs.
 
-`bun run test` includes the CI backend suites and adds `apps/mcp` locally. CI runs the telemetry receiver and Vitest suites in separate steps.
+The [CI workflow](../.github/workflows/ci.yml) runs three independent jobs:
+
+- **Static checks and database schema** runs lint, layer and neutrality checks, dashboard and alert rule consistency, TypeScript, and schema dump validation.
+- **Backend tests** runs the same Bun test directories as `bun run test`, including `apps/mcp`. Bun runs test files in parallel and the job summary includes totals by package and overall coverage.
+- **Web and telemetry tests** runs the Node.js telemetry suite and the Vitest suite in separate steps. These steps can run even if the backend job fails.
+
+The required **Check, typecheck, and test** check passes only when all three jobs succeed.
 
 ```sh
 bun run check          # Biome, layer boundaries, i18n checks, and web token lint
