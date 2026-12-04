@@ -61,8 +61,6 @@ Deliver `dopusk-vpn-agent` as a standalone Linux executable (`dopusk-vpn-agent-<
 - **Self-healing and monotonicity:** a 60-second loop restores managed peers and their PSKs after an accidental interface reload and removes any revoked key that reappears. Revocation is monotonic across all protocols: `PUT` carrying a previously revoked public key or OpenVPN serial returns `409 credential_revoked` (`permanent` error in `worker`). Unmanaged peers (`account: null`) are reported as `extra` drift for reconciliation rather than silently removed.
 - **Staged `readOnly` mode:** each endpoint can run in `readOnly` mode during adoption, rejecting mutations while serving `info` and `members`.
 
-<a id="5-profile-delivery-by-email-and-planned-browser-download"></a>
-
 ### 5. Profile Delivery by Email and Browser Download
 
 - **Email to the person card address:** when a WireGuard or AmneziaWG grant with profile delivery configured becomes `active` with no active devices, dopusk enqueues `issue_vpn_profile` in the same transaction. This also applies during onboarding while `person.status = pending`. The task generates an X25519 key pair and an independent 32-byte random PSK per device. The client profile includes `PresharedKey`, and the agent receives the same PSK. The task inserts the public `vpn_device` row, applies the peer through the agent, sends the `.conf` profile directly over SMTP to `person.email`, and records `delivered_at` and an audit event (device, endpoint, key fingerprint, recipient email domain). Email works before first sign-in and lets administrators issue a profile on a holder's behalf. Holders can choose email, including when their browser lacks `ML-KEM-768` in WebCrypto.
