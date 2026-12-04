@@ -659,7 +659,7 @@ export function createCatalogAdminMock(): CatalogAdminMockController {
   const systems = createInitialSystems();
   let entitlements = createInitialEntitlements();
   const coverage = createCoverageMock(() => entitlements);
-  let nextEntitlementId = 20;
+  let nextEntitlementId = 21;
   let nextTaskId = 1200;
   const tasks = new Map<
     number,
@@ -1415,11 +1415,44 @@ const IMPORT_SNAPSHOT_GROUPS: Record<string, readonly SnapshotImportGroupDef[]> 
     },
   ],
   gitlab: gitLabImportSnapshotGroups,
+  github: [
+    {
+      path: "org:engineering",
+      name: "Engineering organization",
+      roles: [],
+      members: 9,
+      accessLevels: ["member"],
+      suggestedAccessLevel: "member",
+      approvalClass: "standard",
+      perpetual: true,
+    },
+    {
+      path: "team:engineering/platform",
+      name: "Platform team",
+      roles: [],
+      members: 5,
+      accessLevels: ["member", "maintainer"],
+      suggestedAccessLevel: "member",
+      approvalClass: "standard",
+      perpetual: false,
+      defaultDays: 90,
+    },
+    {
+      path: "team:engineering/docs",
+      name: "Documentation team",
+      roles: [],
+      members: 0,
+      accessLevels: ["member", "maintainer"],
+      suggestedAccessLevel: null,
+      approvalClass: "standard",
+      perpetual: true,
+    },
+  ],
 };
 
 function slugFromGroupPath(path: string): string {
   return path
-    .replace(/^(group|project):/, "")
+    .replace(/^(group|project|org|team):/, "")
     .replaceAll(/[^a-zA-Z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
     .toLowerCase();
@@ -1521,11 +1554,21 @@ function createCatalogImportHandlers(ctx: {
       const body = (await request.json().catch(() => ({}))) as {
         system?: unknown;
         paths?: unknown;
+        accessLevels?: unknown;
+        maxAccessLevels?: unknown;
       };
       const systemCode = typeof body.system === "string" ? body.system : "keycloak";
       const paths = Array.isArray(body.paths)
         ? body.paths.filter((p): p is string => typeof p === "string")
         : [];
+      const accessLevels =
+        typeof body.accessLevels === "object" && body.accessLevels !== null
+          ? (body.accessLevels as Record<string, unknown>)
+          : {};
+      const maxAccessLevels =
+        typeof body.maxAccessLevels === "object" && body.maxAccessLevels !== null
+          ? (body.maxAccessLevels as Record<string, unknown>)
+          : {};
       const sys = ctx.getSystems().find((s) => s.code === systemCode) ?? ctx.getSystems()[0];
       const defs = IMPORT_SNAPSHOT_GROUPS[systemCode] ?? [];
 
@@ -1557,6 +1600,14 @@ function createCatalogImportHandlers(ctx: {
         const approvalClass: ApprovalClass = def.approvalClass ?? "standard";
         const isPerpetual = def.perpetual ?? approvalClass === "standard";
         const defaultDays = isPerpetual ? undefined : (def.defaultDays ?? 30);
+        const chosenLevel =
+          typeof accessLevels[path] === "string"
+            ? accessLevels[path]
+            : (def.suggestedAccessLevel ?? undefined);
+        const chosenMaxLevel =
+          typeof maxAccessLevels[path] === "string" ? maxAccessLevels[path] : undefined;
+        const isLevelSystem =
+          sys?.type === "github" || sys?.type === "gitlab" || sys?.type === "kubernetes";
         const newDraft = createAdminEntitlementDetail({
           id: ctx.allocateEntitlementId(),
           system: sys
@@ -1569,7 +1620,13 @@ function createCatalogImportHandlers(ctx: {
           externalRef:
             sys?.type === "ssh-ca"
               ? { object: def.path }
-              : { object: def.path, realmRoles: def.roles, clientRoles: {} },
+              : isLevelSystem
+                ? {
+                    object: def.path,
+                    ...(chosenLevel ? { level: chosenLevel } : {}),
+                    ...(chosenMaxLevel ? { maxLevel: chosenMaxLevel } : {}),
+                  }
+                : { object: def.path, realmRoles: def.roles, clientRoles: {} },
           owners: [],
           termPolicy: isPerpetual ? "perpetual" : "class",
           term: isPerpetual ? { perpetual: true } : { perpetual: false, defaultDays, maxDays: 90 },

@@ -78,6 +78,66 @@ const columnHelper = createColumnHelper<typeof groupsTableFeatures, ImportGroupP
 
 const STATE_ORDER: readonly ImportGroupState[] = ["new", "exists", "excluded"];
 
+function itemAccessLevels(
+  item: Pick<ImportGroupPreviewItem, "accessLevels" | "suggestedAccessLevel">,
+  isGitLab: boolean,
+): readonly string[] {
+  if (item.accessLevels !== undefined) return item.accessLevels;
+  if (isGitLab && item.suggestedAccessLevel !== undefined) {
+    return gitlabImportAccessLevelSchema.options;
+  }
+  return [];
+}
+
+function initialAccessLevel(
+  item: Pick<ImportGroupPreviewItem, "suggestedAccessLevel">,
+  levels: readonly string[],
+): string {
+  const suggested = item.suggestedAccessLevel;
+  return suggested && levels.includes(suggested) ? suggested : "";
+}
+
+function resolveAccessLevel(
+  item: Pick<ImportGroupPreviewItem, "path" | "suggestedAccessLevel">,
+  levels: readonly string[],
+  selectedLevels: Readonly<Record<string, string>>,
+): string {
+  const selected = selectedLevels[item.path];
+  if (selected !== undefined && levels.includes(selected)) return selected;
+  return initialAccessLevel(item, levels);
+}
+
+function resolveMaxAccessLevel(
+  path: string,
+  levels: readonly string[],
+  defaultLevel: string,
+  selectedMaxLevels: Readonly<Record<string, string>>,
+): string {
+  const raw = selectedMaxLevels[path];
+  if (!raw) return "";
+  const minIndex = defaultLevel ? levels.indexOf(defaultLevel) : 0;
+  const maxIndex = levels.indexOf(raw);
+  return maxIndex >= Math.max(0, minIndex) ? raw : "";
+}
+
+function importAccessLevelLabel(
+  level: string,
+  systemType: string | undefined,
+  t: ReturnType<typeof useI18n>["t"],
+): string {
+  const normalized = level.toLowerCase();
+  if (systemType === "github") {
+    if (normalized === "member") return t("catalogImport.accessLevel.member");
+    if (normalized === "maintainer") return t("github.level.maintainer");
+    return level;
+  }
+  if (systemType === "kubernetes") {
+    return level;
+  }
+  if (normalized === "member") return t("catalogImport.accessLevel.member");
+  return accessLevelLabel(level, t);
+}
+
 export function CatalogImportGroupsStep({
   systems,
   selectedSystemCode,
@@ -94,6 +154,7 @@ export function CatalogImportGroupsStep({
   const queryClient = useQueryClient();
 
   const selectedSystem = systems.find((s) => s.code === selectedSystemCode) ?? systems[0];
+  const isGitLab = selectedSystem?.type === "gitlab";
 
   const previewQuery = useQuery({
     ...importGroupsPreviewQueryOptions({ system: selectedSystemCode }),
@@ -117,6 +178,7 @@ export function CatalogImportGroupsStep({
     defaultValues: {
       paths: [] as string[],
       accessLevels: {} as Record<string, string>,
+      maxAccessLevels: {} as Record<string, string>,
     },
     onSubmit: async ({ value }) => {
       setFormError(null);
@@ -128,20 +190,24 @@ export function CatalogImportGroupsStep({
 
       const selectedPaths = new Set(parsed.data.paths);
       const accessLevels: Record<string, string> = {};
+      const maxAccessLevels: Record<string, string> = {};
       for (const group of previewQuery.data?.groups ?? []) {
-        if (
-          group.state !== "new" ||
-          group.suggestedAccessLevel === undefined ||
-          !selectedPaths.has(group.path)
-        ) {
+        const levels = itemAccessLevels(group, isGitLab);
+        if (group.state !== "new" || levels.length === 0 || !selectedPaths.has(group.path)) {
           continue;
         }
-        const level = value.accessLevels[group.path] ?? group.suggestedAccessLevel;
-        if (level === null) {
+        const level = resolveAccessLevel(group, levels, value.accessLevels);
+        if (!level) {
           setFormError(t("catalogImport.err.selectAccessLevels"));
           return;
         }
         accessLevels[group.path] = level;
+        if (levels.length > 1) {
+          const maxLevel = resolveMaxAccessLevel(group.path, levels, level, value.maxAccessLevels);
+          if (maxLevel) {
+            maxAccessLevels[group.path] = maxLevel;
+          }
+        }
       }
 
       try {
@@ -149,6 +215,7 @@ export function CatalogImportGroupsStep({
           system: selectedSystemCode,
           paths: parsed.data.paths,
           ...(Object.keys(accessLevels).length > 0 ? { accessLevels } : {}),
+          ...(Object.keys(maxAccessLevels).length > 0 ? { maxAccessLevels } : {}),
         });
 
         await Promise.all([
@@ -226,24 +293,28 @@ export function CatalogImportGroupsStep({
   useEffect(() => {
     if (!preview || !selectedSystemCode) return;
     const groupsSignature = preview.groups
-      .map((g) => `${g.path}:${g.state}:${g.skipReason ?? ""}:${g.recommended ?? ""}`)
+      .map(
+        (g) =>
+          `${g.path}:${g.state}:${g.skipReason ?? ""}:${g.recommended ?? ""}:${g.suggestedAccessLevel ?? ""}:${g.suggestedMaxLevel ?? ""}`,
+      )
       .join("|");
     const initKey = `${selectedSystemCode}:${preview.snapshotAt ?? "missing"}:${groupsSignature}`;
     if (initializedKeyRef.current !== initKey) {
       initializedKeyRef.current = initKey;
       const defaultSelected = preview.groups
-        .filter(
-          (g) =>
-            g.state === "new" &&
-            isGroupSelectable(g) &&
-            (g.recommended ?? g.suggestedAccessLevel !== null),
-        )
+        .filter((g) => {
+          if (g.state !== "new" || !isGroupSelectable(g)) return false;
+          const levels = itemAccessLevels(g, isGitLab);
+          const hasLevelChoice = levels.length === 0 || initialAccessLevel(g, levels) !== "";
+          return g.recommended ?? hasLevelChoice;
+        })
         .map((g) => g.path);
       form.setFieldValue("paths", defaultSelected);
       form.setFieldValue("accessLevels", {});
+      form.setFieldValue("maxAccessLevels", {});
       setFormError(null);
     }
-  }, [form, preview, selectedSystemCode]);
+  }, [form, isGitLab, preview, selectedSystemCode]);
 
   const queryText = (search.q ?? "").trim().toLowerCase();
   const stateFilter: ImportGroupStateFilter = search.state ?? "all";
@@ -272,7 +343,7 @@ export function CatalogImportGroupsStep({
 
   return (
     <form.Subscribe selector={(s) => s.values}>
-      {({ paths: selectedPaths, accessLevels }) => {
+      {({ paths: selectedPaths, accessLevels, maxAccessLevels }) => {
         const selectedSet = new Set(selectedPaths);
         const allVisibleSelected =
           visibleSelectablePaths.length > 0 &&
@@ -329,9 +400,25 @@ export function CatalogImportGroupsStep({
             onToggleAllVisible={toggleAllVisible}
             onToggleOne={toggleOne}
             accessLevels={accessLevels}
+            maxAccessLevels={maxAccessLevels}
             onAccessLevelChange={(path, level) => {
               setFormError(null);
               form.setFieldValue("accessLevels", (levels) => ({ ...levels, [path]: level }));
+              const group = allGroups.find((item) => item.path === path);
+              if (!group) return;
+              const ladder = itemAccessLevels(group, isGitLab);
+              const nextMin = ladder.indexOf(level);
+              form.setFieldValue("maxAccessLevels", (current) => {
+                const prev = current[path];
+                if (prev && ladder.indexOf(prev) < nextMin) {
+                  return { ...current, [path]: "" };
+                }
+                return current;
+              });
+            }}
+            onMaxAccessLevelChange={(path, level) => {
+              setFormError(null);
+              form.setFieldValue("maxAccessLevels", (levels) => ({ ...levels, [path]: level }));
             }}
             formError={formError}
             isSubmitting={applyMutation.isPending}
@@ -366,7 +453,9 @@ function GroupsStepInner({
   onToggleAllVisible,
   onToggleOne,
   accessLevels,
+  maxAccessLevels,
   onAccessLevelChange,
+  onMaxAccessLevelChange,
   formError,
   isSubmitting,
   onSubmit,
@@ -393,7 +482,9 @@ function GroupsStepInner({
   onToggleAllVisible: () => void;
   onToggleOne: (path: string) => void;
   accessLevels: Readonly<Record<string, string>>;
+  maxAccessLevels: Readonly<Record<string, string>>;
   onAccessLevelChange: (path: string, level: string) => void;
+  onMaxAccessLevelChange: (path: string, level: string) => void;
   formError: string | null;
   isSubmitting: boolean;
   onSubmit: () => void;
@@ -401,11 +492,19 @@ function GroupsStepInner({
   t: ReturnType<typeof useI18n>["t"];
 }) {
   const isGitLab = selectedSystem?.type === "gitlab";
+  const isGitHub = selectedSystem?.type === "github";
   const isKubernetes = selectedSystem?.type === "kubernetes";
-  const showAccessLevels = isGitLab || isKubernetes;
+  const hasRowAccessLevels = allGroups.some(
+    (group) => itemAccessLevels(group, isGitLab).length > 0,
+  );
+  const showAccessLevels = isGitLab || isGitHub || isKubernetes || hasRowAccessLevels;
+  const showMaxAccessLevels = allGroups.some(
+    (group) => itemAccessLevels(group, isGitLab).length > 1,
+  );
   const rolesHeader = t(
     showAccessLevels ? "catalogImport.step1.colAccessLevel" : "catalogImport.step1.colRoles",
   );
+  const maxLevelHeader = t("catalogImport.step1.colMaxAccessLevel");
   const tree = useMemo(() => (isGitLab ? buildImportTree(allGroups) : null), [allGroups, isGitLab]);
   const hasTree = tree !== null;
   const tableGroups = useMemo(() => {
@@ -428,16 +527,17 @@ function GroupsStepInner({
     [hasTree, t],
   );
 
-  const renderAccessLevel = (item: ImportGroupPreviewItem) => {
-    if (item.state !== "new" || item.suggestedAccessLevel === undefined) {
+  const renderAccessLevel = (item: ImportGroupPreviewItem, levels: readonly string[]) => {
+    if (item.state !== "new" || levels.length === 0) {
       return <span className="mu">—</span>;
     }
-    const levels = item.accessLevels ?? (isGitLab ? gitlabImportAccessLevelSchema.options : []);
+    const currentLevel = resolveAccessLevel(item, levels, accessLevels);
     return (
-      <div className="fld c">
+      <div className="fld c min-w-0 flex-1">
         <select
+          className="w-full"
           aria-label={t("catalogImport.step1.accessLevelAria", { name: item.name })}
-          value={accessLevels[item.path] ?? item.suggestedAccessLevel ?? ""}
+          value={currentLevel}
           disabled={isSubmitting}
           onChange={(event) => {
             const level = event.currentTarget.value;
@@ -449,7 +549,40 @@ function GroupsStepInner({
           </option>
           {levels.map((level) => (
             <option key={level} value={level}>
-              {isGitLab ? accessLevelLabel(level, t) : level}
+              {importAccessLevelLabel(level, selectedSystem?.type, t)}
+            </option>
+          ))}
+        </select>
+      </div>
+    );
+  };
+
+  const renderMaxAccessLevel = (item: ImportGroupPreviewItem, levels: readonly string[]) => {
+    if (item.state !== "new" || levels.length <= 1) {
+      return <span className="mu">—</span>;
+    }
+    const currentLevel = resolveAccessLevel(item, levels, accessLevels);
+    const defaultIndex = currentLevel ? levels.indexOf(currentLevel) : 0;
+    const maxOptions = levels.slice(Math.max(0, defaultIndex));
+    const currentMax = resolveMaxAccessLevel(item.path, levels, currentLevel, maxAccessLevels);
+    return (
+      <div className="fld c min-w-0 flex-1">
+        <select
+          className="w-full"
+          aria-label={t("catalogImport.step1.maxAccessLevelAria", { name: item.name })}
+          value={currentMax}
+          disabled={isSubmitting}
+          onChange={(event) => {
+            const level = event.currentTarget.value;
+            if (level === "" || maxOptions.includes(level)) {
+              onMaxAccessLevelChange(item.path, level);
+            }
+          }}
+        >
+          <option value="">{t("common.defaultAccessLevelOnly")}</option>
+          {maxOptions.map((level) => (
+            <option key={level} value={level}>
+              {importAccessLevelLabel(level, selectedSystem?.type, t)}
             </option>
           ))}
         </select>
@@ -479,9 +612,11 @@ function GroupsStepInner({
               ariaLabel={t(
                 isGitLab
                   ? "catalogImport.step1.selectGitLabRowAria"
-                  : isKubernetes
-                    ? "catalogImport.step2.selectRowAria"
-                    : "catalogImport.step1.selectRowAria",
+                  : isGitHub
+                    ? "catalogImport.step1.selectGitHubRowAria"
+                    : isKubernetes
+                      ? "catalogImport.step2.selectRowAria"
+                      : "catalogImport.step1.selectRowAria",
                 { name: item.name },
               )}
               mobileLabel={t("catalogImport.selectRowLabel")}
@@ -496,9 +631,11 @@ function GroupsStepInner({
           t(
             isGitLab
               ? "catalogImport.step1.colGitLabObject"
-              : isKubernetes
-                ? "catalogAdmin.form.kubernetesNamespace"
-                : "catalogImport.step1.colGroup",
+              : isGitHub
+                ? "github.catalog.object"
+                : isKubernetes
+                  ? "catalogAdmin.form.kubernetesNamespace"
+                  : "catalogImport.step1.colGroup",
           ),
         cell: ({ row }) => {
           const item = row.original;
@@ -577,6 +714,15 @@ function GroupsStepInner({
           );
         },
       }),
+      ...(showMaxAccessLevels
+        ? [
+            columnHelper.display({
+              id: "maxAccessLevel",
+              header: () => maxLevelHeader,
+              cell: () => null,
+            }),
+          ]
+        : []),
       ...memberColumns.map(([id, label]) =>
         columnHelper.display({
           id,
@@ -594,14 +740,17 @@ function GroupsStepInner({
     ],
     [
       allVisibleSelected,
+      isGitHub,
       isGitLab,
       isKubernetes,
       locale,
+      maxLevelHeader,
       memberColumns,
       onToggleAllVisible,
       onToggleOne,
       rolesHeader,
       selectedSet,
+      showMaxAccessLevels,
       t,
       tree,
       visibleSelectableCount,
@@ -631,12 +780,17 @@ function GroupsStepInner({
             ? t("catalogImport.step1.colState")
             : colId === "roles"
               ? rolesHeader
-              : memberLabels.get(colId);
+              : colId === "maxAccessLevel"
+                ? maxLevelHeader
+                : memberLabels.get(colId);
         const { members, roles } = row.original;
+        const rowLevels = itemAccessLevels(row.original, isGitLab);
         return (
           <td key={cell.id} className={columnClass(colId)} data-label={label}>
-            {colId === "roles" && showAccessLevels ? (
-              renderAccessLevel(row.original)
+            {colId === "roles" && rowLevels.length > 0 ? (
+              renderAccessLevel(row.original, rowLevels)
+            ) : colId === "maxAccessLevel" ? (
+              renderMaxAccessLevel(row.original, rowLevels)
             ) : (
               <table.FlexRender cell={cell} />
             )}
@@ -649,7 +803,7 @@ function GroupsStepInner({
                     other: t("common.membersOther", { count: members }),
                   }),
                 ]}
-                med={roles.length ? [roles.join(", ")] : []}
+                med={!showAccessLevels && roles.length ? [roles.join(", ")] : []}
               />
             ) : null}
           </td>
@@ -712,9 +866,11 @@ function GroupsStepInner({
           title={t(
             isGitLab
               ? "catalogImport.step1.gitLabPanelTitle"
-              : isKubernetes
-                ? "catalogImport.step1.kubernetesPanelTitle"
-                : "catalogImport.step1.panelTitle",
+              : isGitHub
+                ? "catalogImport.step1.gitHubPanelTitle"
+                : isKubernetes
+                  ? "catalogImport.step1.kubernetesPanelTitle"
+                  : "catalogImport.step1.panelTitle",
           )}
           actions={
             <SnapshotData

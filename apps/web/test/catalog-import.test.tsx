@@ -1,4 +1,8 @@
-import { type ImportGroupsApplyBody, importGroupsApplyBodySchema } from "@dopusk/contract";
+import {
+  type ImportGroupsApplyBody,
+  importGroupsApplyBodySchema,
+  importGroupsPreviewResponseSchema,
+} from "@dopusk/contract";
 import {
   createAdminSystemSummary,
   createImportGroupPreviewItem,
@@ -8,7 +12,7 @@ import {
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { HttpResponse, http } from "msw";
+import { getResponse, HttpResponse, http } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { I18nProvider } from "../src/lib/i18n";
 import { createQueryClient } from "../src/lib/query";
@@ -157,6 +161,248 @@ describe("@dopusk/web catalog-import groups step", () => {
         },
       ]),
     );
+  });
+
+  it("keeps GitLab default-only submission when suggestedMaxLevel is present and untouched", async () => {
+    const group = "group:team";
+    const submissions: ImportGroupsApplyBody[] = [];
+    mockServer.use(
+      http.get("*/api/me", () => HttpResponse.json(createMeResponse({ role: "admin" }))),
+      http.get("*/api/admin/systems", () =>
+        HttpResponse.json({
+          items: [createAdminSystemSummary({ code: "gitlab", name: "GitLab", type: "gitlab" })],
+        }),
+      ),
+      http.get("*/api/admin/catalog/import/preview", () =>
+        HttpResponse.json(
+          createImportGroupsPreviewResponse({
+            system: "gitlab",
+            groups: [
+              createImportGroupPreviewItem({
+                path: group,
+                name: "Team",
+                roles: [],
+                members: 3,
+                recommended: true,
+                accessLevels: ["guest", "reporter", "developer", "maintainer", "owner"],
+                suggestedAccessLevel: "developer",
+                suggestedMaxLevel: "maintainer",
+              }),
+            ],
+          }),
+        ),
+      ),
+      http.post("*/api/admin/catalog/import/apply", async ({ request }) => {
+        submissions.push(importGroupsApplyBodySchema.parse(await request.json()));
+        return HttpResponse.json({ created: 1, skipped: 0, disappeared: [] });
+      }),
+      ...createCatalogAdminDevHandlers(),
+    );
+
+    const history = createMemoryHistory({ initialEntries: ["/admin/import?system=gitlab"] });
+    const router = createRouter({ routeTree, history, context: { productName: "dopusk" } });
+    render(
+      <QueryClientProvider client={createQueryClient({ retry: false })}>
+        <I18nProvider initialLocale="en">
+          <RouterProvider router={router} />
+        </I18nProvider>
+      </QueryClientProvider>,
+    );
+
+    const groupLevel = await screen.findByRole<HTMLSelectElement>("combobox", {
+      name: "Access level for Team",
+    });
+    const groupMaxLevel = screen.getByRole<HTMLSelectElement>("combobox", {
+      name: "Maximum access level for Team",
+    });
+    expect(groupLevel.value).toBe("developer");
+    expect(groupMaxLevel.value).toBe("");
+
+    fireEvent.click(screen.getByRole("button", { name: "Import" }));
+    await waitFor(() =>
+      expect(submissions).toEqual([
+        {
+          system: "gitlab",
+          paths: [group],
+          accessLevels: { [group]: "developer" },
+        },
+      ]),
+    );
+  });
+
+  it("blocks GitHub apply until a missing level is chosen and submits accessLevels and maxAccessLevels by path", async () => {
+    const org = "org:engineering";
+    const team = "team:engineering/docs";
+    const submissions: ImportGroupsApplyBody[] = [];
+    mockServer.use(
+      http.get("*/api/me", () => HttpResponse.json(createMeResponse({ role: "admin" }))),
+      http.get("*/api/admin/systems", () =>
+        HttpResponse.json({
+          items: [createAdminSystemSummary({ code: "github", name: "GitHub", type: "github" })],
+        }),
+      ),
+      http.get("*/api/admin/catalog/import/preview", () =>
+        HttpResponse.json(
+          createImportGroupsPreviewResponse({
+            system: "github",
+            groups: [
+              createImportGroupPreviewItem({
+                path: org,
+                name: "Engineering organization",
+                roles: [],
+                members: 9,
+                accessLevels: ["member"],
+                suggestedAccessLevel: "member",
+              }),
+              createImportGroupPreviewItem({
+                path: team,
+                name: "Documentation team",
+                roles: [],
+                members: 0,
+                accessLevels: ["member", "maintainer"],
+                suggestedAccessLevel: null,
+              }),
+            ],
+          }),
+        ),
+      ),
+      http.post("*/api/admin/catalog/import/apply", async ({ request }) => {
+        submissions.push(importGroupsApplyBodySchema.parse(await request.json()));
+        return HttpResponse.json({ created: 2, skipped: 0, disappeared: [] });
+      }),
+      ...createCatalogAdminDevHandlers(),
+    );
+
+    const history = createMemoryHistory({ initialEntries: ["/admin/import?system=github"] });
+    const router = createRouter({ routeTree, history, context: { productName: "dopusk" } });
+    render(
+      <QueryClientProvider client={createQueryClient({ retry: false })}>
+        <I18nProvider initialLocale="en">
+          <RouterProvider router={router} />
+        </I18nProvider>
+      </QueryClientProvider>,
+    );
+
+    const orgLevel = await screen.findByRole<HTMLSelectElement>("combobox", {
+      name: "Access level for Engineering organization",
+    });
+    const teamLevel = screen.getByRole<HTMLSelectElement>("combobox", {
+      name: "Access level for Documentation team",
+    });
+    const teamMaxLevel = screen.getByRole<HTMLSelectElement>("combobox", {
+      name: "Maximum access level for Documentation team",
+    });
+
+    expect(orgLevel.value).toBe("member");
+    expect(
+      screen.queryByRole("combobox", {
+        name: "Maximum access level for Engineering organization",
+      }),
+    ).toBeNull();
+    expect(teamLevel.value).toBe("");
+    expect(teamMaxLevel.value).toBe("");
+    expect(Array.from(teamLevel.options).map((o) => [o.value, o.textContent])).toEqual([
+      ["", "Choose a level"],
+      ["member", "Member"],
+      ["maintainer", "Maintainer"],
+    ]);
+
+    const teamLevelCell = teamLevel.closest("td");
+    const teamMaxCell = teamMaxLevel.closest("td");
+    expect(teamLevelCell?.getAttribute("data-label")).toBe("Access level");
+    expect(teamMaxCell?.getAttribute("data-label")).toBe("Maximum access level");
+    expect(teamLevelCell?.classList.contains("col-p-med")).toBe(false);
+    expect(teamMaxCell?.classList.contains("col-p-med")).toBe(false);
+
+    const teamSelection = within(
+      screen.getByRole("row", { name: /team:engineering\/docs/ }),
+    ).getByRole<HTMLInputElement>("checkbox");
+    expect(teamSelection.checked).toBe(false);
+
+    fireEvent.click(teamSelection);
+    fireEvent.click(screen.getByRole("button", { name: "Import" }));
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "Choose an access level for each selected item.",
+    );
+    expect(submissions).toEqual([]);
+
+    fireEvent.change(teamLevel, { target: { value: "member" } });
+    expect(Array.from(teamMaxLevel.options).map((o) => o.value)).toEqual([
+      "",
+      "member",
+      "maintainer",
+    ]);
+    fireEvent.change(teamMaxLevel, { target: { value: "member" } });
+    expect(teamMaxLevel.value).toBe("member");
+
+    fireEvent.change(teamLevel, { target: { value: "maintainer" } });
+    expect(Array.from(teamMaxLevel.options).map((o) => o.value)).toEqual(["", "maintainer"]);
+    expect(teamMaxLevel.value).toBe("");
+
+    fireEvent.change(teamLevel, { target: { value: "member" } });
+    expect(teamMaxLevel.value).toBe("");
+
+    teamMaxLevel.focus();
+    fireEvent.change(teamMaxLevel, { target: { value: "maintainer" } });
+    expect(document.activeElement).toBe(teamMaxLevel);
+
+    fireEvent.click(screen.getByRole("button", { name: "Import" }));
+    await waitFor(() =>
+      expect(submissions).toEqual([
+        {
+          system: "github",
+          paths: [org, team],
+          accessLevels: { [org]: "member", [team]: "member" },
+          maxAccessLevels: { [team]: "maintainer" },
+        },
+      ]),
+    );
+  });
+
+  it("renders localized GitHub levels in Russian and serves contract-valid GitHub demo mocks", async () => {
+    const handlers = createCatalogAdminDevHandlers();
+    const previewRes = await getResponse(
+      handlers,
+      new Request("http://localhost/api/admin/catalog/import/preview?system=github"),
+    );
+    expect(previewRes?.status).toBe(200);
+    const preview = importGroupsPreviewResponseSchema.parse(await previewRes?.json());
+    expect(
+      preview.groups.some(
+        (group) => (group.accessLevels?.length ?? 0) > 1 && group.suggestedAccessLevel === null,
+      ),
+    ).toBe(true);
+
+    mockServer.use(
+      http.get("*/api/me", () =>
+        HttpResponse.json(createMeResponse({ role: "admin", locale: "ru" })),
+      ),
+      ...handlers,
+    );
+
+    const history = createMemoryHistory({ initialEntries: ["/admin/import?system=github"] });
+    const router = createRouter({ routeTree, history, context: { productName: "dopusk" } });
+    render(
+      <QueryClientProvider client={createQueryClient({ retry: false })}>
+        <I18nProvider initialLocale="ru">
+          <RouterProvider router={router} />
+        </I18nProvider>
+      </QueryClientProvider>,
+    );
+
+    const teamLevel = await screen.findByRole<HTMLSelectElement>("combobox", {
+      name: "Уровень доступа для Documentation team",
+    });
+    const teamMaxLevel = screen.getByRole<HTMLSelectElement>("combobox", {
+      name: "Наибольший уровень доступа для Documentation team",
+    });
+
+    expect(Array.from(teamLevel.options).map((o) => o.textContent)).toEqual([
+      "Выберите уровень",
+      "Участник",
+      "Сопровождающий",
+    ]);
+    expect(teamMaxLevel.closest("td")?.getAttribute("data-label")).toBe("Наибольший уровень");
   });
 });
 
