@@ -21,7 +21,7 @@ export type VpnExternalRef = z.output<typeof vpnExternalRefSchema>;
 const publicCertificate = z
   .string()
   .trim()
-  .regex(/^-----BEGIN CERTIFICATE-----\s+[A-Za-z0-9+/=\s]+?-----END CERTIFICATE-----$/);
+  .refine((value) => parseCertificateBundle(value)?.length === 1, "Expected one PEM block");
 const publicCertificateBundle = z
   .string()
   .trim()

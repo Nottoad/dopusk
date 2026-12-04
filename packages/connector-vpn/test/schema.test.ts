@@ -39,6 +39,32 @@ test.each([
   }
 });
 
+test.each([
+  ["one block", certificate, true],
+  ["whitespace around one block", `\u00a0 ${certificate}\r\n\t`, true],
+  ["whitespace-only body", certificateWithBody("\r\n\t"), true],
+  ["adjacent blocks", certificate.repeat(2), false],
+  ["whitespace between two blocks", `${certificate}\r\n\t${certificate}`, false],
+  ["empty body", certificateWithBody(""), false],
+  ["only one body character", certificateWithBody("\n"), false],
+  ["invalid body character", certificateWithBody("\nZml4:dHVyZQ==\n"), false],
+] as const)("validates single client and OpenVPN CA certificates with %s", (_label, pem, valid) => {
+  const parsed = vpnConnectionSchema.safeParse({
+    ...connection,
+    agentClientCertificate: pem,
+  });
+  expect(parsed.data?.agentClientCertificate).toBe(valid ? pem.trim() : undefined);
+
+  const openVpn = vpnConnectionSchema.safeParse({
+    ...connection,
+    endpoints: { ovpn: { protocol: "openvpn", caCertificate: pem } },
+  });
+  const endpoint = openVpn.data?.endpoints.ovpn;
+  expect(endpoint?.protocol === "openvpn" ? endpoint.caCertificate : undefined).toBe(
+    valid ? pem.trim() : undefined,
+  );
+});
+
 test("requires OpenVPN secrets only for connections with an OpenVPN endpoint", () => {
   expect(createVpnConnectorSchema(connection).secretKeys).toEqual(["agentClientKeyEnv"]);
   const schema = createVpnConnectorSchema({
