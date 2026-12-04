@@ -97,10 +97,12 @@ export const catalogAdmin = {
   "catalogAdmin.form.sectionExternal": "Внешний объект",
   "catalogAdmin.form.sectionSsh": "Имя в\u00a0SSH-сертификате",
   "catalogAdmin.form.sectionKubernetes": "Доступ к\u00a0Kubernetes",
-  "catalogAdmin.form.kubernetesNamespace": "Пространство имён",
+  "catalogAdmin.form.kubernetesNamespace": "Ресурс Kubernetes",
   "catalogAdmin.form.kubernetesNamespacePick": "Выберите пространство имён",
-  "catalogAdmin.form.kubernetesNamespaceLocked":
-    "Пространство имён нельзя изменить, пока действуют выданные доступы.",
+  "catalogAdmin.form.kubernetesObjectPick": "Выберите пространство имён или весь кластер",
+  "catalogAdmin.form.kubernetesObjectLocked":
+    "Ресурс нельзя изменить, пока действуют выданные доступы.",
+  "catalogAdmin.form.kubernetesCluster": "Весь кластер",
   "catalogAdmin.form.kubernetesNamespacesLoading": "Загружаем пространства имён…",
   "catalogAdmin.form.kubernetesNamespacesEmpty":
     "В\u00a0снимке нет разрешённых пространств имён. Обновите снимок.",
@@ -210,7 +212,7 @@ export const catalogAdmin = {
     "Укажите группу машин и\u00a0локальный логин строчными латинскими буквами, цифрами и\u00a0дефисами. В\u00a0логине допустимо подчёркивание.",
   "catalogAdmin.err.sshLoginForbidden":
     "Этот локальный логин запрещён в\u00a0настройках SSH-системы.",
-  "catalogAdmin.err.kubernetesNamespace": "Выберите пространство имён, разрешённое в\u00a0системе.",
+  "catalogAdmin.err.kubernetesNamespace": "Выберите ресурс Kubernetes, разрешённый в\u00a0системе.",
   "catalogAdmin.err.kubernetesLevel":
     "Выберите уровень доступа по\u00a0умолчанию из\u00a0списка системы.",
   "catalogAdmin.err.kubernetesMaxLevel":

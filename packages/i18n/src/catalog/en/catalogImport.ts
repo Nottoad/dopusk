@@ -1,7 +1,7 @@
 export const catalogImport = {
   // Catalog import wizard (32_catalog-import)
   "catalogImport.title": "Import groups and memberships",
-  "catalogImport.kubernetesTitle": "Import namespaces and memberships",
+  "catalogImport.kubernetesTitle": "Import Kubernetes resources and memberships",
   "catalogImport.lead": "Create catalog drafts and import memberships from a system snapshot.",
   "catalogImport.crumbsCurrent": "Import",
   "catalogImport.stepsAria": "Import steps",
@@ -23,7 +23,7 @@ export const catalogImport = {
   "catalogImport.step1.panelTitle": "Groups from snapshot",
   "catalogImport.step1.gitLabPanelTitle": "Groups and projects from snapshot",
   "catalogImport.step1.gitHubPanelTitle": "Organizations and teams from snapshot",
-  "catalogImport.step1.kubernetesPanelTitle": "Namespaces from snapshot",
+  "catalogImport.step1.kubernetesPanelTitle": "Kubernetes resources from snapshot",
   "catalogImport.step1.searchPlaceholder": "Name, path, or role",
   "catalogImport.step1.searchAria": "Search the snapshot",
   "catalogImport.step1.filterStateAria": "Filter by state",
@@ -115,7 +115,7 @@ export const catalogImport = {
   "catalogImport.step2.confirmBody":
     "Resources: {resources} — active access grants (origin “imported”) will be created. Reconciliation switches to Observe; re-importing creates no duplicates.",
   "catalogImport.step2.kubernetesConfirmBody":
-    "dopusk creates a RoleBinding with the observed ClusterRole for each imported grant. Keep the original bindings until you verify the new ones.",
+    "dopusk creates a RoleBinding for each imported namespace grant and a ClusterRoleBinding for each imported cluster grant. Each uses the observed ClusterRole. Keep the original bindings until you verify the new ones.",
   "catalogImport.step2.toastMembersImported": "Grants created: {created}, skipped: {skipped}",
   "catalogImport.summary.doneBodyBoth":
     "Drafts created: {drafts}, grants created: {grants}. See the report below.",
