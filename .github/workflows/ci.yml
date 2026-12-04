@@ -69,15 +69,6 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
-      # TEMP(verify the required check rejects backend failure, #237, revert after the failed CI run)
-      - name: Add an intentional backend test failure
-        run: |
-          printf '%s\n' \
-            'import { test } from "bun:test";' \
-            'test("required CI check rejects backend failure", () => {' \
-            '  throw new Error("Intentional backend test failure for #237");' \
-            '});' > scripts/ci-aggregator-probe.test.ts
-
       - name: Run backend tests with coverage
         shell: bash
         env:
