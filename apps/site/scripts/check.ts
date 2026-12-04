@@ -66,7 +66,7 @@ async function scanPage(
   const refs: Ref[] = [];
   const errors: string[] = [];
   const policies: string[] = [];
-  const themeScripts: string[] = [];
+  const inlineScripts: string[] = [];
   let h1Count = 0;
   let inHead = false;
   let stylesheetSeen = false;
@@ -96,11 +96,11 @@ async function scanPage(
           const src = el.getAttribute("src");
           const jsonLd = type?.trim().toLowerCase() === "application/ld+json";
           if (src !== null || (!jsonLd && (type !== null || el.hasAttribute("nomodule")))) {
-            errors.push(`dist/${page}: expected an inline theme script or JSON-LD`);
+            errors.push(`dist/${page}: expected an inline head script or JSON-LD`);
           } else {
             if (!jsonLd && (!inHead || policies.length !== 1 || stylesheetSeen)) {
               errors.push(
-                `dist/${page}: the theme script must be in <head> after CSP and before CSS`,
+                `dist/${page}: inline scripts must be in <head> after CSP and before CSS`,
               );
             }
             inScript = true;
@@ -108,7 +108,7 @@ async function scanPage(
             el.onEndTag(() => {
               inScript = false;
               if (!jsonLd) {
-                themeScripts.push(scriptBody);
+                inlineScripts.push(scriptBody);
                 return;
               }
               try {
@@ -178,18 +178,29 @@ async function scanPage(
     .map((directive) => directive.trim())
     .filter((directive) => /^script-src(?:-elem|-attr)?(?:\s|$)/i.test(directive));
   const [scriptDirective = ""] = scriptDirectives ?? [];
-  const allowedHash = /^script-src\s+'sha256-([A-Za-z0-9+/]{43}=)'$/.exec(scriptDirective)?.[1];
-  if (policies.length !== 1 || scriptDirectives?.length !== 1 || !allowedHash) {
-    errors.push(`dist/${page}: the CSP must allow exactly one SHA-256 script hash`);
+  const validScriptSrc = /^script-src(?:\s+'sha256-[A-Za-z0-9+/]{43}=')+$/.test(scriptDirective);
+  const allowedHashes = [...scriptDirective.matchAll(/'sha256-([A-Za-z0-9+/]{43}=)'/g)].map(
+    ([, hash = ""]) => hash,
+  );
+  if (policies.length !== 1 || scriptDirectives?.length !== 1 || !validScriptSrc) {
+    errors.push(`dist/${page}: the CSP must allow only SHA-256 script hashes`);
   }
-  const [themeScript] = themeScripts;
-  if (themeScripts.length !== 1 || !themeScript?.trim()) {
-    errors.push(`dist/${page}: expected exactly one executable inline theme script`);
-  } else if (
-    allowedHash &&
-    createHash("sha256").update(themeScript).digest("base64") !== allowedHash
-  ) {
-    errors.push(`dist/${page}: the CSP hash does not match the inline theme script`);
+  if (inlineScripts.length === 0 || inlineScripts.some((script) => !script.trim())) {
+    errors.push(`dist/${page}: expected non-empty inline head scripts`);
+  } else if (validScriptSrc) {
+    const scriptHashes = inlineScripts.map((script) =>
+      createHash("sha256").update(script).digest("base64"),
+    );
+    const allowedSet = new Set(allowedHashes);
+    const scriptSet = new Set(scriptHashes);
+    if (
+      allowedSet.size !== allowedHashes.length ||
+      scriptSet.size !== scriptHashes.length ||
+      scriptSet.size !== allowedSet.size ||
+      [...scriptSet].some((hash) => !allowedSet.has(hash))
+    ) {
+      errors.push(`dist/${page}: CSP hashes do not match the inline head scripts`);
+    }
   }
   return { ids, refs, errors };
 }
