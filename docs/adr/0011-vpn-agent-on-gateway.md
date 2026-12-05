@@ -59,7 +59,15 @@ recovery. Operators protect the agent state and the gateway TLS key as
 secrets. Infrastructure automation retains control of the interface, server
 private key and listen port.
 
-The current agent supports WireGuard and AmneziaWG with `serve`,
-`restore <interface>` and `status [--json]`. Build it from the checkout with
-`bun run --cwd apps/vpn-agent build`. OpenVPN, peer import and packaging the
-service unit remain planned. [OpenVPN adoption design](0009-vpn-module.md#7-openvpn-pki-revocation-and-one-restart-migration)
+The agent supports WireGuard, AmneziaWG and OpenVPN with `serve` and
+`status [--json]`. Tunnel interfaces also support `restore <interface>`.
+OpenVPN endpoints report the server CA and live session start times, persist
+serial revocations in the directory configured for `crl-verify`, and
+disconnect the matching common names through a local management socket.
+Reconciliation restores missing markers and retries disconnections. A
+marker on disk rejects reissue even after a loss of agent state. OpenVPN can
+continue accepting clients while the agent is down.
+
+Build the agent from the checkout with `bun run --cwd apps/vpn-agent build`.
+Peer import and packaging the service unit remain planned.
+[OpenVPN adoption design](0009-vpn-module.md#7-openvpn-pki-revocation-and-one-restart-migration)
