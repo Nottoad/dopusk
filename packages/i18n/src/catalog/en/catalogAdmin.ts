@@ -209,7 +209,7 @@ export const catalogAdmin = {
   "catalogAdmin.err.sshPrincipal":
     "Enter a host group and a local login using lowercase letters, digits and hyphens. The login may also contain underscores.",
   "catalogAdmin.err.sshLoginForbidden": "This local login is excluded by the SSH system settings.",
-  "catalogAdmin.err.kubernetesNamespace": "Choose a namespace or cluster allowed by the system.",
+  "catalogAdmin.err.kubernetesObject": "Choose a namespace or cluster allowed by the system.",
   "catalogAdmin.err.kubernetesLevel": "Choose a default access level from the system.",
   "catalogAdmin.err.kubernetesMaxLevel":
     "Choose a maximum level at or above the default, or keep the default level only.",

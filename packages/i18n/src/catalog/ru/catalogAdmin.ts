@@ -212,7 +212,7 @@ export const catalogAdmin = {
     "Укажите группу машин и\u00a0локальный логин строчными латинскими буквами, цифрами и\u00a0дефисами. В\u00a0логине допустимо подчёркивание.",
   "catalogAdmin.err.sshLoginForbidden":
     "Этот локальный логин запрещён в\u00a0настройках SSH-системы.",
-  "catalogAdmin.err.kubernetesNamespace":
+  "catalogAdmin.err.kubernetesObject":
     "Выберите пространство имён или кластер, разрешённые в\u00a0системе.",
   "catalogAdmin.err.kubernetesLevel":
     "Выберите уровень доступа по\u00a0умолчанию из\u00a0списка системы.",

@@ -181,7 +181,7 @@ export function createKubernetesConnector(
         }
       }
       if (connection.scope.cluster === true) {
-        await addObject("cluster", "Cluster", undefined, connection.clusterLevels);
+        await addObject("cluster", "cluster", undefined, connection.clusterLevels);
       }
       const roles =
         connection.scope.cluster === true

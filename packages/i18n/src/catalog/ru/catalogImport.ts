@@ -2,7 +2,7 @@ export const catalogImport = {
   // Мастер импорта групп и членства (32_catalog-import)
   "catalogImport.title": "Импорт групп и\u00a0членства",
   "catalogImport.kubernetesTitle":
-    "Импорт пространств имён, кластеров и\u00a0участников Kubernetes",
+    "Импорт кластера Kubernetes, его пространств имён и\u00a0участников",
   "catalogImport.lead":
     "Создавайте черновики позиций и\u00a0импортируйте участников из\u00a0снимка системы.",
   "catalogImport.crumbsCurrent": "Импорт",
@@ -36,6 +36,7 @@ export const catalogImport = {
   "catalogImport.step1.selectRowAria": "Выбрать группу: {name}",
   "catalogImport.step1.selectGitLabRowAria": "Выбрать объект GitLab: {name}",
   "catalogImport.step1.selectGitHubRowAria": "Выбрать объект GitHub: {name}",
+  "catalogImport.step1.selectKubernetesRowAria": "Выбрать: {name}",
   "catalogImport.step1.colGroup": "Группа",
   "catalogImport.step1.colGitLabObject": "Группа или проект",
   "catalogImport.step1.colAccessLevel": "Уровень доступа",

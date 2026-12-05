@@ -30,18 +30,23 @@ function ownedBinding(level: string, namespace?: string) {
 }
 
 it("refuses a disabled cluster scope before HTTP and leaves it out of the snapshot", async () => {
-  const stub = createKubernetesStub();
-  const connector = createKubernetesConnector(stub, { fetch: stub.fetch });
-  const denied = { kind: "permanent", reason: "system_denied" };
-  await expect(connector.listMembers(ref.object)).rejects.toMatchObject(denied);
-  await expect(connector.grant(account, ref)).rejects.toMatchObject(denied);
-  await expect(connector.revoke(account, ref)).rejects.toMatchObject(denied);
-  expect(stub.requests).toEqual([]);
-  expect(await connector.listObjects()).not.toContainEqual(
-    expect.objectContaining({ externalId: "cluster" }),
-  );
-  await connector.check();
-  expect(stub.requests.some((request) => request.includes(collection))).toBe(false);
+  for (const scope of [{ namespaces: ["team-a"] }, { namespaces: ["team-a"], cluster: false }]) {
+    const stub = createKubernetesStub();
+    const connector = createKubernetesConnector(
+      { ...stub, connection: { ...stub.connection, scope } },
+      { fetch: stub.fetch },
+    );
+    const denied = { kind: "permanent", reason: "system_denied" };
+    await expect(connector.listMembers(ref.object)).rejects.toMatchObject(denied);
+    await expect(connector.grant(account, ref)).rejects.toMatchObject(denied);
+    await expect(connector.revoke(account, ref)).rejects.toMatchObject(denied);
+    expect(stub.requests).toEqual([]);
+    expect(await connector.listObjects()).not.toContainEqual(
+      expect.objectContaining({ externalId: "cluster" }),
+    );
+    await connector.check();
+    expect(stub.requests.some((request) => request.includes(collection))).toBe(false);
+  }
 });
 
 it("uses the cluster ladder and leaves foreign and system bindings in place", async () => {
@@ -104,7 +109,7 @@ it("uses the cluster ladder and leaves foreign and system bindings in place", as
   expect(await connector.listObjects()).toContainEqual({
     kind: "group",
     externalId: "cluster",
-    name: "Cluster",
+    name: "cluster",
     attrs: {
       groupBindings: [{ group: "system:authenticated", level: "view" }],
       unmanagedBindingCount: 2,

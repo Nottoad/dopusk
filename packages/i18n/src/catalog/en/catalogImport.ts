@@ -1,7 +1,7 @@
 export const catalogImport = {
   // Catalog import wizard (32_catalog-import)
   "catalogImport.title": "Import groups and memberships",
-  "catalogImport.kubernetesTitle": "Import Kubernetes namespaces, clusters, and memberships",
+  "catalogImport.kubernetesTitle": "Import a Kubernetes cluster, its namespaces, and memberships",
   "catalogImport.lead": "Create catalog drafts and import memberships from a system snapshot.",
   "catalogImport.crumbsCurrent": "Import",
   "catalogImport.stepsAria": "Import steps",
@@ -34,6 +34,7 @@ export const catalogImport = {
   "catalogImport.step1.selectRowAria": "Select group: {name}",
   "catalogImport.step1.selectGitLabRowAria": "Select GitLab object: {name}",
   "catalogImport.step1.selectGitHubRowAria": "Select GitHub object: {name}",
+  "catalogImport.step1.selectKubernetesRowAria": "Select: {name}",
   "catalogImport.step1.colGroup": "Group",
   "catalogImport.step1.colGitLabObject": "Group or project",
   "catalogImport.step1.colAccessLevel": "Access level",
