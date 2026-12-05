@@ -97,11 +97,11 @@ export const catalogAdmin = {
   "catalogAdmin.form.sectionExternal": "External object",
   "catalogAdmin.form.sectionSsh": "SSH principal",
   "catalogAdmin.form.sectionKubernetes": "Kubernetes access",
-  "catalogAdmin.form.kubernetesNamespace": "Kubernetes resource",
+  "catalogAdmin.form.kubernetesObject": "Namespace or cluster",
   "catalogAdmin.form.kubernetesNamespacePick": "Choose a namespace",
   "catalogAdmin.form.kubernetesObjectPick": "Choose a namespace or the entire cluster",
   "catalogAdmin.form.kubernetesObjectLocked":
-    "The resource is fixed while access grants are active.",
+    "You can change the namespace or cluster once all active grants end.",
   "catalogAdmin.form.kubernetesCluster": "Entire cluster",
   "catalogAdmin.form.kubernetesNamespacesLoading": "Loading namespaces…",
   "catalogAdmin.form.kubernetesNamespacesEmpty":
@@ -209,7 +209,7 @@ export const catalogAdmin = {
   "catalogAdmin.err.sshPrincipal":
     "Enter a host group and a local login using lowercase letters, digits and hyphens. The login may also contain underscores.",
   "catalogAdmin.err.sshLoginForbidden": "This local login is excluded by the SSH system settings.",
-  "catalogAdmin.err.kubernetesNamespace": "Choose a Kubernetes resource allowed by the system.",
+  "catalogAdmin.err.kubernetesNamespace": "Choose a namespace or cluster allowed by the system.",
   "catalogAdmin.err.kubernetesLevel": "Choose a default access level from the system.",
   "catalogAdmin.err.kubernetesMaxLevel":
     "Choose a maximum level at or above the default, or keep the default level only.",

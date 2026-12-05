@@ -45,7 +45,7 @@ export function KubernetesCatalogFields({
   const config = parsed.success ? parsed.data : undefined;
   const clusterAllowed = config?.scope.cluster === true;
   const clusterLabel = t("catalogAdmin.form.kubernetesCluster");
-  const objectLabel = t("catalogAdmin.form.kubernetesNamespace");
+  const objectLabel = t("catalogAdmin.form.kubernetesObject");
   const namespaces = snapshotObjects.flatMap(({ kind, externalId, forbidden }) => {
     if (!config || kind !== "group" || forbidden) return [];
     const namespace = scopedNamespace(externalId, config);

@@ -466,6 +466,11 @@ policy's ladder and to the `bind` rule's `resourceNames` in
 `dopusk-connector-clusterbindings`. Allow named `get` on the union of both
 ladders in `dopusk-connector-read`. Use the same OIDC prefix in both policies.
 
+At cluster scope, the built-in `edit` and `admin` roles, and any role that can
+read Secrets or create Pods, are equivalent to cluster administration.
+Put every catalog item that can grant any of those roles in the privileged
+approval class.
+
 The separate cluster role permits `get`, `list`, `create` and `delete` for
 ClusterRoleBindings. Apply the mandatory cluster admission policy and its
 binding before granting those permissions. The RBAC example defines the role.

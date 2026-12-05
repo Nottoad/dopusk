@@ -88,7 +88,6 @@ export function createKubernetesConnector(
 
   async function ownedBindings(
     namespace: string | undefined,
-    levels: readonly string[],
     subject: string,
     hash: string,
     allowMissingNamespace = false,
@@ -97,9 +96,7 @@ export function createKubernetesConnector(
       labelSelector: subjectSelector(hash),
       allowMissingNamespace,
     });
-    return bindings.filter(
-      (binding) => levels.includes(binding.roleRef.name) && ownsBinding(binding, subject, hash),
-    );
+    return bindings.filter((binding) => ownsBinding(binding, subject, hash));
   }
 
   async function removeBindings(bindings: readonly RoleBinding[]): Promise<boolean> {
@@ -118,12 +115,15 @@ export function createKubernetesConnector(
     const groups = new Map<string, Set<string>>();
     let unmanagedBindingCount = 0;
     for (const binding of bindings) {
+      if (!bindsClusterRole(binding)) continue;
       const { name: level } = binding.roleRef;
-      const rank = levels.indexOf(level);
-      if (!bindsClusterRole(binding) || rank === -1) continue;
       const principal = binding.subjects[0];
       const unmanaged =
         !principal || !ownsBinding(binding, principal.name, subjectHash(principal.name));
+      const levelRank = levels.indexOf(level);
+      if (levelRank === -1 && unmanaged) continue;
+      // Surface a retired managed level even when the user has a current level too.
+      const rank = levelRank === -1 ? levels.length : levelRank;
       if (unmanaged) unmanagedBindingCount += 1;
       for (const subject of binding.subjects) {
         const { name } = subject;
@@ -222,7 +222,7 @@ export function createKubernetesConnector(
     },
     async grant({ externalId }, ref, options): Promise<MutationResult> {
       const level = options?.level ?? ref.level;
-      const { namespace, levels } = mutationScope(ref, level);
+      const { namespace } = mutationScope(ref, level);
       const reason = subjectReason(externalId);
       if (reason) throw subjectError(reason);
 
@@ -236,7 +236,7 @@ export function createKubernetesConnector(
       const hash = subjectHash(externalId);
       const binding = userBinding(namespace, level, externalId);
       const { name } = binding.metadata;
-      const bindings = await ownedBindings(namespace, levels, externalId, hash);
+      const bindings = await ownedBindings(namespace, externalId, hash);
       let desired = bindings.find((binding) => binding.metadata.name === name);
       let created = false;
       if (!desired) {
@@ -270,7 +270,7 @@ export function createKubernetesConnector(
       if (reason) throw subjectError(reason);
 
       const hash = subjectHash(externalId);
-      const bindings = await ownedBindings(namespace, levels, externalId, hash, true);
+      const bindings = await ownedBindings(namespace, externalId, hash, true);
       const removed = await removeBindings(bindings);
       const remaining = await http.bindings(namespace, { allowMissingNamespace: true });
       const unmanaged = remaining.filter(
@@ -289,12 +289,7 @@ export function createKubernetesConnector(
           `Kubernetes access remains through bindings: ${unmanaged.map(({ metadata }) => metadata.name).join(", ")}`,
         );
       }
-      if (
-        remaining.some(
-          (binding) =>
-            levels.includes(binding.roleRef.name) && ownsBinding(binding, externalId, hash),
-        )
-      ) {
+      if (remaining.some((binding) => ownsBinding(binding, externalId, hash))) {
         throw new ConnectorError(
           "retryable",
           "system_unavailable",

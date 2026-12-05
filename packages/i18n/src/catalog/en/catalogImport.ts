@@ -1,7 +1,7 @@
 export const catalogImport = {
   // Catalog import wizard (32_catalog-import)
   "catalogImport.title": "Import groups and memberships",
-  "catalogImport.kubernetesTitle": "Import Kubernetes resources and memberships",
+  "catalogImport.kubernetesTitle": "Import Kubernetes namespaces, clusters, and memberships",
   "catalogImport.lead": "Create catalog drafts and import memberships from a system snapshot.",
   "catalogImport.crumbsCurrent": "Import",
   "catalogImport.stepsAria": "Import steps",
@@ -23,7 +23,7 @@ export const catalogImport = {
   "catalogImport.step1.panelTitle": "Groups from snapshot",
   "catalogImport.step1.gitLabPanelTitle": "Groups and projects from snapshot",
   "catalogImport.step1.gitHubPanelTitle": "Organizations and teams from snapshot",
-  "catalogImport.step1.kubernetesPanelTitle": "Kubernetes resources from snapshot",
+  "catalogImport.step1.kubernetesPanelTitle": "Namespaces and cluster from the snapshot",
   "catalogImport.step1.searchPlaceholder": "Name, path, or role",
   "catalogImport.step1.searchAria": "Search the snapshot",
   "catalogImport.step1.filterStateAria": "Filter by state",

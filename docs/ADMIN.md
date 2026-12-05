@@ -360,7 +360,9 @@ permissions, including aggregated rules, and ensure each higher ClusterRole
 contains the permissions of the lower roles. dopusk uses the order as declared.
 With the built-in namespace ladder, cap ordinary requests at `maxLevel: edit`
 and put `admin` behind a catalog item with the privileged approval class.
-Review cluster-wide permissions separately because they apply across namespaces.
+At cluster scope, the built-in `edit` and `admin` roles, and any role that can
+read Secrets or create Pods, are equivalent to cluster administration. Put
+every catalog item that can grant any of those roles in the privileged approval class.
 Revoke or migrate active grants before removing a level from either ladder or
 turning off cluster scope.
 
@@ -384,7 +386,15 @@ jwt:
 
 Use the configuration API version supported by your Kubernetes release. With OIDC flags, set `--oidc-username-claim` and `--oidc-username-prefix` explicitly. Keep `connection.subject.claim` and `connection.subject.prefix` identical to the cluster mapping. Prefer `sub`, which remains stable across email changes. For `email`, require `email_verified: true` in the authenticator and match the exact case of the dopusk address. A changed email maps to a different username. Use `kubectl auth whoami` as a pilot user and compare `Username` with the prefix and claim value before issuing access. See the [Kubernetes authentication reference](https://kubernetes.io/docs/reference/access-authn-authz/authentication/#openid-connect-tokens).
 
-The import wizard lists namespaces in scope and, when enabled, the cluster. It imports direct user memberships for linked people at their observed levels and creates dopusk-owned bindings. Verify the replacement bindings before removing the originals at their source. Manual bindings to a ClusterRole in the ladder can appear as extra access. When a direct binding still grants access after a revoke, dopusk reports `unmanaged_access`. Have a cluster administrator remove the external binding at its source, then retry the revoke.
+The import wizard lists namespaces in scope and, when enabled, the cluster. It imports direct user memberships for linked people at observed levels allowed by the catalog item and creates dopusk-owned bindings. Verify the replacement bindings before removing the originals at their source.
+
+A dopusk-owned binding at a retired level remains visible in the snapshot.
+Grant changes and revocations attempt to remove these bindings. If the
+admission policy denies deletion, dopusk reports `system_denied`. Have a cluster
+administrator remove the retired binding, then retry the operation. When an
+external direct binding still grants a current ladder role after a revoke,
+dopusk reports `unmanaged_access`. Have a cluster administrator remove the
+external binding at its source, then retry the revoke.
 
 ### Access via identity provider groups
 

@@ -634,7 +634,7 @@ function GroupsStepInner({
               : isGitHub
                 ? "github.catalog.object"
                 : isKubernetes
-                  ? "catalogAdmin.form.kubernetesNamespace"
+                  ? "catalogAdmin.form.kubernetesObject"
                   : "catalogImport.step1.colGroup",
           ),
         cell: ({ row }) => {

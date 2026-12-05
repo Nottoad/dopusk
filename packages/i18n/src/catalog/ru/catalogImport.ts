@@ -1,7 +1,8 @@
 export const catalogImport = {
   // Мастер импорта групп и членства (32_catalog-import)
   "catalogImport.title": "Импорт групп и\u00a0членства",
-  "catalogImport.kubernetesTitle": "Импорт ресурсов Kubernetes и\u00a0участников",
+  "catalogImport.kubernetesTitle":
+    "Импорт пространств имён, кластеров и\u00a0участников Kubernetes",
   "catalogImport.lead":
     "Создавайте черновики позиций и\u00a0импортируйте участников из\u00a0снимка системы.",
   "catalogImport.crumbsCurrent": "Импорт",
@@ -24,7 +25,7 @@ export const catalogImport = {
   "catalogImport.step1.panelTitle": "Группы из\u00a0снимка",
   "catalogImport.step1.gitLabPanelTitle": "Группы и\u00a0проекты из\u00a0снимка",
   "catalogImport.step1.gitHubPanelTitle": "Организации и\u00a0команды из\u00a0снимка",
-  "catalogImport.step1.kubernetesPanelTitle": "Ресурсы Kubernetes из\u00a0снимка",
+  "catalogImport.step1.kubernetesPanelTitle": "Пространства имён и\u00a0кластер из\u00a0снимка",
   "catalogImport.step1.searchPlaceholder": "Название, путь или роль",
   "catalogImport.step1.searchAria": "Поиск в\u00a0снимке",
   "catalogImport.step1.filterStateAria": "Фильтр по\u00a0состоянию",
